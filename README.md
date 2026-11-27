@@ -2,7 +2,7 @@
 
 # Rust-kit
 
-**Rust renders. The browser responds.** Docs and tutorials: [rust-kit.com](https://rust-kit.com).
+**Incredibly light SSR with flawless DX. The browser sees clean HTML, CSS, and JavaScript. The server sees only Rust.** Docs and tutorials: [rust-kit.com](https://rust-kit.com).
 
 A working first milestone of the Rust-kit design proposal (November 2026).
 You write a page as a template, a script, and a stylesheet. At build time,
