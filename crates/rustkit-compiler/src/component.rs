@@ -161,7 +161,7 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
     }
     let (script_body, state, sources, imports) = match &page.script {
         Some((body, pos)) => match script::parse(body, *pos) {
-            Ok(s) => (script_without_components(body), s.state.into_iter().map(|(n, _)| n).collect::<Vec<_>>(), s.sources, s.components),
+            Ok(s) => (script::without_components(body), s.state.into_iter().map(|(n, _)| n).collect::<Vec<_>>(), s.sources, s.components),
             Err(d) => return Err(d.render(&display, &src)),
         },
         None => (String::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -214,18 +214,6 @@ fn stack_display(routes_dir: &Path, stack: &[PathBuf], next: &Path) -> String {
     let mut parts: Vec<String> = stack.iter().map(|p| format!("`{}`", display_path(routes_dir, p))).collect();
     parts.push(format!("`{}`", display_path(routes_dir, next)));
     parts.join(" imports ")
-}
-
-fn script_without_components(src: &str) -> String {
-    let mut out = String::new();
-    for line in src.split_inclusive('\n') {
-        let t = line.trim();
-        let component = t.starts_with("import ") && !t.contains("$sources") && (t.contains("$lib/") || t.contains(".rk"));
-        if !component {
-            out.push_str(line);
-        }
-    }
-    out
 }
 
 impl Set {
@@ -342,7 +330,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     let Some(import) = imports.iter().find(|i| i.name == name) else {
         let known: Vec<&str> = imports.iter().map(|i| i.name.as_str()).collect();
         let help =
-            if known.is_empty() { format!("add `import {name} from \"$lib/{name}.rk\"` on its own line") } else { format!("this file imports {}. Add `import {name} from \"$lib/{name}.rk\"`, or use one of those tags", known.join(", ")) };
+            if known.is_empty() { format!("add `import {name} from \"$lib/{name}.rk\"`") } else { format!("this file imports {}. Add `import {name} from \"$lib/{name}.rk\"`, or use one of those tags", known.join(", ")) };
         diags.push(Diag::new(pos, format!("unknown component `<{name}>`")).help(help));
         return Some(Vec::new());
     };

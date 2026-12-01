@@ -64,7 +64,7 @@ pub async fn name(ctx: &RequestContext<AppState>) -> Result<View, Error>
 
 | Part | Requirement |
 | --- | --- |
-| Name | Must match the name the page imports. Renaming on import (`import { account as a }`) is rejected by the compiler. |
+| Name | Must match the name the page imports. A page can rename it on import, `import { account as me } from "$sources"`, and then writes `source={me}`; the compiler still calls `crate::sources::account`. |
 | Argument | `&RequestContext<AppState>`, and `slug: &str` when every page that imports the source sits on the same `[slug]`. No query string and no argument from the page. See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment). |
 | Return | `Result<View, rustkit::Error>`. The error decides the response; see [Errors](/docs/errors/). |
 | View | A struct deriving `serde::Serialize`, with `#[serde(rename_all = "camelCase")]`. |

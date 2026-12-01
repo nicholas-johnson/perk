@@ -70,9 +70,9 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 
 These work, with constraints worth knowing:
 
-- **Line-based script parsing.** Each `import { … } from "$sources";`, each `import Name from "$lib/….rk";`, and each `let x = $state(literal);` must be on its own line. Declarations must use `let`.
+- **Only top-level script statements are read.** The compiler tokenizes the whole `<script>`, but it reads only top-level `import` statements and `let x = $state(literal)` declarations. The rest is passed to the browser without being checked.
 - **Shared component state.** A component's `$state` is merged into the page once, so two uses share it. Props have no defaults and no fields. The component tag does not take event handlers. See [Components](/docs/pages-and-routes/#components).
-- **The state rewrite is not scope-aware.** A local variable or parameter with the same name as a state variable is rewritten too. Regular-expression literals are not recognised by the scanner.
+- **The state rewrite is not scope-aware.** A local variable or parameter with the same name as a state variable is rewritten too.
 - **`&&` and `||` produce booleans** in templates, not operand values. See [Expressions](/docs/expressions/#and-return-booleans).
 - **Views must use camelCase.** They need `#[serde(rename_all = "camelCase")]` so that JSON names match what templates read.
 - **Prerender detection is textual.** The module script must contain exactly `export const prerender = true`.

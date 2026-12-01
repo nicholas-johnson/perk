@@ -369,9 +369,12 @@ A missing file, or a file that does not set the key, leaves scoping on.
 - **Upstream service**: the accounts service is an in-memory stand-in with
   latency and call counters. A real HTTP client would replace
   `examples/account-demo/src/upstream.rs` and nothing else.
-- **Script parsing**: `<script>` is parsed line by line. `import … from "$sources"`,
-  `import Name from "$lib/….rk"` (or a relative `.rk` path), and
-  `let x = $state(literal)` must each be on their own line.
+- **Script parsing**: `<script>` is tokenized as JavaScript, so imports and
+  `$state` declarations can span lines or share one, with or without
+  semicolons, and `import { account as me } from "$sources"` renames a source.
+  The compiler reads only top-level `import` and `let x = $state(literal)`
+  statements; `$state` anywhere else is an error, and the rest of the script is
+  passed to the browser without being checked.
 - **State**: only primitive literals (string, number, boolean, null), so no
   arrays. `{#each}` over state is diagnosed.
 - **Granularity**: an update re-renders a whole block. There are no

@@ -53,7 +53,7 @@ pub struct PageOutput {
 struct Gen<'a> {
     opts: &'a Options<'a>,
     state: Vec<(String, Expr)>,
-    imported: Vec<String>,
+    imported: Vec<script::SourceImport>,
     blocks: BTreeMap<String, String>,
     handlers: BTreeMap<String, String>,
     handler_keys: BTreeMap<(usize, usize), String>,
@@ -84,7 +84,7 @@ pub fn generate(page: &PageFile, opts: &Options) -> Result<PageOutput, Diag> {
 pub(crate) fn generate_routed(page: &PageFile, opts: &Options, param: Option<&str>, param_sources: &BTreeSet<String>) -> Result<PageOutput, Diag> {
     let script = match &page.script {
         Some((src, pos)) => script::parse(src, *pos)?,
-        None => Script { sources: vec![], components: vec![], state: vec![], rest: String::new() },
+        None => Script::default(),
     };
     if let Some(name) = param {
         if let Some((src, base)) = &page.script {
@@ -99,7 +99,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, param: Option<&st
     let mut g = Gen {
         opts,
         state: script.state.clone(),
-        imported: script.sources.clone(),
+        imported: script.source_imports.clone(),
         blocks: BTreeMap::new(),
         handlers: BTreeMap::new(),
         handler_keys: BTreeMap::new(),
@@ -265,8 +265,9 @@ impl Gen<'_> {
         }
     }
 
-    fn check_source(&self, name: &str, pos: usize) -> Result<(), Diag> {
-        if self.imported.iter().any(|s| s == name) { Ok(()) } else { Err(Diag::new(pos, format!("`{name}` is not imported from \"$sources\"")).help(format!("add `import {{ {name} }} from \"$sources\";` to the page script"))) }
+    /// The resolver a `source={name}` refers to, through any `as` rename.
+    fn check_source(&self, name: &str, pos: usize) -> Result<String, Diag> {
+        if let Some(s) = self.imported.iter().find(|s| s.local == name) { Ok(s.name.clone()) } else { Err(Diag::new(pos, format!("`{name}` is not imported from \"$sources\"")).help(format!("add `import {{ {name} }} from \"$sources\";` to the page script"))) }
     }
 
     fn unknown(&self, name: &str, pos: usize) -> Diag {
@@ -278,7 +279,7 @@ impl Gen<'_> {
             return Diag::new(pos, format!("`{name}` is imported from `{}`, which is not loaded here", c.spec)).help("component files are read when compiling a routes directory");
         }
         let help = if self.components.is_empty() {
-            format!("add `import {name} from \"$lib/{name}.rk\"` on its own line")
+            format!("add `import {name} from \"$lib/{name}.rk\"`")
         } else {
             let known: Vec<&str> = self.components.iter().map(|c| c.name.as_str()).collect();
             format!("this file imports {}. Add `import {name} from \"$lib/{name}.rk\"`, or use one of those tags", known.join(", "))
@@ -429,7 +430,7 @@ impl Gen<'_> {
                 out.push_str("}\n");
             }
             Node::Source { source, load: Load::Server, bind, body, pos, .. } => {
-                self.check_source(source, *pos)?;
+                let source = &self.check_source(source, *pos)?;
                 if !self.server_sources.contains(source) {
                     self.server_sources.push(source.clone());
                 }
@@ -702,7 +703,7 @@ impl Gen<'_> {
         let mut body = String::new();
         let entry = match node {
             Node::Source { source, load: Load::Client, bind, body: children, pos, .. } => {
-                self.check_source(source, *pos)?;
+                let source = &self.check_source(source, *pos)?;
                 self.client_sources.insert(source.clone());
                 let mut inner = scope.clone();
                 inner.push((bind.clone(), Binding::ClientSource(source.clone())));
