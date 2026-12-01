@@ -26,6 +26,7 @@ const FILES: &[(&str, &str)] = &[
     ("build.rs", include_str!("../templates/app/build.rs")),
     (".gitignore", include_str!("../templates/app/gitignore")),
     ("README.md", include_str!("../templates/app/README.md")),
+    ("rustkit.toml", include_str!("../templates/app/rustkit.toml")),
     ("src/lib.rs", include_str!("../templates/app/src/lib.rs")),
     ("src/main.rs", include_str!("../templates/app/src/main.rs")),
     ("src/sources.rs", include_str!("../templates/app/src/sources.rs")),
@@ -146,13 +147,12 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
 
 /// Every file of a new app, with its placeholders filled.
 fn app_files(name: &str, rustkit_dep: &str, compiler_dep: &str, tailwind: bool) -> Vec<(&'static str, String)> {
-    let build_call = if tailwind { "rustkit_compiler::Build::new().tailwind().run();" } else { "rustkit_compiler::build_script();" };
     let fill = |s: &str| {
         s.replace("{{name}}", name)
             .replace("{{crate}}", &name.replace('-', "_"))
             .replace("{{rustkit_dep}}", rustkit_dep)
             .replace("{{compiler_dep}}", compiler_dep)
-            .replace("{{build_call}}", build_call)
+            .replace("{{tailwind}}", if tailwind { "true" } else { "false" })
     };
     let mut files: Vec<(&str, String)> = FILES.iter().map(|(p, s)| (*p, fill(s))).collect();
     files.push(("src/routes/layout.rk", fill(if tailwind { LAYOUT_TAILWIND } else { LAYOUT_PLAIN })));
@@ -277,6 +277,9 @@ mod tests {
             let paths: Vec<&str> = routes.iter().map(|r| r.path.as_str()).collect();
             assert_eq!(paths, ["/counter", "/hello", "/"]);
             assert!(fs::read_to_string(dir.join("src/main.rs")).unwrap().contains("my_app::app("));
+            let config = rustkit_compiler::load_file_config(&dir).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(config.build.tailwind, tailwind);
+            assert_eq!(config.sessions.store, rustkit_compiler::config::StoreKind::File);
             let _ = fs::remove_dir_all(&dir);
         }
     }

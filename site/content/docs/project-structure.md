@@ -5,14 +5,14 @@ section: Start here
 order: 3
 ---
 
-A Rust-kit app is an ordinary Cargo crate with a build script. The only optional config file is `rustkit.toml` in the crate root. This page describes each piece, using the layout from [Getting started](/docs/getting-started/) and the bundled `examples/account-demo`.
+A Rust-kit app is an ordinary Cargo crate with a build script. The only optional config file is [`rustkit.toml`](/docs/configuration/) in the crate root. This page describes each piece, using the layout from [Getting started](/docs/getting-started/) and the bundled `examples/account-demo`.
 
 ## The layout
 
 ```text
 my-app/
 ├── Cargo.toml          rustkit + rustkit-compiler (build) dependencies
-├── rustkit.toml        optional: css_scope = false turns CSS scoping off
+├── rustkit.toml        optional settings: [build], [server], [sessions]
 ├── build.rs            calls rustkit_compiler::build_script()
 ├── src/
 │   ├── main.rs         server entry point (or lib.rs + main.rs)
@@ -59,13 +59,7 @@ If you need different paths or names, `rustkit_compiler::compile(&Config { … }
 
 ## `rustkit.toml`
 
-Optional. `build_script()` reads it from the crate root and tells Cargo to rebuild when it changes. The only key is `css_scope`:
-
-```toml
-css_scope = false
-```
-
-Scoping stays on when the file is missing, when the key is omitted, or when the value is `true`. Unknown keys and any other value fail the build. See [Styling](/docs/styling/#styles-are-scoped-to-the-file).
+Optional. The app's settings, in three sections: `[build]` (CSS scoping, Tailwind, the output directory), `[server]` (address, `Secure` cookies, login path) and `[sessions]` (memory or a file). `build_script()` reads `[build]` from the crate root and tells Cargo to rebuild when it changes; the app reads the rest at start-up through `rustkit::config!()`, and the `rustkit` command reads the address and output directory. Unknown keys fail the build. [Configuration](/docs/configuration/) lists every key.
 
 ## `src/routes/`
 

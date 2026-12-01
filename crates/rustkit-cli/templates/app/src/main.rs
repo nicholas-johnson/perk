@@ -2,12 +2,17 @@ use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() {
+    // rustkit.toml as it was at build time, with RUSTKIT_* overrides.
+    let config = rustkit::config!().unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2);
+    });
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         // `rustkit build [dir]`: write the prerendered pages and assets.
         Some("build") => {
-            let out = PathBuf::from(args.get(1).map_or("dist", String::as_str));
-            let app = {{crate}}::app(true);
+            let out = args.get(1).map_or_else(|| config.build.dist.clone(), PathBuf::from);
+            let app = {{crate}}::app(true).configure(&config);
             let report = app.build(&out).await.expect("build failed");
             println!("{:<12} {:<8} {:>10} {:>10}", "route", "mode", "JS bytes", "CSS bytes");
             for r in app.routes() {
@@ -18,12 +23,14 @@ async fn main() {
         }
         // `rustkit serve [addr]`, and what `rustkit dev` runs.
         Some("serve") | None => {
-            let addr = args.get(1).map_or("127.0.0.1:3000", String::as_str);
+            let addr = args.get(1).unwrap_or(&config.server.addr);
             // Under `rustkit dev` this adopts the dev server's socket instead.
             let listener = rustkit::dev::listener(addr).await.expect("bind");
             let local = listener.local_addr().expect("local address");
-            // Sessions survive a restart. `rustkit dev` keeps its own file instead.
-            let app = {{crate}}::app(!local.ip().is_loopback()).session_store(rustkit::SessionStore::persistent("sessions.json"));
+            // Browsers on plain http://localhost drop `Secure` cookies.
+            let secure = config.server.secure_cookies.unwrap_or(!local.ip().is_loopback());
+            // `[server]` and `[sessions]` from rustkit.toml.
+            let app = {{crate}}::app(secure).configure(&config);
             let router = app.into_router().await.expect("prerender failed");
             println!("listening on http://{local}");
             axum::serve(listener, router).await.unwrap();

@@ -146,8 +146,9 @@ client needs to the page runtime. A plain `cargo build` leaves them out, and a
 page whose runtime lacks them falls back to a full reload.
 
 `serve` imitates a 25 ms round trip to the accounts service. Sign in at
-`/login` as Alice or Bob (demo accounts with no password). Sessions are written
-to `sessions.json` in the working directory, so stopping the process and
+`/login` as Alice or Bob (demo accounts with no password). Its `rustkit.toml`
+sets `[sessions] store = "file"`, so sessions are written
+to `sessions.json` in the working directory, and stopping the process and
 starting it again keeps the sign-in. `build` writes the prerendered routes and
 assets to `dist/` and prints JavaScript and CSS bytes per route. It does not
 touch the session file.
@@ -177,13 +178,16 @@ exactly as written. For that page the compiler emits:
 
 ### Tailwind CSS
 
-Tailwind is off by default. To turn it on, change the crate's `build.rs` to:
+Tailwind is off by default. To turn it on, set it in the crate's
+`rustkit.toml` (`rustkit new --tailwind` does this):
 
-```rust
-fn main() {
-    rustkit_compiler::Build::new().tailwind().run();
-}
+```toml
+[build]
+tailwind = true
 ```
+
+`rustkit_compiler::Build::new().tailwind().run()` in `build.rs` still works
+and does the same.
 
 Then use utility classes in any `.rk` template. The build runs the Tailwind v4
 CLI once and writes one minified, content-hashed stylesheet. Every page links
@@ -201,7 +205,8 @@ that stylesheet before its own `<style>` block, so page styles still win.
 - **Input**: with no `src/tailwind.css`, the build uses
   `@import "tailwindcss" source(none); @source "./src/routes";`, and adds
   `@source "./src/lib";` when that directory exists. Add `src/tailwind.css`
-  to use `@theme`, plugins, or more `@source` paths.
+  to use `@theme`, plugins, or more `@source` paths, or point
+  `[build] tailwind_input` at another file.
 - Class names must appear whole in the template, as Tailwind requires. Use
   `"bg-red-500"`, not `"bg-" + color`.
 
@@ -268,7 +273,16 @@ The browser half was checked by hand in Chromium:
 
 The cookie stays an opaque id. The user id and the CSRF token stay on the
 server. `App::new` keeps that map in memory, so a restart of a process that
-never opted in still signs everyone out. To keep the map, pass a file:
+never opted in still signs everyone out. To keep the map, name a file in
+`rustkit.toml`:
+
+```toml
+[sessions]
+store = "file"
+path = "sessions.json"
+```
+
+or pass one in code, which wins over the file:
 
 ```rust
 let app = account_demo::app(Duration::from_millis(25), secure)
@@ -283,7 +297,8 @@ extend it. On Unix the file mode is `0600`.
 
 The account demo's `serve` command uses `sessions.json` in the working
 directory. `rustkit dev` keeps using `target/rustkit-dev/<package>/sessions.json`
-and ignores `session_store`, so a rebuild does not sign you out either.
+and ignores `session_store` and `[sessions]`, so a rebuild does not sign you
+out either.
 
 Two processes must not share the file. There is no lock and no shared store,
 so run one instance.
@@ -356,13 +371,76 @@ template, so a scope attribute there would never match.
 The runtime inserts `.rk-loading` and `.rk-error` itself, so style them with
 `:global`.
 
-Turn scoping off for an app with `rustkit.toml` in the crate root:
+Turn scoping off for an app in `rustkit.toml` (see
+[Configuration](#configuration)):
 
 ```toml
+[build]
 css_scope = false
 ```
 
-A missing file, or a file that does not set the key, leaves scoping on.
+A missing file, or a file that does not set the key, leaves scoping on. A
+top-level `css_scope = false`, from before the file had sections, still works.
+
+### Configuration
+
+`rustkit.toml`, next to `Cargo.toml`, is an app's one configuration file. The
+compiler reads `[build]` from `build.rs`, the `rustkit` command reads it to find
+the address and output directory, and the app reads `[server]` and `[sessions]`
+when it starts. Every key is optional; a missing file means the defaults below.
+
+```toml
+[build]
+css_scope = true                     # scope <style> blocks to their file
+tailwind = false                     # one app-wide Tailwind stylesheet
+tailwind_input = "src/tailwind.css"  # default: this file if it exists, else all of Tailwind
+dist = "dist"                        # where `rustkit build` writes
+
+[server]
+addr = "127.0.0.1:3000"              # where `serve` and `rustkit dev` listen
+secure_cookies = true                # default: unset, and the app decides
+login_path = "/login"                # where pages that need a user redirect
+
+[sessions]
+store = "memory"                     # or "file": keep sessions across restarts
+path = "sessions.json"               # the file for store = "file"
+```
+
+An unknown key or section is an error that names the file, line and key:
+
+```text
+error: rustkit.toml:3:1: unknown key `port` in [server], expected one of `addr`, `secure_cookies`, `login_path`
+```
+
+A section's key written at the top level is told where it belongs.
+
+The app picks the settings up with `rustkit::config!()`, which returns the
+`rustkit.toml` the app was built with (the build script copies it into
+`OUT_DIR`, so a deployed binary needs no file beside it), and
+`App::configure`:
+
+```rust
+let config = rustkit::config!()?;
+let app = rustkit::App::new(generated::manifest(), state).configure(&config);
+let listener = rustkit::dev::listener(&config.server.addr).await?;
+```
+
+Builder calls such as `.secure_cookies(..)`, `.login_path(..)` and
+`.session_store(..)` win over the file, before or after `configure`. Apps
+made by `rustkit new` already do all of this.
+
+At start-up, environment variables named `RUSTKIT_<SECTION>_<KEY>` override
+`[server]` and `[sessions]`, so a deploy need not edit the file:
+`RUSTKIT_SERVER_ADDR=0.0.0.0:8080`, `RUSTKIT_SERVER_SECURE_COOKIES=true`,
+`RUSTKIT_SERVER_LOGIN_PATH=/sign-in`, `RUSTKIT_SESSIONS_STORE=file`,
+`RUSTKIT_SESSIONS_PATH=/var/lib/app/sessions.json`. Booleans take
+`true`/`false`/`1`/`0`. `RUSTKIT_CONFIG=/etc/app/rustkit.toml` reads a whole
+file instead of the built-in one. `[build]` keys have no overrides; change the
+file and rebuild.
+
+The schema lives in the `rustkit-config` crate, which the compiler, runtime
+and CLI share; `rustkit::Config` and `rustkit_compiler::FileConfig` are its
+`Config`.
 
 ## Not in this milestone
 

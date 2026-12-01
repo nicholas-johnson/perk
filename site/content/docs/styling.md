@@ -82,13 +82,14 @@ A component's elements keep the component's marker after it is inlined. Children
 
 ### Turning scoping off
 
-`rustkit.toml` in the crate root, next to `Cargo.toml`:
+[`rustkit.toml`](/docs/configuration/) in the crate root, next to `Cargo.toml`:
 
 ```toml
+[build]
 css_scope = false
 ```
 
-Missing file, or a file that does not set `css_scope`, means scoping stays on. The only value is `true` or `false`. `build.rs` recompiles when this file changes. `compile` takes the same choice as `Config.css_scope`.
+Missing file, or a file that does not set `css_scope`, means scoping stays on. A top-level `css_scope = false` from before the file had sections still works. The only value is `true` or `false`. `build.rs` recompiles when this file changes. `compile` takes the same choice as `Config.css_scope`.
 
 ## Sharing styles between pages
 

@@ -17,7 +17,6 @@
 
 mod codegen;
 mod component;
-mod config;
 mod css;
 mod expr;
 mod parse;
@@ -31,7 +30,15 @@ use std::fs;
 use std::path::PathBuf;
 
 pub use codegen::Options;
-pub use config::{FileConfig, load as load_file_config};
+/// The `rustkit.toml` schema (shared with the runtime and the CLI).
+pub use rustkit_config as config;
+pub use rustkit_config::Config as FileConfig;
+
+/// Reads `rustkit.toml` from a crate directory: the defaults when it is
+/// missing, and an `error: <file>:<line>:<col>: …` message when it is bad.
+pub fn load_file_config(dir: &std::path::Path) -> Result<FileConfig, String> {
+    FileConfig::load(dir).map_err(|e| format!("{e}\n"))
+}
 pub use tailwind::{TAILWIND_ENV, Tailwind};
 
 const RUNTIME_JS: &str = include_str!("runtime.js");
@@ -119,7 +126,7 @@ pub struct Config {
     /// Generate an app-wide Tailwind stylesheet. Off when `None`.
     pub tailwind: Option<Tailwind>,
     /// Scope `<style>` blocks to the file that wrote them. On unless
-    /// `rustkit.toml` sets `css_scope = false`.
+    /// `rustkit.toml` sets `[build] css_scope = false`.
     pub css_scope: bool,
 }
 
@@ -279,7 +286,8 @@ pub fn build_script() {
     Build::new().run();
 }
 
-/// Build options for `build.rs`.
+/// Build options for `build.rs`. [`Build::run`] reads `[build]` from the
+/// crate's `rustkit.toml`; options set here win over the file.
 ///
 /// ```no_run
 /// fn main() {
@@ -297,9 +305,10 @@ impl Build {
     }
 
     /// Turns on Tailwind CSS: every page links one minified, app-wide
-    /// stylesheet holding the utilities its templates use.
+    /// stylesheet holding the utilities its templates use. The same as
+    /// `[build] tailwind = true` in `rustkit.toml`.
     ///
-    /// The input is `src/tailwind.css` if the crate has one, and otherwise
+    /// The input is `[build] tailwind_input`, else `src/tailwind.css` if the crate has one, and otherwise
     /// `@import "tailwindcss"` scanning `src/routes`. The CLI is
     /// `$RUSTKIT_TAILWIND`, `node_modules/.bin/tailwindcss`, or `tailwindcss`
     /// on `PATH`, in that order.
@@ -320,14 +329,30 @@ impl Build {
         println!("cargo:rerun-if-changed=src/lib");
         println!("cargo:rerun-if-changed=rustkit.toml");
         println!("cargo:rerun-if-env-changed=RUSTKIT_DEV");
-        let file = match config::load(&crate_dir) {
-            Ok(file) => file,
+        let file = match FileConfig::load(&crate_dir) {
+            Ok(file) => file.build,
             Err(e) => {
                 eprintln!("{e}");
                 std::process::exit(1);
             }
         };
-        if let Some(tw) = &self.tailwind {
+        let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("run from build.rs"));
+        // The app's `rustkit::config!()` reads this copy at run time.
+        let text = std::fs::read_to_string(crate_dir.join(config::FILE_NAME)).unwrap_or_default();
+        if let Err(e) = fs::write(out_dir.join(config::FILE_NAME), text) {
+            eprintln!("error: writing {}: {e}", out_dir.join(config::FILE_NAME).display());
+            std::process::exit(1);
+        }
+        let mut tailwind = self.tailwind;
+        if tailwind.is_none() && file.tailwind {
+            tailwind = Some(Tailwind { minify: true, ..Tailwind::default() });
+        }
+        if let Some(tw) = &mut tailwind
+            && tw.input.is_none()
+        {
+            tw.input = file.tailwind_input.clone();
+        }
+        if let Some(tw) = &tailwind {
             println!("cargo:rerun-if-env-changed={TAILWIND_ENV}");
             println!("cargo:rerun-if-changed=src/tailwind.css");
             if let Some(p) = &tw.input {
@@ -336,11 +361,11 @@ impl Build {
         }
         let cfg = Config {
             routes_dir: crate_dir.join("src/routes"),
-            out_dir: PathBuf::from(std::env::var("OUT_DIR").expect("run from build.rs")),
+            out_dir,
             state_type: "crate::AppState".into(),
             sources_module: "crate::sources".into(),
             crate_dir,
-            tailwind: self.tailwind,
+            tailwind,
             // `rustkit dev` sets this for its builds.
             dev: std::env::var("RUSTKIT_DEV").is_ok_and(|v| v == "1"),
             css_scope: file.css_scope,

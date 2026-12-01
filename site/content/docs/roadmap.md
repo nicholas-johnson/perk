@@ -24,7 +24,7 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 | Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing` |
 | Security | Server-side sessions with opaque cookies, session rotation at sign-in, a file store that survives a restart, automatic CSRF tokens, origin checks, cache headers for personalised pages |
 | Static output | `prerender = true`, `App::build(dir)` |
-| Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `rustkit.toml` `css_scope = false` opt out |
+| Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `rustkit.toml` `[build] css_scope = false` opt out |
 | Diagnostics | Compile errors with file, line, column and a help line |
 
 ## Not built yet

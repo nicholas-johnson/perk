@@ -1,0 +1,25 @@
+# Rust-kit settings. Every key is optional; the values shown commented out
+# are the defaults. https://rust-kit.com/docs/configuration/
+
+[build]
+# Scope each <style> block to the file that wrote it.
+# css_scope = true
+# One app-wide Tailwind stylesheet (needs the Tailwind CLI; see README.md).
+tailwind = {{tailwind}}
+# tailwind_input = "src/tailwind.css"
+# Where `rustkit build` writes the prerendered site.
+# dist = "dist"
+
+# Read when the app starts. Override any key with an environment variable
+# named RUSTKIT_<SECTION>_<KEY>, e.g. RUSTKIT_SERVER_ADDR=0.0.0.0:8080.
+[server]
+# addr = "127.0.0.1:3000"
+# Mark the session cookie `Secure`. Unset, it is on except on a loopback
+# address, where browsers get plain http://.
+# secure_cookies = true
+# login_path = "/login"
+
+[sessions]
+# "memory" forgets everyone on restart; "file" keeps them in `path`.
+store = "file"
+# path = "sessions.json"

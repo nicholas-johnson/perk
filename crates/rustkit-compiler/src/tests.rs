@@ -182,7 +182,7 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
         std::fs::write(dir.join("rustkit.toml"), text).unwrap();
     }
     let css_scope = match config {
-        Some(_) => super::config::load(&dir).unwrap().css_scope,
+        Some(_) => super::load_file_config(&dir).unwrap().build.css_scope,
         None => css_scope,
     };
     let cfg = Config { routes_dir: dir.join("routes"), out_dir: dir.join("out"), crate_dir: dir.clone(), state_type: "crate::AppState".into(), sources_module: "crate::sources".into(), dev: false, tailwind: None, css_scope };
@@ -487,6 +487,9 @@ fn rustkit_toml_turns_scoping_off() {
     assert!(off.css.contains(".copy { color: red; }"), "{}", off.css);
     assert!(!off.css.contains("data-rk"), "{}", off.css);
     assert!(scope_ids(&off.rust).is_empty(), "no scope attribute: {}", off.rust);
+
+    let off = compile_files("scope-off-build", &files, true, Some("[build]\ncss_scope = false\n")).unwrap();
+    assert!(!off.css.contains("data-rk"), "{}", off.css);
 }
 
 #[test]

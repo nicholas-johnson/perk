@@ -16,6 +16,11 @@ impl Workspace {
     pub fn dir(&self) -> &Path {
         Path::new(&self.manifest).parent().unwrap_or(Path::new("."))
     }
+
+    /// The package's `rustkit.toml`, with `RUSTKIT_*` environment overrides.
+    pub fn config(&self) -> Result<rustkit_compiler::FileConfig, String> {
+        rustkit_compiler::FileConfig::load(self.dir()).and_then(|c| c.with_env()).map_err(|e| e.to_string())
+    }
 }
 
 /// Every binary package in the workspace that depends on `rustkit`, or the

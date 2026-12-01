@@ -21,7 +21,7 @@ Build on the same platform you deploy to, or cross-compile as you would for any 
 
 ### Configuration
 
-The server reads no environment variables or configuration files. The compiler reads optional `rustkit.toml` at build time for [`css_scope`](/docs/styling/#turning-scoping-off). Your `main` decides everything else: the listen address, whether cookies are `Secure`, the login path, upstream URLs and credentials. Read them however you like, for example from command-line arguments as the demo does, or from environment variables in your own `main`. The [CLI page](/docs/cli/#the-app-s-own-serve-and-build) has a complete `main.rs` to start from.
+The app's [`rustkit.toml`](/docs/configuration/) is built into the binary, so the server needs no file beside it. Override its `[server]` and `[sessions]` keys with environment variables named `RUSTKIT_<SECTION>_<KEY>`: `RUSTKIT_SERVER_ADDR=0.0.0.0:8080`, `RUSTKIT_SERVER_SECURE_COOKIES=true`, `RUSTKIT_SESSIONS_PATH=/var/lib/members/sessions.json`. `RUSTKIT_CONFIG` names a whole file to read instead. Anything else, such as upstream URLs and credentials, your `main` reads however you like. The [CLI page](/docs/cli/#the-app-s-own-serve-and-build) has a complete `main.rs` to start from.
 
 ## Behind a reverse proxy
 
@@ -68,11 +68,13 @@ There is no built-in health check endpoint. A prerendered route such as `/` is c
 
 Give the app a session file so a restart keeps signed-in visitors:
 
-```rust
-.session_store(rustkit::SessionStore::persistent("/var/lib/members/sessions.json"))
+```toml
+[sessions]
+store = "file"
+path = "/var/lib/members/sessions.json"
 ```
 
-The account demo's `serve` does this with `sessions.json` in the working directory. Without `session_store`, sessions stay in memory and a restart signs everyone out.
+or `RUSTKIT_SESSIONS_STORE=file RUSTKIT_SESSIONS_PATH=/var/lib/members/sessions.json` at start-up, or `.session_store(rustkit::SessionStore::persistent(..))` in code. The account demo's `rustkit.toml` uses `sessions.json` in the working directory. With `store = "memory"` (the default) and no `session_store`, a restart signs everyone out.
 
 - **One instance only.** The file has no lock. A second process using the same path can overwrite the first process's sessions. Do not run replicas behind a load balancer.
 - **A restart keeps the session** when the new process opens the same file. The cookie, the user id and the CSRF token still match, so a form loaded before the restart still posts. The idle clock is stored too: a session unused for 12 hours is expired whether or not the process restarted.

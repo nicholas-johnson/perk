@@ -17,6 +17,36 @@ pub use context::{RequestContext, User};
 pub use error::Error;
 pub use session::{SessionStore, constant_time_eq, random_token};
 
+/// The `rustkit.toml` schema: [`Config`], its sections, and errors.
+pub use rustkit_config as config;
+pub use rustkit_config::{Config, ConfigError};
+
+/// The app's `rustkit.toml`, as it was when the app was built, with
+/// `RUSTKIT_<SECTION>_<KEY>` environment variables applied (for example
+/// `RUSTKIT_SERVER_ADDR`). `$RUSTKIT_CONFIG` names a file to read instead.
+/// Evaluates to `Result<rustkit::Config, rustkit::ConfigError>`.
+///
+/// The copy is written by `rustkit_compiler::Build::run` (and
+/// `build_script`) into `$OUT_DIR`, so the built binary does not need the
+/// file next to it.
+///
+/// ```ignore
+/// let config = rustkit::config!().unwrap_or_else(|e| {
+///     eprintln!("{e}");
+///     std::process::exit(2);
+/// });
+/// let app = my_app::app().configure(&config);
+/// ```
+#[macro_export]
+macro_rules! config {
+    () => {
+        $crate::Config::runtime(
+            ::core::include_str!(::core::concat!(::core::env!("OUT_DIR"), "/rustkit.toml")),
+            ::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/rustkit.toml"),
+        )
+    };
+}
+
 /// Re-exports used by generated code, so applications need not depend on them.
 #[doc(hidden)]
 pub mod __private {

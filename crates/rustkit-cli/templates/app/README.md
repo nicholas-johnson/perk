@@ -12,9 +12,10 @@ rustkit serve    # run a release build
 ```
 
 ```text
+rustkit.toml          settings: CSS scoping, Tailwind, address, sessions
 build.rs              compiles src/routes into Rust and JavaScript
 src/lib.rs            AppState and the app
-src/main.rs           `serve [addr]` and `build [dir]`
+src/main.rs           `serve [addr]` and `build [dir]`, using rustkit.toml
 src/sources.rs        data-source resolvers, imported by pages from "$sources"
 src/routes/*.rk       one page per file; layout.rk wraps the pages in its folder
 src/lib/*.rk          components, imported from "$lib/Name.rk"
@@ -23,3 +24,8 @@ tests/pages.rs        requests against the real router
 
 Add more with `rustkit add page about`, `rustkit add page blog/[slug]`,
 `rustkit add layout blog` and `rustkit add component Button`.
+
+`rustkit.toml` is built into the app. When deploying, override its `[server]`
+and `[sessions]` keys with environment variables instead of editing it:
+`RUSTKIT_SERVER_ADDR=0.0.0.0:8080`, `RUSTKIT_SERVER_SECURE_COOKIES=true`,
+`RUSTKIT_SESSIONS_PATH=/var/lib/{{name}}/sessions.json`.

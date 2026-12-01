@@ -40,6 +40,7 @@ rustkit new my-app
 ```text
 my-app/
 ├── Cargo.toml
+├── rustkit.toml          settings: CSS scoping, Tailwind, address, sessions
 ├── build.rs              compiles src/routes into Rust and JavaScript
 ├── README.md
 ├── src/
@@ -58,7 +59,7 @@ my-app/
 | Option | Meaning |
 |---|---|
 | `--name <name>` | The package name. Defaults to the last part of the path. |
-| `--tailwind` | Turns on [Tailwind](/docs/styling/), uses utility classes in the layout, and adds a `package.json` for the Tailwind CLI. Run `npm install` before the first build. |
+| `--tailwind` | Turns on [Tailwind](/docs/styling/) with `[build] tailwind = true` in `rustkit.toml`, uses utility classes in the layout, and adds a `package.json` for the Tailwind CLI. Run `npm install` before the first build. |
 | `--rustkit-path <dir>` | Depends on a local checkout of the repository instead of Git. |
 | `--git <url>` | Depends on rust-kit from this Git URL. |
 
@@ -83,7 +84,7 @@ rustkit dev
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--addr <host:port>` | `127.0.0.1:3000` | Where to listen. |
+| `--addr <host:port>` | `[server] addr` from [`rustkit.toml`](/docs/configuration/), or `127.0.0.1:3000` | Where to listen. |
 | `--release` | off | Build with the release profile. |
 | `--offline` | off | Pass `--offline` to Cargo. |
 | `-- <args>` | `serve` | Arguments for the app. |
@@ -122,7 +123,7 @@ rustkit build dist
 rustkit serve 0.0.0.0:8080
 ```
 
-These build the app with `--release` and run its own `build [dir]` and `serve [addr]` commands. Pass `--debug` to skip the release profile. They work with any app whose `main` has those two commands, which includes apps made by `rustkit new` and the account demo.
+These build the app with `--release` and run its own `build [dir]` and `serve [addr]` commands. Without an argument, the directory is `[build] dist` and the address is `[server] addr` from [`rustkit.toml`](/docs/configuration/) (after `RUSTKIT_SERVER_ADDR`), defaulting to `dist` and `127.0.0.1:3000`. Pass `--debug` to skip the release profile. They work with any app whose `main` has those two commands, which includes apps made by `rustkit new` and the account demo.
 
 ## The app's own serve and build
 
@@ -133,11 +134,17 @@ use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() {
+    // rustkit.toml as it was at build time, with RUSTKIT_* overrides.
+    let config = rustkit::config!().unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2);
+    });
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        // `rustkit build [dir]`: write the prerendered pages and assets.
         Some("build") => {
-            let out = PathBuf::from(args.get(1).map_or("dist", String::as_str));
-            let app = my_app::app(true);
+            let out = args.get(1).map_or_else(|| config.build.dist.clone(), PathBuf::from);
+            let app = my_app::app(true).configure(&config);
             let report = app.build(&out).await.expect("build failed");
             println!("{:<12} {:<8} {:>10} {:>10}", "route", "mode", "JS bytes", "CSS bytes");
             for r in app.routes() {
@@ -146,12 +153,16 @@ async fn main() {
             }
             println!("\nwrote {} files to {}", report.files.len(), out.display());
         }
+        // `rustkit serve [addr]`, and what `rustkit dev` runs.
         Some("serve") | None => {
-            let addr = args.get(1).map_or("127.0.0.1:3000", String::as_str);
+            let addr = args.get(1).unwrap_or(&config.server.addr);
             // Under `rustkit dev` this adopts the dev server's socket instead.
             let listener = rustkit::dev::listener(addr).await.expect("bind");
             let local = listener.local_addr().expect("local address");
-            let app = my_app::app(!local.ip().is_loopback());
+            // Browsers on plain http://localhost drop `Secure` cookies.
+            let secure = config.server.secure_cookies.unwrap_or(!local.ip().is_loopback());
+            // `[server]` and `[sessions]` from rustkit.toml.
+            let app = my_app::app(secure).configure(&config);
             let router = app.into_router().await.expect("prerender failed");
             println!("listening on http://{local}");
             axum::serve(listener, router).await.unwrap();
@@ -164,7 +175,7 @@ async fn main() {
 }
 ```
 
-`serve` keeps sessions in `sessions.json` in the working directory, so a restart keeps everyone signed in (see [Sessions](/docs/sessions/)). Under `rustkit dev` that file is ignored and sessions live under `target/rustkit-dev/` instead. `serve` marks the session cookie `Secure` unless it listens on a loopback address. Browsers refuse `Secure` cookies over plain HTTP, so on a LAN address signing in appears not to work; see [Troubleshooting](/docs/troubleshooting/#signing-in-does-nothing-on-plain-http).
+`rustkit::config!()` is the app's [`rustkit.toml`](/docs/configuration/) as it was at build time, with environment overrides, and `configure` applies its `[server]` and `[sessions]` keys. The template's file sets `[sessions] store = "file"`, so `serve` keeps sessions in `sessions.json` in the working directory and a restart keeps everyone signed in (see [Sessions](/docs/sessions/)). Under `rustkit dev` that file is ignored and sessions live under `target/rustkit-dev/` instead. Unless `[server] secure_cookies` says otherwise, `serve` marks the session cookie `Secure` unless it listens on a loopback address. Browsers refuse `Secure` cookies over plain HTTP, so on a LAN address signing in appears not to work; see [Troubleshooting](/docs/troubleshooting/#signing-in-does-nothing-on-plain-http).
 
 ### What the two commands rely on
 

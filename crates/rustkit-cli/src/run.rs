@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+use rustkit_compiler::FileConfig;
+
 use crate::cargo;
 use crate::{CliError, value};
 
@@ -11,7 +13,8 @@ pub const BUILD_USAGE: &str = "\
 usage: rustkit build [dir] [-p <package>] [--debug] [--offline]
 
 Builds the app in release mode and runs its `build` command, which writes the
-prerendered pages and every asset to <dir> (default: dist).
+prerendered pages and every asset to <dir> (default: `[build] dist` in
+rustkit.toml, or dist).
 
   -p, --package   the application (default: the one in this directory)
   --debug         use the dev profile instead of release
@@ -22,7 +25,8 @@ pub const SERVE_USAGE: &str = "\
 usage: rustkit serve [addr] [-p <package>] [--debug] [--offline]
 
 Builds the app in release mode and runs its `serve` command on <addr>
-(default: 127.0.0.1:3000). Use `rustkit dev` while developing.
+(default: `[server] addr` in rustkit.toml or $RUSTKIT_SERVER_ADDR, or
+127.0.0.1:3000). Use `rustkit dev` while developing.
 
   -p, --package   the application (default: the one in this directory)
   --debug         use the dev profile instead of release
@@ -52,21 +56,25 @@ fn parse(args: Vec<String>) -> Result<Args, CliError> {
     Ok(out)
 }
 
-fn run_app(args: Args, command: &str, default: &str) -> Result<(), CliError> {
+fn run_app(args: Args, command: &str, default: impl FnOnce(&FileConfig) -> String) -> Result<(), CliError> {
     let ws = cargo::app(args.package.as_deref())?;
+    let target = match args.positional {
+        Some(p) => p,
+        None => default(&ws.config()?),
+    };
     let status = Command::new("cargo")
         .args(["run", "-p", &ws.package])
         .args(&args.cargo_flags)
-        .args(["--", command, args.positional.as_deref().unwrap_or(default)])
+        .args(["--", command, &target])
         .status()
         .map_err(|e| format!("running cargo: {e}"))?;
     if status.success() { Ok(()) } else { Err(CliError::Failed(format!("`{}` exited with {status}", ws.package))) }
 }
 
 pub fn build(args: Vec<String>) -> Result<(), CliError> {
-    run_app(parse(args)?, "build", "dist")
+    run_app(parse(args)?, "build", |c| c.build.dist.to_string_lossy().into_owned())
 }
 
 pub fn serve(args: Vec<String>) -> Result<(), CliError> {
-    run_app(parse(args)?, "serve", "127.0.0.1:3000")
+    run_app(parse(args)?, "serve", |c| c.server.addr.clone())
 }

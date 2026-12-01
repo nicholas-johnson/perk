@@ -87,6 +87,20 @@ pub struct App<S> {
     sessions: SessionStore,
     secure_cookies: bool,
     login_path: String,
+    /// Settings the app set with a builder call; [`App::configure`] leaves
+    /// these alone.
+    set_by_code: SetByCode,
+}
+
+#[cfg(test)]
+#[path = "app_config_tests.rs"]
+mod config_tests;
+
+#[derive(Default)]
+struct SetByCode {
+    secure_cookies: bool,
+    login_path: bool,
+    sessions: bool,
 }
 
 struct Shared<S> {
@@ -121,17 +135,48 @@ impl<S: Send + Sync + 'static> App<S> {
             },
             secure_cookies: true,
             login_path: "/login".into(),
+            set_by_code: SetByCode::default(),
         }
+    }
+
+    /// Applies the runtime settings of `rustkit.toml` (`[server]` and
+    /// `[sessions]`), usually from [`config!`](crate::config!). A builder
+    /// call such as [`App::secure_cookies`] wins over the file, whether it
+    /// comes before or after this.
+    ///
+    /// ```ignore
+    /// let config = rustkit::config!()?;
+    /// let app = rustkit::App::new(generated::manifest(), state).configure(&config);
+    /// ```
+    pub fn configure(mut self, config: &crate::Config) -> Self {
+        if !self.set_by_code.secure_cookies
+            && let Some(on) = config.server.secure_cookies
+        {
+            self.secure_cookies = on;
+        }
+        if !self.set_by_code.login_path {
+            self.login_path = config.server.login_path.clone();
+        }
+        // Under `rustkit dev` the dev session file stays in charge.
+        if !self.set_by_code.sessions && crate::dev::session_file().is_none() {
+            self.sessions = match config.sessions.store {
+                crate::config::StoreKind::Memory => SessionStore::default(),
+                crate::config::StoreKind::File => SessionStore::persistent(&config.sessions.path),
+            };
+        }
+        self
     }
 
     /// Whether session cookies carry `Secure`. Leave on outside local development.
     pub fn secure_cookies(mut self, on: bool) -> Self {
         self.secure_cookies = on;
+        self.set_by_code.secure_cookies = true;
         self
     }
 
     pub fn login_path(mut self, path: impl Into<String>) -> Self {
         self.login_path = path.into();
+        self.set_by_code.login_path = true;
         self
     }
 
@@ -142,6 +187,7 @@ impl<S: Send + Sync + 'static> App<S> {
         if crate::dev::session_file().is_none() {
             self.sessions = store;
         }
+        self.set_by_code.sessions = true;
         self
     }
 

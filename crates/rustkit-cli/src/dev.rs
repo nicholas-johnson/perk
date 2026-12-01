@@ -29,7 +29,8 @@ it, restarts it and reloads open pages. Sessions survive restarts.
 
   -p, --package   the application to run (default: the one binary package
                   in the workspace that depends on rustkit)
-  --addr          where to listen (default: 127.0.0.1:3000)
+  --addr          where to listen (default: `[server] addr` in rustkit.toml
+                  or $RUSTKIT_SERVER_ADDR, or 127.0.0.1:3000)
   --release       build with the release profile
   --offline       pass --offline to cargo
   -- <args>       arguments for the application (default: serve)
@@ -37,6 +38,7 @@ it, restarts it and reloads open pages. Sessions survive restarts.
 
 struct Options {
     package: Option<String>,
+    /// `--addr`; when empty, `run` fills it from `rustkit.toml`.
     addr: String,
     cargo_flags: Vec<String>,
     app_args: Vec<String>,
@@ -46,7 +48,7 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
     let mut args = args.into_iter();
     let mut opts = Options {
         package: None,
-        addr: "127.0.0.1:3000".into(),
+        addr: String::new(),
         cargo_flags: Vec::new(),
         app_args: Vec::new(),
     };
@@ -294,8 +296,11 @@ impl Session<'_> {
     }
 }
 
-fn run(opts: Options) -> Result<(), String> {
+fn run(mut opts: Options) -> Result<(), String> {
     let ws = cargo::app(opts.package.as_deref())?;
+    if opts.addr.is_empty() {
+        opts.addr = ws.config()?.server.addr;
+    }
     let listener = TcpListener::bind(&opts.addr).map_err(|e| format!("binding {}: {e}", opts.addr))?;
     eprintln!("\x1b[32mrustkit\x1b[0m dev: `{}` on http://{}, watching {}", ws.package, opts.addr, ws.root.display());
     let mut s = Session { ws: &ws, opts: &opts, listener, build_no: 0, app: None, fallback: None, fallback_no: 0 };

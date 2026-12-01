@@ -35,7 +35,15 @@ There is no `Max-Age` or `Expires`, so it is a browser-session cookie. How long 
 - **Expiry is lazy.** An expired session is removed when someone presents its id, not on a timer.
 - **One process.** Two server processes do not share sessions. There is no lock and no shared store.
 
-`App::new` uses an in-memory store with the 12-hour timeout, so a restart of that process signs everyone out. To keep sessions, install a file store:
+`App::new` uses an in-memory store with the 12-hour timeout, so a restart of that process signs everyone out. To keep sessions, set a file store in [`rustkit.toml`](/docs/configuration/), which `App::configure` applies:
+
+```toml
+[sessions]
+store = "file"
+path = "/var/lib/members/sessions.json"
+```
+
+or install one in code, which wins over the file:
 
 ```rust
 let app = rustkit::App::new(generated::manifest(), state)
@@ -46,7 +54,7 @@ let app = rustkit::App::new(generated::manifest(), state)
 
 The JSON is a map from session id to `user_id` (a string, or `null` for an anonymous session), `csrf`, and `last_seen_ms` (Unix time in milliseconds). A restart does not move the idle clock. Presenting an id that has already been idle for 12 hours fails, and that id is then removed from the file. A file written before `last_seen_ms` existed is treated as used at startup.
 
-The account demo's `serve` command stores sessions in `sessions.json` in the working directory. `rustkit dev` uses `target/rustkit-dev/<package>/sessions.json` instead, and ignores `session_store`, so a rebuild keeps the dev session.
+The account demo's `serve` command stores sessions in `sessions.json` in the working directory. `rustkit dev` uses `target/rustkit-dev/<package>/sessions.json` instead, and ignores `session_store` and `[sessions]`, so a rebuild keeps the dev session.
 
 `SessionStore::new(idle_timeout)` builds an in-memory store with a different timeout. `persistent` always uses 12 hours. The cookie name stays `rk_session`.
 

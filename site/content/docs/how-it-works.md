@@ -2,7 +2,7 @@
 title: How it works
 description: The build pipeline and request lifecycle end to end, from build.rs to a click in the browser.
 section: Start here
-order: 4
+order: 5
 ---
 
 This page follows one page through its whole life: compiled by `build.rs`, registered as a route, rendered by Rust for a request, adopted by the browser, and updated after a click. You do not need any of this to write pages, but it makes the rules in the rest of the docs feel less arbitrary.

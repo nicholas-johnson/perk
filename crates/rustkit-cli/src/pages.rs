@@ -53,7 +53,7 @@ fn compile_app(ws: &Workspace) -> Result<Vec<RouteSummary>, String> {
         dev: false,
         crate_dir: dir.to_path_buf(),
         tailwind: None,
-        css_scope: file.css_scope,
+        css_scope: file.build.css_scope,
     };
     compile_quiet(&cfg)
 }

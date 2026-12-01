@@ -57,7 +57,7 @@ pub struct Config {
     /// Generate an app-wide Tailwind stylesheet. Off when `None`.
     pub tailwind: Option<Tailwind>,
     /// Scope each `<style>` to the file that wrote it. `build_script` sets
-    /// this from `rustkit.toml`; it is on when that file is missing.
+    /// this from `rustkit.toml` `[build] css_scope`; it is on when that file is missing.
     pub css_scope: bool,
 }
 
@@ -219,4 +219,4 @@ The browser runtime source, exactly as shipped in `runtime.<hash>.js`. It is 6,6
 
 ## Not available
 
-There is no command-line compiler, no watch mode, and no option for minification or source maps. CSS scoping is on by default; `rustkit.toml` sets `css_scope = false` for `build_script`, and `Config.css_scope` does the same for `compile`. The `cli` page lists the [commands that do exist](/docs/cli/).
+There is no command-line compiler, no watch mode, and no option for minification or source maps. CSS scoping is on by default; `rustkit.toml` sets `[build] css_scope = false` (and `tailwind = true`) for `build_script`, and `Config.css_scope` does the same for `compile`. The `cli` page lists the [commands that do exist](/docs/cli/).
