@@ -132,10 +132,8 @@ impl<S> RequestContext<S> {
     pub fn login(&self, user_id: impl Into<String>) {
         self.touch();
         let mut s = self.inner.session.lock().unwrap();
-        if let Some((old, _)) = s.take() {
-            self.inner.store.destroy(&old);
-        }
-        let (id, data) = self.inner.store.create(Some(user_id.into()));
+        let old = s.take().map(|(old, _)| old);
+        let (id, data) = self.inner.store.rotate(old.as_deref(), Some(user_id.into()));
         self.set_session_cookie(&id);
         *s = Some((id, data));
     }
