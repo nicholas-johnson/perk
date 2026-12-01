@@ -178,7 +178,6 @@ pub mod sources {
     type Ctx = rustkit::RequestContext<crate::AppState>;
 
     #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
     pub struct ServerInfo {
         pub greeting: String,
         pub page_count: u32,
@@ -206,7 +205,7 @@ Then use it from a page, for example a new `src/routes/info.rk`:
 ```
 
 > [!IMPORTANT]
-> The import name must match the Rust function name exactly, because the generated code calls `crate::sources::server_info(ctx)`. Field names work differently: templates read the **camelCase** JSON names (`data.pageCount`), which is why views use `#[serde(rename_all = "camelCase")]`. The compiler maps them back to the Rust fields (`page_count`) when it generates the renderer.
+> The import name must match the Rust function name exactly, because the generated code calls `crate::sources::server_info`. Field names work differently: templates read **camelCase** names (`data.pageCount`), and the compiler maps them to the Rust fields (`page_count`). Views need no serde attribute for this.
 
 Rebuild and open `/info`. To learn more, read [Data sources](/docs/data-sources/) and [Loading on the server](/docs/server-loading/).
 

@@ -19,18 +19,210 @@ enum Binding {
     ServerSource(String),
     ClientSource(String),
     Loop,
-    /// The route's `[param]`, a string in scope for the whole composed page.
+    /// A route `[param]`, a string in scope for the whole composed page.
     Param,
 }
 
 type Scope = Vec<(String, Binding)>;
 
-#[derive(Default)]
-enum Projection {
-    #[default]
-    None,
-    Fields(BTreeSet<String>),
-    All,
+/// The parts of a source's view that templates read. `whole` means the value
+/// itself is rendered or handed to JavaScript. Otherwise only `fields` are,
+/// and a list applies them to each item.
+#[derive(Default, Clone, Debug)]
+struct Shape {
+    whole: bool,
+    fields: BTreeMap<String, Shape>,
+}
+
+impl Shape {
+    /// Records a read of `path`; the value at its end is read whole.
+    fn read(&mut self, path: &[String]) {
+        if self.whole {
+            return;
+        }
+        match path.split_first() {
+            None => {
+                self.whole = true;
+                self.fields.clear();
+            }
+            Some((f, rest)) => self.fields.entry(f.clone()).or_default().read(rest),
+        }
+    }
+
+    /// Records that `path` exists (it is iterated) without reading it whole.
+    fn touch(&mut self, path: &[String]) {
+        if self.whole {
+            return;
+        }
+        if let Some((f, rest)) = path.split_first() {
+            self.fields.entry(f.clone()).or_default().touch(rest);
+        }
+    }
+
+    fn merge(&mut self, other: &Shape) {
+        if self.whole {
+            return;
+        }
+        if other.whole {
+            self.whole = true;
+            self.fields.clear();
+            return;
+        }
+        for (k, v) in &other.fields {
+            self.fields.entry(k.clone()).or_default().merge(v);
+        }
+    }
+
+    /// A `::rustkit::Shape` constant expression.
+    fn rust(&self) -> String {
+        if self.whole {
+            return "::rustkit::Shape::Whole".into();
+        }
+        let fields: Vec<String> = self.fields.iter().map(|(k, v)| format!("({}, {}, {})", rs_str(k), rs_str(&snake_plain(k)), v.rust())).collect();
+        format!("::rustkit::Shape::Fields(&[{}])", fields.join(", "))
+    }
+}
+
+/// How one source is loaded on a page: where, and with which `args`.
+struct SourceUse {
+    args: Vec<(String, Expr)>,
+    /// `args` with positions removed, to compare two uses.
+    canon: String,
+}
+
+/// Every path an expression reads: (root, segments, position).
+fn full_paths<'e>(e: &'e Expr, out: &mut Vec<(&'e str, &'e [String], usize)>) {
+    match e {
+        Expr::Path { root, segs, pos } => out.push((root, segs, *pos)),
+        Expr::Not(x) => full_paths(x, out),
+        Expr::Bin(_, a, b) => {
+            full_paths(a, out);
+            full_paths(b, out);
+        }
+        Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::Null => {}
+    }
+}
+
+fn canon(args: &[(String, Expr)]) -> String {
+    fn strip(e: &Expr) -> Expr {
+        match e {
+            Expr::Path { root, segs, .. } => Expr::Path { root: root.clone(), segs: segs.clone(), pos: 0 },
+            Expr::Not(x) => Expr::Not(Box::new(strip(x))),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(strip(a)), Box::new(strip(b))),
+            e => e.clone(),
+        }
+    }
+    let mut v: Vec<(String, Expr)> = args.iter().map(|(n, e)| (n.clone(), strip(e))).collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    format!("{v:?}")
+}
+
+/// A name bound in a template, and the source data it points into, if any.
+type Aliases = Vec<(String, Option<(String, Vec<String>)>)>;
+
+fn alias<'s>(aliases: &'s Aliases, name: &str) -> Option<&'s Option<(String, Vec<String>)>> {
+    aliases.iter().rev().find(|(n, _)| n == name).map(|(_, a)| a)
+}
+
+/// Records, per source, every field `nodes` read through a binding.
+fn reads(nodes: &[Node], aliases: &mut Aliases, out: &mut BTreeMap<String, Shape>) {
+    for node in nodes {
+        match node {
+            Node::Text(_) | Node::Slot { .. } => {}
+            Node::Expr { expr, .. } => expr_reads(expr, aliases, out),
+            Node::Element(e) => {
+                attr_reads(&e.attrs, aliases, out);
+                reads(&e.children, aliases, out);
+            }
+            Node::Use { attrs, children, .. } => {
+                attr_reads(attrs, aliases, out);
+                reads(children, aliases, out);
+            }
+            Node::If { branches, els, .. } => {
+                for (c, body) in branches {
+                    expr_reads(c, aliases, out);
+                    reads(body, aliases, out);
+                }
+                if let Some(body) = els {
+                    reads(body, aliases, out);
+                }
+            }
+            Node::Each { expr, item, index, body, .. } => {
+                let n = aliases.len();
+                let target = match expr {
+                    Expr::Path { root, segs, .. } => match alias(aliases, root) {
+                        Some(Some((src, prefix))) => {
+                            let mut path = prefix.clone();
+                            path.extend(segs.iter().cloned());
+                            out.entry(src.clone()).or_default().touch(&path);
+                            Some((src.clone(), path))
+                        }
+                        _ => None,
+                    },
+                    other => {
+                        expr_reads(other, aliases, out);
+                        None
+                    }
+                };
+                aliases.push((item.clone(), target));
+                if let Some(i) = index {
+                    aliases.push((i.clone(), None));
+                }
+                reads(body, aliases, out);
+                aliases.truncate(n);
+            }
+            Node::Source { source, bind, args, body, .. } => {
+                for (_, e) in args {
+                    expr_reads(e, aliases, out);
+                }
+                out.entry(source.clone()).or_default();
+                aliases.push((bind.clone(), Some((source.clone(), Vec::new()))));
+                reads(body, aliases, out);
+                aliases.pop();
+            }
+        }
+    }
+}
+
+fn expr_reads(e: &Expr, aliases: &Aliases, out: &mut BTreeMap<String, Shape>) {
+    let mut paths = Vec::new();
+    full_paths(e, &mut paths);
+    for (root, segs, _) in paths {
+        if let Some(Some((src, prefix))) = alias(aliases, root) {
+            let mut path = prefix.clone();
+            path.extend(segs.iter().cloned());
+            out.entry(src.clone()).or_default().read(&path);
+        }
+    }
+}
+
+fn handler_reads(js: &str, aliases: &Aliases, out: &mut BTreeMap<String, Shape>) {
+    for u in script::idents(js) {
+        if u.is_property {
+            continue;
+        }
+        if let Some(Some((src, prefix))) = alias(aliases, &u.name) {
+            let mut path = prefix.clone();
+            path.extend(u.field);
+            out.entry(src.clone()).or_default().read(&path);
+        }
+    }
+}
+
+fn attr_reads(attrs: &[crate::parse::Attr], aliases: &Aliases, out: &mut BTreeMap<String, Shape>) {
+    for a in attrs {
+        match &a.value {
+            AttrValue::Parts(parts) => {
+                for p in parts {
+                    if let Part::Expr(x) = p {
+                        expr_reads(x, aliases, out);
+                    }
+                }
+            }
+            AttrValue::Handler { js, .. } => handler_reads(js, aliases, out),
+            AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
+        }
+    }
 }
 
 pub struct Options<'a> {
@@ -48,6 +240,8 @@ pub struct PageOutput {
     pub prerender: bool,
     pub server_sources: Vec<String>,
     pub client_sources: Vec<String>,
+    /// The page loads at least one source, so it gets `__data.json`.
+    pub has_data: bool,
 }
 
 struct Gen<'a> {
@@ -61,32 +255,31 @@ struct Gen<'a> {
     events: BTreeSet<String>,
     server_sources: Vec<String>,
     client_sources: BTreeSet<String>,
-    projections: BTreeMap<String, Projection>,
+    /// Fields of server-loaded sources that browser code reads: the inline payload.
+    browser_shapes: BTreeMap<String, Shape>,
+    /// How each source is loaded, so two uses must agree on `args`.
+    uses: BTreeMap<String, SourceUse>,
     csrf_in_js: bool,
     tmp: usize,
-    /// The route's single `[param]`, if it has one.
-    param: Option<&'a str>,
-    /// Sources called as `source(ctx, params.<param>.as_str())`.
-    param_sources: &'a BTreeSet<String>,
-    /// A browser block or handler reads the route parameter.
+    /// The route's `[param]` names, in path order.
+    params: &'a [String],
+    /// A browser block or handler reads a route parameter.
     param_in_js: bool,
     /// Component imports that were not inlined (snippet compilation).
     components: Vec<script::ComponentImport>,
 }
 
 pub fn generate(page: &PageFile, opts: &Options) -> Result<PageOutput, Diag> {
-    let none = BTreeSet::new();
-    generate_routed(page, opts, None, &none)
+    generate_routed(page, opts, &[])
 }
 
-/// `param` is the route's `[name]` segment. `param_sources` are resolvers
-/// called with that parameter as `&str`.
-pub(crate) fn generate_routed(page: &PageFile, opts: &Options, param: Option<&str>, param_sources: &BTreeSet<String>) -> Result<PageOutput, Diag> {
+/// `params` are the route's `[name]` segments, in path order.
+pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]) -> Result<PageOutput, Diag> {
     let script = match &page.script {
         Some((src, pos)) => script::parse(src, *pos)?,
         None => Script { sources: vec![], components: vec![], state: vec![], rest: String::new() },
     };
-    if let Some(name) = param {
+    for name in params {
         if let Some((src, base)) = &page.script {
             if script.state.iter().any(|(n, _)| n == name) {
                 let at = src.find(&format!("let {name}")).map_or(*base, |i| base + i);
@@ -107,30 +300,36 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, param: Option<&st
         events: BTreeSet::new(),
         server_sources: Vec::new(),
         client_sources: BTreeSet::new(),
-        projections: BTreeMap::new(),
+        browser_shapes: BTreeMap::new(),
+        uses: BTreeMap::new(),
         csrf_in_js: false,
         tmp: 0,
-        param,
-        param_sources,
+        params,
         param_in_js: false,
         components: script.components.clone(),
     };
 
     let mut scope = Vec::new();
-    if let Some(name) = param {
-        scope.push((name.to_owned(), Binding::Param));
+    for name in params {
+        scope.push((name.clone(), Binding::Param));
     }
     let mut body = String::new();
     g.rs_nodes(&page.nodes, &scope, &mut body)?;
+
+    // Every field any template on the page reads, per source: what
+    // `__data.json` sends.
+    let mut data_shapes = BTreeMap::new();
+    reads(&page.nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
 
     let state_names: Vec<String> = g.state.iter().map(|(n, _)| n.clone()).collect();
     let user_js = script::rewrite_state(&script.rest, &state_names);
     let needs_js = !g.blocks.is_empty() || !g.handlers.is_empty() || !user_js.trim().is_empty();
 
     let title = page.title.clone().unwrap_or_default();
-    let rust = g.rust_module(&body, needs_js, &title);
+    let rust = g.rust_module(&body, needs_js, &title, &data_shapes)?;
     let js = needs_js.then(|| g.js_module(&user_js));
-    Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect() })
+    let has_data = !g.uses.is_empty();
+    Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data })
 }
 
 fn lookup<'s>(scope: &'s Scope, name: &str) -> Option<&'s Binding> {
@@ -144,6 +343,11 @@ fn raw_ident(name: &str) -> String {
 }
 
 fn snake(s: &str) -> String {
+    raw_ident(&snake_plain(s))
+}
+
+/// `displayName` → `display_name`.
+fn snake_plain(s: &str) -> String {
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
         if c.is_ascii_uppercase() {
@@ -155,7 +359,7 @@ fn snake(s: &str) -> String {
             out.push(c);
         }
     }
-    raw_ident(&out)
+    out
 }
 
 /// A JavaScript string literal.
@@ -273,6 +477,47 @@ impl Gen<'_> {
         Diag::new(pos, format!("`{name}` is not defined here")).help("template expressions can read `$state` variables, a `<DataSource let:…>` binding, an `{#each}` item, or the route's `[param]`")
     }
 
+    /// Checks a `<DataSource args>` and records it. Arguments can read
+    /// literals and route parameters, and for a client load, `$state`. Every
+    /// use of a source on one page must pass the same arguments.
+    fn use_source(&mut self, source: &str, load: Load, args: &[(String, Expr)], pos: usize, scope: &Scope) -> Result<(), Diag> {
+        self.check_source(source, pos)?;
+        for (_, e) in args {
+            let mut paths = Vec::new();
+            full_paths(e, &mut paths);
+            for (root, segs, at) in paths {
+                if self.is_state(root, scope) {
+                    if load == Load::Server {
+                        return Err(Diag::new(at, format!("`{root}` is `$state`, and a `load=\"server\"` source is loaded once, before any state changes"))
+                            .help("use `load=\"client\"` to load it again in the browser when the state changes"));
+                    }
+                    continue;
+                }
+                match lookup(scope, root) {
+                    Some(Binding::Param) if segs.is_empty() => {}
+                    Some(Binding::Param) => return Err(Diag::new(at, "a route parameter is a string and has no fields")),
+                    _ => {
+                        return Err(Diag::new(at, format!("`{root}` cannot be a source argument")).help("`args` can read literals, the route's `[param]`s and, for `load=\"client\"`, `$state`. Data from another source is not available when this one loads"));
+                    }
+                }
+            }
+        }
+        let c = canon(args);
+        match self.uses.get(source) {
+            Some(prev) if prev.canon != c => Err(Diag::new(pos, format!("`{source}` is loaded twice on this page with different `args`")).help("a page loads each source once; give both `<DataSource>`s the same `args`, or split the source")),
+            Some(_) => Ok(()),
+            None => {
+                self.uses.insert(source.to_owned(), SourceUse { args: args.to_vec(), canon: c });
+                Ok(())
+            }
+        }
+    }
+
+    /// The `args` entries that read `$state`: the browser sends these.
+    fn state_args<'x>(&self, args: &'x [(String, Expr)]) -> Vec<&'x (String, Expr)> {
+        args.iter().filter(|(_, e)| e.roots().iter().any(|r| self.state.iter().any(|(n, _)| n == r))).collect()
+    }
+
     fn unknown_component(&self, name: &str, pos: usize) -> Diag {
         if let Some(c) = self.components.iter().find(|c| c.name == name) {
             return Diag::new(pos, format!("`{name}` is imported from `{}`, which is not loaded here", c.spec)).help("component files are read when compiling a routes directory");
@@ -286,14 +531,26 @@ impl Gen<'_> {
         Diag::new(pos, format!("unknown component `<{name}>`")).help(help)
     }
 
+    /// The call that loads `name` for this request, with its arguments.
     fn source_call(&self, name: &str) -> String {
         let sm = self.opts.sources_module;
-        if self.param_sources.contains(name) {
-            let ident = raw_ident(self.param.expect("parameter source on a fixed route"));
-            format!("{sm}::{name}(ctx, params.{ident}.as_str())")
-        } else {
-            format!("{sm}::{name}(ctx)")
+        format!("::rustkit::resolve({sm}::{name}, {}, ctx, args_{name}(__input, &params))", rs_str(name))
+    }
+
+    /// `fn args_<name>`: the request's arguments plus the page's `args`.
+    fn args_fn(&self, name: &str) -> Result<String, Diag> {
+        let mut out = format!("fn args_{name}(__input: &::rustkit::RouteInput, params: &Params) -> ::rustkit::Args {{\nlet mut a = __input.args();\n");
+        let scope: Scope = self.params.iter().map(|p| (p.clone(), Binding::Param)).collect();
+        if let Some(u) = self.uses.get(name) {
+            let state = self.state_args(&u.args);
+            for (arg, e) in &u.args {
+                // `$state` arguments come from the browser; the initial value applies otherwise.
+                let method = if state.iter().any(|(n, _)| n == arg) { "set_default" } else { "set" };
+                let _ = writeln!(out, "a.{method}({}, ::rustkit::arg_value(&{}));", rs_str(arg), self.rs_val(e, &scope)?);
+            }
         }
+        out.push_str("a\n}\n");
+        Ok(out)
     }
 
     // ---------------------------------------------------------------- Rust
@@ -428,8 +685,8 @@ impl Gen<'_> {
                 self.rs_nodes(body, &inner, out)?;
                 out.push_str("}\n");
             }
-            Node::Source { source, load: Load::Server, bind, body, pos, .. } => {
-                self.check_source(source, *pos)?;
+            Node::Source { source, load: Load::Server, bind, body, pos, args, .. } => {
+                self.use_source(source, Load::Server, args, *pos, scope)?;
                 if !self.server_sources.contains(source) {
                     self.server_sources.push(source.clone());
                 }
@@ -484,6 +741,7 @@ impl Gen<'_> {
                     self.ssr_scope_handler(&key, js, *pos, scope)?;
                     handlers.push(format!("{}:{key}", &a.name[2..]));
                 }
+                AttrValue::Object { .. } => unreachable!("rejected by the parser"),
             }
         }
         if !handlers.is_empty() {
@@ -585,7 +843,10 @@ impl Gen<'_> {
                     self.free_refs(&body.iter().collect::<Vec<_>>(), bound, out);
                     bound.truncate(n);
                 }
-                Node::Source { bind, body, .. } => {
+                Node::Source { bind, body, args, .. } => {
+                    for (_, e) in args {
+                        push_expr(e, bound, out);
+                    }
                     let n = bound.len();
                     bound.push(bind.clone());
                     self.free_refs(&body.iter().collect::<Vec<_>>(), bound, out);
@@ -599,18 +860,10 @@ impl Gen<'_> {
     /// handler, and which server-loaded fields it must therefore receive.
     fn handoff(&mut self, key: &str, refs: Vec<(String, Option<String>, usize)>, scope: &Scope) -> Result<(), Diag> {
         let mut entries = Vec::new();
-        for (root, field, pos) in refs {
+        for (root, _field, pos) in refs {
             match lookup(scope, &root) {
                 Some(Binding::ServerSource(src)) => {
-                    let p = self.projections.entry(src.clone()).or_default();
-                    match (field, &mut *p) {
-                        (_, Projection::All) => {}
-                        (Some(f), Projection::Fields(set)) => {
-                            set.insert(f);
-                        }
-                        (Some(f), Projection::None) => *p = Projection::Fields(BTreeSet::from([f])),
-                        (None, _) => *p = Projection::All,
-                    }
+                    self.browser_shapes.entry(src.clone()).or_default();
                     let entry = format!("{root}: P.s[{}]", js_str(src));
                     if !entries.contains(&entry) {
                         entries.push(entry);
@@ -637,12 +890,40 @@ impl Gen<'_> {
     fn ssr_scope(&mut self, key: &str, node: &Node, scope: &Scope) -> Result<(), Diag> {
         let mut refs = Vec::new();
         self.free_refs(&[node], &mut Vec::new(), &mut refs);
-        self.handoff(key, refs, scope)
+        self.handoff(key, refs, scope)?;
+        let mut shapes = BTreeMap::new();
+        reads(std::slice::from_ref(node), &mut Self::server_aliases(scope), &mut shapes);
+        self.add_browser_shapes(shapes);
+        Ok(())
     }
 
     fn ssr_scope_handler(&mut self, key: &str, js: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
         let refs = script::idents(js).into_iter().filter(|u| !u.is_property).map(|u| (u.name, u.field, pos)).collect();
-        self.handoff(key, refs, scope)
+        self.handoff(key, refs, scope)?;
+        let mut shapes = BTreeMap::new();
+        handler_reads(js, &Self::server_aliases(scope), &mut shapes);
+        self.add_browser_shapes(shapes);
+        Ok(())
+    }
+
+    /// The bindings in `scope` that hold server-loaded data.
+    fn server_aliases(scope: &Scope) -> Aliases {
+        scope
+            .iter()
+            .map(|(n, b)| match b {
+                Binding::ServerSource(src) => (n.clone(), Some((src.clone(), Vec::new()))),
+                _ => (n.clone(), None),
+            })
+            .collect()
+    }
+
+    /// Keeps the shapes of server-loaded sources a browser block reads.
+    fn add_browser_shapes(&mut self, shapes: BTreeMap<String, Shape>) {
+        for (src, shape) in shapes {
+            if let Some(mine) = self.browser_shapes.get_mut(&src) {
+                mine.merge(&shape);
+            }
+        }
     }
 
     // ----------------------------------------------------------- JavaScript
@@ -701,13 +982,32 @@ impl Gen<'_> {
         self.blocks.insert(key.clone(), String::new());
         let mut body = String::new();
         let entry = match node {
-            Node::Source { source, load: Load::Client, bind, body: children, pos, .. } => {
-                self.check_source(source, *pos)?;
+            Node::Source { source, load: Load::Client, bind, body: children, pos, args, .. } => {
+                self.use_source(source, Load::Client, args, *pos, scope)?;
                 self.client_sources.insert(source.clone());
+                // Arguments that read `$state` are sent by the browser, so the
+                // block loads again when that state changes.
+                let state_args = self.state_args(args);
+                let arg_exprs: Vec<&Expr> = state_args.iter().map(|(_, e)| e).collect();
+                let deps = self.state_deps(&arg_exprs, scope);
+                let mut args_js = String::new();
+                if !state_args.is_empty() {
+                    let mut fields = Vec::new();
+                    for (n, e) in &state_args {
+                        fields.push(format!("{}: {}", js_str(n), self.js_val(e, scope)?));
+                    }
+                    let _ = write!(args_js, "args: (c) => {{ {}return {{ {} }}; }}, ", Self::destructure(scope, "c"), fields.join(", "));
+                }
                 let mut inner = scope.clone();
                 inner.push((bind.clone(), Binding::ClientSource(source.clone())));
                 self.js_nodes(children, &inner, "c", &mut body)?;
-                format!("{{ deps: [], source: {}, bind: {}, render: (c, r) => {{ {}let h = \"\";\n{body}return h; }} }}", js_str(source), js_str(bind), Self::destructure(&inner, "c"))
+                format!(
+                    "{{ deps: [{}], source: {}, bind: {}, {args_js}render: (c, r) => {{ {}let h = \"\";\n{body}return h; }} }}",
+                    deps.iter().map(|d| js_str(d)).collect::<Vec<_>>().join(", "),
+                    js_str(source),
+                    js_str(bind),
+                    Self::destructure(&inner, "c")
+                )
             }
             _ => {
                 let deps = self.state_deps(&Self::own_exprs(node), scope);
@@ -844,6 +1144,7 @@ impl Gen<'_> {
                     let key = self.handler(e.id, ai, &a.name, js, *pos, scope)?;
                     handlers.push(format!("r.on({}, \"{key}\", {cvar})", js_str(&a.name[2..])));
                 }
+                AttrValue::Object { .. } => unreachable!("rejected by the parser"),
             }
         }
         if !handlers.is_empty() {
@@ -863,18 +1164,27 @@ impl Gen<'_> {
 
     // -------------------------------------------------------------- output
 
-    fn rust_module(&self, body: &str, needs_js: bool, title: &str) -> String {
+    fn rust_module(&self, body: &str, needs_js: bool, title: &str, data_shapes: &BTreeMap<String, Shape>) -> Result<String, Diag> {
         let st = self.opts.state_type;
+        let ctx_ty = format!("::rustkit::RequestContext<{st}>");
         let mut out = String::new();
-        if let Some(name) = self.param {
-            let ident = raw_ident(name);
-            let _ = writeln!(out, "pub struct Params {{\n    pub {ident}: ::std::string::String,\n}}\n");
+        let fields: Vec<String> = self.params.iter().map(|p| format!("    pub {}: ::std::string::String,\n", raw_ident(p))).collect();
+        let _ = writeln!(out, "pub struct Params {{\n{}}}\n", fields.concat());
+        let init: Vec<String> = self.params.iter().map(|p| format!("{}: __input.param({}).to_owned()", raw_ident(p), rs_str(p))).collect();
+        let params_init = format!("let params = Params {{ {} }};\n", init.join(", "));
+        for name in self.uses.keys() {
+            out.push_str(&self.args_fn(name)?);
         }
-        let _ = writeln!(out, "pub async fn render(ctx: &::rustkit::RequestContext<{st}>, __param: Option<&str>) -> ::std::result::Result<::rustkit::Page, ::rustkit::Error> {{");
-        if let Some(name) = self.param {
-            let ident = raw_ident(name);
-            let _ = writeln!(out, "let params = Params {{ {ident}: __param.expect(\"route param\").to_owned() }};");
+        for (name, shape) in &self.browser_shapes {
+            let _ = writeln!(out, "static BROWSER_{name}: ::rustkit::Shape = {};", shape.rust());
         }
+        for name in self.uses.keys() {
+            let shape = data_shapes.get(name).cloned().unwrap_or_default();
+            let _ = writeln!(out, "static DATA_{name}: ::rustkit::Shape = {};", shape.rust());
+        }
+
+        let _ = writeln!(out, "pub async fn render(ctx: &{ctx_ty}, __input: &::rustkit::RouteInput) -> ::std::result::Result<::rustkit::Page, ::rustkit::Error> {{");
+        out.push_str(&params_init);
         out.push_str("let __t0 = ::std::time::Instant::now();\n");
         if !self.server_sources.is_empty() {
             let names: Vec<String> = self.server_sources.iter().map(|s| format!("src_{s}")).collect();
@@ -886,33 +1196,23 @@ impl Gen<'_> {
         out.push_str("let mut out = ::std::string::String::with_capacity(4096);\n");
         out.push_str(&coalesce(body, "out.push_str(\"", "\");"));
 
-        let client_param = self.param.is_some() && self.client_sources.iter().any(|s| self.param_sources.contains(s));
-        let param_payload = self.param.is_some() && (self.param_in_js || client_param);
-        if needs_js && (!self.projections.is_empty() || self.csrf_in_js || param_payload) {
+        let param_payload = !self.params.is_empty() && self.param_in_js;
+        if needs_js && (!self.browser_shapes.is_empty() || self.csrf_in_js || param_payload) {
             out.push_str("let __payload = {\nuse ::rustkit::__private::serde_json::{Map, Value, to_value};\nlet mut s = Map::new();\n");
-            for (src, proj) in &self.projections {
-                match proj {
-                    Projection::None => {}
-                    Projection::All => {
-                        let _ = writeln!(out, "s.insert({}.into(), to_value(&src_{src})?);", rs_str(src));
-                    }
-                    Projection::Fields(fields) => {
-                        out.push_str("{ let mut m = Map::new();\n");
-                        for f in fields {
-                            let _ = writeln!(out, "m.insert({}.into(), to_value(&src_{src}.{})?);", rs_str(f), snake(f));
-                        }
-                        let _ = writeln!(out, "s.insert({}.into(), Value::Object(m)); }}", rs_str(src));
-                    }
-                }
+            for src in self.browser_shapes.keys() {
+                // Only the fields browser code reads leave the server.
+                let _ = writeln!(out, "s.insert({}.into(), ::rustkit::project(&to_value(&src_{src})?, &BROWSER_{src}));", rs_str(src));
             }
             out.push_str("let mut p = Map::new();\np.insert(\"s\".into(), Value::Object(s));\n");
             if self.csrf_in_js {
                 out.push_str("p.insert(\"csrf\".into(), Value::String(ctx.csrf_token()));\n");
             }
             if param_payload {
-                let name = self.param.unwrap();
-                let ident = raw_ident(name);
-                let _ = writeln!(out, "p.insert(\"params\".into(), {{ let mut m = Map::new(); m.insert({}.into(), Value::String(params.{ident}.clone())); Value::Object(m) }});", rs_str(name));
+                out.push_str("p.insert(\"params\".into(), { let mut m = Map::new();");
+                for name in self.params {
+                    let _ = write!(out, " m.insert({}.into(), Value::String(params.{}.clone()));", rs_str(name), raw_ident(name));
+                }
+                out.push_str(" Value::Object(m) });\n");
             }
             out.push_str("Some(::rustkit::js::html_safe_json(&Value::Object(p)))\n};\n");
         } else {
@@ -922,9 +1222,36 @@ impl Gen<'_> {
         out.push_str("Ok(::rustkit::Page { html, sources_time: __sources_time, render_time: __t1.elapsed() })\n}\n");
         let _ = writeln!(
             out,
-            "pub fn render_boxed<'a>(ctx: &'a ::rustkit::RequestContext<{st}>, __param: Option<&'a str>) -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Page, ::rustkit::Error>> {{ Box::pin(render(ctx, __param)) }}"
+            "pub fn render_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::rustkit::RouteInput) -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Page, ::rustkit::Error>> {{ Box::pin(render(ctx, __input)) }}"
         );
-        out
+
+        if !self.uses.is_empty() {
+            // `{route}/__data.json`: the page's sources, projected to what its templates read.
+            let all: Vec<&String> = self.uses.keys().collect();
+            let _ = writeln!(out, "const SOURCES: &[&str] = &{all:?};\nconst SERVER_SOURCES: &[&str] = &{:?};", self.server_sources);
+            let _ = writeln!(out, "pub async fn data(ctx: &{ctx_ty}, __input: &::rustkit::RouteInput) -> ::std::result::Result<::rustkit::Data, ::rustkit::Error> {{");
+            out.push_str("use ::rustkit::__private::serde_json::{Map, Value, to_value};\n");
+            out.push_str("let __only = __input.only();\nif let Some(o) = &__only { if let Some(n) = o.iter().find(|n| !SOURCES.contains(n)) { return Err(::rustkit::Error::BadRequest(format!(\"this page has no source `{n}`\"))); } }\n");
+            out.push_str("let __want = |n: &str| match &__only { Some(o) => o.contains(&n), None => SERVER_SOURCES.contains(&n) };\n");
+            out.push_str(&params_init);
+            out.push_str("let __t0 = ::std::time::Instant::now();\n");
+            let names: Vec<String> = all.iter().map(|s| format!("d_{s}")).collect();
+            let calls: Vec<String> = all
+                .iter()
+                .map(|s| format!("async {{ if __want({}) {{ let v = {}.await?; Ok::<_, ::rustkit::Error>(Some(::rustkit::project(&to_value(&v)?, &DATA_{s}))) }} else {{ Ok(None) }} }}", rs_str(s), self.source_call(s)))
+                .collect();
+            let _ = writeln!(out, "let ({},) = ::rustkit::__private::try_join!({})?;", names.join(", "), calls.join(", "));
+            out.push_str("let sources_time = __t0.elapsed();\nlet mut s = Map::new();\n");
+            for n in &all {
+                let _ = writeln!(out, "if let Some(v) = d_{n} {{ s.insert({}.into(), v); }}", rs_str(n));
+            }
+            out.push_str("let mut p = Map::new();\np.insert(\"s\".into(), Value::Object(s));\nOk(::rustkit::Data { value: Value::Object(p), sources_time })\n}\n");
+            let _ = writeln!(
+                out,
+                "pub fn data_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::rustkit::RouteInput) -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Data, ::rustkit::Error>> {{ Box::pin(data(ctx, __input)) }}"
+            );
+        }
+        Ok(out)
     }
 
     fn js_module(&self, user_js: &str) -> String {

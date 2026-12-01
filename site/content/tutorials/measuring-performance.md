@@ -197,14 +197,12 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MeView {
     pub name: String,
     pub notes: Vec<NoteView>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct NoteView {
     pub text: String,
 }
@@ -221,7 +219,6 @@ pub async fn me(ctx: &Ctx) -> Result<MeView, Error> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct NoticesView {
     pub count: usize,
     pub items: Vec<NoteView>,

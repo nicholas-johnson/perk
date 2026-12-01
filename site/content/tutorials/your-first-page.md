@@ -166,9 +166,6 @@ cargo run
 
 The first build downloads and compiles dependencies, which takes a minute. When you see `listening on http://127.0.0.1:3000`, open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) in your browser. You should see the heading in rust orange and two paragraphs.
 
-> [!NOTE]
-> While your app has no client-loaded data sources, `cargo` prints `warning: unused variable: ctx` from inside `rustkit_generated.rs`. It's harmless: a generated function doesn't use one of its parameters yet. It goes away once a page loads data in the browser, which you'll do in [An activity feed](/tutorials/activity-feed/).
-
 Now look at the raw response:
 
 ```bash

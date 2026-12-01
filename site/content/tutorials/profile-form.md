@@ -72,8 +72,8 @@ Replace `src/sources.rs`. Only the `profile` source and its view are new:
 ```rust title=src/sources.rs
 //! Data sources: a name, a view type, and a resolver.
 //!
-//! The generated render code calls these functions by name. Views serialize
-//! with camelCase names because that is what templates read.
+//! The generated render code calls these functions by name. Templates read
+//! the views' fields in camelCase (`data.displayName`).
 
 use rustkit::Error;
 use serde::Serialize;
@@ -81,14 +81,12 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TaskListView {
     pub items: Vec<TaskItem>,
     pub summary: String,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TaskItem {
     pub position: usize,
     pub title: String,
@@ -109,13 +107,11 @@ pub async fn tasks(ctx: &Ctx) -> Result<TaskListView, Error> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityView {
     pub items: Vec<ActivityItem>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityItem {
     pub text: String,
     pub when: String,
@@ -132,7 +128,6 @@ pub async fn activity(ctx: &Ctx) -> Result<ActivityView, Error> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ProfileView {
     pub display_name: String,
     pub bio: String,

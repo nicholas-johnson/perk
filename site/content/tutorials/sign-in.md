@@ -125,14 +125,12 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MeView {
     pub name: String,
     pub notes: Vec<NoteView>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct NoteView {
     pub text: String,
 }
@@ -151,7 +149,7 @@ pub async fn me(ctx: &Ctx) -> Result<MeView, Error> {
 
 `ctx.require_user()` returns the signed-in `User` (its `id` is whatever string you passed to `login`), or `Err(Error::Unauthorized)`. The `?` hands that error straight back to Rust-kit, which knows what to do with it.
 
-This is the most important line in the tutorial. The resolver doesn't take a user id from the URL or the form. It takes it from the session, so there's no request Bob can make that returns Alice's notes. Authorization lives next to the data it protects, and it applies the same way whether the page loads the source on the server or the browser loads it from `/_rk/source/me`.
+This is the most important line in the tutorial. The resolver doesn't take a user id from the URL or the form. It takes it from the session, so there's no request Bob can make that returns Alice's notes. Authorization lives next to the data it protects, and it applies the same way whether the page loads the source on the server or the browser loads it from the page's `__data.json`.
 
 ## Step 4: Login and logout actions
 

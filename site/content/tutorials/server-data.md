@@ -84,8 +84,8 @@ Replace `pub mod sources {}` with a real module. Create `src/sources.rs`:
 ```rust title=src/sources.rs
 //! Data sources: a name, a view type, and a resolver.
 //!
-//! The generated render code calls these functions by name. Views serialize
-//! with camelCase names because that is what templates read.
+//! The generated render code calls these functions by name. Templates read
+//! the views' fields in camelCase (`data.summary`).
 
 use rustkit::Error;
 use serde::Serialize;
@@ -93,14 +93,12 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TaskListView {
     pub items: Vec<TaskItem>,
     pub summary: String,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TaskItem {
     pub position: usize,
     pub title: String,
@@ -123,10 +121,10 @@ pub async fn tasks(ctx: &Ctx) -> Result<TaskListView, Error> {
 
 A few things to notice:
 
-- **The signature is fixed.** A resolver takes `&RequestContext<AppState>` and returns `Result<View, rustkit::Error>`. The context dereferences to your `AppState`, so `ctx.tasks` reaches the service.
+- **The signature is fixed.** A resolver takes `&RequestContext<AppState>`, and optionally an args struct, and returns `Result<View, rustkit::Error>`. The context dereferences to your `AppState`, so `ctx.tasks` reaches the service.
 - **The view is not the record.** `TaskItem` has no `id` and no `internal_notes`. Whatever the view doesn't contain can't reach a page.
 - **Derived values are computed here.** Templates can't do arithmetic or call functions, so the resolver works out `summary` and the 1-based `position`.
-- **`#[serde(rename_all = "camelCase")]` is required** on every view struct. Templates read fields in camelCase (`data.displayName`), the generated Rust reads the matching snake_case field (`display_name`), and data sent to the browser uses the JSON names. The attribute keeps all three in agreement.
+- **Field names are plain Rust.** Templates read fields in camelCase (`data.displayName`), the generated Rust reads the matching snake_case field (`display_name`), and data sent to the browser goes out under the template's name. You don't need `#[serde(rename_all = "camelCase")]`, though a view that has it still works.
 
 ## Step 3: Put the service in AppState
 
@@ -281,10 +279,10 @@ When a request for `/tasks` arrives, the generated `render` function:
 2. **Writes the HTML.** Field reads like `data.summary` compile to plain Rust field accesses (`src_tasks.summary`), converted through `rustkit::js::ToJs` so that numbers, booleans, `Option` and strings print exactly as JavaScript would print them.
 3. **Records timings.** Run `curl -si http://127.0.0.1:3000/tasks | grep server-timing`. The `sources` figure is the time spent in your resolver; `render` is the time spent writing HTML. With an in-memory service both are tiny. [Measuring performance](/tutorials/measuring-performance/) makes `sources` interesting.
 
-A server-loaded source never gets an HTTP endpoint. Try `curl -i http://127.0.0.1:3000/_rk/source/tasks`: it's a 404. The only way to reach this data is through the rendered page, which is exactly what you want for data that a browser has no reason to fetch on its own.
+The page also answers `GET /tasks/__data.json`. Try `curl -s http://127.0.0.1:3000/tasks/__data.json`: it runs the same resolver and returns `{"s":{"tasks":{…}}}`, holding only the fields the template reads. `TaskItem` has no `id`, and even a field it did have would stay on the server unless a template read it.
 
 > [!NOTE]
-> A route can take one `[param]`, and a resolver takes it as `&str` when every importer sits on that segment. This tutorial's source takes only the request context. Query strings and page arguments are on the [roadmap](/docs/roadmap/). See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment).
+> This tutorial's source takes only the request context. A resolver can also take an args struct, filled from the route's `[param]`s, the query string, and `args={{ … }}` on the `<DataSource>`. See [Data sources](/docs/data-sources/#arguments).
 
 ## Next steps
 

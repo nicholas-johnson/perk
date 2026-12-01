@@ -45,9 +45,14 @@ fn proposal_page_compiles() {
     assert!(js.contains("$s.editing = !$s.editing"), "{js}");
     // The editor's block is rebuilt from the payload, not by reading the account again.
     assert!(js.contains("data: P.s[\"account\"]"), "{js}");
-    assert!(!js.contains("/_rk/source/account"));
+    assert!(!js.contains("source: \"account\""));
     // Only the field the browser needs crosses into the page.
-    assert!(p.rust.contains("m.insert(\"displayName\".into(), to_value(&src_account.display_name)?)"), "{}", p.rust);
+    assert!(p.rust.contains("static BROWSER_account: ::rustkit::Shape = ::rustkit::Shape::Fields(&[(\"displayName\", \"display_name\", ::rustkit::Shape::Whole)]);"), "{}", p.rust);
+    assert!(p.rust.contains("::rustkit::project(&to_value(&src_account)?, &BROWSER_account)"), "{}", p.rust);
+    // `__data.json` sends what any template reads: here the same field, and
+    // each activity item's description.
+    assert!(p.rust.contains("static DATA_activity: ::rustkit::Shape = ::rustkit::Shape::Fields(&[(\"items\", \"items\", ::rustkit::Shape::Fields(&[(\"description\", \"description\", ::rustkit::Shape::Whole)]))]);"), "{}", p.rust);
+    assert!(p.rust.contains("pub async fn data("), "{}", p.rust);
     // The form posted from a browser-rendered region still carries a CSRF token.
     assert!(js.contains("r.csrf()"));
     assert!(p.css.unwrap().contains("margin-block-end"));
@@ -246,39 +251,94 @@ fn a_dynamic_segment_is_part_of_the_page_type() {
     )
     .unwrap();
     let generated = generated.rust;
-    assert!(generated.contains("path: \"/blog/{slug}\""), "{generated}");
-    assert!(generated.contains("param: Some(\"slug\")"));
+    assert!(generated.contains("path: \"/blog/{slug}\", params: &[\"slug\"]"), "{generated}");
     assert!(generated.contains("pub struct Params"));
     assert!(generated.contains("pub slug: ::std::string::String"));
-    assert!(generated.contains("crate::sources::post(ctx, params.slug.as_str())"));
-    assert!(generated.contains("__param: Option<&str>"));
+    assert!(generated.contains("let params = Params { slug: __input.param(\"slug\").to_owned() };"));
+    // The resolver gets the parameter as an argument, with the query string.
+    assert!(generated.contains("::rustkit::resolve(crate::sources::post, \"post\", ctx, args_post(__input, &params))"), "{generated}");
     assert!(generated.contains("path: \"/items/{type}\""));
     assert!(generated.contains("params.r#type"));
+    // A page without sources has no data endpoint.
+    assert!(generated.contains("path: \"/items/{type}\", params: &[\"type\"], prerender: false, render: page_items__type__index::render_boxed, data: None"), "{generated}");
 }
 
 #[test]
-fn a_source_takes_the_parameter_only_when_every_import_does() {
-    let err = compile_tree(
+fn one_source_serves_fixed_and_dynamic_routes() {
+    // Arguments arrive by name, so a source no longer has to sit on one
+    // `[param]` everywhere it is imported.
+    let tree = compile_tree(
         "mixed",
         &[
-            ("index.rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" let:data><p>{data.title}</p></DataSource>\n"),
+            ("index.rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" args={{ slug: \"home\" }} let:data><p>{data.title}</p></DataSource>\n"),
             ("blog/[slug].rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" let:data><p>{data.title}</p></DataSource>\n"),
+            ("users/[id].rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" args={{ slug: id }} let:data><p>{data.title}</p></DataSource>\n"),
         ],
     )
-    .unwrap_err();
-    assert!(err.contains("source `post` is imported with"), "{err}");
-    assert!(err.contains("no parameter"), "{err}");
+    .unwrap();
+    let home = tree.rust.split("pub mod page_index").nth(1).unwrap();
+    assert!(home.contains("a.set(\"slug\", ::rustkit::arg_value(&::rustkit::js::Val::str(\"home\")));"), "{home}");
+    let user = tree.rust.split("pub mod page_users").nth(1).unwrap();
+    assert!(user.contains("a.set(\"slug\", ::rustkit::arg_value(&::rustkit::js::ToJs::to_js(&params.id)));"), "{user}");
+}
 
-    let err = compile_tree(
-        "two-names",
-        &[
-            ("blog/[slug].rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" let:data><p>{data.title}</p></DataSource>\n"),
-            ("users/[id].rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" let:data><p>{data.title}</p></DataSource>\n"),
-        ],
-    )
-    .unwrap_err();
-    assert!(err.contains("`slug` from"), "{err}");
-    assert!(err.contains("`id` from"), "{err}");
+#[test]
+fn source_args_are_checked() {
+    let state_on_server = "<script>\nimport { posts } from \"$sources\";\nlet page = $state(1);\n</script>\n<DataSource source={posts} load=\"server\" args={{ page }} let:data><p>{data.title}</p></DataSource>\n";
+    let msg = compile_page(state_on_server, &OPTS).err().unwrap().render("p.rk", state_on_server);
+    assert!(msg.contains("`page` is `$state`, and a `load=\"server\"` source is loaded once"), "{msg}");
+
+    let from_data = "<script>\nimport { a, b } from \"$sources\";\n</script>\n<DataSource source={a} load=\"server\" let:x><DataSource source={b} load=\"server\" args={{ id: x.id }} let:data><p>{data.title}</p></DataSource></DataSource>\n";
+    let msg = compile_page(from_data, &OPTS).err().unwrap().render("p.rk", from_data);
+    assert!(msg.contains("`x` cannot be a source argument"), "{msg}");
+
+    let twice = "<script>\nimport { a } from \"$sources\";\n</script>\n<DataSource source={a} load=\"server\" args={{ n: 1 }}><p>{data.t}</p></DataSource><DataSource source={a} load=\"server\" args={{ n: 2 }}><p>{data.t}</p></DataSource>\n";
+    let msg = compile_page(twice, &OPTS).err().unwrap().render("p.rk", twice);
+    assert!(msg.contains("`a` is loaded twice on this page with different `args`"), "{msg}");
+
+    let same = "<script>\nimport { a } from \"$sources\";\n</script>\n<DataSource source={a} load=\"server\" args={{ n: 1 }}><p>{data.t}</p></DataSource><DataSource source={a} load=\"server\" args={{n:1}}><p>{data.u}</p></DataSource>\n";
+    assert!(compile_page(same, &OPTS).is_ok());
+
+    for (bad, want) in [("args={{ __only: 1 }}", "not an argument name"), ("args={{ n: 1, n: 2 }}", "given twice"), ("args=\"x\"", "`args` takes an object")] {
+        let src = format!("<script>\nimport {{ a }} from \"$sources\";\n</script>\n<DataSource source={{a}} load=\"server\" {bad}><p>{{data.t}}</p></DataSource>\n");
+        let msg = compile_page(&src, &OPTS).err().unwrap().render("p.rk", &src);
+        assert!(msg.contains(want), "{bad}: {msg}");
+    }
+    let on_element = "<p title={{ a: 1 }}>x</p>";
+    let msg = compile_page(on_element, &OPTS).err().unwrap().render("p.rk", on_element);
+    assert!(msg.contains("only `<DataSource args>` takes one"), "{msg}");
+}
+
+#[test]
+fn state_args_reload_a_client_source() {
+    let src = "<script>\nimport { numbers } from \"$sources\";\nlet page = $state(1);\n</script>\n<button onclick={() => page = page + 1}>Next</button>\n<DataSource source={numbers} load=\"client\" args={{ page, size: 3 }} let:data><p>{data.total}</p></DataSource>\n";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("p.rk", src)));
+    let js = p.js.unwrap();
+    // The block depends on `page` and sends it; the fixed `size` stays on the server.
+    assert!(js.contains("deps: [\"page\"], source: \"numbers\", bind: \"data\", args: (c) => { return { \"page\": $s.page }; }"), "{js}");
+    assert!(!js.contains("size"), "{js}");
+    assert!(p.rust.contains("a.set_default(\"page\", ::rustkit::arg_value(&::rustkit::js::Val::Num(1.0)));"), "{}", p.rust);
+    assert!(p.rust.contains("a.set(\"size\", ::rustkit::arg_value(&::rustkit::js::Val::Num(3.0)));"), "{}", p.rust);
+}
+
+#[test]
+fn projection_follows_loops_layouts_and_length() {
+    let src = "<script>\nimport { feed } from \"$sources\";\n</script>\n<DataSource source={feed} load=\"server\" let:data>\n<h1>{data.ownerName}</h1>{#each data.posts as post}<p>{post.title} {post.tags.length}</p>{#each post.comments as c}<i>{c.authorName}</i>{/each}{/each}<b>{data.drafts.length}</b>{#each data.pins as pin}<hr>{/each}\n</DataSource>\n";
+    let p = compile_page(src, &OPTS).unwrap();
+    let data = p.rust.lines().find(|l| l.starts_with("static DATA_feed")).unwrap();
+    assert_eq!(
+        data,
+        "static DATA_feed: ::rustkit::Shape = ::rustkit::Shape::Fields(&[\
+         (\"drafts\", \"drafts\", ::rustkit::Shape::Fields(&[(\"length\", \"length\", ::rustkit::Shape::Whole)])), \
+         (\"ownerName\", \"owner_name\", ::rustkit::Shape::Whole), \
+         (\"pins\", \"pins\", ::rustkit::Shape::Fields(&[])), \
+         (\"posts\", \"posts\", ::rustkit::Shape::Fields(&[\
+         (\"comments\", \"comments\", ::rustkit::Shape::Fields(&[(\"authorName\", \"author_name\", ::rustkit::Shape::Whole)])), \
+         (\"tags\", \"tags\", ::rustkit::Shape::Fields(&[(\"length\", \"length\", ::rustkit::Shape::Whole)])), \
+         (\"title\", \"title\", ::rustkit::Shape::Whole)]))]);"
+    );
+    // Nothing here runs in the browser, so nothing is handed off inline.
+    assert!(!p.rust.contains("static BROWSER_feed"));
 }
 
 #[test]
@@ -394,27 +454,30 @@ fn component_mistakes_are_diagnosed() {
 }
 
 #[test]
-fn a_source_imported_by_a_component_follows_the_pages_that_use_it() {
+fn a_component_source_reads_the_route_of_the_page_that_uses_it() {
     let generated = compile_tree(
         "comp-param",
-        &[
-            ("lib/PostTitle.rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" let:data><h1>{data.title}</h1></DataSource>\n"),
-            ("blog/[slug].rk", "<script>\nimport PostTitle from \"$lib/PostTitle.rk\";\n</script>\n<PostTitle />\n"),
-        ],
-    )
-    .unwrap();
-    assert!(generated.rust.contains("crate::sources::post(ctx, params.slug.as_str())"), "{}", generated.rust);
-
-    let err = compile_tree(
-        "comp-mixed",
         &[
             ("lib/PostTitle.rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" let:data><h1>{data.title}</h1></DataSource>\n"),
             ("index.rk", "<script>\nimport PostTitle from \"$lib/PostTitle.rk\";\n</script>\n<PostTitle />\n"),
             ("blog/[slug].rk", "<script>\nimport PostTitle from \"$lib/PostTitle.rk\";\n</script>\n<PostTitle />\n"),
         ],
     )
-    .unwrap_err();
-    assert!(err.contains("source `post` is imported with"), "{err}");
+    .unwrap();
+    let blog = generated.rust.split("pub mod page_blog").nth(1).unwrap();
+    assert!(blog.contains("::rustkit::resolve(crate::sources::post, \"post\", ctx, args_post(__input, &params))"), "{blog}");
+    assert!(blog.contains("static DATA_post: ::rustkit::Shape = ::rustkit::Shape::Fields(&[(\"title\", \"title\", ::rustkit::Shape::Whole)]);"), "a component's reads count: {blog}");
+
+    // A prop can feed a component's source arguments.
+    let generated = compile_tree(
+        "comp-prop-arg",
+        &[
+            ("lib/Post.rk", "<script>\nimport { post } from \"$sources\";\n</script>\n<DataSource source={post} load=\"server\" args={{ slug: which }} let:data><h1>{data.title}</h1></DataSource>\n"),
+            ("index.rk", "<script>\nimport Post from \"$lib/Post.rk\";\n</script>\n<Post which=\"intro\" />\n"),
+        ],
+    )
+    .unwrap();
+    assert!(generated.rust.contains("a.set(\"slug\", ::rustkit::arg_value(&::rustkit::js::Val::str(\"intro\")));"), "{}", generated.rust);
 }
 
 fn scope_ids(rust: &str) -> Vec<String> {

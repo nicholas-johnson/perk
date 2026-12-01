@@ -122,14 +122,28 @@ async fn account_greeting_is_in_raw_html_and_read_once() {
     assert_eq!(json["s"]["account"], serde_json::json!({ "displayName": "Alice Liddell" }));
     assert!(!res.body.contains("alice@example.com"), "upstream-only fields stay on the server");
 
-    // The browser module has no way to read the account again: the source is
-    // server-loaded only, so it has no endpoint and the module never names it.
+    // The browser module never asks for the account: it is server-loaded, so
+    // it arrives in the payload, and the module only names client sources.
     let js_url = res.body.split("<script type=\"module\" src=\"").nth(1).unwrap().split('"').next().unwrap();
     let js = send(&router, get(js_url, None)).await.body;
-    assert!(!js.contains("_rk/source/account"));
-    let api = send(&router, get("/_rk/source/account", Some(&cookie))).await;
-    assert_eq!(api.status, StatusCode::NOT_FOUND);
+    assert!(!js.contains("source: \"account\""), "the module never loads the account");
+    assert!(js.contains("source: \"activity\""));
     assert_eq!(svc.account_reads.load(Ordering::SeqCst) - before, 1);
+    // `/_rk/source/{name}` is gone; page data lives under the page.
+    let old = send(&router, get("/_rk/source/account", Some(&cookie))).await;
+    assert_eq!(old.status, StatusCode::NOT_FOUND);
+
+    // `__data.json` returns what the HTML was rendered from, projected the same way.
+    let data = send(&router, get("/account/__data.json", Some(&cookie))).await;
+    assert_eq!(data.status, StatusCode::OK);
+    assert_eq!(data.header("content-type"), "application/json");
+    let json: serde_json::Value = serde_json::from_str(&data.body).unwrap();
+    assert_eq!(json, serde_json::json!({ "s": { "account": { "displayName": "Alice Liddell" } } }));
+    assert!(!data.body.contains("alice@example.com"), "unread view fields never leave the server");
+    assert_eq!(data.header("cache-control"), "private, no-store");
+    assert_eq!(data.header("vary"), "Cookie");
+    assert!(data.header("server-timing").starts_with("sources;dur="));
+    assert_eq!(svc.account_reads.load(Ordering::SeqCst) - before, 2);
 
     // Personalised responses stay out of shared caches.
     assert_eq!(res.header("cache-control"), "private, no-store");
@@ -158,24 +172,38 @@ async fn users_only_see_their_own_data() {
     assert!(a_html.contains("Hello, Alice Liddell") && !a_html.contains("Bob"));
     assert!(b_html.contains("Hello, Bob Marley") && !b_html.contains("Alice"));
 
+    // What the browser fetches when "Show recent activity" is clicked.
+    const ACTIVITY: &str = "/account/__data.json?__only=activity";
     let before = state.accounts_service.activity_reads.load(Ordering::SeqCst);
-    let a_api = send(&router, get("/_rk/source/activity", Some(&alice))).await;
-    let b_api = send(&router, get("/_rk/source/activity", Some(&bob))).await;
+    let account_before = state.accounts_service.account_reads.load(Ordering::SeqCst);
+    let a_api = send(&router, get(ACTIVITY, Some(&alice))).await;
+    let b_api = send(&router, get(ACTIVITY, Some(&bob))).await;
     assert_eq!(state.accounts_service.activity_reads.load(Ordering::SeqCst) - before, 2);
+    assert_eq!(state.accounts_service.account_reads.load(Ordering::SeqCst), account_before, "`__only` runs only the named source");
     assert_eq!(a_api.status, StatusCode::OK);
     assert_eq!(a_api.header("cache-control"), "private, no-store");
+    assert_eq!(a_api.header("vary"), "Cookie");
     let a: serde_json::Value = serde_json::from_str(&a_api.body).unwrap();
     let b: serde_json::Value = serde_json::from_str(&b_api.body).unwrap();
-    assert_eq!(a["items"].as_array().unwrap().len(), 3);
-    assert_eq!(b["items"].as_array().unwrap().len(), 2);
+    assert_eq!(a["s"].as_object().unwrap().len(), 1, "only the named source: {a}");
+    assert_eq!(a["s"]["activity"]["items"].as_array().unwrap().len(), 3);
+    assert_eq!(b["s"]["activity"]["items"].as_array().unwrap().len(), 2);
     assert!(!a_api.body.contains("payment method") && !b_api.body.contains("invoice"));
-    assert!(!a_api.body.contains("accountId"), "only declared view fields are serialised");
+    assert!(!a_api.body.contains("accountId") && !a_api.body.contains("account_id"), "unread view fields are not serialised");
 
-    // No session: the API applies the same check as the page.
-    let anon = send(&router, get("/_rk/source/activity", None)).await;
+    // No session: JSON 401, not a redirect.
+    let anon = send(&router, get(ACTIVITY, None)).await;
     assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(anon.header("content-type"), "application/json");
+    assert_eq!(anon.body, r#"{"error":"Please sign in."}"#);
+    // A source the page does not load is a JSON 400.
+    let other = send(&router, get("/account/__data.json?__only=nope", Some(&alice))).await;
+    assert_eq!(other.status, StatusCode::BAD_REQUEST);
+    assert!(other.body.contains("no source `nope`"), "{}", other.body);
+    // A page without sources has no data endpoint.
+    assert_eq!(send(&router, get("/article/__data.json", None)).await.status, StatusCode::NOT_FOUND);
     // A cross-site request is refused even with a cookie.
-    let cross = Request::get("/_rk/source/activity")
+    let cross = Request::get(ACTIVITY)
         .header(header::COOKIE, &alice)
         .header("sec-fetch-site", "cross-site")
         .body(Body::empty())

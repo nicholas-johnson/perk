@@ -1,11 +1,11 @@
 ---
 title: Client loading
-description: How load="client" renders a placeholder, fetches the view from a generated endpoint, caches it for the page, and handles failure.
+description: How load="client" renders a placeholder, fetches the data from the page's __data.json, reloads when $state arguments change, and handles failure.
 section: Data
 order: 3
 ---
 
-`load="client"` tells the compiler that a source's data does not belong in the first response. The server renders a loading placeholder, and the browser fetches the view afterwards from an endpoint the compiler generates. The resolver is the same one server loading uses; only the moment and the transport differ.
+`load="client"` tells the compiler that a source's data does not belong in the first response. The server renders a loading placeholder, and the browser fetches the data afterwards from the page's `__data.json`. The resolver is the same one server loading uses; only the moment and the transport differ.
 
 Use it for data that appears after an interaction, data from a slow service that should not hold up the page, or personal data on a page that is otherwise [prerendered](/docs/prerendering/).
 
@@ -45,12 +45,12 @@ pub async fn activity(ctx: &Ctx) -> Result<ActivityView, Error> {
 
 Nothing is fetched when the page loads, because the `<DataSource>` sits inside `{#if showActivity}` and that starts out false. The first click renders the block, the block asks for `activity`, and the browser makes one request.
 
-## The generated endpoint
+## The request
 
-For every source that at least one page loads with `load="client"`, the compiler adds the source's name to the manifest's `client_sources` list. The router then serves:
+The runtime fetches from the page's own [data endpoint](/docs/data-sources/#the-data-endpoint), naming the source with `__only`:
 
 ```http
-GET /_rk/source/activity HTTP/1.1
+GET /account/__data.json?__only=activity HTTP/1.1
 Cookie: rk_session=…
 Accept: application/json
 ```
@@ -61,28 +61,39 @@ content-type: application/json
 cache-control: private, no-store
 vary: Cookie
 
-{"items":[{"description":"Signed in from a new browser"},{"description":"Changed notification settings"},{"description":"Downloaded March invoice"}]}
+{"s":{"activity":{"items":[{"description":"Signed in from a new browser"},{"description":"Changed notification settings"},{"description":"Downloaded March invoice"}]}}}
 ```
 
-The endpoint builds a `RequestContext` from the request's cookie, exactly as a page render does, and calls `crate::sources::activity(ctx)`. The body is the whole view serialized with serde, which is why views need `#[serde(rename_all = "camelCase")]` (see [Data sources](/docs/data-sources/#why-views-use-camelcase)).
+The endpoint builds a `RequestContext` from the request's cookie, exactly as a page render does, and calls `crate::sources::activity`. The response holds only the fields the page's templates read: each item's `description`, and not the `account_id` the view also has.
 
-### Only client sources get endpoints
+The URL is the page's path plus `/__data.json`, then the page's own query string (minus keys starting with `__`), any [`$state` arguments](#arguments-from-state), and `__only`. Route parameters travel in the path, and the page's fixed `args` are added by the server, so the browser never sends them.
 
-A source that is only ever loaded with `load="server"` has no endpoint. In the demo, `account` is server-only, so:
+### The endpoint belongs to the page
 
-```http
-GET /_rk/source/account HTTP/1.1
-
-HTTP/1.1 404 Not Found
-content-type: application/json
-
-{"error":"Not found."}
-```
-
-This keeps your HTTP surface as small as your pages need. If no page in the app uses `load="client"`, the `/_rk/source/{name}` route is not registered at all, and the path falls through to the ordinary HTML 404 page.
+Only the sources a page loads can be fetched through that page's endpoint. `GET /account/__data.json?__only=tasks` is a `400` if the account page has no `tasks` source, and a route that loads no sources has no endpoint at all. A source the page loads on the server is reachable too, but only with the fields the page's templates read, which the HTML already shows.
 
 > [!IMPORTANT]
-> The list is app-wide. If any page loads `account` on the client, `GET /_rk/source/account` exists for every signed-in user, and it returns the entire `AccountView`. Field projection only applies to the [handoff payload](/docs/handoff-payload/), not to this endpoint. Treat every field of a client-loaded view as public to the signed-in user.
+> Anyone who can send the request can call the endpoint, with any query string. The resolver is the access check: read the user from the session, and treat args as untrusted input.
+
+## Arguments from state
+
+A client source's `args` may read `$state`. The browser sends the current value, and loads the source again whenever it changes:
+
+```rk title=pager.rk
+<script>
+  import { numbers } from "$sources";
+  let page = $state(1);
+</script>
+
+<button onclick={() => page = page + 1}>Next</button>
+<DataSource source={numbers} load="client" args={{ page }} let:data>
+  <p>Page {data.page}: {#each data.numbers as n}{n} {/each}</p>
+</DataSource>
+```
+
+Clicking **Next** re-renders the region, which requests `/pager/__data.json?page=2&__only=numbers`. Until the response arrives the region shows the loading placeholder. Each set of arguments is cached for the page, so going back to page 1 does not fetch again.
+
+A `load="server"` source cannot read `$state` in its `args`: it loads once, before any state changes, and the compiler says so. On the server side, a missing `$state` argument takes the state's initial value.
 
 ## What the visitor sees
 
@@ -101,12 +112,12 @@ If the `<DataSource>` is in the server-rendered part of the page (not inside a s
 **Failed.** If the request fails or returns a non-2xx status, the region shows:
 
 ```html
-<p class="rk-error" role="alert">Couldn't load this. <button type="button" data-rk-retry="activity">Retry</button></p>
+<p class="rk-error" role="alert">Couldn't load this. <button type="button" data-rk-retry="__only=activity">Retry</button></p>
 ```
 
 Clicking Retry fetches the source again and shows the loading placeholder until it settles. If it fails again, the error and the Retry button come back.
 
-The runtime is written to keep previously loaded data on screen during a forced re-fetch. In v0.1 that never comes up, because a source that loaded successfully is never fetched again.
+During a retry, data that had already loaded stays on screen until the new response settles.
 
 You can style these with the `rk-loading` and `rk-error` classes in your page's `<style>`. The runtime inserts those elements, so they have no `data-rk` and the selector needs [`:global`](/docs/styling/#a-rule-that-should-apply-everywhere). The demo dims the placeholder:
 
@@ -116,13 +127,13 @@ You can style these with the `rk-loading` and `rk-error` classes in your page's 
 
 ## One fetch per source per page
 
-The runtime keeps a per-page cache keyed by source name. Once `activity` has loaded, every block that shows `activity` uses the cached view. Hiding and showing the region again does not fetch again. The cache lives as long as the page; a full navigation or reload starts empty.
+The runtime keeps a per-page cache keyed by the request: the source name and its arguments. Once `activity` has loaded, every block that shows `activity` uses the cached data. Hiding and showing the region again does not fetch again. The cache lives as long as the page; a full navigation or reload starts empty.
 
-There is no way to refresh a client source from your own code yet. The only re-fetch is the Retry button after a failure. If the underlying data changes, the visitor sees the new value on the next page load. Client refresh is on the [roadmap](/docs/roadmap/).
+A source loads again only when its `$state` arguments change to values not yet loaded, or after a failure with Retry. There is no way to force a refresh from your own code yet; that is on the [roadmap](/docs/roadmap/).
 
 ## Cross-site requests are refused
 
-Before running the resolver, the endpoint looks at the `Sec-Fetch-Site` header that browsers attach to every request. If it is `cross-site`, the endpoint returns `403` with `{"error":"You don't have access to this."}` and the resolver never runs, even when the request carries a valid session cookie.
+Before running any resolver, the endpoint looks at the `Sec-Fetch-Site` header that browsers attach to every request. If it is `cross-site`, the endpoint returns `403` with `{"error":"You don't have access to this."}` and the resolver never runs, even when the request carries a valid session cookie.
 
 The runtime always fetches with `credentials: "same-origin"`, so its own requests are `same-origin` and pass. Requests without the header (for example from `curl` or an older browser) are allowed and rely on the session alone. [Security](/docs/security/) explains how this fits with the rest of the defaults.
 
@@ -144,6 +155,6 @@ There is no redirect. In the browser, the region shows the error message and the
 
 - A client `<DataSource>` may appear anywhere, including inside state-dependent blocks.
 - Inside a client region, everything is rendered by the browser. A `load="server"` `<DataSource>` cannot be nested in it; the compiler rejects that (see [Server loading](/docs/server-loading/#where-load-server-may-appear)).
-- The client-loaded view is not in the handoff payload and is not projected; the endpoint returns all of it.
-- A client source can take the route's one parameter, sent as a query string (`GET /_rk/source/post?slug=notes`). It cannot be filtered or paged from the browser in any other way.
+- The client-loaded data is not in the handoff payload. The endpoint projects it the same way, to the fields the page's templates read.
+- A client source's args can come from the route, the query string, the page's literals, and `$state`.
 - Client loading needs JavaScript. Without it, the visitor sees the loading placeholder, so do not put the main content of a page behind `load="client"`.

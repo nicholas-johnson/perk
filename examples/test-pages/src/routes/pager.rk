@@ -1,0 +1,21 @@
+<script>
+  import { numbers } from "$sources";
+  let page = $state(1);
+</script>
+
+<title>Pager</title>
+
+<p><a href="/">← All pages</a></p>
+<h1>Pager, loaded in the browser</h1>
+<p>Each page of numbers is loaded from <code>/pager/__data.json</code> when <code>page</code> changes. <code>?step=10</code> in the address changes the step.</p>
+<button id="prev" disabled={page <= 1} onclick={() => page = page - 1}>Previous</button>
+<button id="next" onclick={() => page = page + 1}>Next</button>
+<DataSource source={numbers} load="client" args={{ page }} let:data>
+  <p id="numbers">Page {data.page}: {#each data.numbers as n, i}{#if i}, {/if}{n}{/each}</p>
+</DataSource>
+
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  button { font: inherit; margin: 0.25rem 0.25rem 0.25rem 0; }
+  code { font-family: ui-monospace, monospace; }
+</style>

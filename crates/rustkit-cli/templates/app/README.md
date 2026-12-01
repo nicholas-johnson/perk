@@ -15,7 +15,8 @@ rustkit serve    # run a release build
 build.rs              compiles src/routes into Rust and JavaScript
 src/lib.rs            AppState and the app
 src/main.rs           `serve [addr]` and `build [dir]`
-src/sources.rs        data-source resolvers, imported by pages from "$sources"
+src/sources.rs        data-source resolvers, imported by pages from "$sources";
+                      each page that loads one also answers {page}/__data.json
 src/routes/*.rk       one page per file; layout.rk wraps the pages in its folder
 src/lib/*.rk          components, imported from "$lib/Name.rk"
 tests/pages.rs        requests against the real router

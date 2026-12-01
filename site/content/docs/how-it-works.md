@@ -83,7 +83,7 @@ A block the browser may re-render might read server data: in the example, the fo
 {"s":{"account":{"displayName":"Alice Liddell"}}}
 ```
 
-Any other field on the view, and anything the resolver read upstream, stays on the server. If a block reads the whole binding (`data` with no field), the whole view is sent. See [The handoff payload](/docs/handoff-payload/).
+Any other field on the view, and anything the resolver read upstream, stays on the server. If a block reads the whole binding (`data` with no field), the whole view is sent. The page's `__data.json` is projected the same way, to the fields any template on the page reads. See [The handoff payload](/docs/handoff-payload/).
 
 ### 5. Write the outputs
 
@@ -102,11 +102,11 @@ Your `main` calls `App::new(manifest(), state)` and then `into_router()`. That:
 | Endpoint | Method | Registered when | Caching |
 | --- | --- | --- | --- |
 | Each page path, e.g. `/account` | GET | Always | Prerendered: `public, max-age=300`. Otherwise `private, no-store` with `Vary: Cookie` if the render touched the session, else `no-cache`. |
-| `/_rk/source/{name}` | GET | At least one source is loaded with `load="client"` somewhere | `private, no-store` |
+| Each page path plus `/__data.json`, e.g. `/account/__data.json` | GET | The page loads at least one source | `private, no-store`; a prerendered page's static file is `public, max-age=300` |
 | Each action path | POST | You called `.action(path, f)` | `no-store` redirect |
 | `/_rk/assets/<file>` | GET | One per asset | `public, max-age=31536000, immutable` |
 
-Only sources that some page loads with `load="client"` are reachable through `/_rk/source/{name}`. In the example, `/_rk/source/activity` works and `/_rk/source/account` is a 404, because `account` is only ever loaded on the server. That keeps the HTTP surface as small as the pages require.
+A page's data endpoint runs only that page's sources, and returns only the fields its templates read. In the example, `/account/__data.json` returns `{"s":{"account":{"displayName":"…"}}}`, the data the HTML was rendered from, and `/account/__data.json?__only=activity` is what the browser fetches for the feed. The account's `email` is in neither, because no template reads it. See [The data endpoint](/docs/data-sources/#the-data-endpoint).
 
 ## During a request
 
@@ -138,7 +138,7 @@ When the visitor clicks **Edit profile**:
 3. The runtime re-renders every block whose dependencies include `editing`. For each one, it builds the new HTML string, parses it in a `<template>`, and replaces the nodes between the block's markers.
 4. The form appears, with `value` filled from the payload's `displayName` and a hidden `_csrf` field from the payload's token.
 
-When the visitor clicks **Show recent activity**, the `{#if showActivity}` block renders the client `<DataSource>`. It shows a `.rk-loading` placeholder and fetches `/_rk/source/activity` once. The endpoint runs the same resolver with the same session cookie. When the JSON arrives, the block re-renders with the list. If the request fails, the block shows a `.rk-error` message with a Retry button. See [Loading in the browser](/docs/client-loading/).
+When the visitor clicks **Show recent activity**, the `{#if showActivity}` block renders the client `<DataSource>`. It shows a `.rk-loading` placeholder and fetches `/account/__data.json?__only=activity` once. The endpoint runs the same resolver with the same session cookie. When the JSON arrives, the block re-renders with the list. If the request fails, the block shows a `.rk-error` message with a Retry button. See [Loading in the browser](/docs/client-loading/).
 
 ## Submitting the form
 

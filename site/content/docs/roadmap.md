@@ -48,8 +48,9 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 ### Routing and data
 
 - **More than one dynamic segment.** A route has at most one `[param]`. Rest parameters (`[...slug]`) and optional segments (`[[slug]]`) are rejected, and a dynamic page cannot be prerendered. There are no content collections.
-- **Source inputs beyond the route parameter.** A resolver takes `slug: &str` only when every file that imports it sits on that same `[param]`. It does not receive a query string, or an argument from the page.
-- **Client refresh.** A client-loaded source is fetched once per page load. There is no way to refetch it except the Retry button after a failure.
+- **Structured source arguments.** Args are flat text values, as in a query string, and a page loads each source with one set of `args`.
+- **Client refresh.** A client-loaded source loads again only when its `$state` arguments change, or with the Retry button after a failure. Page code cannot force a refetch.
+- **JSON mutations and generated types.** Changes go through form actions; there are no JSON commands, and no TypeScript types for `__data.json`.
 - **Renamed imports.** `import { account as acct } from "$sources"` is rejected.
 
 ### Server and operations
@@ -74,7 +75,6 @@ These work, with constraints worth knowing:
 - **Shared component state.** A component's `$state` is merged into the page once, so two uses share it. Props have no defaults and no fields. The component tag does not take event handlers. See [Components](/docs/pages-and-routes/#components).
 - **The state rewrite is not scope-aware.** A local variable or parameter with the same name as a state variable is rewritten too. Regular-expression literals are not recognised by the scanner.
 - **`&&` and `||` produce booleans** in templates, not operand values. See [Expressions](/docs/expressions/#and-return-booleans).
-- **Views must use camelCase.** They need `#[serde(rename_all = "camelCase")]` so that JSON names match what templates read.
 - **Prerender detection is textual.** The module script must contain exactly `export const prerender = true`.
 - **Forms on prerendered pages.** A `<form method="post">` on a prerendered page gets a build-time CSRF token that will not validate.
 - **One `<style>` per page.** A second one silently replaces the first.

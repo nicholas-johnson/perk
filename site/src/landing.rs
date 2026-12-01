@@ -84,7 +84,7 @@ fn flow_svg() -> &'static str {
 <rect x="700" y="240" width="130" height="50" rx="10" fill="var(--panel-2)" stroke="#2dd4bf"/>
 <text x="765" y="262" text-anchor="middle" class="lbl">Show activity</text><text x="765" y="280" text-anchor="middle" class="sub">click</text>
 <rect x="760" y="62" width="200" height="50" rx="10" fill="var(--panel-2)" stroke="#ff7a2f"/>
-<text x="860" y="84" text-anchor="middle" class="lbl">/_rk/source/activity</text><text x="860" y="102" text-anchor="middle" class="sub">same resolver, same session</text>
+<text x="860" y="84" text-anchor="middle" class="lbl">/account/__data.json</text><text x="860" y="102" text-anchor="middle" class="sub">same resolver, same session</text>
 <rect x="850" y="240" width="130" height="50" rx="10" fill="var(--panel-2)" stroke="#2dd4bf"/>
 <text x="915" y="262" text-anchor="middle" class="lbl">Region updates</text><text x="915" y="280" text-anchor="middle" class="sub">only that block</text>
 

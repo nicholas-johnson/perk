@@ -12,7 +12,7 @@ Rust-kit's security defaults are designed so that the obvious way to write a pag
 | Threat | Default protection |
 | --- | --- |
 | Cross-site request forgery | Per-session CSRF token in every POST form, checked in constant time; `Origin` and `Sec-Fetch-Site` checks |
-| Cross-site data reads | `Sec-Fetch-Site: cross-site` refused on source endpoints; `SameSite=Lax` cookie |
+| Cross-site data reads | `Sec-Fetch-Site: cross-site` refused on data endpoints; `SameSite=Lax` cookie |
 | Script injection (XSS) | Every bound value HTML-escaped in both renderers; payload JSON escaped for `<script>` |
 | Session theft and fixation | Opaque random `HttpOnly` cookie; id rotated at sign-in |
 | Over-sharing data | Only view fields leave the server; only fields browser code reads go into the payload |
@@ -55,13 +55,14 @@ Requests with no `Origin` header pass this step and rely on the token. Modern br
 
 The session cookie is `SameSite=Lax`, so browsers do not attach it to cross-site POSTs at all. That is a third layer: even without the other two checks, a forged POST would arrive without a session.
 
-## Source endpoints
+## Data endpoints
 
-`GET /_rk/source/{name}` returns personal data as JSON, so it gets its own protections:
+`GET {page}/__data.json` returns personal data as JSON, so it gets its own protections:
 
 - It refuses any request whose `Sec-Fetch-Site` is `cross-site` with `403`, even when it carries a valid cookie.
-- It runs the same resolver as server rendering, so the same `require_user` check applies. An anonymous request gets `401`.
-- It exists only for sources some page loads with `load="client"`. Server-only sources have no endpoint.
+- It runs the same resolvers as server rendering, so the same `require_user` check applies. An anonymous request gets `401` as JSON, not a redirect.
+- It runs only the sources that page loads, and serializes only the fields the page's templates read. A view field no template reads never leaves the server.
+- Arguments from the query string are untrusted. Route parameters and the page's own `args` override them, and a value that does not deserialize is a `400`. Take identity from the session, never from an argument.
 - Responses are `private, no-store` with `Vary: Cookie`.
 
 The test `users_only_see_their_own_data` checks that Alice and Bob each receive only their own activity through both the page and the endpoint, that anonymous requests get `401`, and that a cross-site request gets `403`.
@@ -91,12 +92,12 @@ Server data that browser code needs travels in `<script type="application/json" 
 
 ## Only declared fields leave the server
 
-Data reaches the browser in exactly two ways, and both are limited by the view types you write:
+Data reaches the browser through the page and its `__data.json`, and two limits apply to both:
 
-1. **The view struct.** Resolvers return a view, not an upstream record. Fields that are not on the view cannot be rendered, serialized or fetched. In the demo, the upstream `email` field is not on `AccountView`, and the tests check it never appears.
-2. **The payload projection.** For server-loaded sources, only fields read by browser-rendered blocks and handlers are sent.
+1. **The view struct.** Resolvers return a view, not an upstream record. Fields that are not on the view cannot be rendered, serialized or fetched.
+2. **Projection.** Only fields a template reads are serialized. The inline payload carries the fields browser-rendered blocks and handlers read; `__data.json` carries the fields any template on the page reads. In the demo, `AccountView` has an `email` that no template reads, and the tests check it never appears in the page, the payload or `__data.json`.
 
-The view is the real boundary. If a source is also loaded with `load="client"` anywhere in the app, its whole view is available from the endpoint.
+The view is the real boundary: projection follows the templates, so a field becomes visible the day a template reads it.
 
 ## Sessions
 

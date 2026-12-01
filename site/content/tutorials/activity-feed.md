@@ -81,8 +81,8 @@ Replace `src/sources.rs` with the version below. The `tasks` source is unchanged
 ```rust title=src/sources.rs
 //! Data sources: a name, a view type, and a resolver.
 //!
-//! The generated render code calls these functions by name. Views serialize
-//! with camelCase names because that is what templates read.
+//! The generated render code calls these functions by name. Templates read
+//! the views' fields in camelCase (`data.summary`, `item.when`).
 
 use rustkit::Error;
 use serde::Serialize;
@@ -90,14 +90,12 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TaskListView {
     pub items: Vec<TaskItem>,
     pub summary: String,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TaskItem {
     pub position: usize,
     pub title: String,
@@ -118,13 +116,11 @@ pub async fn tasks(ctx: &Ctx) -> Result<TaskListView, Error> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityView {
     pub items: Vec<ActivityItem>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityItem {
     pub text: String,
     pub when: String,
@@ -234,20 +230,18 @@ Expand **Generated JavaScript** under the sample. The block for the `<DataSource
 cargo run
 ```
 
-Your build should now finish without the `unused variable: ctx` warning from [Your first page](/tutorials/your-first-page/): the generated source API finally has a client source to serve.
-
 Open [http://127.0.0.1:3000/activity](http://127.0.0.1:3000/activity) with your browser's developer tools on the **Network** tab. The page arrives at once with **Show recent activity**. Then:
 
-1. Click the button. Its label changes to **Hide recent activity**, "Loading…" appears, and one request to `/_rk/source/activity` shows up in the Network tab.
+1. Click the button. Its label changes to **Hide recent activity**, "Loading…" appears, and one request to `/activity/__data.json?__only=activity` shows up in the Network tab.
 2. About 800 ms later the list replaces "Loading…".
 3. Click **Hide**, then **Show** again. The list appears immediately and no new request is made. Each page keeps a source's data once it has loaded it. There's no way to refresh a client source yet; that's on the [roadmap](/docs/roadmap/).
 
 ## Step 6: Look at the endpoint
 
-The browser fetched JSON from a URL you never wrote. Call it yourself:
+The browser fetched JSON from a URL you never wrote. Every page that loads a source answers `{page}/__data.json`, and `?__only=` picks the sources to run. Call it yourself:
 
 ```bash
-curl -i http://127.0.0.1:3000/_rk/source/activity
+curl -i 'http://127.0.0.1:3000/activity/__data.json?__only=activity'
 ```
 
 ```text
@@ -255,15 +249,18 @@ HTTP/1.1 200 OK
 content-type: application/json
 cache-control: private, no-store
 vary: Cookie
+server-timing: sources;dur=801.2, render;dur=0.1
 
-{"items":[{"text":"Ada finished “Write a page”","when":"3 min ago"},…]}
+{"s":{"activity":{"items":[{"text":"Ada finished “Write a page”","when":"3 min ago"},…]}}}
 ```
 
-The body is your `ActivityView`, serialized with its camelCase names. Notice three things:
+The body has the same shape as the page's inline payload: one entry under `s` per source. Notice three things:
 
-- **The response is private.** Source endpoints always send `Cache-Control: private, no-store` and `Vary: Cookie`, because a resolver may read the session and return data for one person.
-- **Only client sources get an endpoint.** `curl -i http://127.0.0.1:3000/_rk/source/tasks` returns `404`. The `tasks` source is only ever loaded on the server, so it isn't reachable over HTTP at all.
-- **Cross-site requests are refused.** A request that a browser labels `Sec-Fetch-Site: cross-site` gets `403`, even with a valid cookie. Try `curl -i -H 'sec-fetch-site: cross-site' http://127.0.0.1:3000/_rk/source/activity`.
+- **Only what the page reads is sent.** The template reads `item.text` and `item.when`, so those are the only fields in each item. A field you add to `ActivityItem` and never show stays on the server.
+- **The response is private.** Data endpoints always send `Cache-Control: private, no-store` and `Vary: Cookie`, because a resolver may read the session and return data for one person.
+- **Cross-site requests are refused.** A request that a browser labels `Sec-Fetch-Site: cross-site` gets `403`, even with a valid cookie. Try `curl -i -H 'sec-fetch-site: cross-site' 'http://127.0.0.1:3000/activity/__data.json?__only=activity'`.
+
+The endpoint belongs to the page, not to the source. `/activity/__data.json?__only=tasks` is a `400`, because this page doesn't load `tasks`.
 
 ## Step 7: Make it fail
 
@@ -282,7 +279,7 @@ Click **Retry**. "Loading…" comes back, a second request appears in the Networ
 Check what the failing response looked like:
 
 ```bash
-curl -i http://127.0.0.1:3000/_rk/source/activity
+curl -i 'http://127.0.0.1:3000/activity/__data.json?__only=activity'
 ```
 
 ```text
@@ -300,17 +297,17 @@ Run it a second time and you'll get the `200` again. The detailed message, `feed
 The compiler split the work for `load="client"` across three places:
 
 1. **The server render** emitted no data for the feed at all, just the empty `{#if}` block. Had the `<DataSource>` been at the top level, it would have written a `Loading…` placeholder in its place.
-2. **The generated Rust** added `activity` to `CLIENT_SOURCES` and to a `source_api` function. `into_router()` mounts `GET /_rk/source/{name}`, which builds a request context from the cookie and calls the same `crate::sources::activity` your server pages would call.
+2. **The generated Rust** gave the page a `data` function next to `render`. `into_router()` mounts it at `GET /activity/__data.json`, which builds a request context from the cookie, calls the same `crate::sources::activity` a server render would call, and keeps only the fields the page's templates read.
 3. **The browser module** gave the block a `source` instead of state dependencies. When the block first renders, the runtime starts a `fetch` (same origin, with cookies), shows the loading state, and re-renders the block when the response arrives: with the data on success, or with the error and **Retry** on failure. Retrying keeps any rows it already had, so a failed refresh never blanks a list you could already see.
 
-You wrote one attribute. Rust-kit wrote the endpoint, the fetch, the loading state and the error handling, and kept server-only sources off the network.
+You wrote one attribute. Rust-kit wrote the endpoint, the fetch, the loading state and the error handling, and sent only the fields the page reads.
 
 > [!TIP]
-> Choose per `<DataSource>`, not per page. A page can load its main content with `load="server"` and its sidebar with `load="client"`. Keep in mind that the endpoint is per source: if any page loads a source with `load="client"`, that source is reachable at `/_rk/source/{name}` by anyone who can send the request, so its resolver must check access itself.
+> Choose per `<DataSource>`, not per page. A page can load its main content with `load="server"` and its sidebar with `load="client"`. Keep in mind that every source a page loads is reachable at that page's `__data.json` by anyone who can send the request, so a resolver must check access itself.
 
 ## Next steps
 
 - [Editing a profile](/tutorials/profile-form/) mixes server data with browser state and posts a form back.
-- [Client loading](/docs/client-loading/) is the reference for `load="client"`, the endpoint, and the runtime's states.
+- [Client loading](/docs/client-loading/) is the reference for `load="client"` and the runtime's states; [Data sources](/docs/data-sources/#the-data-endpoint) describes the endpoint.
 - [Errors](/docs/errors/) lists every `rustkit::Error` variant and the response it produces.
-- [Security](/docs/security/) explains why source endpoints refuse cross-site requests.
+- [Security](/docs/security/) explains why data endpoints refuse cross-site requests.

@@ -56,7 +56,7 @@ A page with no state, handlers or page script ships none: not even a `<script>` 
 
 ## What does the browser learn about my data?
 
-Only what browser code reads. If a block or handler the browser runs reads `data.displayName`, the payload contains `{"displayName": …}` for that source and nothing else. Fields the page renders only on the server never leave it. Client-loaded sources return the whole view through `/_rk/source/{name}`, so keep those views lean. See [The handoff payload](/docs/handoff-payload/).
+Only what browser code reads. If a block or handler the browser runs reads `data.displayName`, the payload contains `{"displayName": …}` for that source and nothing else. Fields the page renders only on the server stay out of the payload. The page's `__data.json` returns the fields any of its templates read, which the HTML shows anyway, and a field no template reads is never serialized. See [The handoff payload](/docs/handoff-payload/) and [The data endpoint](/docs/data-sources/#the-data-endpoint).
 
 ## Can I use TypeScript?
 
@@ -70,13 +70,13 @@ No. `import { … } from "$sources"` names a data source, and `import Name from 
 
 The server renders the page with each state variable's initial value, so that value must mean the same thing in Rust and JavaScript. Primitive literals do. Arrays and objects need more design (and keyed list updates to be pleasant), which is on the [roadmap](/docs/roadmap/).
 
-## Why do my view fields need camelCase?
+## Do my view fields need camelCase?
 
-Templates read JSON-style names like `data.displayName`. The browser sees your view serialized by serde, and the Rust renderer converts each name to snake case to read the field. Both agree only if the view uses `#[serde(rename_all = "camelCase")]`.
+No. Templates read JSON-style names like `data.displayName`. The Rust renderer converts each name to snake case to read the field, and the data sent to the browser is built under the template's names, so `display_name` works as written. `#[serde(rename_all = "camelCase")]` is optional. See [Field names](/docs/data-sources/#field-names).
 
 ## Can a page read the URL or query string?
 
-A route can take one parameter. `blog/[slug].rk` is `/blog/{slug}`, `{slug}` is in the template, and a resolver takes `slug: &str` when every file that imports it sits on that segment. See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment). Query strings are not available to pages or sources, so `?next=` still cannot be read in a template. Rest parameters, optional segments and a second dynamic segment are on the [roadmap](/docs/roadmap/).
+A route can take one parameter. `blog/[slug].rk` is `/blog/{slug}` and `{slug}` is in the template. See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment). Sources can read both the parameter and the query string, through an args struct; see [Arguments](/docs/data-sources/#arguments). A template cannot read the query string directly, so a value like `?next=` must come through a source's view. Rest parameters, optional segments and a second dynamic segment are on the [roadmap](/docs/roadmap/).
 
 ## Why did I lose focus while typing?
 

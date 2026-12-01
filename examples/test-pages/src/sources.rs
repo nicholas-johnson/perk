@@ -1,14 +1,17 @@
 //! Public sources with deliberately awkward values: markup, quotes, emoji,
 //! floating-point edge cases, empty strings, `None`, and strings whose order
 //! differs between UTF-8 bytes and UTF-16 code units.
+//!
+//! Views use plain snake_case field names; templates read them in camelCase.
+//! `MessageView` keeps `#[serde(rename_all = "camelCase")]` to show that
+//! views written that way still work.
 
 use rustkit::Error;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SamplesView {
     pub markup: String,
     pub quotes: String,
@@ -79,7 +82,6 @@ pub async fn samples(_ctx: &Ctx) -> Result<SamplesView, Error> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Item {
     pub name: String,
     pub price: f64,
@@ -88,7 +90,6 @@ pub struct Item {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ItemsView {
     pub items: Vec<Item>,
     pub none: Vec<Item>,
@@ -134,10 +135,11 @@ pub async fn message(ctx: &Ctx) -> Result<MessageView, Error> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PostView {
     pub title: String,
     pub body: String,
+    /// No template reads this, so it never reaches the browser.
+    pub editor_notes: String,
 }
 
 fn post_view(slug: &str) -> PostView {
@@ -145,34 +147,113 @@ fn post_view(slug: &str) -> PostView {
         "hello" => PostView {
             title: "Hello".into(),
             body: "The first post.".into(),
+            editor_notes: "private: hello".into(),
         },
         "notes" => PostView {
             title: "Notes & drafts".into(),
             body: "A <tag> & more".into(),
+            editor_notes: "private: notes".into(),
         },
         other => PostView {
             title: format!("Unknown {other}"),
             body: format!("No post named {other}."),
+            editor_notes: "private: unknown".into(),
         },
     }
 }
 
-/// Loaded on the server by `blog/[slug]/index.rk`. Takes the route parameter
-/// because every page that imports it sits on `[slug]`.
-pub async fn post(_ctx: &Ctx, slug: &str) -> Result<PostView, Error> {
-    Ok(post_view(slug))
+/// Arguments for the post sources. `slug` is the route's `[slug]`.
+#[derive(Deserialize)]
+pub struct PostArgs {
+    pub slug: String,
+}
+
+/// Loaded on the server by `blog/[slug]/index.rk`. The route parameter
+/// arrives as an argument.
+pub async fn post(_ctx: &Ctx, args: PostArgs) -> Result<PostView, Error> {
+    Ok(post_view(&args.slug))
 }
 
 /// The same post, loaded in the browser by `blog/[slug]/live.rk`.
-pub async fn post_live(ctx: &Ctx, slug: &str) -> Result<PostView, Error> {
-    post(ctx, slug).await
+pub async fn post_live(ctx: &Ctx, args: PostArgs) -> Result<PostView, Error> {
+    post(ctx, args).await
 }
 
 /// Returns unauthorized when the slug contains a space, so the redirect can
 /// be checked with a concrete, encoded path.
-pub async fn gate(ctx: &Ctx, slug: &str) -> Result<PostView, Error> {
-    if slug.contains(' ') {
+pub async fn gate(ctx: &Ctx, args: PostArgs) -> Result<PostView, Error> {
+    if args.slug.contains(' ') {
         return Err(Error::Unauthorized);
     }
-    post(ctx, slug).await
+    post(ctx, args).await
+}
+
+/// Arguments for `comments`: the route's `[slug]`, `?page=` from the query
+/// string, and `per` from the page's `args={{ per: 2 }}`.
+#[derive(Deserialize)]
+pub struct CommentsArgs {
+    pub slug: String,
+    #[serde(default = "first_page")]
+    pub page: u32,
+    pub per: u32,
+}
+
+fn first_page() -> u32 {
+    1
+}
+
+#[derive(Serialize)]
+pub struct CommentsView {
+    pub slug: String,
+    pub page: u32,
+    pub page_count: u32,
+    pub comments: Vec<Comment>,
+}
+
+#[derive(Serialize)]
+pub struct Comment {
+    pub author_name: String,
+    pub text: String,
+    /// Never read by a template.
+    pub author_email: String,
+}
+
+/// Five comments per post, `per` to a page. Loaded on the server by
+/// `blog/[slug]/comments.rk`.
+pub async fn comments(_ctx: &Ctx, args: CommentsArgs) -> Result<CommentsView, Error> {
+    if args.per == 0 || args.page == 0 {
+        return Err(Error::BadRequest("`page` and `per` start at 1.".into()));
+    }
+    let all: Vec<Comment> = (1..=5)
+        .map(|n| Comment { author_name: format!("Reader {n}"), text: format!("Comment {n} on {}", args.slug), author_email: format!("reader{n}@example.com") })
+        .collect();
+    let start = ((args.page - 1) * args.per) as usize;
+    Ok(CommentsView {
+        page_count: all.len().div_ceil(args.per as usize) as u32,
+        slug: args.slug,
+        page: args.page,
+        comments: all.into_iter().skip(start).take(args.per as usize).collect(),
+    })
+}
+
+/// Arguments for `numbers`: `page` comes from the browser's `$state`, and
+/// `step` from the query string (`/pager?step=10`).
+#[derive(Deserialize)]
+pub struct NumbersArgs {
+    pub page: u32,
+    #[serde(default = "first_page")]
+    pub step: u32,
+}
+
+#[derive(Serialize)]
+pub struct NumbersView {
+    pub page: u32,
+    pub numbers: Vec<u32>,
+}
+
+/// Three numbers per page. Loaded in the browser by `pager.rk`, again each
+/// time its `page` state changes.
+pub async fn numbers(_ctx: &Ctx, args: NumbersArgs) -> Result<NumbersView, Error> {
+    let first = args.page.saturating_sub(1) * 3;
+    Ok(NumbersView { page: args.page, numbers: (first..first + 3).map(|n| n * args.step).collect() })
 }

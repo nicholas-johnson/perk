@@ -125,7 +125,7 @@ The stem replaces every character that is not an ASCII letter or digit with `_`,
 
 | File | Contents |
 |---|---|
-| `rustkit_generated.rs` | One `pub mod page_<stem>` per page with `render` and `render_boxed`, then `CLIENT_SOURCES`, `source_api` and `manifest()`. |
+| `rustkit_generated.rs` | One `pub mod page_<stem>` per page with `render` and `render_boxed` (plus `data` and `data_boxed` when the page loads sources), then `manifest()`. |
 | `rk_assets/<stem>.<hash>.js` | The page's browser module, for pages that need one. |
 | `rk_assets/<stem>.<hash>.css` | The page's `<style>` contents, for pages that have a non-empty one. |
 | `rk_assets/runtime.<hash>.js` | The shared browser runtime, written only if at least one page has a module. |
@@ -153,7 +153,8 @@ pub struct Options<'a> {
 }
 
 pub struct CompiledPage {
-    /// The body of the page's Rust module: `render` and `render_boxed`.
+    /// The body of the page's Rust module: `render`, `render_boxed`, and
+    /// `data`/`data_boxed` when the page loads sources.
     pub rust: String,
     /// The browser module, if the page needs one.
     pub js: Option<String>,

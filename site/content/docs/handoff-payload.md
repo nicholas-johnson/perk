@@ -54,37 +54,36 @@ The compiler walks the template. For every block the browser may re-render, and 
 | A `$state` variable, or a global such as `alert` | Nothing. |
 | An item of a server-rendered `{#each}` | Compile error; see below. |
 
-The projection records the **first** field after the binding. For example:
+The projection follows the whole path the template reads, through nested fields and `{#each}` items. In an event handler, which is free JavaScript, it records the first field after the binding. For example:
 
 | Read in a browser block or handler | Added to the payload |
 | --- | --- |
 | `data.displayName` | `displayName` |
-| `data.items.length` | the whole `items` list |
-| `data.owner.name` | the whole `owner` object |
+| `data.owner.name` | `{"owner":{"name":…}}` |
+| `{#each data.items as item}…{item.title}` | each item's `title` |
+| `data.items.length` | `items` as a list of `null`s of the same length |
+| `save(data.owner)` in a handler | the whole `owner` object |
 | `data` on its own, e.g. `save(data)` | the whole view |
 
 Projections from every block and handler on the page are merged per source. If any of them uses the whole view, the whole view is sent.
 
-### Projection versus whole view
+### How the projection is built
 
-For a projected source, the generated Rust builds a JSON object field by field, reading the snake_case Rust field and writing the camelCase name the template used:
-
-```rust
-let mut m = Map::new();
-m.insert("displayName".into(), to_value(&src_account.display_name)?);
-s.insert("account".into(), Value::Object(m));
-```
-
-For a whole view, it serializes the value with serde:
+For each source the compiler emits a `rustkit::Shape` describing what is read, and the generated Rust serializes the view and keeps only those parts:
 
 ```rust
-s.insert("account".into(), to_value(&src_account)?);
+static BROWSER_account: ::rustkit::Shape =
+    ::rustkit::Shape::Fields(&[("displayName", "display_name", ::rustkit::Shape::Whole)]);
+
+s.insert("account".into(), ::rustkit::project(&to_value(&src_account)?, &BROWSER_account));
 ```
+
+Each entry is the template's name, then the snake_case name to try if serde did not write the first. The payload uses the template's names, so views need no `#[serde(rename_all = "camelCase")]`. A value sent whole has its object keys converted to camelCase.
 
 Prefer reading specific fields in handlers and browser blocks. A handler that passes `data` around sends everything the view holds.
 
 > [!NOTE]
-> Projection limits the payload, not the view. If another page loads the same source with `load="client"`, the full view is available from `GET /_rk/source/{name}`. The real boundary is the view struct itself; keep it to fields the browser may see. See [Data sources](/docs/data-sources/#keep-views-small-and-explicit).
+> The payload carries only what browser code reads. The page's [`__data.json`](/docs/data-sources/#the-data-endpoint) is projected the same way, but to every field any template on the page reads, including server-rendered ones, which the HTML already shows. A field no template reads is in neither. The view struct is still the real boundary; keep it to fields the browser may see. See [Data sources](/docs/data-sources/#keep-views-small-and-explicit).
 
 ## When there is no payload
 

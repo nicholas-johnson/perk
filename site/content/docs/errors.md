@@ -115,9 +115,9 @@ HTTP/1.1 303 See Other
 location: /login
 ```
 
-## Errors from the source endpoint
+## Errors from the data endpoint
 
-`GET /_rk/source/{name}` is called by the browser runtime, which expects JSON. Its errors are JSON too, with the same status codes and public messages, and no redirect:
+`GET {page}/__data.json` is called by the browser runtime, which expects JSON. Its errors are JSON too, with the same status codes and public messages, and no redirect:
 
 ```http
 HTTP/1.1 401 Unauthorized
@@ -130,8 +130,11 @@ cache-control: no-store
 | Situation | Status | Body |
 | --- | --- | --- |
 | Resolver returns an error | per the table above | `{"error": public_message}` |
+| An argument does not deserialize | `400` | ``{"error":"invalid arguments for `comments`: …"}`` |
+| `__only` names a source the page does not load | `400` | ``{"error":"this page has no source `x`"}`` |
 | `Sec-Fetch-Site: cross-site` | `403` | `{"error":"You don't have access to this."}` |
-| Name is not a client-loaded source | `404` | `{"error":"Not found."}` |
+
+A route that loads no sources has no `__data.json`; the path falls through to the HTML 404 page. A malformed argument on a page request is a `400` error page with the same message. See [The data endpoint](/docs/data-sources/#the-data-endpoint).
 
 In the browser, any non-2xx response puts the region into its error state, with a Retry button. The runtime does not read the error message. See [Client loading](/docs/client-loading/#what-the-visitor-sees).
 
