@@ -203,7 +203,10 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
         let mut js = String::new();
         let mut css = String::new();
         if let Ok(entries) = std::fs::read_dir(dir.join("out/perk_assets")) {
-            for e in entries.flatten() {
+            // Directory order differs between file systems; read in name order.
+            let mut entries: Vec<_> = entries.flatten().collect();
+            entries.sort_by_key(|e| e.file_name());
+            for e in entries {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let text = std::fs::read_to_string(e.path()).unwrap_or_default();
                 if name.ends_with(".js") {
@@ -494,10 +497,15 @@ fn components_are_inlined_into_pages_and_layouts() {
     assert!(header < card && card < inside, "layout component, then the page's component, then its children");
     assert!(home.contains("new"), "a component can import another component");
     assert!(built.css.contains("#app-header") && built.css.contains(".card") && built.css.contains("rebeccapurple"), "component css, then the page's: {}", built.css);
-    let header_css = built.css.find("#app-header").unwrap();
+    // The layout's component lives in the layout's sheet, linked first; within
+    // the page's sheet, the component's rules come before the page's.
+    let css_line = home.lines().find(|l| l.starts_with("const CSS")).unwrap();
+    let layout_at = css_line.find("/_perk/assets/layout.").expect("layout sheet");
+    let page_at = css_line.find("/_perk/assets/index.").expect("page sheet");
+    assert!(layout_at < page_at, "the layout's sheet is linked first: {css_line}");
     let card_css = built.css.find(".card").unwrap();
     let page_css = built.css.find("rebeccapurple").unwrap();
-    assert!(header_css < card_css && card_css < page_css, "page rules come last");
+    assert!(card_css < page_css, "page rules come last");
     assert!(built.js.contains("ticks") && built.js.contains("$s.ticks"), "component state is the page's state: {}", built.js);
     // Two uses share one declaration.
     let twice = compile_tree("twice", &[("lib/Ticks.perk", "<script>\nlet ticks = $state(0);\n</script>\n<output>{ticks}</output>\n"), ("index.perk", "<script>\nimport Ticks from \"$lib/Ticks.perk\";\n</script>\n<Ticks /><Ticks />\n")]).unwrap();
