@@ -1,5 +1,5 @@
 # Perk settings. Every key is optional; the values shown commented out
-# are the defaults. https://rust-kit.com/docs/configuration/
+# are the defaults. https://perk-rs.com/docs/configuration/
 
 [build]
 # Scope each <style> block to the file that wrote it.

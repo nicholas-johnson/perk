@@ -1,4 +1,4 @@
-//! Builds rust-kit.com.
+//! Builds perk-rs.com.
 //!
 //! `cargo run -p site -- build [out]` renders `site/content/**/*.md` and the
 //! landing page into static files. Every ```perk code block is compiled with the
@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const SITE_URL: &str = "https://rust-kit.com";
-pub const REPO_URL: &str = "https://github.com/nicholas-johnson/rust-kit";
+pub const SITE_URL: &str = "https://perk-rs.com";
+pub const REPO_URL: &str = "https://github.com/nicholas-johnson/perk";
 
 /// Doc sections, in sidebar order. A doc's `section:` must be one of these.
 pub const DOC_SECTIONS: &[&str] = &["Start here", "Core concepts", "Data", "Server", "Guides", "Reference", "Project"];
@@ -240,7 +240,7 @@ fn main() {
     write(&out, "/404.html", &not_found);
 
     write(&out, "/search.json", &templates::search_index(&ctx));
-    write(&out, "/CNAME", "rust-kit.com\n");
+    write(&out, "/CNAME", "perk-rs.com\n");
     write(&out, "/.nojekyll", "");
     write(&out, "/robots.txt", &format!("User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap.xml\n"));
     let mut sitemap = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");

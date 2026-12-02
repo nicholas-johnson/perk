@@ -1,6 +1,6 @@
 # {{name}}
 
-A [Perk](https://rust-kit.com) application.
+A [Perk](https://perk-rs.com) application.
 
 ```bash
 perk dev      # run on http://127.0.0.1:3000, rebuilding and reloading on save

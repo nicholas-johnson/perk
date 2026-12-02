@@ -1,6 +1,6 @@
 # perk-cli
 
-The `perk` command for [Perk](https://rust-kit.com), a small web framework that
+The `perk` command for [Perk](https://perk-rs.com), a small web framework that
 renders pages in Rust and ships just enough JavaScript.
 
 ```bash
@@ -23,8 +23,8 @@ component and tests. `--tailwind` turns on Tailwind.
 | `perk build [dir]` | Release build, then prerenders into `dist/` |
 | `perk serve [addr]` | Runs a release build |
 
-- CLI reference: <https://rust-kit.com/docs/cli/>
-- Getting started: <https://rust-kit.com/docs/getting-started/>
-- Source: <https://github.com/nicholas-johnson/rust-kit>
+- CLI reference: <https://perk-rs.com/docs/cli/>
+- Getting started: <https://perk-rs.com/docs/getting-started/>
+- Source: <https://github.com/nicholas-johnson/perk>
 
 Licensed under either of MIT or Apache-2.0, at your option.

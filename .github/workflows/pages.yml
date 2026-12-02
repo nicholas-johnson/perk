@@ -1,6 +1,6 @@
 name: Site
 
-# Builds rust-kit.com and deploys it to GitHub Pages. The site build compiles
+# Builds perk-rs.com and deploys it to GitHub Pages. The site build compiles
 # every `perk` sample in the docs with the real compiler and checks every
 # internal link, so a broken sample or link fails the deploy.
 

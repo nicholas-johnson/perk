@@ -1,4 +1,4 @@
-// rust-kit.com: theme, search, copy buttons, contents highlighting, reveals.
+// perk-rs.com: theme, search, copy buttons, contents highlighting, reveals.
 // Everything here is progressive: the site reads fine without it.
 (() => {
   const $ = (s, r = document) => r.querySelector(s);

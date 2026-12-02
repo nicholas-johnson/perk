@@ -1,6 +1,6 @@
 # perk-compiler
 
-The page compiler for [Perk](https://rust-kit.com). It reads `.perk` page,
+The page compiler for [Perk](https://perk-rs.com). It reads `.perk` page,
 layout and component files and writes a native Rust render function for each
 page plus a small browser module for the interactive parts. It checks
 templates and expressions at build time and reports errors with file, line,
@@ -30,8 +30,8 @@ include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
  `perk new` (from [`perk-cli`](https://crates.io/crates/perk-cli)) sets
 all of this up.
 
-- Compiler API: <https://rust-kit.com/docs/compiler-api/>
-- How it works: <https://rust-kit.com/docs/how-it-works/>
-- Source: <https://github.com/nicholas-johnson/rust-kit>
+- Compiler API: <https://perk-rs.com/docs/compiler-api/>
+- How it works: <https://perk-rs.com/docs/how-it-works/>
+- Source: <https://github.com/nicholas-johnson/perk>
 
 Licensed under either of MIT or Apache-2.0, at your option.

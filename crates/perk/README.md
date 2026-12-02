@@ -1,6 +1,6 @@
 # perk
 
-The runtime for [Perk](https://rust-kit.com), a small web framework: pages are
+The runtime for [Perk](https://perk-rs.com), a small web framework: pages are
 written as a template, a script and a stylesheet, compiled to a native Rust
 renderer plus just enough browser JavaScript. The server sends HTML that reads
 correctly before any JavaScript runs.
@@ -28,11 +28,11 @@ perk = "0.1"
 perk-compiler = "0.1"
 ```
 
-- Docs and tutorials: <https://rust-kit.com>
-- Runtime API: <https://rust-kit.com/docs/runtime-api/>
-- Source: <https://github.com/nicholas-johnson/rust-kit>
+- Docs and tutorials: <https://perk-rs.com>
+- Runtime API: <https://perk-rs.com/docs/runtime-api/>
+- Source: <https://github.com/nicholas-johnson/perk>
 
-Perk is at its first milestone (0.1). The [roadmap](https://rust-kit.com/docs/roadmap/)
+Perk is at its first milestone (0.1). The [roadmap](https://perk-rs.com/docs/roadmap/)
 lists what is not built yet, and 0.x releases may change the API.
 
 Licensed under either of MIT or Apache-2.0, at your option.

@@ -15,7 +15,7 @@ Install the command from crates.io:
 cargo install perk-cli
 ```
 
-To try unreleased changes, install it from the repository instead with `cargo install --git https://github.com/nicholas-johnson/rust-kit perk-cli`.
+To try unreleased changes, install it from the repository instead with `cargo install --git https://github.com/nicholas-johnson/perk perk-cli`.
 
 Inside a checkout of the repository you can also run it without installing, as `cargo run -p perk-cli -- <command>`.
 

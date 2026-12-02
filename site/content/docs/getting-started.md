@@ -55,7 +55,7 @@ Why each one:
 | `serde` | Your data source views derive `Serialize`. |
 
 > [!TIP]
-> `"0.1"` accepts any 0.1.x release, and Cargo records the exact version in `Cargo.lock`. To try unreleased changes, use `{ git = "https://github.com/nicholas-johnson/rust-kit" }` for both crates instead.
+> `"0.1"` accepts any 0.1.x release, and Cargo records the exact version in `Cargo.lock`. To try unreleased changes, use `{ git = "https://github.com/nicholas-johnson/perk" }` for both crates instead.
 
 ## 3. Add the build script
 
@@ -214,8 +214,8 @@ Rebuild and open `/info`. To learn more, read [Data sources](/docs/data-sources/
 The repository includes `examples/account-demo`, the reference app from the design proposal: a static article and a signed-in account page with a profile editor and an activity feed loaded in the browser.
 
 ```bash
-git clone https://github.com/nicholas-johnson/rust-kit
-cd rust-kit
+git clone https://github.com/nicholas-johnson/perk
+cd perk
 cargo run -p account-demo -- serve 127.0.0.1:3000
 ```
 

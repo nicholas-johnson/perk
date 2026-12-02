@@ -10,7 +10,7 @@ Perk is small on purpose, and the whole codebase is readable in an afternoon. Th
 ## Repository layout
 
 ```text
-rust-kit/
+perk/
 ├── Cargo.toml                     workspace: edition 2024, version 0.1.0
 ├── README.md
 ├── crates/

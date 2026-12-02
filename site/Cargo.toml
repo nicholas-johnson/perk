@@ -1,6 +1,6 @@
 [package]
 name = "site"
-description = "Generates rust-kit.com: docs, tutorials and the landing page"
+description = "Generates perk-rs.com: docs, tutorials and the landing page"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

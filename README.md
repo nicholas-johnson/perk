@@ -2,7 +2,7 @@
 
 # Perk
 
-**Incredibly light SSR with flawless DX. The browser sees clean HTML, CSS, and JavaScript. The server sees only Rust.** Docs and tutorials: [rust-kit.com](https://rust-kit.com).
+**Incredibly light SSR with flawless DX. The browser sees clean HTML, CSS, and JavaScript. The server sees only Rust.** Docs and tutorials: [perk-rs.com](https://perk-rs.com).
 
 A working first milestone of the Perk design proposal (November 2026).
 You write a page as a template, a script, and a stylesheet. At build time,
@@ -16,7 +16,7 @@ crates/perk            request context, sessions, CSRF, router, JS value semanti
 crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve
 examples/account-demo     the proposal's static article and account page
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
-site                      generator for rust-kit.com (docs, tutorials, landing page)
+site                      generator for perk-rs.com (docs, tutorials, landing page)
 ```
 
 ## Start a new app
@@ -49,7 +49,7 @@ the crates by path). The other commands:
 | `perk serve [addr]` | Release build, then the app's own `serve` |
 
 From a checkout, `cargo run -p perk-cli -- <command>` runs it without
-installing. See [CLI](https://rust-kit.com/docs/cli/) for every option.
+installing. See [CLI](https://perk-rs.com/docs/cli/) for every option.
 
 ## Test pages
 
@@ -78,7 +78,7 @@ payload is JSON. Rust now renders non-finite floats as `null` too, and the
 
 ## The website
 
-`site/` turns `site/content/{docs,tutorials}/*.md` into rust-kit.com. Every
+`site/` turns `site/content/{docs,tutorials}/*.md` into perk-rs.com. Every
 `perk` code block is compiled by the real compiler during the build; the
 generated Rust and JavaScript appear under the sample, and a sample that stops
 compiling fails the build. Internal links and anchors are checked too.
