@@ -37,8 +37,6 @@ pub struct Component {
     pub style_at: Option<usize>,
     /// `$state` names declared in this file, in source order.
     pub state: Vec<String>,
-    /// Sources this file imports directly.
-    pub sources: Vec<String>,
     /// Names the template reads that are not state or a local binding.
     pub props: BTreeSet<String>,
     /// Identifiers handlers read that are not state or a local binding.
@@ -159,12 +157,12 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         let d = Diag::new(slots[1], "a component can have only one `<slot>`");
         return Err(d.render(&display, &src));
     }
-    let (script_body, state, sources, imports) = match &page.script {
+    let (script_body, state, imports) = match &page.script {
         Some((body, pos)) => match script::parse(body, *pos) {
-            Ok(s) => (script::without_components(body), s.state.into_iter().map(|(n, _)| n).collect::<Vec<_>>(), s.sources, s.components),
+            Ok(s) => (script::without_components(body), s.state.into_iter().map(|(n, _)| n).collect::<Vec<_>>(), s.components),
             Err(d) => return Err(d.render(&display, &src)),
         },
-        None => (String::new(), Vec::new(), Vec::new(), Vec::new()),
+        None => (String::new(), Vec::new(), Vec::new()),
     };
     let state_set: BTreeSet<String> = state.iter().cloned().collect();
     let (props, handler_names) = free_names(&page.nodes, &state_set);
@@ -182,7 +180,6 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
             style_global: page.style_global,
             style_at: page.style_at,
             state,
-            sources,
             props,
             handler_names,
             protected: state_set,
@@ -367,7 +364,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
                     diags.push(Diag::new(pos, format!("prop `{}` must be a string or one `{{expression}}`", a.name)));
                 }
             },
-            AttrValue::Handler { .. } => {}
+            AttrValue::Handler { .. } | AttrValue::Object { .. } => {}
         }
     }
     for prop in &comp.props {
@@ -453,7 +450,7 @@ fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &B
                         AttrValue::Handler { js, pos } => {
                             *js = rewrite_handler(js, props, *pos)?;
                         }
-                        AttrValue::Bare | AttrValue::Static(_) => {}
+                        AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
                     }
                 }
                 subst_nodes(&mut e.children, props, protected, bound)?;
@@ -477,7 +474,10 @@ fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &B
                 subst_nodes(body, props, protected, bound)?;
                 bound.truncate(n);
             }
-            Node::Source { body, bind, .. } => {
+            Node::Source { body, bind, args, .. } => {
+                for (_, e) in args.iter_mut() {
+                    subst_expr(e, props, protected, bound)?;
+                }
                 let n = bound.len();
                 bound.push(bind.clone());
                 subst_nodes(body, props, protected, bound)?;
@@ -625,7 +625,10 @@ fn collect(nodes: &[Node], state: &BTreeSet<String>, bound: &mut Vec<String>, pr
                 collect(body, state, bound, props, handlers);
                 bound.truncate(n);
             }
-            Node::Source { bind, body, .. } => {
+            Node::Source { bind, body, args, .. } => {
+                for (_, e) in args {
+                    expr_roots(e, state, bound, props);
+                }
                 let n = bound.len();
                 bound.push(bind.clone());
                 collect(body, state, bound, props, handlers);
@@ -656,7 +659,7 @@ fn walk_attrs(attrs: &[crate::parse::Attr], state: &BTreeSet<String>, bound: &[S
                     }
                 }
             }
-            AttrValue::Bare | AttrValue::Static(_) => {}
+            AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
         }
     }
 }

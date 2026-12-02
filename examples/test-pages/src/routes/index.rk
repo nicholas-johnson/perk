@@ -8,6 +8,7 @@
 <p>Small pages, one feature each. The tests in <code>examples/test-pages/tests</code> check every one of them on the server, and check that the browser renders the same HTML as Rust.</p>
 <ul>
   <li><a href="/static">static</a>: a prerendered page with no JavaScript</li>
+  <li><a href="/snapshot">snapshot</a>: a prerendered page that loads a source, with a static <code>__data.json</code></li>
   <li><a href="/title">title</a>: title hoisting, no JavaScript</li>
   <li><a href="/text">text</a>: escaping, emoji, number formatting, null</li>
   <li><a href="/attributes">attributes</a>: static, bound, boolean and mixed attributes</li>
@@ -20,6 +21,8 @@
   <li><a href="/branches-0">branches-0</a>, <a href="/branches-2">branches-2</a>, <a href="/branches-5">branches-5</a>: the same chain with different initial state</li>
   <li><a href="/list-server">list-server</a> and <a href="/list-client">list-client</a>: the same markup loaded on the server and in the browser</li>
   <li><a href="/blog">blog</a>: a layout, nested layouts, and one <code>[slug]</code> segment</li>
+  <li><a href="/blog/notes/comments?page=2">comments</a>: a source whose arguments come from the route, the query string and the page</li>
+  <li><a href="/pager">pager</a>: a client-loaded source that loads again when its <code>$state</code> argument changes</li>
   <li><a href="/components">components</a>: a header, a card and a form imported from <code>src/lib</code></li>
   <li><a href="/scoped">scoped</a> and <a href="/scoped-on">scoped-on</a>: a page style and a component style, before and after a block updates</li>
   <li><a href="/ticks">ticks</a> and <a href="/ticks-2">ticks-2</a>: a component's <code>$state</code>, before and after it changes</li>

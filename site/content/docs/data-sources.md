@@ -26,15 +26,16 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AccountView {
     pub display_name: String,
+    /// No template reads this, so it never leaves the server.
+    pub email: String,
 }
 
 pub async fn account(ctx: &Ctx) -> Result<AccountView, Error> {
     let user = ctx.require_user()?;
     let record = ctx.accounts_service.get(&user.id).await?;
-    Ok(AccountView { display_name: record.display_name })
+    Ok(AccountView { display_name: record.display_name, email: record.email })
 }
 ```
 
@@ -56,26 +57,77 @@ And a page that uses it:
 
 ## The resolver signature
 
-Every resolver has the same shape:
+A resolver takes the request context, and optionally an args struct:
 
 ```rust
 pub async fn name(ctx: &RequestContext<AppState>) -> Result<View, Error>
+pub async fn name(ctx: &RequestContext<AppState>, args: NameArgs) -> Result<View, Error>
 ```
 
 | Part | Requirement |
 | --- | --- |
-| Name | Must match the name the page imports. A page can rename it on import, `import { account as me } from "$sources"`, and then writes `source={me}`; the compiler still calls `crate::sources::account`. |
-| Argument | `&RequestContext<AppState>`, and `slug: &str` when every page that imports the source sits on the same `[slug]`. No query string and no argument from the page. See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment). |
+| Name | Must match the name the page imports. A page can rename it on import, `import { account as me } from "$sources"`, and then writes `source={me}`; the compiler still calls `crate::sources::account`, and `__data.json` names it `account`. |
+| Context | `&RequestContext<AppState>`: the session and your app state. |
+| Args | Optional. A struct deriving `serde::Deserialize` that owns its data (`String`, not `&str`). See [Arguments](#arguments). |
 | Return | `Result<View, rustkit::Error>`. The error decides the response; see [Errors](/docs/errors/). |
-| View | A struct deriving `serde::Serialize`, with `#[serde(rename_all = "camelCase")]`. |
+| View | A struct deriving `serde::Serialize`. Fields keep their Rust names; see [Field names](#field-names). |
 
-The generated code calls your resolver directly. For the page above the compiler writes something close to:
+The generated code calls your resolver through `rustkit::resolve`, which accepts either form. For the page above the compiler writes something close to:
 
 ```rust
-let (src_account,) = ::rustkit::__private::try_join!(crate::sources::account(ctx))?;
+let (src_account,) = ::rustkit::__private::try_join!(
+    ::rustkit::resolve(crate::sources::account, "account", ctx, args_account(__input, &params))
+)?;
 ```
 
-So if the signature is wrong, `rustc` reports the error in the generated file, pointing at the call.
+If the function has neither shape, `rustc` reports that it "is not a Rust-kit resolver", pointing at the call in the generated file.
+
+## Arguments
+
+A resolver that needs input takes an args struct:
+
+```rust
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct CommentsArgs {
+    pub slug: String,
+    #[serde(default = "first_page")]
+    pub page: u32,
+    pub per: u32,
+}
+
+fn first_page() -> u32 {
+    1
+}
+
+pub async fn comments(ctx: &Ctx, args: CommentsArgs) -> Result<CommentsView, Error> {
+    // …
+}
+```
+
+Its fields are filled from three places. Where two give the same name, the later one wins:
+
+1. **The query string.** `/blog/notes/comments?page=2` sets `page`.
+2. **The route's parameters.** On `blog/[slug]/comments.rk`, `slug` comes from the path. A query string cannot override it.
+3. **The page's `args`.** The `<DataSource>` can pass its own values:
+
+```rk title=comments.rk
+<script>
+  import { comments } from "$sources";
+</script>
+
+<DataSource source={comments} load="server" args={{ per: 2 }} let:data>
+  <h2>Page {data.page} of {data.pageCount}</h2>
+  {#each data.comments as c}<p>{c.authorName}: {c.text}</p>{/each}
+</DataSource>
+```
+
+`args={{ … }}` holds `name: expression` entries, or a bare `name` as shorthand for `name: name`. An expression can read literals and the route's `[param]`s. With `load="client"` it can also read `$state`; see [Client loading](/docs/client-loading/#arguments-from-state). It cannot read data from another source or an `{#each}` item, because that data does not exist yet when this source loads. Each source loads once per page, so two `<DataSource>`s for the same source must pass the same `args`. The compiler reports each of these mistakes.
+
+All three places speak one format, the query string's. Values are text, and serde converts them as it would a form: `"2"` becomes `2u32`, `"true"` becomes `true`, and a missing key is `None` for an `Option` or the `#[serde(default)]` value. A value that does not fit, such as `?page=two`, is a `400` with the message ``invalid arguments for `comments`: …``. Other keys in the query string are ignored, so don't use `#[serde(deny_unknown_fields)]`. Keys starting with `__` are reserved and never reach a resolver.
+
+A source that takes no args can still be used on any route. A source that takes args can be used on fixed and dynamic routes alike, as long as each page supplies the fields it needs.
 
 ## Reaching your app state
 
@@ -105,37 +157,35 @@ let user = ctx.require_user()?; // Result<User, Error>
 | Where the source ran | Response to `Error::Unauthorized` |
 | --- | --- |
 | Server render of a page | `303 See Other` to `/login?next=/the-page` |
-| `GET /_rk/source/{name}` | `401` with `{"error":"Please sign in."}` |
+| `GET {page}/__data.json` | `401` with `{"error":"Please sign in."}` |
 
 If you only want to know whether someone is signed in, `ctx.user()` returns `Option<User>` without failing. Both calls mark the response as personalised, which changes its caching headers. [Sessions](/docs/sessions/) and [Caching](/docs/caching/) explain why.
 
 > [!WARNING]
-> Do not pass user identity into a source any other way. The session is the only input a resolver gets, which is what makes it safe to expose the same resolver over HTTP.
+> Take user identity from the session, never from args. Args come from the URL, so anyone can set them. A resolver that reads `args.user_id` would serve whoever asks.
 
-## Why views use camelCase
+## Field names
 
-Templates read JavaScript-style names: `data.displayName`. The same template is compiled twice, and each target reads that name differently:
+Templates read JavaScript-style names: `data.displayName`. Views keep Rust names: `display_name`. Rust-kit maps between them on both targets:
 
 - The **Rust renderer** converts each field name to snake_case and reads the struct field: `data.displayName` becomes `v_data.display_name`.
-- The **browser** reads the JSON it was given: `data.displayName`. For a client-loaded source, and for any nested struct or whole view in the [handoff payload](/docs/handoff-payload/), that JSON comes from serde.
+- The **browser** gets JSON built from the fields the page reads, under the names the template uses. For each name, the serde key is looked up as written (`displayName`) and then in snake_case (`display_name`).
 
-Without `#[serde(rename_all = "camelCase")]`, serde would write `{"display_name": "…"}`. The server render would be correct, and then the browser would find `data.displayName` undefined and render an empty string. Nothing fails at build time; the page just goes blank in places.
-
-So the rule is simple: write snake_case Rust fields, read camelCase names in templates, and put `#[serde(rename_all = "camelCase")]` on every view struct, including nested ones:
+So write views with plain Rust fields, nested ones included:
 
 ```rust
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityView {
     pub items: Vec<ActivityItem>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityItem {
     pub description: String,
 }
 ```
+
+`#[serde(rename_all = "camelCase")]` is optional; a view that has it works the same. When a template reads a value whole, for example a handler that passes `data.owner` to a function, that value is sent whole and its object keys are converted to camelCase, so `owner.lastSeen` works in the browser too.
 
 ## What a view may contain
 
@@ -152,25 +202,72 @@ Anything else, such as a date type, fails in `rustc` with a missing `ToJs` imple
 
 ## Keep views small and explicit
 
-The view is your boundary. Upstream records often have fields the browser must never see. In the demo, the upstream `AccountRecord` has an `email`; `AccountView` does not, so no template, payload or endpoint can leak it. The acceptance tests check that `alice@example.com` never appears in the page.
+The view is your boundary. Upstream records often have fields the browser must never see. Build the view field by field from what you fetched, rather than putting upstream structs straight into it, so that a field added upstream later is not added to your page data without anyone noticing.
 
-Build the view field by field from what you fetched. Avoid putting upstream structs straight into a view, because a field added upstream later would then be added to your page data without anyone noticing.
+Rust-kit adds a second boundary: only fields a template reads are ever serialized. In the demo, `AccountView` has an `email` that no template reads, so neither the HTML, the inline payload nor `__data.json` contains it; the acceptance tests check that `alice@example.com` never appears. That protects you from a field you forgot, but it moves the moment a template starts reading the field, so keep the view itself honest.
 
 ## One resolver, two paths
 
 A page chooses how to load each source:
 
 - `load="server"` calls the resolver while rendering the HTML. See [Server loading](/docs/server-loading/).
-- `load="client"` renders a loading placeholder, and the browser fetches the view from `GET /_rk/source/{name}`, which calls the same resolver with the same session. See [Client loading](/docs/client-loading/).
+- `load="client"` renders a loading placeholder, and the browser fetches the data from the page's `__data.json`, which calls the same resolver with the same session and args. See [Client loading](/docs/client-loading/).
 
-You write the resolver once. The authorization check, the upstream call and the shape of the view are identical on both paths. This is why the acceptance test can show that Alice and Bob each see only their own data through both the HTML and the API.
+You write the resolver once. The authorization check, the upstream call and the shape of the view are identical on both paths. This is why the acceptance test can show that Alice and Bob each see only their own data through both the HTML and the endpoint.
 
-Only sources that some page loads with `load="client"` get an HTTP endpoint. A source used only with `load="server"` is not reachable over HTTP at all; `GET /_rk/source/account` returns `404` in the demo.
+## The data endpoint
+
+Every route that loads at least one source answers `GET {route}/__data.json`, in the spirit of SvelteKit. It is the page's backend-for-frontend: the browser runtime uses it for client loads and retries, and you can call it from tests or tools.
+
+**URL.** The page's path plus `/__data.json`: `/account/__data.json`, `/blog/notes/__data.json`, and `/__data.json` for `/`. A route with no sources has no endpoint, so the path is a `404`.
+
+**Request.**
+
+| Part | Meaning |
+| --- | --- |
+| Path | The route's `[param]`s, exactly as for the page. |
+| Query string | Args for the page's sources, layered as in [Arguments](#arguments). The browser sends the page's own query string plus any `$state` args. |
+| `__only=a,b` | Run only these sources. Any source the page loads, server or client, may be named. Without it, the endpoint runs the page's `load="server"` sources: the data the HTML was rendered from. |
+| Cookie | The session, exactly as for the page. |
+
+The page's own `args={{ … }}` values are added on the server, so the query string cannot change them. The page's sources run concurrently.
+
+**Response.** `200` with `Content-Type: application/json`, in the same shape as the inline [handoff payload](/docs/handoff-payload/): one entry under `s` per source, holding only the fields the page's templates read, including its layouts and components.
+
+```http
+GET /account/__data.json?__only=activity HTTP/1.1
+Cookie: rk_session=…
+
+HTTP/1.1 200 OK
+content-type: application/json
+cache-control: private, no-store
+vary: Cookie
+server-timing: sources;dur=25.4, render;dur=0.1
+
+{"s":{"activity":{"items":[{"description":"Signed in from a new browser"},…]}}}
+```
+
+Each `ActivityItem` also has an `account_id`. No template reads it, so it is not in the response. A list that the page only iterates or measures with `.length` is sent as a list of `null`s of the same length.
+
+**Errors.** Always JSON, `{"error": "…"}`, with the error's public message, and `Cache-Control: no-store`. Never a redirect.
+
+| Status | When |
+| --- | --- |
+| `400` | An arg does not deserialize (``invalid arguments for `comments`: …``), `__only` names a source the page does not load (``this page has no source `x` ``), or a resolver returned `Error::BadRequest`. |
+| `401` | A resolver returned `Error::Unauthorized`, usually from `require_user`. |
+| `403` | The request carries `Sec-Fetch-Site: cross-site`, or a resolver returned `Error::Forbidden`. |
+| `404` | The route has no sources, or a resolver returned `Error::NotFound`. |
+| `500`, `502` | `Error::Internal` or `Error::Upstream`. The detail is logged on the server, not sent. |
+
+**Headers.** A dynamic response is always `Cache-Control: private, no-store` with `Vary: Cookie`, whether or not the resolvers read the session, and carries `Server-Timing` with `sources` and `render` durations.
+
+**Prerendered routes.** `app.build(dir)` writes `{route}/__data.json` next to `index.html` for each prerendered route that loads sources, and the router serves that file with `Cache-Control: public, max-age=300`. A request with `__only` still runs live, so a prerendered page's client sources keep working when the app is running.
 
 ## Limitations in v0.1
 
-- The only extra argument is the route's one parameter, and only when every importer sits on that `[param]`. A page cannot pass its own argument, and a resolver cannot read the query string.
-- There is no client-side refresh. Once the browser has a client-loaded view, it keeps it for the life of the page.
+- Arguments are flat text values, as in a query string. Nested objects and lists are not supported.
+- A page loads each source once, with one set of `args`.
 - There is no built-in caching of resolver results across requests. Each page request calls each server source once.
+- There are no JSON mutations; changes go through [form actions](/docs/form-actions/).
 
 See the [roadmap](/docs/roadmap/) for what is planned.

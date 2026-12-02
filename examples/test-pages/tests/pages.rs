@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 28, "{paths:?}");
+    assert_eq!(paths.len(), 31, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -25,7 +25,7 @@ async fn every_route_renders() {
 async fn pages_without_state_ship_no_javascript() {
     let app = test_pages::app(false);
     for r in app.routes() {
-        let interactive = !matches!(r.path, "/" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/components");
+        let interactive = !matches!(r.path, "/" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/blog/{slug}/comments" | "/components" | "/snapshot");
         assert_eq!(r.js_bytes > 0, interactive, "{}: js_bytes = {}", r.path, r.js_bytes);
     }
     let router = app.into_router().await.unwrap();
@@ -198,14 +198,24 @@ async fn client_loaded_list_starts_as_a_loading_region() {
     assert!(!client.body.contains("<article>"));
     assert!(client.body.contains("class=\"rk-loading\""));
 
-    let api = send(&r, get("/_rk/source/items_live", None)).await;
+    // What the browser fetches for the client-loaded region.
+    let api = send(&r, get("/list-client/__data.json?__only=items_live", None)).await;
     assert_eq!(api.status, StatusCode::OK);
+    assert_eq!(api.header("cache-control"), "private, no-store");
     let json: serde_json::Value = serde_json::from_str(&api.body).unwrap();
-    assert_eq!(json["items"].as_array().unwrap().len(), 3);
-    assert_eq!(json["items"][0]["name"], "Wrench <M8>");
+    let items = json["s"]["items_live"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0]["name"], "Wrench <M8>");
+    assert!(json["s"]["items_live"].get("none").is_none(), "an unread view field is not sent: {json}");
 
-    let server_only = send(&r, get("/_rk/source/items", None)).await;
-    assert_eq!(server_only.status, StatusCode::NOT_FOUND, "server-loaded sources get no endpoint");
+    // Without `__only` the endpoint returns the sources the HTML loads; this
+    // page loads none on the server.
+    let all = send(&r, get("/list-client/__data.json", None)).await;
+    assert_eq!(all.body, r#"{"s":{}}"#);
+    let server = send(&r, get("/list-server/__data.json", None)).await;
+    let json: serde_json::Value = serde_json::from_str(&server.body).unwrap();
+    assert_eq!(json["s"]["items"]["items"].as_array().unwrap().len(), 3);
+    assert_eq!(send(&r, get("/_rk/source/items_live", None)).await.status, StatusCode::NOT_FOUND, "the old per-source endpoint is gone");
 }
 
 #[tokio::test]
@@ -256,6 +266,8 @@ async fn layouts_nest_and_the_route_parameter_reaches_the_page() {
     assert_eq!(notes.inner("body"), "A &lt;tag&gt; &amp; more");
     assert!(!notes.body.contains("id=\"extra\""), "the closed page hides the extra paragraph");
     assert_eq!(notes.payload().unwrap()["params"]["slug"], "notes");
+    assert_eq!(notes.payload().unwrap()["s"]["post"], serde_json::json!({ "title": "Notes & drafts" }), "the payload has only what browser code reads");
+    assert!(!notes.body.contains("private: notes"));
 
     let hello = send(&r, get("/blog/hello/open", None)).await;
     assert_eq!(hello.inner("extra"), "hello — Hello");
@@ -264,22 +276,101 @@ async fn layouts_nest_and_the_route_parameter_reaches_the_page() {
     let other = send(&r, get("/blog/nope", None)).await;
     assert_eq!(other.inner("body"), "No post named nope.");
 
-    let server_only = send(&r, get("/_rk/source/post", None)).await;
-    assert_eq!(server_only.status, StatusCode::NOT_FOUND, "server-loaded sources get no endpoint");
-
-    let missing = send(&r, get("/_rk/source/post_live", None)).await;
-    assert_eq!(missing.status, StatusCode::BAD_REQUEST);
-    assert!(missing.body.contains("missing route parameter `slug`"));
-
-    let live = send(&r, get("/_rk/source/post_live?slug=notes", None)).await;
+    // The route parameter comes from the path; the query cannot override it.
+    let live = send(&r, get("/blog/notes/live/__data.json?__only=post_live&slug=hello", None)).await;
     assert_eq!(live.status, StatusCode::OK);
     let json: serde_json::Value = serde_json::from_str(&live.body).unwrap();
-    assert_eq!(json["title"], "Notes & drafts");
-    assert_eq!(json["body"], "A <tag> & more");
+    assert_eq!(json, serde_json::json!({ "s": { "post_live": { "title": "Notes & drafts", "body": "A <tag> & more" } } }));
+    let encoded = send(&r, get("/blog/a%20b/live/__data.json?__only=post_live", None)).await;
+    assert!(encoded.body.contains("Unknown a b"), "path params arrive decoded: {}", encoded.body);
+
+    // A server-loaded page's data: every field its templates read, including
+    // its layouts, and nothing else.
+    let data = send(&r, get("/blog/notes/__data.json", None)).await;
+    let json: serde_json::Value = serde_json::from_str(&data.body).unwrap();
+    assert_eq!(json, serde_json::json!({ "s": { "post": { "title": "Notes & drafts", "body": "A <tag> & more" } } }));
+    assert!(!data.body.contains("private"), "editor notes are never read, so never sent");
 
     let gated = send(&r, get("/blog/a%20b/gated", None)).await;
     assert_eq!(gated.status, StatusCode::SEE_OTHER);
     assert_eq!(gated.header("location"), "/login?next=/blog/a%20b/gated");
+    let gated_data = send(&r, get("/blog/a%20b/gated/__data.json", None)).await;
+    assert_eq!(gated_data.status, StatusCode::UNAUTHORIZED, "data endpoints answer 401, not a redirect");
+    assert_eq!(gated_data.header("content-type"), "application/json");
+}
+
+#[tokio::test]
+async fn source_args_come_from_the_route_the_query_and_the_page() {
+    let r = router().await;
+    // `slug` from the path, `per: 2` from the page, `page` defaults to 1.
+    let first = send(&r, get("/blog/notes/comments", None)).await;
+    assert_eq!(first.status, StatusCode::OK);
+    assert_eq!(first.inner("comments-title"), "Comments on notes, page 1 of 3");
+    assert_eq!(strip_scope(&first.inner("comments")).trim(), "<li>Reader 1: Comment 1 on notes</li><li>Reader 2: Comment 2 on notes</li>");
+
+    // `?page=2` from the query string.
+    let second = send(&r, get("/blog/hello/comments?page=2", None)).await;
+    assert_eq!(second.inner("comments-title"), "Comments on hello, page 2 of 3");
+    assert!(second.inner("comments").contains("Reader 3: Comment 3 on hello"));
+    assert!(!second.body.contains("reader3@example.com"), "unread fields stay on the server");
+
+    // The page's own `args` win over the query; the path wins over both.
+    let fixed = send(&r, get("/blog/hello/comments?per=5&slug=notes", None)).await;
+    assert_eq!(fixed.inner("comments-title"), "Comments on hello, page 1 of 3");
+
+    // `__data.json` takes the same arguments and returns the same fields.
+    let data = send(&r, get("/blog/hello/comments/__data.json?page=3", None)).await;
+    let json: serde_json::Value = serde_json::from_str(&data.body).unwrap();
+    assert_eq!(json, serde_json::json!({ "s": { "comments": { "slug": "hello", "page": 3, "pageCount": 3, "comments": [{ "authorName": "Reader 5", "text": "Comment 5 on hello" }] } } }));
+
+    // A malformed argument is a 400 that names the source: HTML for the page,
+    // JSON for the data endpoint.
+    let bad = send(&r, get("/blog/hello/comments?page=two", None)).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert!(bad.body.contains("invalid arguments for `comments`"), "{}", bad.body);
+    let bad = send(&r, get("/blog/hello/comments/__data.json?page=-1", None)).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad.header("content-type"), "application/json");
+    let err: serde_json::Value = serde_json::from_str(&bad.body).unwrap();
+    assert!(err["error"].as_str().unwrap().starts_with("invalid arguments for `comments`"), "{err}");
+    // The resolver's own validation is a 400 too.
+    let zero = send(&r, get("/blog/hello/comments/__data.json?page=0", None)).await;
+    assert_eq!(zero.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn state_arguments_come_from_the_browser() {
+    let r = router().await;
+    let page = send(&r, get("/pager", None)).await;
+    assert!(page.body.contains("rk-loading"), "the numbers load in the browser");
+    // The browser sends `page` from its `$state`; `step` comes from the page's query.
+    let p1 = send(&r, get("/pager/__data.json?__only=numbers&page=1", None)).await;
+    assert_eq!(p1.body, r#"{"s":{"numbers":{"numbers":[0,1,2],"page":1}}}"#);
+    let p2 = send(&r, get("/pager/__data.json?__only=numbers&page=2&step=10", None)).await;
+    assert_eq!(p2.body, r#"{"s":{"numbers":{"numbers":[30,40,50],"page":2}}}"#);
+    // Without it, the initial state applies.
+    let initial = send(&r, get("/pager/__data.json?__only=numbers", None)).await;
+    assert_eq!(initial.body, p1.body);
+}
+
+#[tokio::test]
+async fn prerendered_pages_write_their_data() {
+    let app = test_pages::app(false);
+    let dir = std::env::temp_dir().join(format!("rk-test-pages-build-{}", std::process::id()));
+    let report = app.build(&dir).await.unwrap();
+    assert!(report.files.contains(&"snapshot/index.html".to_owned()));
+    assert!(report.files.contains(&"snapshot/__data.json".to_owned()), "{:?}", report.files);
+    assert!(!report.files.iter().any(|f| f == "static/__data.json"), "a page without sources has no data file");
+    let file = std::fs::read_to_string(dir.join("snapshot/__data.json")).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(json["s"]["items"]["items"][0], serde_json::json!({ "name": "Wrench <M8>" }), "projected to the names the page reads");
+    std::fs::remove_dir_all(&dir).ok();
+
+    let r = router().await;
+    let served = send(&r, get("/snapshot/__data.json", None)).await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert_eq!(served.body, file);
+    assert_eq!(served.header("cache-control"), "public, max-age=300");
 }
 
 #[tokio::test]

@@ -1,9 +1,10 @@
 //! Data sources: a stable name, a typed view, and a resolver.
 //!
-//! The compiler calls these directly during server rendering. A source that
-//! some page loads with `load="client"` also gets `GET /_rk/source/{name}`,
-//! which runs the same resolver with the same session. Views serialize with
-//! camelCase names, which is what templates read (`data.displayName`).
+//! The compiler calls these directly during server rendering. Each page that
+//! loads a source also gets `GET {page}/__data.json`, which runs the same
+//! resolvers with the same session and returns only the fields the page's
+//! templates read. Templates read fields in camelCase (`data.displayName`);
+//! the views keep their Rust names.
 
 use rustkit::Error;
 use serde::Serialize;
@@ -11,31 +12,32 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AccountView {
     pub display_name: String,
+    /// No template reads this, so neither the page nor `__data.json` sends it.
+    pub email: String,
 }
 
 pub async fn account(ctx: &Ctx) -> Result<AccountView, Error> {
     let user = ctx.require_user()?;
     let record = ctx.accounts_service.get(&user.id).await?;
-    Ok(AccountView { display_name: record.display_name })
+    Ok(AccountView { display_name: record.display_name, email: record.email })
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityView {
     pub items: Vec<ActivityItem>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityItem {
     pub description: String,
+    /// Unread by templates, so it stays on the server.
+    pub account_id: String,
 }
 
 pub async fn activity(ctx: &Ctx) -> Result<ActivityView, Error> {
     let user = ctx.require_user()?;
     let records = ctx.accounts_service.activity(&user.id).await?;
-    Ok(ActivityView { items: records.into_iter().map(|r| ActivityItem { description: r.description }).collect() })
+    Ok(ActivityView { items: records.into_iter().map(|r| ActivityItem { description: r.description, account_id: r.account_id }).collect() })
 }

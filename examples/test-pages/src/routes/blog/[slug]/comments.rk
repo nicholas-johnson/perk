@@ -1,0 +1,12 @@
+<script>
+  import { comments } from "$sources";
+</script>
+
+<title>Comments</title>
+
+<DataSource source={comments} load="server" args={{ per: 2 }} let:data>
+  <h2 id="comments-title">Comments on {data.slug}, page {data.page} of {data.pageCount}</h2>
+  <ul id="comments">
+    {#each data.comments as c}<li>{c.authorName}: {c.text}</li>{/each}
+  </ul>
+</DataSource>

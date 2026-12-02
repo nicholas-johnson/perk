@@ -93,20 +93,19 @@ The page compiled, but Rust did not. Common causes:
 
 **Symptom.** The server's HTML shows a value, but after you click something the same region shows empty text. Or a list loaded with `load="client"` renders the right number of rows, each one blank.
 
-**Cause.** Browser-rendered regions read JSON, not Rust structs. The template reads `item.description` or `data.displayName`, but the JSON has `display_name`. The browser reads a missing field as `undefined`, which renders as empty text, so there is no error. When the compiler projects a server source into the payload, it names each top-level field exactly as the template wrote it, so a direct read like `data.displayName` works even without the serde attribute. Everything else uses serde's names: fields one level deeper (such as each `item` in `data.items`), whole-object reads, and every client source.
+**Cause.** Browser-rendered regions read JSON, not Rust structs. The payload and `__data.json` are built under the names the template uses, looking up each serde key as written and then in snake_case, so `display_name` and `displayName` both work. A field still comes out missing when serde writes a name that is neither, for example with `#[serde(rename = "label")]` or `rename_all = "kebab-case"`, or when the field is skipped (`skip_serializing_if`). The browser reads a missing field as `undefined`, which renders as empty text, so there is no error.
 
-**Fix.** Derive `Serialize` with camelCase names on every view and every struct nested in one:
+**Fix.** Let serde use the Rust field name, or the field's camelCase form:
 
 ```rust
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityItem {
     pub description: String,
     pub created_label: String,
 }
 ```
 
-Check what the browser actually receives in the `rk-payload` script tag or the `/_rk/source/{name}` response.
+Check what the browser actually receives in the `rk-payload` script tag or the page's `__data.json` response.
 
 ### The page shows "true" instead of a value
 
@@ -124,7 +123,7 @@ A state change re-renders every block that reads that state, replacing its DOM. 
 
 ### "Loading…" never goes away
 
-A `load="client"` source renders a "Loading…" placeholder on the server, and the browser module fetches it. If the module fails to load, or JavaScript is off, the placeholder stays. Check the browser console and network panel. If the fetch fails, the region shows "Couldn't load this." with a Retry button instead; the status of the `/_rk/source/{name}` request tells you why.
+A `load="client"` source renders a "Loading…" placeholder on the server, and the browser module fetches it. If the module fails to load, or JavaScript is off, the placeholder stays. Check the browser console and network panel. If the fetch fails, the region shows "Couldn't load this." with a Retry button instead; the status of the `__data.json?__only=…` request tells you why.
 
 ## HTTP responses
 
@@ -154,9 +153,9 @@ Actions reject requests whose `Origin` does not match `Host`, or that carry `Sec
 
 Requests without an `Origin` header are allowed, and still need a valid CSRF token.
 
-### 403 or 401 from /_rk/source/…
+### 400, 401 or 403 from __data.json
 
-`/_rk/source/{name}` returns 403 for `Sec-Fetch-Site: cross-site` requests and whatever status the resolver's error maps to otherwise: 401 if it called `require_user` with no one signed in. A 404 means no page loads that source with `load="client"`, so it has no endpoint.
+A page's `__data.json` returns 403 for `Sec-Fetch-Site: cross-site` requests and whatever status a resolver's error maps to otherwise: 401 if it called `require_user` with no one signed in. A 400 is an argument that does not deserialize, or an `__only` name the page does not load; the JSON `error` says which. A 404 means the route loads no sources, so it has no endpoint.
 
 ### The router fails to start: a prerendered route read the session
 

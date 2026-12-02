@@ -28,7 +28,8 @@ Everything below is exported from the crate root unless it says `rustkit::js`.
 | `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled routes, for reporting or tests. |
 | `state` | `fn state(&self) -> Arc<S>` | A handle on the shared state, for example to read counters in tests. |
 | `prerender` | `async fn prerender(&self) -> Result<Vec<(&'static str, String)>, Error>` | Renders every route marked `prerender` with a request-free context. |
-| `build` | `async fn build(&self, dir: &Path) -> std::io::Result<BuildReport>` | Writes prerendered pages as `index.html` files and every asset into `dir`. |
+| `prerender_data` | `async fn prerender_data(&self) -> Result<Vec<(&'static str, String)>, Error>` | The `__data.json` body of every prerendered route that loads sources, keyed by route path. |
+| `build` | `async fn build(&self, dir: &Path) -> std::io::Result<BuildReport>` | Writes prerendered pages as `index.html` files, their `__data.json` files, and every asset into `dir`. |
 | `into_router` | `async fn into_router(self) -> Result<axum::Router, Error>` | Prerenders, then builds the router. Fails if any prerender fails. |
 
 ```rust
@@ -46,7 +47,7 @@ pub fn app() -> rustkit::App<AppState> {
 |---|---|---|
 | A prerendered route | `GET` | HTML rendered once at startup. `Cache-Control: public, max-age=300`. |
 | Any other route | `GET` | Renders per request. Adds `Server-Timing: sources;dur=…, render;dur=…`. `Cache-Control: private, no-store` plus `Vary: Cookie` if the render read the session, otherwise `no-cache`. `Error::Unauthorized` becomes a 303 to `{login_path}?next={route}`. |
-| `/_rk/source/{name}` | `GET` | Only if some page loads a source with `load="client"`. Runs the resolver and returns JSON, always `private, no-store`. Requests with `Sec-Fetch-Site: cross-site` get 403. Errors are JSON `{"error": "…"}` with the error's status. |
+| `{route}/__data.json` | `GET` | For each route that loads a source. Runs the page's server sources, or those named by `?__only=a,b`, and returns `{"s": {…}}` projected to the fields the page's templates read. Always `private, no-store` with `Vary: Cookie` and `Server-Timing`, except a prerendered route's static file without `__only` (`public, max-age=300`). Requests with `Sec-Fetch-Site: cross-site` get 403. Errors are JSON `{"error": "…"}` with the error's status. See [The data endpoint](/docs/data-sources/#the-data-endpoint). |
 | Each action path | `POST` | Checks origin (403), then the `_csrf` field (400, "This form has expired. Reload the page and try again."), then runs the action. `Ok(Redirect)` becomes a 303; `Error::Unauthorized` redirects to `login_path`. |
 | `/_rk/assets/…` | `GET` | Content-hashed JS and CSS. `Cache-Control: public, max-age=31536000, immutable`. |
 | Anything else | | 404 error page. |
@@ -141,17 +142,16 @@ The generated `manifest()` function builds these. You normally only pass a `Mani
 pub struct Manifest<S> {
     pub routes: Vec<Route<S>>,
     pub assets: Vec<Asset>,
-    /// Sources some page loads in the browser. Only these get an endpoint.
-    pub client_sources: &'static [&'static str],
-    pub source_api: SourceApiFn<S>,
 }
 
 pub struct Route<S> {
     pub path: &'static str,
-    /// The single `{name}` in `path`, when the route has one.
-    pub param: Option<&'static str>,
+    /// The dynamic segments' names, in path order. `path` has `{name}` for each.
+    pub params: &'static [&'static str],
     pub prerender: bool,
     pub render: RenderFn<S>,
+    /// The page's `__data.json`, when it loads any source.
+    pub data: Option<DataFn<S>>,
     /// Runtime plus page module, uncompressed bytes. 0 for a page with no module.
     pub js_bytes: usize,
     pub css_bytes: usize,
@@ -177,15 +177,41 @@ pub struct BuildReport {
 }
 
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-pub type RenderFn<S> = for<'a> fn(&'a RequestContext<S>, Option<&'a str>) -> BoxFut<'a, Result<Page, Error>>;
-pub type SourceApiFn<S> = for<'a> fn(
-    &'a str,
-    &'a RequestContext<S>,
-    &'a [(&'a str, &'a str)],
-) -> Option<BoxFut<'a, Result<serde_json::Value, Error>>>;
+pub type RenderFn<S> = for<'a> fn(&'a RequestContext<S>, &'a RouteInput) -> BoxFut<'a, Result<Page, Error>>;
+pub type DataFn<S> = for<'a> fn(&'a RequestContext<S>, &'a RouteInput) -> BoxFut<'a, Result<Data, Error>>;
+
+/// What a request gives a page's sources. Both are percent-decoded.
+pub struct RouteInput {
+    pub params: Vec<(String, String)>,
+    pub query: Vec<(String, String)>,
+}
+
+/// What `data` returns: `{"s": {source: data}}` and the time spent in resolvers.
+pub struct Data {
+    pub value: serde_json::Value,
+    pub sources_time: Duration,
+}
 ```
 
 [Generated code](/docs/generated-code/) shows a real manifest.
+
+## Data layer
+
+Generated code uses these to load sources and to shape what leaves the server. You rarely call them yourself.
+
+| Item | What it does |
+|---|---|
+| `RouteInput::param(name)` | A route parameter's value, or `""`. |
+| `RouteInput::only()` | The source names in `?__only=a,b`, if present. |
+| `RouteInput::args()` | The starting `Args`: the query string minus `__` keys, with route parameters laid over it. |
+| `Args::set(name, value)` | Sets an argument, replacing the request's; `None` removes it. Used for the page's fixed `args`. |
+| `Args::set_default(name, value)` | Sets an argument only if the request did not send it. Used for `$state` args. |
+| `Args::parse::<A>(source)` | Deserializes into `A` as a query string would; a failure is `Error::BadRequest`. |
+| `resolve(f, name, ctx, args)` | Calls a resolver with or without an args struct (the `Resolver` trait). |
+| `Shape` | Which fields of a view a page reads: `Whole`, or `Fields(&[(template_name, snake_name, Shape)])`. |
+| `project(&value, &shape)` | Keeps the parts of a serialized view that `shape` names, under the template's names. Values kept whole get camelCase keys. |
+| `arg_value(&val)` | JavaScript `String(v)` for an argument, or `None` for `null`/`undefined`. |
+| `data_path(route)` | `/blog/{slug}` → `/blog/{slug}/__data.json`. |
 
 ## document
 

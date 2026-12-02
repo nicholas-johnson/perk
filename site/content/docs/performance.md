@@ -57,7 +57,7 @@ server-timing: sources;dur=27.167, render;dur=0.032
 | `sources` | Wall time from the start of `render` until every server source has resolved. This is mostly upstream latency. |
 | `render` | Time from then until the page is built: writing HTML, serialising the payload, and wrapping the document. This is the CPU cost of the template. |
 
-Both are in milliseconds with three decimals. They do not include session lookup, header building, or network time. Prerendered pages, source endpoints and actions do not send the header.
+Both are in milliseconds with three decimals. They do not include session lookup, header building, or network time. Prerendered pages and actions do not send the header. A page's `__data.json` does.
 
 Browser developer tools show `Server-Timing` in the timing panel of a request. From the command line:
 
@@ -111,7 +111,7 @@ When you evaluate a page, check these, in roughly this order:
 3. **How many upstream calls does a view make?** Count them with a stand-in service, as the demo does.
 4. **`sources` and `render` from `Server-Timing`**, under release builds and realistic data.
 5. **Payload size.** Look at the `rk-payload` script in the HTML. It should hold only the fields browser-rendered regions read.
-6. **Client source requests.** Each `load="client"` source is one `GET /_rk/source/{name}` request, made the first time its block appears.
+6. **Client source requests.** Each `load="client"` source is one `GET {page}/__data.json?__only={name}` request, made the first time its block appears, and again for each new set of `$state` arguments.
 
 ## Known costs
 

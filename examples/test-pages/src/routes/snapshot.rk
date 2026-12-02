@@ -1,0 +1,15 @@
+<script context="module">
+  export const prerender = true;
+</script>
+<script>
+  import { items } from "$sources";
+</script>
+
+<title>Snapshot</title>
+
+<p><a href="/">← All pages</a></p>
+<h1>Prerendered with data</h1>
+<p>Rendered once at build time. <code>/snapshot/__data.json</code> is written next to it.</p>
+<DataSource source={items} load="server" let:data>
+  <ul id="snapshot">{#each data.items as item}<li>{item.name}</li>{/each}</ul>
+</DataSource>

@@ -36,6 +36,8 @@ pub enum Node {
         source: String,
         load: Load,
         bind: String,
+        /// `args={{ name: expr, … }}`, in written order.
+        args: Vec<(String, Expr)>,
         body: Vec<Node>,
         pos: usize,
     },
@@ -91,6 +93,10 @@ pub enum AttrValue {
     Handler {
         js: String,
         pos: usize,
+    },
+    /// `{{ name: expr, … }}`. Only `<DataSource args>` takes one.
+    Object {
+        entries: Vec<(String, Expr)>,
     },
 }
 
@@ -390,6 +396,11 @@ impl<'a> Parser<'a> {
             }
             return Ok(Some(Node::Slot { pos }));
         }
+        if tag != "DataSource" {
+            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. })) {
+                return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and only `<DataSource args>` takes one", a.name)));
+            }
+        }
         if component {
             return self.component(tag, attrs, children, pos).map(Some);
         }
@@ -405,6 +416,7 @@ impl<'a> Parser<'a> {
         let mut source = None;
         let mut load = None;
         let mut bind = "data".to_owned();
+        let mut args = Vec::new();
         for a in attrs {
             match (a.name.as_str(), a.value) {
                 ("source", AttrValue::Parts(p)) => match p.as_slice() {
@@ -421,6 +433,10 @@ impl<'a> Parser<'a> {
                     })
                 }
                 (n, AttrValue::Bare) if n.starts_with("let:") => bind = n[4..].to_owned(),
+                ("args", AttrValue::Object { entries, .. }) => args = entries,
+                ("args", _) => {
+                    return Err(Diag::new(pos, "`args` takes an object, such as `args={{ page: 1, slug }}`"));
+                }
                 (n, _) => {
                     return Err(Diag::new(pos, format!("unexpected attribute `{n}` on <DataSource>")));
                 }
@@ -432,7 +448,7 @@ impl<'a> Parser<'a> {
             return Err(Diag::new(pos, "invalid `let:` name"));
         }
         let id = self.id();
-        Ok(Node::Source { id, source, load, bind, body, pos })
+        Ok(Node::Source { id, source, load, bind, args, body, pos })
     }
 
     fn attr(&mut self, component: bool) -> Result<Attr, Diag> {
@@ -452,7 +468,13 @@ impl<'a> Parser<'a> {
         let r = self.rest();
         let value = if r.starts_with('{') {
             let (inner, p) = self.braced()?;
-            if is_handler { AttrValue::Handler { js: inner, pos: p } } else { AttrValue::Parts(vec![Part::Expr(expr::parse(&inner, p)?)]) }
+            if is_handler {
+                AttrValue::Handler { js: inner, pos: p }
+            } else if inner.trim_start().starts_with('{') {
+                AttrValue::Object { entries: object(&inner, p)? }
+            } else {
+                AttrValue::Parts(vec![Part::Expr(expr::parse(&inner, p)?)])
+            }
         } else if let Some(q) = r.chars().next().filter(|c| *c == '"' || *c == '\'') {
             let end = r[1..].find(q).ok_or_else(|| Diag::new(pos, "unterminated attribute value"))?;
             let raw = r[1..=end].to_owned();
@@ -477,6 +499,54 @@ impl<'a> Parser<'a> {
         }
         Ok(Attr { name, value })
     }
+}
+
+/// Parses `{ name: expr, short, … }`, the inside of `args={{ … }}`.
+/// `short` is `short: short`. `src` starts at byte offset `base`.
+fn object(src: &str, base: usize) -> Result<Vec<(String, Expr)>, Diag> {
+    let open = src.find('{').unwrap();
+    let close = src.rfind('}').filter(|c| *c > open && src[c + 1..].trim().is_empty()).ok_or_else(|| Diag::new(base + open, "expected `}` to close the object"))?;
+    let mut entries: Vec<(String, Expr)> = Vec::new();
+    let mut start = open + 1;
+    let b = src.as_bytes();
+    let mut i = start;
+    let mut quote = None;
+    while i <= close {
+        let c = b[i];
+        match quote {
+            Some(_) if c == b'\\' => i += 1,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == b'"' || c == b'\'' => quote = Some(c),
+            None if c == b',' || i == close => {
+                let item = &src[start..i];
+                let lead = item.len() - item.trim_start().len();
+                let at = base + start + lead;
+                let item = item.trim();
+                if !item.is_empty() {
+                    let (name, value) = match item.split_once(':') {
+                        Some((n, v)) => (n.trim(), Some((v, base + start + lead + item.find(':').unwrap() + 1))),
+                        None => (item, None),
+                    };
+                    if !is_ident(name) || name.starts_with("__") {
+                        return Err(Diag::new(at, format!("`{name}` is not an argument name")).help("write `name: value` or `name`, where the name is an identifier that does not start with `__`"));
+                    }
+                    if entries.iter().any(|(n, _)| n == name) {
+                        return Err(Diag::new(at, format!("argument `{name}` is given twice")));
+                    }
+                    let value = match value {
+                        Some((v, p)) => expr::parse(v, p)?,
+                        None => Expr::Path { root: name.to_owned(), segs: vec![], pos: at },
+                    };
+                    entries.push((name.to_owned(), value));
+                }
+                start = i + 1;
+            }
+            None => {}
+        }
+        i += 1;
+    }
+    Ok(entries)
 }
 
 fn split_parts(raw: &str, base: usize) -> Result<Vec<Part>, Diag> {

@@ -48,30 +48,40 @@ Here is a cut-down account page: a greeting from a server-loaded source, a butto
 
 ## The Rust render function
 
-Each page becomes a module, `page_<stem>`, holding `render` and `render_boxed`. When the whole application is compiled, the module also gets two constants with the hashed asset URLs:
+Each page becomes a module, `page_<stem>`. When the whole application is compiled, the module also gets two constants with the hashed asset URLs:
 
 ```rust partial
 pub mod page_profile {
-const CSS: Option<&str> = Some("/_rk/assets/profile.1a2b3c4d.css");
+const CSS: &[&str] = &["/_rk/assets/profile.1a2b3c4d.css"];
 const JS: Option<&str> = Some("/_rk/assets/profile.5e6f7a8b.js");
-pub async fn render(ctx: &::rustkit::RequestContext<crate::AppState>, __param: Option<&str>)
+pub struct Params {
+}
+fn args_account(__input: &::rustkit::RouteInput, params: &Params) -> ::rustkit::Args { /* … */ }
+static BROWSER_account: ::rustkit::Shape = /* … */;
+static DATA_account: ::rustkit::Shape = /* … */;
+pub async fn render(ctx: &::rustkit::RequestContext<crate::AppState>, __input: &::rustkit::RouteInput)
     -> ::std::result::Result<::rustkit::Page, ::rustkit::Error> { /* … */ }
-pub fn render_boxed<'a>(ctx: &'a ::rustkit::RequestContext<crate::AppState>, __param: Option<&'a str>)
-    -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Page, ::rustkit::Error>> { Box::pin(render(ctx, __param)) }
+pub fn render_boxed<'a>(/* … */) -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Page, ::rustkit::Error>> { /* … */ }
+pub async fn data(ctx: &::rustkit::RequestContext<crate::AppState>, __input: &::rustkit::RouteInput)
+    -> ::std::result::Result<::rustkit::Data, ::rustkit::Error> { /* … */ }
+pub fn data_boxed<'a>(/* … */) -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Data, ::rustkit::Error>> { /* … */ }
 }
 ```
 
-The hashes above are illustrative. `render` runs in five steps.
+The hashes above are illustrative. `Params` has one `String` field per route `[param]`; this page has none. `RouteInput` carries the request's route parameters and query string. Each source gets an `args_<name>` function that starts from the query string, lays the route parameters over it, then the page's `args={{ … }}`. The two `Shape`s say which fields of the view browser code reads (`BROWSER_`) and which any template reads (`DATA_`). A page that loads no sources has no `data` function. `render` runs in five steps.
 
 ### 1. Load server sources
 
 ```rust partial
+let params = Params {  };
 let __t0 = ::std::time::Instant::now();
-let (src_account,) = ::rustkit::__private::try_join!(crate::sources::account(ctx))?;
+let (src_account,) = ::rustkit::__private::try_join!(
+    ::rustkit::resolve(crate::sources::account, "account", ctx, args_account(__input, &params))
+)?;
 let __sources_time = __t0.elapsed();
 ```
 
-Every source the page loads with `load="server"` is listed once, in the order the page first uses it, and called through `try_join!`. Independent reads start together, each source runs exactly once per request however many times the template reads it, and the first error aborts the render. The resolver path comes from the `sources_module` setting, `crate::sources` by default. Pages with no server sources skip the `try_join!` line.
+Every source the page loads with `load="server"` is listed once, in the order the page first uses it, and called through `try_join!`. `rustkit::resolve` calls a resolver with or without an args struct, deserializing the args first; a malformed argument is a `400`. Independent reads start together, each source runs exactly once per request however many times the template reads it, and the first error aborts the render. The resolver path comes from the `sources_module` setting, `crate::sources` by default. Pages with no server sources skip the `try_join!` line.
 
 ### 2. Write the HTML
 
@@ -105,12 +115,13 @@ On the server, `editing` is always its initial value, so the condition is the li
 ### 4. Build the handoff payload
 
 ```rust partial
+static BROWSER_account: ::rustkit::Shape =
+    ::rustkit::Shape::Fields(&[("displayName", "display_name", ::rustkit::Shape::Whole)]);
+
 let __payload = {
     use ::rustkit::__private::serde_json::{Map, Value, to_value};
     let mut s = Map::new();
-    { let mut m = Map::new();
-        m.insert("displayName".into(), to_value(&src_account.display_name)?);
-        s.insert("account".into(), Value::Object(m)); }
+    s.insert("account".into(), ::rustkit::project(&to_value(&src_account)?, &BROWSER_account));
     let mut p = Map::new();
     p.insert("s".into(), Value::Object(s));
     p.insert("csrf".into(), Value::String(ctx.csrf_token()));
@@ -118,7 +129,7 @@ let __payload = {
 };
 ```
 
-Block `b5` reads `data.displayName`, and the browser will render it when `editing` becomes true. The compiler therefore sends that field, and only that field, under `s.account`. If a browser-rendered region read `data` as a whole, the entire view would be serialised instead. Because the block contains a `POST` form, the CSRF token travels too, as `csrf`. A page with no browser-rendered reads of server data gets `let __payload: Option<String> = None;`. See [Handoff payload](/docs/handoff-payload/).
+Block `b5` reads `data.displayName`, and the browser will render it when `editing` becomes true. The compiler therefore sends that field, and only that field, under `s.account`. `project` looks the field up as `displayName` and then as `display_name`, and writes it under the template's name. If a browser-rendered region read `data` as a whole, the entire view would be serialised instead. Because the block contains a `POST` form, the CSRF token travels too, as `csrf`. A page with no browser-rendered reads of server data gets `let __payload: Option<String> = None;`. See [Handoff payload](/docs/handoff-payload/).
 
 ### 5. Wrap the document and report timings
 
@@ -162,30 +173,36 @@ start($s, {
 
 At start-up the runtime walks the comment markers, adopts each server-rendered block with its `ssr` scope, and fetches any client sources the server left a loading placeholder for. When `editing` changes, it re-renders every block whose `deps` include it. Blocks created by the browser get runtime ids such as `i3`, and their handlers ids such as `#4`, so they never collide with the compiler's `b`/`h` keys.
 
-## The rest of rustkit_generated.rs
+## The data function
 
-After the page modules come three application-wide items. This is the account demo's, from `examples/account-demo`:
+A page that loads sources also gets `data`, which serves `GET /profile/__data.json`. It runs the same resolvers with the same args, concurrently, and projects each view with its `DATA_` shape:
 
 ```rust partial
-/// Sources some page loads in the browser. Only these are reachable over HTTP.
-pub const CLIENT_SOURCES: &[&str] = &["activity"];
-
-pub fn source_api<'a>(name: &'a str, ctx: &'a ::rustkit::RequestContext<crate::AppState>, params: &'a [(&'a str, &'a str)])
-    -> Option<::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::__private::serde_json::Value, ::rustkit::Error>>> {
-    match name {
-        "activity" => Some(Box::pin(async move {
-            let v = crate::sources::activity(ctx).await?;
-            Ok(::rustkit::__private::serde_json::to_value(&v)?)
-        })),
-        _ => { let _ = params; None }
-    }
+const SOURCES: &[&str] = &["account", "activity"];
+const SERVER_SOURCES: &[&str] = &["account"];
+pub async fn data(ctx: &::rustkit::RequestContext<crate::AppState>, __input: &::rustkit::RouteInput)
+    -> ::std::result::Result<::rustkit::Data, ::rustkit::Error> {
+    // `?__only=a,b` must name sources in SOURCES; without it, SERVER_SOURCES run.
+    let (d_account, d_activity) = ::rustkit::__private::try_join!(
+        async { if __want("account") { /* resolve, then project with DATA_account */ } else { Ok(None) } },
+        async { if __want("activity") { /* resolve, then project with DATA_activity */ } else { Ok(None) } },
+    )?;
+    // …builds {"s": {...}} from the sources that ran.
 }
+```
 
+See [The data endpoint](/docs/data-sources/#the-data-endpoint) for the HTTP contract.
+
+## The rest of rustkit_generated.rs
+
+After the page modules comes `manifest()`. This is the account demo's, from `examples/account-demo`:
+
+```rust partial
 pub fn manifest() -> ::rustkit::Manifest<crate::AppState> {
     ::rustkit::Manifest {
         routes: vec![
-            ::rustkit::Route { path: "/account", param: None, prerender: false, render: page_account::render_boxed, js_bytes: 7998, css_bytes: 689 },
-            ::rustkit::Route { path: "/article", param: None, prerender: true, render: page_article::render_boxed, js_bytes: 0, css_bytes: 546 },
+            ::rustkit::Route { path: "/account", params: &[], prerender: false, render: page_account::render_boxed, data: Some(page_account::data_boxed), js_bytes: 8938, css_bytes: 849 },
+            ::rustkit::Route { path: "/article", params: &[], prerender: true, render: page_article::render_boxed, data: None, js_bytes: 0, css_bytes: 666 },
             // …
         ],
         assets: vec![
@@ -193,13 +210,11 @@ pub fn manifest() -> ::rustkit::Manifest<crate::AppState> {
                 body: include_str!(concat!(env!("OUT_DIR"), "/rk_assets/account.a8714854.js")) },
             // …
         ],
-        client_sources: CLIENT_SOURCES,
-        source_api,
     }
 }
 ```
 
-- **`CLIENT_SOURCES` and `source_api`** cover only sources some page loads with `load="client"`. The account demo's `account` source is server-only, so it has no match arm and `GET /_rk/source/account` returns 404. A client source returns the resolver's whole view serialised with serde, which is why view types must derive `Serialize` with camelCase names.
+- **`params`** lists the route's `[param]` names in path order; **`data`** is `None` for a page that loads no sources, so it has no `__data.json`.
 - **`manifest()`** is what you pass to [`App::new`](/docs/runtime-api/#app). `js_bytes` counts the page module plus the runtime, uncompressed.
 - **Assets** are embedded with `include_str!`, so the binary carries them and serves them from memory.
 

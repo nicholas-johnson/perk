@@ -182,7 +182,7 @@ The browser does not reimplement any of this. It evaluates the same expressions 
 | `js::attr` | `attr(name, v)`: same rules for `true`, `false`, `null` and `undefined` |
 | a field path `data.a.b` | `data?.a?.b`, so a missing value is `undefined` and renders as empty text |
 
-The last row explains a common symptom. In Rust, a field the view does not have is a compile error. In the browser, a field the JSON does not have is silently `undefined`. If a block shows text from the server and goes blank after an update, the JSON field name probably differs from the template's; views must serialise with `#[serde(rename_all = "camelCase")]`. See [Troubleshooting](/docs/troubleshooting/#text-disappears-after-an-update).
+The last row explains a common symptom. In Rust, a field the view does not have is a compile error. In the browser, a field the JSON does not have is silently `undefined`. If a block shows text from the server and goes blank after an update, serde probably writes the field under a name that is neither the template's nor its snake_case form, such as a `#[serde(rename)]`. See [Troubleshooting](/docs/troubleshooting/#text-disappears-after-an-update).
 
 ## Safe JSON in the page
 

@@ -98,7 +98,6 @@ The fix for "I need a function here" is nearly always the same: compute the valu
 
 ```rust title=src/sources.rs
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AccountView {
     pub display_name: String,
     /// Already formatted for display, e.g. "March 2024".

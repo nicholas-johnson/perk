@@ -95,7 +95,7 @@ internal error: a prerendered route read the session; remove `prerender` or load
 So `into_router` and `build` fail instead of producing a page that was rendered for nobody. The fixes are in the message:
 
 - **Remove `prerender`** if the whole page is personal. It becomes a normal request-time page.
-- **Load the personal part on the client.** Keep the page prerendered and wrap the personal data in `<DataSource load="client">`. The static HTML contains a loading placeholder, and the browser fetches the data with the visitor's cookie from `GET /_rk/source/{name}`. See [Client loading](/docs/client-loading/).
+- **Load the personal part on the client.** Keep the page prerendered and wrap the personal data in `<DataSource load="client">`. The static HTML contains a loading placeholder, and the browser fetches the data with the visitor's cookie from the page's `__data.json?__only={name}`, which runs live even though the page is static. See [Client loading](/docs/client-loading/).
 
 ```rk title=home.rk
 <script context="module">

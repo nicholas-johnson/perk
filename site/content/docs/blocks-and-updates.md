@@ -148,7 +148,7 @@ The browser runtime is about 200 lines of plain JavaScript, shipped once and sha
 1. `state(init)` wraps your initial values in a `Proxy` that reports assignments.
 2. `start()` reads the payload, registers one delegated listener per event type, and adopts the server-rendered blocks.
 3. It keeps a table of live blocks and handlers, disposing those inside a block before re-rendering it.
-4. It fetches client-loaded sources from `/_rk/source/{name}` and re-renders their blocks on arrival.
+4. It fetches client-loaded sources from the page's `__data.json` and re-renders their blocks on arrival.
 5. It handles Retry clicks.
 
 See [Runtime API](/docs/runtime-api/) for the details and [Generated code](/docs/generated-code/) for what a page module looks like.

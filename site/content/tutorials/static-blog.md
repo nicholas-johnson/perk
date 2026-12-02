@@ -107,13 +107,11 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PostListView {
     pub posts: Vec<PostSummary>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PostSummary {
     pub href: String,
     pub title: String,
@@ -310,16 +308,17 @@ You should see:
   index.html
   posts/hello-world/index.html
   posts/second-post/index.html
+  __data.json
   _rk/assets/about.933fa345.js
   _rk/assets/about.3b33ceed.css
   _rk/assets/index.c4e93a66.css
   _rk/assets/posts_hello_world.c4e93a66.css
   _rk/assets/posts_second_post.c4e93a66.css
   _rk/assets/runtime.70c435b7.js
-wrote 10 files to dist
+wrote 11 files to dist
 ```
 
-The hashes come from the file contents, so yours may differ. Each route `/x/y` becomes `x/y/index.html`, so any static host can serve it at a clean URL. Assets keep the `/_rk/assets/` paths the pages already link to. The three pages with identical CSS each get their own copy; that costs a few bytes, not correctness.
+The hashes come from the file contents, so yours may differ. Each route `/x/y` becomes `x/y/index.html`, so any static host can serve it at a clean URL. Assets keep the `/_rk/assets/` paths the pages already link to. The three pages with identical CSS each get their own copy; that costs a few bytes, not correctness. The home page loads the `posts` source, so the build also writes `__data.json` next to its `index.html`: the same data the page was rendered from, as JSON, limited to the fields the template reads.
 
 Open `dist/posts/hello-world/index.html` in an editor. It's the finished page: no `<script>` tag, a stylesheet link, and your text. `dist/about/index.html` has a `<script type="module">` for the toggle, and the module and shared runtime are in `_rk/assets/`.
 

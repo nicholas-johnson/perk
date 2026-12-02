@@ -15,10 +15,11 @@ Rust-kit sets caching headers on every response it produces. You do not configur
 | Page that read the session | `private, no-store` | `Cookie` |
 | Page that did not read the session | `no-cache` | none |
 | Compiled asset (`/_rk/assets/…`) | `public, max-age=31536000, immutable` | none |
-| Source endpoint, success | `private, no-store` | `Cookie` |
+| Data endpoint (`__data.json`), success | `private, no-store` | `Cookie` |
+| Prerendered page's static `__data.json` | `public, max-age=300` | none |
 | Redirect (`303`) | `no-store` | none |
 | Error page (HTML) | `no-store` | none |
-| Error (JSON, source endpoint) | `no-store` | none |
+| Error (JSON, data endpoint) | `no-store` | none |
 
 The rest of this page explains each row.
 
@@ -81,14 +82,14 @@ When the content changes, the name changes, and pages built from the new code li
 
 Assets are compiled into the server binary. Pages link the stylesheet with `<link rel="stylesheet">`, and pages with a browser module preload it with `<link rel="modulepreload">`.
 
-## Source endpoints
+## Data endpoints
 
 ```http
 cache-control: private, no-store
 vary: Cookie
 ```
 
-`GET /_rk/source/{name}` responses are always treated as personalised, whether or not the resolver read the session. The endpoint exists to deliver data on behalf of a session, and treating every response as private removes the chance of a public cache holding one user's data. The browser runtime does not rely on HTTP caching either: it keeps its own per-page cache and fetches each source at most once per page load. See [Client loading](/docs/client-loading/#one-fetch-per-source-per-page).
+`GET {page}/__data.json` responses are always treated as personalised, whether or not the resolvers read the session. The endpoint exists to deliver data on behalf of a session, and treating every response as private removes the chance of a public cache holding one user's data. The one exception is a prerendered page's static `__data.json`, written at build time with no session and served `public, max-age=300` like the page. The browser runtime does not rely on HTTP caching either: it keeps its own per-page cache and fetches each source, with each set of arguments, at most once per page load. See [Client loading](/docs/client-loading/#one-fetch-per-source-per-page).
 
 ## Redirects and errors
 

@@ -176,24 +176,31 @@ assert_eq!(state.accounts_service.account_reads.load(Ordering::SeqCst) - before,
 
 The demo's `upstream.rs` shows the pattern: an `AtomicUsize` per endpoint, incremented in each method. When you swap in a real HTTP client, keep the counting stand-in for tests.
 
-## Test client sources and security
+## Test the data endpoint and security
 
-`GET /_rk/source/{name}` exists only for sources some page loads with `load="client"`. Test its access rules directly:
+Every page that loads a source answers `GET {page}/__data.json`. Test what it returns and its access rules directly:
 
 ```rust
-let anon = send(&router, get("/_rk/source/activity", None)).await;
-assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+// What the browser fetches for the client-loaded feed.
+let api = send(&router, get("/account/__data.json?__only=activity", Some(&cookie))).await;
+assert_eq!(api.status, StatusCode::OK);
+assert_eq!(api.header("cache-control"), "private, no-store");
 
-let cross = Request::get("/_rk/source/activity")
+let anon = send(&router, get("/account/__data.json?__only=activity", None)).await;
+assert_eq!(anon.status, StatusCode::UNAUTHORIZED); // JSON, not a redirect
+
+let cross = Request::get("/account/__data.json?__only=activity")
     .header(header::COOKIE, &cookie)
     .header("sec-fetch-site", "cross-site")
     .body(Body::empty())
     .unwrap();
 assert_eq!(send(&router, cross).await.status, StatusCode::FORBIDDEN);
 
-// Server-only sources have no endpoint at all.
-let api = send(&router, get("/_rk/source/account", Some(&cookie))).await;
-assert_eq!(api.status, StatusCode::NOT_FOUND);
+// Without `__only`, the data the HTML was rendered from, and only the fields
+// templates read: the view's `email` is never sent.
+let data = send(&router, get("/account/__data.json", Some(&cookie))).await;
+assert_eq!(data.body, r#"{"s":{"account":{"displayName":"Alice Liddell"}}}"#);
+assert!(!data.body.contains("alice@example.com"));
 ```
 
 And test that actions refuse forged posts:
@@ -255,8 +262,8 @@ fn account_page_sends_only_the_display_name() {
         .unwrap_or_else(|d| panic!("{}", d.render("account.rk", src)));
     assert_eq!(page.server_sources, ["account"]);
     assert_eq!(page.client_sources, ["activity"]);
-    assert!(page.rust.contains("m.insert(\"displayName\".into()"));
-    assert!(!page.js.unwrap().contains("/_rk/source/account"));
+    assert!(page.rust.contains("static BROWSER_account: ::rustkit::Shape = ::rustkit::Shape::Fields(&[(\"displayName\""));
+    assert!(!page.js.unwrap().contains("source: \"account\""));
 }
 
 #[test]

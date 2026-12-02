@@ -7,12 +7,14 @@
 
 mod app;
 mod context;
+mod data;
 pub mod dev;
 mod error;
 pub mod js;
 mod session;
 
-pub use app::{App, Asset, BoxFut, BuildReport, Form, Manifest, Page, Redirect, RenderFn, Route, SourceApiFn, document};
+pub use app::{App, Asset, BoxFut, BuildReport, DataFn, Form, Manifest, Page, Redirect, RenderFn, Route, data_path, document};
+pub use data::{Args, Data, ONLY, Resolver, RouteInput, Shape, arg_value, defaults as data_defaults, project, resolve};
 pub use context::{RequestContext, User};
 pub use error::Error;
 pub use session::{BackendError, DEFAULT_IDLE_TIMEOUT, SessionBackend, SessionData, SessionStore, constant_time_eq, random_token};

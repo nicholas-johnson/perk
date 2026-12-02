@@ -304,5 +304,5 @@ These tests cover the server half of an app. They can check that a page ships a 
 ## Next steps
 
 - [Measuring performance](/tutorials/measuring-performance/) adds a second source to the notes page and measures where request time goes. Run these tests afterwards: they still pass.
-- [Testing](/docs/testing/) is the full guide, including client sources and the source endpoint.
+- [Testing](/docs/testing/) is the full guide, including client sources and the data endpoint.
 - [Runtime API](/docs/runtime-api/) documents `App::routes`, `App::state` and `into_router`.

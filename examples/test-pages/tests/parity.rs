@@ -240,7 +240,7 @@ async fn client_loaded_data_renders_like_server_loaded_data() {
     let router = router().await;
     let server = send(&router, get("/list-server", None)).await;
     let page = load(&router, "/list-client").await;
-    let data: Value = serde_json::from_str(&send(&router, get("/_rk/source/items_live", None)).await.body).unwrap();
+    let data: Value = serde_json::from_str::<Value>(&send(&router, get("/list-client/__data.json?__only=items_live", None)).await.body).unwrap()["s"]["items_live"].clone();
     let blocks = ssr_blocks(&page.html.body);
     assert_eq!(blocks.len(), 1, "one client source block");
     let got = run(node, &page, &keys(&blocks), json!({}), json!({ "items_live": data }));
@@ -250,7 +250,7 @@ async fn client_loaded_data_renders_like_server_loaded_data() {
 
     let server = send(&router, get("/blog/notes", None)).await;
     let page = load(&router, "/blog/notes/live").await;
-    let data: Value = serde_json::from_str(&send(&router, get("/_rk/source/post_live?slug=notes", None)).await.body).unwrap();
+    let data: Value = serde_json::from_str::<Value>(&send(&router, get("/blog/notes/live/__data.json?__only=post_live", None)).await.body).unwrap()["s"]["post_live"].clone();
     let blocks = ssr_blocks(&page.html.body);
     let post = blocks.iter().find(|(_, h)| h.contains("id=\"post\"") || h.contains("rk-loading")).expect("client post block");
     let got = run(node, &page, &[post.0.clone()], json!({}), json!({ "post_live": data }));

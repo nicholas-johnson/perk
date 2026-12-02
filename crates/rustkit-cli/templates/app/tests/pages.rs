@@ -55,3 +55,12 @@ async fn hello_renders_resolver_data() {
     let (_, body) = get("/hello").await;
     assert!(body.contains("Hello from a Rust resolver."), "{body}");
 }
+
+#[tokio::test]
+async fn query_string_arguments_reach_the_resolver() {
+    let (_, body) = get("/hello?name=Ada").await;
+    assert!(body.contains("Hello, Ada, from a Rust resolver."), "{body}");
+    let (status, json) = get("/hello/__data.json?name=Ada").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(json.contains(r#""message":"Hello, Ada, from a Rust resolver.""#), "{json}");
+}

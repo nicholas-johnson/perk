@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::Path as UrlPath;
+use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderValue, Response, StatusCode, header};
 use axum::routing::{get, post};
 
 use crate::context::RequestContext;
+use crate::data::{Data, RouteInput};
 use crate::error::Error;
 use crate::js::escape;
 use crate::session::SessionStore;
@@ -29,16 +30,20 @@ pub struct Page {
     pub render_time: Duration,
 }
 
-pub type RenderFn<S> = for<'a> fn(&'a RequestContext<S>, Option<&'a str>) -> BoxFut<'a, Result<Page, Error>>;
-pub type SourceApiFn<S> = for<'a> fn(&'a str, &'a RequestContext<S>, &'a [(&'a str, &'a str)]) -> Option<BoxFut<'a, Result<serde_json::Value, Error>>>;
+pub type RenderFn<S> = for<'a> fn(&'a RequestContext<S>, &'a RouteInput) -> BoxFut<'a, Result<Page, Error>>;
+/// Runs a page's sources for `{route}/__data.json`. With `?__only=a,b` in the
+/// input's query it runs those sources; otherwise the ones the HTML loads.
+pub type DataFn<S> = for<'a> fn(&'a RequestContext<S>, &'a RouteInput) -> BoxFut<'a, Result<Data, Error>>;
 
 /// One compiled route.
 pub struct Route<S> {
     pub path: &'static str,
-    /// The single dynamic segment's name, when `path` contains `{name}`.
-    pub param: Option<&'static str>,
+    /// The dynamic segments' names, in path order. `path` has `{name}` for each.
+    pub params: &'static [&'static str],
     pub prerender: bool,
     pub render: RenderFn<S>,
+    /// The page's data endpoint, when it loads any source.
+    pub data: Option<DataFn<S>>,
     /// Browser JavaScript this route loads (runtime plus page module), in bytes.
     pub js_bytes: usize,
     pub css_bytes: usize,
@@ -54,9 +59,6 @@ pub struct Asset {
 pub struct Manifest<S> {
     pub routes: Vec<Route<S>>,
     pub assets: Vec<Asset>,
-    /// Sources some page loads in the browser. Only these get an HTTP endpoint.
-    pub client_sources: &'static [&'static str],
-    pub source_api: SourceApiFn<S>,
 }
 
 /// Submitted form fields.
@@ -108,7 +110,6 @@ struct Shared<S> {
     sessions: SessionStore,
     secure_cookies: bool,
     login_path: String,
-    source_api: SourceApiFn<S>,
 }
 
 impl<S> Shared<S> {
@@ -215,12 +216,24 @@ impl<S: Send + Sync + 'static> App<S> {
     pub async fn prerender(&self) -> Result<Vec<(&'static str, String)>, Error> {
         let mut out = Vec::new();
         for r in self.manifest.routes.iter().filter(|r| r.prerender) {
-            if r.param.is_some() {
+            if !r.params.is_empty() {
                 return Err(Error::Internal(format!("dynamic route {} cannot be prerendered", r.path)));
             }
             let ctx = RequestContext::for_build(self.state.clone());
-            let page = (r.render)(&ctx, None).await?;
+            let page = (r.render)(&ctx, &RouteInput::default()).await?;
             out.push((r.path, page.html));
+        }
+        Ok(out)
+    }
+
+    /// The `__data.json` of every prerendered route that loads sources: the
+    /// data its HTML was rendered from, keyed by the route's path.
+    pub async fn prerender_data(&self) -> Result<Vec<(&'static str, String)>, Error> {
+        let mut out = Vec::new();
+        for r in self.manifest.routes.iter().filter(|r| r.prerender) {
+            let Some(data) = r.data else { continue };
+            let ctx = RequestContext::for_build(self.state.clone());
+            out.push((r.path, data(&ctx, &RouteInput::default()).await?.value.to_string()));
         }
         Ok(out)
     }
@@ -236,6 +249,13 @@ impl<S: Send + Sync + 'static> App<S> {
             std::fs::write(&file, html)?;
             files.push(rel);
         }
+        for (path, json) in self.prerender_data().await.map_err(std::io::Error::other)? {
+            let rel = data_path(path)[1..].to_owned();
+            let file = dir.join(&rel);
+            std::fs::create_dir_all(file.parent().unwrap())?;
+            std::fs::write(&file, json)?;
+            files.push(rel);
+        }
         for a in &self.manifest.assets {
             let rel = a.path.trim_start_matches('/');
             let file = dir.join(rel);
@@ -249,20 +269,38 @@ impl<S: Send + Sync + 'static> App<S> {
     /// Builds the router. Prerendered routes are rendered once, here.
     pub async fn into_router(self) -> Result<Router, Error> {
         let prerendered: HashMap<&str, String> = self.prerender().await?.into_iter().collect();
+        let prerendered_data: HashMap<&str, String> = self.prerender_data().await?.into_iter().collect();
         let shared = Arc::new(Shared {
             state: self.state,
             sessions: self.sessions,
             secure_cookies: self.secure_cookies,
             login_path: self.login_path,
-            source_api: self.manifest.source_api,
         });
         let mut router = Router::new();
 
         for route in self.manifest.routes {
-            if let Some(html) = prerendered.get(route.path) {
+            let path = route.path;
+            let dynamic = !route.params.is_empty();
+            if let Some(data) = route.data {
+                let shared = shared.clone();
+                let fixed = prerendered_data.get(path).cloned();
+                router = router.route(
+                    &data_path(path),
+                    get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                        let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
+                        match &fixed {
+                            // A prerendered page's data is fixed at build time,
+                            // except for sources the browser asks for by name.
+                            Some(json) if input.only().is_none() => static_json(json.clone()),
+                            _ => data_endpoint(&shared, data, &input, &headers).await,
+                        }
+                    }),
+                );
+            }
+            if let Some(html) = prerendered.get(path) {
                 let html = html.clone();
                 router = router.route(
-                    route.path,
+                    path,
                     get(move || async move {
                         Response::builder()
                             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -276,45 +314,20 @@ impl<S: Send + Sync + 'static> App<S> {
             }
             let shared = shared.clone();
             let render = route.render;
-            let path = route.path;
-            let param = route.param;
-            if param.is_some() {
-                router = router.route(
-                    path,
-                    get(move |UrlPath(value): UrlPath<String>, headers: HeaderMap| async move {
-                        let ctx = shared.context(&headers);
-                        let next = request_path(path, param, Some(&value));
-                        match render(&ctx, Some(&value)).await {
-                            Ok(page) => html_response(page, &ctx),
-                            Err(Error::Unauthorized) => redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookie()),
-                            Err(e) => error_page(&e),
-                        }
-                    }),
-                );
-                continue;
-            }
             router = router.route(
                 path,
-                get(move |headers: HeaderMap| async move {
+                get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
                     let ctx = shared.context(&headers);
-                    match render(&ctx, None).await {
+                    let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
+                    match render(&ctx, &input).await {
                         Ok(page) => html_response(page, &ctx),
-                        Err(Error::Unauthorized) => redirect(&format!("{}?next={path}", shared.login_path), ctx.take_set_cookie()),
+                        Err(Error::Unauthorized) => {
+                            let next = if dynamic { request_path(path, &input.params) } else { path.to_owned() };
+                            redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookie())
+                        }
                         Err(e) => error_page(&e),
                     }
                 }),
-            );
-        }
-
-        if !self.manifest.client_sources.is_empty() {
-            let shared = shared.clone();
-            router = router.route(
-                "/_rk/source/{name}",
-                get(
-                    move |UrlPath(name): UrlPath<String>, headers: HeaderMap, axum::extract::RawQuery(query): axum::extract::RawQuery| async move {
-                        source_endpoint(&shared, &name, &headers, query.as_deref()).await
-                    },
-                ),
             );
         }
 
@@ -362,23 +375,58 @@ impl<S: Send + Sync + 'static> App<S> {
     }
 }
 
-async fn source_endpoint<S>(shared: &Shared<S>, name: &str, headers: &HeaderMap, query: Option<&str>) -> Response<Body> {
+/// `GET {route}/__data.json`: the page's sources as JSON, projected to the
+/// fields its templates read.
+async fn data_endpoint<S>(shared: &Shared<S>, data: DataFn<S>, input: &RouteInput, headers: &HeaderMap) -> Response<Body> {
     // Browsers label cross-site requests; refuse them outright.
     if headers.get("sec-fetch-site").is_some_and(|v| v == "cross-site") {
         return json_error(&Error::Forbidden);
     }
     let ctx = shared.context(headers);
-    let owned = query_pairs(query.unwrap_or(""));
-    let pairs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let Some(fut) = (shared.source_api)(name, &ctx, &pairs) else {
-        return json_error(&Error::NotFound);
-    };
-    match fut.await {
-        Ok(v) => {
-            let res = Response::builder().header(header::CONTENT_TYPE, "application/json");
-            cache_headers(res, true).body(Body::from(v.to_string())).unwrap()
+    let t0 = std::time::Instant::now();
+    match data(&ctx, input).await {
+        Ok(d) => {
+            let body = d.value.to_string();
+            let timing = format!("sources;dur={:.3}, render;dur={:.3}", d.sources_time.as_secs_f64() * 1000.0, t0.elapsed().saturating_sub(d.sources_time).as_secs_f64() * 1000.0);
+            let mut res = Response::builder().header(header::CONTENT_TYPE, "application/json").header("server-timing", timing);
+            // Page data exists to serve a session, so it is never stored by a shared cache.
+            res = cache_headers(res, true);
+            if let Some(c) = ctx.take_set_cookie() {
+                res = res.header(header::SET_COOKIE, c);
+            }
+            res.body(Body::from(body)).unwrap()
         }
         Err(e) => json_error(&e),
+    }
+}
+
+fn static_json(json: String) -> Response<Body> {
+    Response::builder()
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { crate::data::defaults::STATIC_CACHE })
+        .body(Body::from(json))
+        .unwrap()
+}
+
+/// `/blog/{slug}` → `/blog/{slug}/__data.json`; `/` → `/__data.json`.
+pub fn data_path(route: &str) -> String {
+    format!("{}/{}", route.trim_end_matches('/'), crate::data::defaults::DATA_FILE)
+}
+
+/// A route's parameters, in path order. Empty for a fixed route.
+struct Params(Vec<(String, String)>);
+
+impl<B: Send + Sync> axum::extract::FromRequestParts<B> for Params {
+    type Rejection = Response<Body>;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &B) -> Result<Self, Self::Rejection> {
+        use axum::extract::rejection::RawPathParamsRejection;
+        match axum::extract::RawPathParams::from_request_parts(parts, state).await {
+            // Values arrive percent-decoded.
+            Ok(raw) => Ok(Params(raw.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect())),
+            Err(RawPathParamsRejection::InvalidUtf8InPathParam(_)) => Err(error_page(&Error::BadRequest("Invalid path.".into()))),
+            Err(_) => Ok(Params(Vec::new())),
+        }
     }
 }
 
@@ -392,12 +440,13 @@ fn html_response<S>(page: Page, ctx: &RequestContext<S>) -> Response<Body> {
     res.body(Body::from(page.html)).unwrap()
 }
 
-/// Replaces `{name}` in an axum pattern with the captured segment, percent-encoded.
-fn request_path(pattern: &str, param: Option<&str>, value: Option<&str>) -> String {
-    match (param, value) {
-        (Some(name), Some(value)) => pattern.replacen(&format!("{{{name}}}"), &encode_segment(value), 1),
-        _ => pattern.to_owned(),
+/// Replaces each `{name}` in an axum pattern with its captured segment, percent-encoded.
+fn request_path(pattern: &str, params: &[(String, String)]) -> String {
+    let mut out = pattern.to_owned();
+    for (name, value) in params {
+        out = out.replacen(&format!("{{{name}}}"), &encode_segment(value), 1);
     }
+    out
 }
 
 fn encode_segment(s: &str) -> String {

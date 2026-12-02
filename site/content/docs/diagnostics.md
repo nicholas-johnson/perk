@@ -123,7 +123,13 @@ A tag that starts with an uppercase letter is a component. `<DataSource>` is bui
 | `` `source` must name an import from "$sources" `` | `source={data.x}` or another non-name expression. | Write `source={account}`: braces and a bare name. |
 | `` <DataSource> needs `load="server"` or `load="client"` `` | `load` is missing. | Add it. There is no default. |
 | `` `load` must be "server" or "client" `` | Any other value. | Use one of the two. |
-| `` unexpected attribute `X` on <DataSource> `` | Anything other than `source={…}`, `load="…"` and `let:name`. A quoted `source="account"` or a braced `load={x}` also lands here. | Remove it, or fix its form. A route parameter is not an attribute on `<DataSource>`. |
+| `` unexpected attribute `X` on <DataSource> `` | Anything other than `source={…}`, `load="…"`, `args={{ … }}` and `let:name`. A quoted `source="account"` or a braced `load={x}` also lands here. | Remove it, or fix its form. Pass arguments with `args={{ … }}`. |
+| `` `args` takes an object, such as `args={{ page: 1, slug }}` `` | `args="…"` or `args={x}`. | Use double braces: an object literal inside the expression braces. |
+| `` `X` is not an argument name `` / `` argument `X` is given twice `` | A key that is not an identifier, starts with `__`, or repeats. | Use each identifier once; `__` keys are reserved. |
+| `` `X` is `$state`, and a `load="server"` source is loaded once, before any state changes `` | A server source's `args` reads state. | Use `load="client"`, which loads again when the state changes. |
+| `` `X` cannot be a source argument `` | An `args` value reads another source's data or an `{#each}` item. | Pass literals, route parameters or (client only) `$state`. Compute anything else in the resolver. |
+| `` `X` is loaded twice on this page with different `args` `` | Two `<DataSource>`s for one source disagree on `args`. | Give them the same `args`, or split the source. |
+| `` `X={{ … }}` is an object, and only `<DataSource args>` takes one `` | Double braces on an element or component attribute. | Use a single `{expr}`. |
 | `` invalid `let:` name `` | `let:1x` or similar. | Use an identifier. Without `let:`, the binding is `data`. |
 | `` `X` is not imported from "$sources" `` | The page uses a source it never imported. | Add `import { X } from "$sources";` to the script. |
 
@@ -227,6 +233,7 @@ The compiler does not see your Rust types, so some mistakes surface when Cargo c
 | ``the trait bound `Vec<…>: ToJs` is not satisfied`` | You interpolated a list or struct. Only strings, numbers, booleans and `Option` of those can be shown. See [JS value semantics](/docs/js-value-semantics/). |
 | ``the trait bound `…: JsLength` is not satisfied`` | `.length` on something that is not a `String`, `str`, `Vec` or slice, such as an `Option<String>`. |
 | ``cannot find function `x` in module `crate::sources` `` | A page imports a source with no resolver of that name. |
+| ``… is not a Rust-kit resolver`` | The resolver's signature is neither `async fn(&Ctx) -> Result<View, Error>` nor `async fn(&Ctx, Args)`, or the args type does not derive `Deserialize` or borrows (`&str` instead of `String`). See [Data sources](/docs/data-sources/#the-resolver-signature). |
 | ``cannot find type `AppState` in the crate root`` | `build_script()` assumes `crate::AppState` and `crate::sources`. Use [`compile`](/docs/compiler-api/) to choose other paths. |
 
 If the generated code compiles but the browser shows empty text where the server showed a value, the view probably serialises with snake_case names. See [Troubleshooting](/docs/troubleshooting/#text-disappears-after-an-update).

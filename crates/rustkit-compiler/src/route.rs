@@ -3,9 +3,8 @@
 //! `layout.rk` is not a URL. It wraps every page in its directory, and nested
 //! folders nest layouts, outermost first. A path may contain one `[param]`
 //! segment: `blog/[slug].rk` is `/blog/{slug}`. The parameter is a string on
-//! the page. A resolver takes it as `&str` when every file that imports the
-//! source sits on that same segment. Rest parameters, optional segments and a
-//! second dynamic segment are rejected.
+//! the page, and an argument to every source the page loads. Rest parameters,
+//! optional segments and a second dynamic segment are rejected.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -28,14 +27,13 @@ pub struct PreparedPage {
     pub rel: PathBuf,
     /// Axum path. A dynamic segment is `{name}`.
     pub pattern: String,
-    pub param: Option<String>,
+    /// The dynamic segments' names, in path order.
+    pub params: Vec<String>,
     pub page: PageFile,
 }
 
 pub struct Prepared {
     pub pages: Vec<PreparedPage>,
-    /// `source name` → the route parameter its resolver takes.
-    pub param_sources: BTreeMap<String, String>,
     pub spans: Vec<Span>,
     /// Component files this build read. Used to rebuild when one changes.
     pub component_files: Vec<PathBuf>,
@@ -118,10 +116,6 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
         f.layout = f.rel.file_name().is_some_and(|n| n == "layout.rk");
     }
 
-    let mut param_sources = BTreeMap::new();
-    if let Err(msg) = source_params(&parsed, &components, &mut param_sources) {
-        errors.push_str(&msg);
-    }
     for f in &parsed {
         if f.layout {
             if let Err(d) = check_layout(f) {
@@ -228,12 +222,12 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
             continue;
         }
         let page = compose(&layouts, f, &components, &mut buf, &mut spans);
-        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, param: f.param.clone(), page });
+        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page });
     }
     if !errors.is_empty() {
         return Err(errors);
     }
-    Ok(Prepared { pages, param_sources, spans, component_files })
+    Ok(Prepared { pages, spans, component_files })
 }
 
 pub fn render_diag(spans: &[Span], d: &Diag) -> String {
@@ -344,67 +338,6 @@ fn check_page_prerender(f: &Parsed) -> Result<(), Diag> {
         return Ok(());
     };
     Err(Diag::new(pos + i, format!("`[{name}]` has no single page to prerender")).help("remove `prerender`, or use a fixed path. Content collections are not in this milestone"))
-}
-
-fn source_params(files: &[Parsed], components: &Set, out: &mut BTreeMap<String, String>) -> Result<(), String> {
-    let mut sites: BTreeMap<String, Vec<(usize, Option<String>)>> = BTreeMap::new();
-    let mut errors = String::new();
-    for (i, f) in files.iter().enumerate() {
-        let mut seen = BTreeSet::new();
-        let mut names = f.source_names.clone();
-        for import in &f.component_imports {
-            if let Some(comp) = components.by_path.get(&import.path) {
-                for path in &comp.chain {
-                    if let Some(nested) = components.by_path.get(path) {
-                        names.extend(nested.sources.iter().cloned());
-                    }
-                }
-            }
-        }
-        for name in names {
-            if seen.insert(name.clone()) {
-                sites.entry(name).or_default().push((i, f.param.clone()));
-            }
-        }
-    }
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-    for (source, sites) in sites {
-        let mut kinds: BTreeMap<Option<String>, Vec<usize>> = BTreeMap::new();
-        for (i, param) in sites {
-            kinds.entry(param).or_default().push(i);
-        }
-        if kinds.len() == 1 {
-            if let Some(param) = kinds.keys().next().cloned().flatten() {
-                out.insert(source, param);
-            }
-            continue;
-        }
-        let describe = |idxs: &[usize]| -> String { idxs.iter().map(|i| format!("`{}`", files[*i].display)).collect::<Vec<_>>().join(", ") };
-        let mut parts = Vec::new();
-        let mut at = 0usize;
-        for (kind, idxs) in &kinds {
-            at = idxs[0];
-            match kind {
-                Some(name) => parts.push(format!("`{name}` from {}", describe(idxs))),
-                None => parts.push(format!("no parameter from {}", describe(idxs))),
-            }
-        }
-        let f = &files[at];
-        let pos = import_pos(f, &source);
-        let d = Diag::new(pos, format!("source `{source}` is imported with {}", parts.join(", and with ")))
-            .help("a resolver takes the parameter only when every file that imports it sits on that `[param]`. Move the import under the dynamic segment, or split the source");
-        errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
-    }
-    if errors.is_empty() { Ok(()) } else { Err(errors) }
-}
-
-fn import_pos(f: &Parsed, name: &str) -> usize {
-    let Some((src, base)) = &f.page.script else {
-        return 0;
-    };
-    src.find(name).map_or(*base, |i| base + i)
 }
 
 fn check_state(layouts: &[&Parsed], page: &Parsed, components: &Set) -> Result<(), String> {
@@ -704,7 +637,7 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
                                 }
                             }
                         }
-                        AttrValue::Bare | AttrValue::Static(_) => {}
+                        AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
                     }
                 }
                 shift_nodes(children, delta);
@@ -721,7 +654,7 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
                                 }
                             }
                         }
-                        AttrValue::Bare | AttrValue::Static(_) => {}
+                        AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
                     }
                 }
                 shift_nodes(&mut e.children, delta);
@@ -740,8 +673,11 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
                 *pos += delta;
                 shift_nodes(body, delta);
             }
-            Node::Source { body, pos, .. } => {
+            Node::Source { body, pos, args, .. } => {
                 *pos += delta;
+                for (_, e) in args {
+                    shift_expr(e, delta);
+                }
                 shift_nodes(body, delta);
             }
         }

@@ -56,8 +56,10 @@ installing. See [CLI](https://rust-kit.com/docs/cli/) for every option.
 `examples/test-pages` has a small page for each feature: escaping,
 number formatting, attributes, truthiness, comparisons (including UTF-16 string
 order), loops, state, nested blocks, the handoff payload, client loading and
-forms, plus a blog with nested layouts and a `[slug]` segment, and shared
-components imported from `src/lib`. Browse them with:
+forms, plus a blog with nested layouts and a `[slug]` segment, source
+arguments from the route, the query string and the page, a client source that
+loads again when its `$state` argument changes, a prerendered page with a
+static `__data.json`, and shared components imported from `src/lib`. Browse them with:
 
 ```bash
 cargo run -p test-pages
@@ -166,15 +168,90 @@ exactly as written. For that page the compiler emits:
   browser module gets a render function for it, plus its dependencies.
 - **Handoff payload**: if a browser-rendered block reads server data, the
   compiler serializes only the fields it reads. Here that is
-  `{"s":{"account":{"displayName":"…"}}}`. The JSON is escaped so it can sit
-  safely inside an HTML `<script>`.
-- **Endpoints**: only sources some page loads with `load="client"` get
-  `GET /_rk/source/{name}`. That endpoint runs the same resolver with the same
-  session. A client source that takes a route parameter also receives it as a
-  query string (`?slug=notes`). `account` is server-only, so it has no endpoint.
+  `{"s":{"account":{"displayName":"…"}}}`; the view's `email` never leaves the
+  server. The JSON is escaped so it can sit safely inside an HTML `<script>`.
+  Hydration reads it, so attaching the page makes no request.
+- **Page data**: the page answers `GET /account/__data.json` (see
+  [Page data](#page-data-__datajson) below). The browser fetches
+  `/account/__data.json?__only=activity` when the activity region first
+  appears, and again on Retry.
 - **Assets**: a content-hashed page module (662 B gzipped for the account page),
-  the shared runtime (2.8 KB gzipped), and a stylesheet. A page with no state
+  the shared runtime (3.0 KB gzipped), and a stylesheet. A page with no state
   and no handlers gets no module and no `<script>` tag.
+
+## Page data (`__data.json`)
+
+The resolvers in `src/sources.rs` are the app's backend-for-frontend. Each
+route that loads a source gets one endpoint, next to the page, in the style
+of SvelteKit's `__data.json`. There is no per-source API.
+
+```
+GET /blog/notes/comments/__data.json?page=2               the sources the HTML loads
+GET /account/__data.json?__only=activity                  named sources (client loads, Retry)
+```
+
+- **Request**: the path carries the route's `[params]`. The query string is
+  the page's own query plus, for client loads, `__only=a,b` and any `$state`
+  arguments. Keys starting with `__` are reserved and never reach a resolver.
+  The session cookie is read as for the page.
+- **Response**: `{"s":{"<source>":<data>}}`, the same shape as the inline
+  payload. Without `__only` it holds the sources the page loads with
+  `load="server"`; with it, the named ones (any source the page loads). The
+  page's sources resolve concurrently.
+- **Fields**: only those the page's templates read, including its layouts and
+  components, through `{#each}` items and `.length`. An unread view field is
+  never serialized, here or in the payload.
+- **Errors** are JSON, `{"error":"…"}` with the error's status: `400` for
+  malformed arguments (``invalid arguments for `comments`: …``) or a source
+  the page doesn't load, `401` (not a redirect) when a resolver needs a
+  signed-in user, `403` for a request the browser marks `Sec-Fetch-Site:
+  cross-site`, `5xx` for upstream and internal errors.
+- **Headers**: `Cache-Control: private, no-store`, `Vary: Cookie`, and
+  `Server-Timing: sources;dur=…, render;dur=…`.
+- **Prerendered pages** write a static `__data.json` during `app.build`
+  (`dist/snapshot/__data.json`). The router serves it with the page's cache
+  headers; `?__only=` still runs live.
+
+### Arguments
+
+A resolver can take one args struct:
+
+```rust
+#[derive(Deserialize)]
+pub struct CommentsArgs {
+    pub slug: String,           // the route's [slug]
+    #[serde(default = "first")]
+    pub page: u32,              // ?page=2
+    pub per: u32,               // args={{ per: 2 }} on the page
+}
+
+pub async fn comments(ctx: &Ctx, args: CommentsArgs) -> Result<CommentsView, Error> { … }
+```
+
+```rk
+<DataSource source={comments} load="server" args={{ per: 2 }} let:data>
+```
+
+Arguments come from the query string, then the route's parameters, then the
+page's `args={{ name: expr, short }}`, later ones winning, so a visitor's
+query cannot override the path or the page. They are decoded the way a query
+string is, so `"2"` becomes `2u32`. `args` can read literals and route
+parameters, and on a `load="client"` source, `$state`: the browser sends the
+current value and loads again when it changes (`examples/test-pages`'s
+`/pager`). Reading `$state` on a server load, or another source's data, is a
+compile error, as is loading one source twice on a page with different
+`args`. A resolver with no arguments is `async fn(ctx: &Ctx)`, as before. A
+type that isn't a resolver gets a compile error that says what one looks like.
+
+### Views
+
+Templates read camelCase names (`data.displayName`) and views keep their Rust
+names (`display_name`). The renderer reads the Rust field, and the projection
+looks up each serde key as the template wrote it, then in snake case, and
+sends it under the template's name. `#[serde(rename_all = "camelCase")]` is
+no longer needed, and views that keep it still work. A value a template uses
+whole (rendered directly, or handed whole to a handler) is sent whole, with
+its object keys in camelCase.
 
 ### Tailwind CSS
 
@@ -242,17 +319,24 @@ the browser. Assigning to a `$state` variable re-renders the blocks that read it
    `displayName`, never the upstream email. The module has no way to fetch the
    account again.
 3. Alice and Bob each get only their own data, through both the HTML path and
-   the API path. An anonymous request gets 401 and a cross-site request gets 403.
+   `__data.json`. `?__only=activity` runs only that resolver. An anonymous
+   request gets a JSON 401 and a cross-site request gets 403. Neither the
+   payload nor `__data.json` contains the view's unread `email` field.
 4. A profile form post with a CSRF token redirects to `/account`, and the next
    render shows the new name. Posts with a missing token, a foreign `Origin`, or
    an empty name are rejected.
 
 The browser half was checked by hand in Chromium:
 
-- Attaching the handlers made no `/_rk/source/account` request.
+- Loading `/account` and attaching the handlers made no `__data.json` request.
 - The editor opened with the payload's name.
-- The first "Show recent activity" click made exactly one `/_rk/source/activity`
-  request.
+- The first "Show recent activity" click made exactly one
+  `/account/__data.json?__only=activity` request.
+- With the server stopped, the click showed Retry; after a restart, Retry made
+  one more `__data.json` request and rendered the list.
+- On test-pages' `/pager?step=10`, each new `page` made one
+  `/pager/__data.json?step=10&page=N&__only=numbers` request, and going back
+  to a page already seen made none.
 - Saving through the real form updated the greeting.
 
 ## Security defaults
@@ -266,7 +350,10 @@ The browser half was checked by hand in Chromium:
   checks `Origin`.
 - Every `<form method="post">` gets its CSRF token automatically, whether Rust
   or the browser renders the form.
-- Personalised responses are `private, no-store` with `Vary: Cookie`.
+- Personalised responses are `private, no-store` with `Vary: Cookie`, and
+  `__data.json` always is.
+- `__data.json` refuses cross-site requests, answers errors as JSON (a 401,
+  never a redirect), and sends only the fields the page's templates read.
 - Every request-time page carries a `Server-Timing` header with `sources;dur=…` and
   `render;dur=…`, which separates upstream latency from render CPU time.
 
@@ -396,10 +483,9 @@ layout's when the page has none.
 
 `blog/[slug].rk` is `/blog/{slug}`. The parameter is part of the page: the
 generated module has `struct Params { slug: String }`, `{slug}` is in scope,
-and a resolver takes `slug: &str` when every file that imports it sits on that
-same segment. A source also imported from a fixed path stays `(ctx)`; mixing
-the two is a compile error. One `[param]` per route. A dynamic page cannot be
-prerendered.
+and every source the page loads gets `slug` as an argument (a resolver reads
+it with an args struct, as in [Arguments](#arguments)). One `[param]` per
+route. A dynamic page cannot be prerendered.
 
 ### Components
 
@@ -543,14 +629,14 @@ and CLI share; `rustkit::Config` and `rustkit_compiler::FileConfig` are its
   is lost.
 - **Handlers in server-rendered loops**: a handler inside a server-rendered
   `{#each}` can't read the loop item yet. This is diagnosed.
-- **Sources**: the only input a resolver can take is the route's one parameter.
-  There is no query string, no argument from the page, and no client refresh.
-  A failed client load shows a Retry button.
+- **Sources**: arguments are flat (form-style) values; a nested args struct
+  or a list argument is not supported. A page loads each source once, so two
+  `<DataSource>`s of one source must pass the same `args`. There are no JSON
+  mutation commands (forms stay the way to write) and no generated TypeScript
+  types. A failed client load shows a Retry button.
 - **Components**: a page or a layout can import one. Two uses share its
   `$state`. Props have no defaults and no fields. The tag takes no event
   handlers. See [Components](#components) above.
 - **Not built yet**: rest parameters (`[...slug]`), optional
   segments (`[[slug]]`), more than one `[param]` per route, and content
   collections.
-- **Views**: they must serialize with `#[serde(rename_all = "camelCase")]` so
-  that their JSON names match what templates read.

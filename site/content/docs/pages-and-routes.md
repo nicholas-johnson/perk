@@ -114,15 +114,20 @@ A directory or file named `[param]` is one URL segment. `blog/[slug].rk` and `bl
 
 `{slug}` is in scope in that page and in a `layout.rk` that sits inside the `[slug]` directory. The generated page module has `struct Params { pub slug: String }`.
 
-A resolver takes the parameter when every file that imports that source sits on the same `[param]`:
+The parameter is also an argument to every source the page loads. A resolver that needs it takes an args struct with a field of the same name:
 
 ```rust partial
-pub async fn post(ctx: &RequestContext<AppState>, slug: &str) -> Result<PostView, Error>
+#[derive(Deserialize)]
+pub struct PostArgs {
+    pub slug: String,
+}
+
+pub async fn post(ctx: &RequestContext<AppState>, args: PostArgs) -> Result<PostView, Error>
 ```
 
-The generated call is `post(ctx, params.slug.as_str())`. A source imported from a fixed path stays `fn post(ctx: &RequestContext<AppState>)`. Importing one source from both, or from two different parameter names, is a compile error. A source imported inside a component counts as an import from every page and layout that renders that component. Move the import under the dynamic segment, or split the source.
+The value comes from the path, percent-decoded, and the query string cannot override it. The same source can also be used from a fixed path if that page supplies `slug` another way, for example `args={{ slug: "intro" }}`. See [Arguments](/docs/data-sources/#arguments).
 
-A client-loaded source that takes the parameter is fetched as `GET /_rk/source/post?slug=notes`. A missing or empty parameter is `400`. When the browser module reads `{slug}`, the handoff payload also carries `params.slug`.
+A client-loaded source on this page is fetched from `/blog/notes/__data.json?__only=post`; the parameter is in the path. When the browser module reads `{slug}`, the handoff payload also carries `params.slug`.
 
 A route may contain one `[param]`, anywhere in the path: `blog/[slug]/open.rk` is `/blog/{slug}/open`. A second dynamic segment, a rest parameter (`[...slug]`), and an optional segment (`[[slug]]`) are compile errors. A dynamic page cannot be prerendered, because there is no content collection to enumerate the values.
 
@@ -230,7 +235,7 @@ See [Prerendering](/docs/prerendering/) for building a static site and deploying
 
 ## Not found and other errors
 
-Any path that is not a page, an action, an asset, or a source endpoint gets a minimal 404 HTML page. Custom error pages are not supported yet. See [Errors](/docs/errors/).
+Any path that is not a page, an action, an asset, or a page's `__data.json` gets a minimal 404 HTML page. Custom error pages are not supported yet. See [Errors](/docs/errors/).
 
 ## Summary
 

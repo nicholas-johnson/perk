@@ -90,7 +90,7 @@ A `layout.rk` in a folder wraps the pages there; see [Pages and routes](/docs/pa
 
 ## `crate::AppState`
 
-The generated renderers are typed as `fn render(ctx: &RequestContext<crate::AppState>, param: Option<&str>)`. `AppState` is your type, holding whatever your pages and actions need: service clients, connection pools, configuration. `param` is the route's single dynamic segment, or `None` on a fixed path.
+The generated renderers are typed as `fn render(ctx: &RequestContext<crate::AppState>, input: &RouteInput)`. `AppState` is your type, holding whatever your pages and actions need: service clients, connection pools, configuration. `RouteInput` holds the request's route parameters and query string.
 
 ```rust
 pub struct AppState {
@@ -111,7 +111,6 @@ use serde::Serialize;
 type Ctx = rustkit::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AccountView {
     pub display_name: String,
 }
@@ -123,9 +122,9 @@ pub async fn account(ctx: &Ctx) -> Result<AccountView, Error> {
 }
 ```
 
-A page that says `import { account } from "$sources"` and uses it in a `<DataSource>` causes the generated code to call `crate::sources::account(ctx)`. If the function is missing or has the wrong signature, `rustc` reports it in the generated file.
+A page that says `import { account } from "$sources"` and uses it in a `<DataSource>` causes the generated code to call `crate::sources::account`. A resolver may also take an args struct filled from the route, the query string and the page. If the function is missing or has the wrong signature, `rustc` reports it in the generated file.
 
-Views must serialize with `#[serde(rename_all = "camelCase")]`. Templates read JSON-style names like `data.displayName`, and the compiler converts each segment to snake case (`display_name`) to access the Rust field. The browser sees the serialized JSON, so the two only agree if the serde names are camelCase. Read more in [Data sources](/docs/data-sources/).
+Templates read JSON-style names like `data.displayName`, and the compiler converts each segment to snake case (`display_name`) to access the Rust field. Data sent to the browser is built under the template's names, so views need no serde attribute. Read more in [Data sources](/docs/data-sources/).
 
 The generated code only refers to `crate::sources` for sources that pages actually use, so an app with no sources compiles without the module. Keeping an empty `pub mod sources {}` is harmless and saves a confusing error the day you add your first `<DataSource>`.
 
@@ -143,7 +142,7 @@ Inside `OUT_DIR` the compiler writes:
 
 | Path | Contents |
 | --- | --- |
-| `rustkit_generated.rs` | One `page_<name>` module per route with `render` and `render_boxed`, the `CLIENT_SOURCES` list, a `source_api` dispatcher, and `manifest()`. |
+| `rustkit_generated.rs` | One `page_<name>` module per route with `render` and `render_boxed`, plus `data` and `data_boxed` for pages that load sources, and `manifest()`. |
 | `rk_assets/<name>.<hash>.js` | The browser module for each interactive page. |
 | `rk_assets/runtime.<hash>.js` | The shared browser runtime, if any page is interactive. |
 | `rk_assets/<name>.<hash>.css` | The stylesheet for each page with a non-empty `<style>`. |

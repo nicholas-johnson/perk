@@ -3,7 +3,8 @@
 // The server renders the whole page. This module adopts the blocks the
 // compiler marked with <!--rk:key--> comments, delegates events to the
 // handlers named in data-rk-on, and re-renders a block when state it reads
-// changes or when the client-loaded source it shows arrives.
+// changes or when the client-loaded source it shows arrives from the page's
+// __data.json. Server-loaded data is inline in rk-payload.
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (v) => (v == null ? "" : String(v)).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -33,7 +34,7 @@ export function start($s, page) {
   const P = payload ? JSON.parse(payload.textContent) : { s: {} };
   const instances = new Map(); // id -> { id, key, scope, start, end, kids, handlers }
   const handlers = new Map(); // handler id -> function
-  const sources = new Map(); // source name -> { status, data }
+  const sources = new Map(); // query -> { name, args, status, data }
   const changed = new Set();
   let seq = 0;
   let owner = null;
@@ -45,7 +46,7 @@ export function start($s, page) {
   // shown until a fresh copy arrives, since the resolver may have changed.
   // Lines between dev:start and dev:end are left out of production builds.
   const dev = globalThis.__rkDev;
-  for (const [name, data] of dev?.carried() ?? []) sources.set(name, { status: "stale", data });
+  for (const [q, data] of dev?.carried() ?? []) sources.set(q, { name: new URLSearchParams(q).get("__only"), q, status: "stale", data });
   // dev:end
 
   const r = {
@@ -72,12 +73,12 @@ export function start($s, page) {
     owner = inst;
     try {
       if (!def.source) return def.render(inst.scope, r);
-      const st = load(def.source, false);
+      const st = load(def.source, def.args?.(inst.scope), false);
       let h = "";
       if (st.data !== undefined) h += def.render({ ...inst.scope, [def.bind]: st.data }, r);
       else if (st.status === "loading") h += LOADING;
       if (st.status === "error") {
-        h += `<p class="rk-error" role="alert">Couldn't load this. <button type="button" data-rk-retry="${esc(def.source)}">Retry</button></p>`;
+        h += `<p class="rk-error" role="alert">Couldn't load this. <button type="button" data-rk-retry="${esc(st.q)}">Retry</button></p>`;
       }
       return h;
     } finally {
@@ -85,29 +86,26 @@ export function start($s, page) {
     }
   }
 
-  function sourceUrl(name) {
-    let url = "/_rk/source/" + encodeURIComponent(name);
-    if (P.params && typeof P.params === "object") {
-      const q = new URLSearchParams(P.params).toString();
-      if (q) url += "?" + q;
-    }
-    return url;
-  }
-
-  function load(name, force) {
-    let st = sources.get(name);
+  // GET {page}/__data.json?{page query, $state args}&__only=name
+  function load(name, args, force) {
+    const q = new URLSearchParams(location.search);
+    for (const k of [...q.keys()]) if (k.startsWith("__")) q.delete(k);
+    for (const [k, v] of Object.entries(args ?? {})) v == null ? q.delete(k) : q.set(k, v);
+    q.set("__only", name);
+    const key = q + "";
+    let st = sources.get(key);
     if (st && !force && st.status !== "stale") return st;
-    st = { status: "loading", data: st?.data };
-    sources.set(name, st);
-    fetch(sourceUrl(name), {
+    st = { name, args, q: key, status: "loading", data: st?.data };
+    sources.set(key, st);
+    fetch(location.pathname.replace(/\/$/, "") + "/__data.json?" + key, {
       credentials: "same-origin",
       headers: { accept: "application/json" },
     })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
       .then(
-        (data) => {
+        (p) => {
           st.status = "ready";
-          st.data = data;
+          st.data = p.s[name];
         },
         () => {
           st.status = "error";
@@ -213,20 +211,20 @@ export function start($s, page) {
   }
 
   document.addEventListener("click", (ev) => {
-    const name = ev.target.closest?.("[data-rk-retry]")?.getAttribute("data-rk-retry");
-    if (name) load(name, true) && refresh((i) => page.blocks[i.key].source === name);
+    const st = sources.get(ev.target.closest?.("[data-rk-retry]")?.getAttribute("data-rk-retry"));
+    if (st) load(st.name, st.args, true) && refresh((i) => page.blocks[i.key].source === st.name);
   }, { signal: listening.signal });
 
   bind(document.body);
   // Server-rendered client sources show a loading region; fetch them now.
   for (const inst of instances.values()) {
-    const src = page.blocks[inst.key].source;
-    if (src) load(src, false);
+    const def = page.blocks[inst.key];
+    if (def.source) load(def.source, def.args?.(inst.scope), false);
   }
   // dev:start
   if (dev) {
     // Show carried data in place of the loading regions while it refetches.
-    refresh((i) => sources.get(page.blocks[i.key].source)?.data !== undefined);
+    refresh((i) => [...sources.values()].some((st) => st.name === page.blocks[i.key].source && st.data !== undefined));
     // Hands the page to the dev client, which may restore earlier state.
     dev.attach({
       state: $s,

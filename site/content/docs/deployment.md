@@ -91,7 +91,7 @@ The app sets `Cache-Control` on every response, so a CDN in front of it can foll
 | Prerendered page | `public, max-age=300` | Safe to cache at the edge. |
 | Request-time page that read the session | `private, no-store` | Also `Vary: Cookie`. Must not be cached by a shared cache. |
 | Request-time page that did not | `no-cache` | Caches must revalidate; the app has no validators, so in practice it re-renders. |
-| `/_rk/source/{name}` | `private, no-store` | Always personalised. |
+| `{page}/__data.json` | `private, no-store` | Always personalised. A prerendered page's static file is `public, max-age=300`. |
 | `/_rk/assets/…` | `public, max-age=31536000, immutable` | Names change when contents do. |
 | Redirects and error pages | `no-store` | |
 
@@ -104,15 +104,16 @@ Make sure your CDN forwards the `Cookie` header to the app and respects `private
 ```text
 dist/index.html
 dist/article/index.html
+dist/snapshot/__data.json
 dist/_rk/assets/account.a8714854.js
 dist/_rk/assets/runtime.70c435b7.js
 dist/_rk/assets/article.2886a9f3.css
 …
 ```
 
-Use it when you want a web server or CDN to serve the public pages and assets without touching the binary. Keep the `/_rk/assets/` path exactly as written, because pages reference assets by that absolute path, and serve the assets with a long cache lifetime.
+A prerendered page that loads sources also gets a `__data.json` next to its `index.html`. Use it when you want a web server or CDN to serve the public pages and assets without touching the binary. Keep the `/_rk/assets/` path exactly as written, because pages reference assets by that absolute path, and serve the assets with a long cache lifetime.
 
-Request-time pages, `/_rk/source/…` endpoints and form actions are not in the export. Route those paths to the running binary. If every page in your app is prerendered and has no forms, the export is a complete static site.
+Request-time pages, their `__data.json`, requests with `?__only=` (client loads) and form actions are not in the export. Route those paths to the running binary. If every page in your app is prerendered and has no forms, the export is a complete static site.
 
 > [!IMPORTANT]
 > A prerendered page renders without a request, so it has no session. Do not put a `<form method="post">` on a prerendered page: the CSRF token baked into the static HTML belongs to no real session, and posting the form fails with "This form has expired". Leave such pages request-time, as the demo does with `/login`.

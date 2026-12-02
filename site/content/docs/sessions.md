@@ -78,7 +78,7 @@ let user = ctx.require_user()?;
 
 `User` has one field, `id: String`, which is whatever you passed to `login`. Load anything else (name, roles) from your own services, keyed by that id.
 
-Use `require_user` in resolvers and actions that need a signed-in user. Its error becomes the right response for the context: a `303` to sign-in for a page, a `401` for the source endpoint. Use `user` when anonymous visitors are fine but should see something different.
+Use `require_user` in resolvers and actions that need a signed-in user. Its error becomes the right response for the context: a `303` to sign-in for a page, a `401` for the data endpoint. Use `user` when anonymous visitors are fine but should see something different.
 
 At build time, for [prerendered](/docs/prerendering/) pages, `require_user` returns an `Error::Internal` explaining that a prerendered route read the session, so the mistake fails loudly rather than producing a page for no one.
 
