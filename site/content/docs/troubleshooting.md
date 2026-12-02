@@ -9,25 +9,26 @@ This page lists problems people run into, grouped by where they show up: the bui
 
 ## Build errors
 
-### A $state line reports a strange character
+### `$state(…)` can only initialise a top-level `let`
 
 ```text
-error: `;` is not supported in a template expression
- --> src/routes/page.rk:2:27
+error: `$state(…)` can only initialise a top-level `let`
+ --> src/routes/page.rk:3:13
   |
-2 |   let open = $state(false); let count = $state(0);
-  |                           ^
+3 |     let n = $state(0);
+  |             ^
+  = help: write `let name = $state(value);` at the top level of the script, outside any function or block
 ```
 
-**Cause.** The page `<script>` is read line by line. A line that starts with `let` and contains `$state(` is treated as one declaration, and everything after the first `=` is its initialiser. Two declarations on one line produce an initialiser of `false); let count = $state(0`.
+**Cause.** The compiler reads `$state` declarations from the top level of the page `<script>` only. A `$state` call inside a function, a block, or a larger expression has no initial value the server can render.
 
-**Fix.** Put each `let x = $state(…)` on its own line, and use `let`; a `const x = $state(…)` line is not recognised, is passed to the browser untouched, and any template that reads `x` reports `` `x` is not defined here ``.
+**Fix.** Move the declaration to the top level, as its own `let`.
 
 ### A source "is not imported" although you imported it
 
-**Cause.** The `$sources` import must be on one line. An import split across lines does not match, so it is passed to the browser as ordinary JavaScript and the compiler never registers the names.
+**Cause.** The template uses a name the script does not bind. After `import { account as me } from "$sources"`, the page calls the source `me`; `source={account}` is not in scope.
 
-**Fix.** Write `import { account, activity } from "$sources";` on a single line. Renaming with `as` is not supported yet.
+**Fix.** Use the local name, or import the source without `as`.
 
 ### A function call or method is rejected
 

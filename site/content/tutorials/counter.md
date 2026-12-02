@@ -26,9 +26,9 @@ Create `src/routes/counter.rk` and start with the script:
 </script>
 ```
 
-`$state(0)` declares a reactive variable named `count` with the initial value `0`. Two rules apply here, because the script is read line by line:
+`$state(0)` declares a reactive variable named `count` with the initial value `0`. Two rules apply here:
 
-- Each `let x = $state(…);` goes on its own line.
+- The declaration is a `let` at the top level of the script, not inside a function.
 - The initial value must be a literal: a string, a number, a boolean, or `null`.
 
 The second rule exists because the server renders the first version of the page. Rust has to know what `count` is before any JavaScript runs, so the value must mean the same thing in both languages. Arrays and objects in state aren't supported yet; see the [roadmap](/docs/roadmap/).

@@ -27,8 +27,8 @@ Interactivity in Rust-kit has two halves. **State** is a handful of named values
 
 The rules:
 
-- Each declaration is `let name = $state(initial);` on **its own line**. The page script is read line by line; two declarations on one line do not parse.
-- Use `let`. A `const` or `var` line is not recognised as state and is passed through as ordinary JavaScript, where `$state` does not exist, so the page fails in the browser.
+- Each declaration is `let name = $state(initial)` at the **top level** of the script, not inside a function or block. Declarations can share a line, span lines, and leave out semicolons; `let a = $state(0), b = $state(1);` declares two.
+- Use `let`. `const x = $state(…)` and `var x = $state(…)` are compile errors, because state is reassigned.
 - The initial value must be a literal **string, number, boolean or `null`**. `$state()` with nothing inside means `null`.
 - Arrays, objects and computed initial values are not supported yet:
 

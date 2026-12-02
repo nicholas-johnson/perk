@@ -104,11 +104,11 @@ A page with two `<style>` blocks is not an error: the last one wins. With scopin
 <Card title="Hello" />
 ```
 
-A tag that starts with an uppercase letter is a component. `<DataSource>` is built in. Any other name comes from an import on its own line, `import Header from "$lib/Header.rk"`. See [Components](/docs/pages-and-routes/#components).
+A tag that starts with an uppercase letter is a component. `<DataSource>` is built in. Any other name comes from an import, `import Header from "$lib/Header.rk"`. See [Components](/docs/pages-and-routes/#components).
 
 | Message | Cause | Fix |
 |---|---|---|
-| `` unknown component `<X>` `` | A capitalised tag with no matching import. | Add `import X from "$lib/X.rk"` on its own line, or use a lowercase tag. |
+| `` unknown component `<X>` `` | A capitalised tag with no matching import. | Add `import X from "$lib/X.rk"`, or use a lowercase tag. |
 | `` `<X>` needs a `prop` prop `` | The component template reads `prop` and the tag does not pass it. | Write `prop="…"` or `prop={expr}`. |
 | `` `<X>` has no prop `name` `` | The tag sets a name the template does not read. | Remove it, or read `{name}` in the component. |
 | `` prop `name` must be a string or one `{expression}` `` | A bare attribute, or text mixed with an expression. | Write `name="…"` or `name={expr}`. |
@@ -135,31 +135,40 @@ A tag that starts with an uppercase letter is a component. `<DataSource>` is bui
 
 ## The page script
 
-The script is read line by line. An `import … from "$sources"` line, an `import Name from "$lib/….rk"` line (or a relative path ending in `.rk`), and each `let x = $state(…)` line must stand alone; everything else is passed to the browser untouched. See [State and events](/docs/state-and-events/).
+The script is tokenized as JavaScript, so comments, strings, template literals and regular expressions are skipped, and statements can span lines, share a line, and leave out semicolons. The compiler reads the top-level `import … from "$sources"` statements, the component imports `import Name from "$lib/….rk"` (or a relative path ending in `.rk`), and each `let x = $state(…)`. Everything else is passed to the browser untouched. See [State and events](/docs/state-and-events/).
 
-```rk fail title=two-per-line.rk
+```rk fail title=nested-state.rk
 <script>
-  let open = $state(false); let count = $state(0);
+  function reset() {
+    let count = $state(0);
+  }
 </script>
-<p>{count}</p>
+<p>Hi</p>
 ```
 
-The whole line is read as one declaration whose initialiser is `false); let count = $state(0`, so the error points at a character that looks fine. **Fix:** one declaration per line.
-
-An import split across lines is not an error in itself: the lines do not match the import pattern, so they are passed to the browser as JavaScript and the first `<DataSource>` that uses the source reports `` `X` is not imported from "$sources" ``. Keep each `$sources` import on one line.
+`$state` only initialises a top-level `let`. **Fix:** move the declaration out of the function.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `` expected `import { … } from "$sources"` `` | A `$sources` import without braces, such as a default import. | Use named imports. A default import of a `.rk` path is a component import, not this error. |
+| `import sources by name` | A default or `* as` import from `"$sources"`. | Use named imports: `import { account } from "$sources"`. |
+| `` `X` is already imported as source `Y` `` | Two `$sources` imports give different sources the same local name. | Rename one with `as`. |
 | `` `Name` is already imported `` | Two component imports use the same name. | Import it once. |
+| `a component import names one component` | `import { Header } from "$lib/Header.rk"`. | Use a default import: `import Header from "$lib/Header.rk"`. |
 | `` `name` cannot be a component tag `` | The component import name does not start with an uppercase letter. | Use `Header`, then write `<Header>`. |
 | `` `spec` is not a component path `` | The spec is not `$lib/….rk` or a relative path ending in `.rk`. | Fix the path. `$lib` is `src/lib`, next to `src/routes`. |
 | `` cannot read component `spec` `` | The file is not there. | Check the path. |
-| `` expected `}` `` | The import line has `{` and `"$sources"` but no `}`. | Close the braces. |
-| `renaming a source import is not supported yet` | `import { account as acct }`. | Import the name as it is. |
-| `` expected `let name = $state(…)` `` | A `let` line containing `$state(` but no `=`. | Write a normal declaration. |
-| `` expected `$state(…)` to be the whole initialiser `` | `let n = $state(0) + 1` or `let n = 1 + $state(0)`. | Assign the call alone. |
-| `initial state must be a literal string, number, boolean or null` | `$state(other)`: a name or expression. | Use a literal. Arrays and objects are not supported yet; `$state([])` fails earlier with ``` `[` is not supported ```. |
+| `` expected `from "…"` ``, `` expected `,` or `}` in the import list `` | A malformed import. | Fix the import syntax. |
+| `` expected `;` or a new line after … `` | Two statements on one line with nothing between them. | Add a `;`. |
+| `unterminated string`, `unterminated template literal`, `unterminated comment`, `unterminated regular expression`, `` unclosed `{` `` | The script does not tokenize. The error points at where the construct starts. | Close it. |
+| `` `$state(…)` can only initialise a top-level `let` `` | `$state` inside a function or block, or inside a larger expression such as `1 + $state(0)`. | Declare it at the top level. |
+| `` `$state` is declared with `let`, not `const` `` | `const x = $state(…)` or `var x = $state(…)`. | Use `let`. |
+| `` declare `$state` variables in a `let` of their own `` | `let n = $state(0), m = 2`. | Split the declaration. |
+| `` expected `$state(…)` to be the whole initialiser `` | `let n = $state(0) + 1`. | Assign the call alone. |
+| `` `$state` `name` is declared twice `` | Two declarations of one name in a script. | Rename one. |
+| `` `$state` takes one initial value `` | `$state(1, 2)`. | Pass one value. |
+| `` an array in `$state` is not supported yet ``, `` an object in `$state` is not supported yet `` | `$state([])` or `$state({})`. | Keep lists and records in a source, or use one `$state` per value. |
+| `initial state cannot be a template literal` | `` $state(`hi`) ``. | Use a quoted string. |
+| `initial state must be a literal string, number, boolean or null` | `$state(other)`: a name or expression. | Use a literal. |
 
 ## Scope and generation
 

@@ -157,14 +157,14 @@ fn tailwind_stylesheet_is_linked_before_page_css() {
 }
 
 #[derive(Debug)]
-struct Tree {
-    rust: String,
-    js: String,
-    css: String,
+pub(crate) struct Tree {
+    pub(crate) rust: String,
+    pub(crate) js: String,
+    pub(crate) css: String,
 }
 
 /// `lib/…` files are written next to `routes/`, which is where `$lib` points.
-fn compile_tree(label: &str, files: &[(&str, &str)]) -> Result<Tree, String> {
+pub(crate) fn compile_tree(label: &str, files: &[(&str, &str)]) -> Result<Tree, String> {
     compile_files(label, files, true, None)
 }
 
