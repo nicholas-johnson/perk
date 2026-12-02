@@ -1,11 +1,22 @@
 [package]
 name = "site"
-description = "Generates perk-rs.com: docs, tutorials and the landing page"
+description = "perk-rs.com, built with Perk: docs, tutorials and the landing page"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish = false
 
 [dependencies]
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+perk = { path = "../crates/perk" }
 perk-compiler = { path = "../crates/perk-compiler" }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+perk-compiler = { path = "../crates/perk-compiler" }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

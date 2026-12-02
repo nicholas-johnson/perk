@@ -222,6 +222,7 @@ pub struct Prerendered {
     /// `(url, html)` for every prerendered page, sorted by URL.
     pub pages: Vec<(String, String)>,
     /// `(url, json)`: the `__data.json` of each page that loads sources.
+    /// Empty for `[build] output = "static"`, where nothing fetches it.
     pub data: Vec<(String, String)>,
     /// `(path, content type, body)` for every prerendered file route.
     pub files: Vec<(String, String, Vec<u8>)>,
@@ -466,7 +467,9 @@ impl<S: Send + Sync + 'static> App<S> {
         errors.extend(crawl.errors);
 
         let mut data = Vec::new();
-        for p in &crawl.pages {
+        // A static site has no browser code that fetches page data.
+        let pages_with_data = if self.manifest.static_output { &crawl.pages[..0] } else { &crawl.pages[..] };
+        for p in pages_with_data {
             let Some(d) = routes[p.route].data else { continue };
             let ctx = RequestContext::for_build(self.state.clone());
             let input = RouteInput { params: p.params.clone(), query: Vec::new() };

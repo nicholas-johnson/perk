@@ -1,0 +1,41 @@
+<script>
+  import { doc } from "$sources";
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+
+<body class="page-docs" />
+<DataSource source={doc} load="server" let:data>
+  <title>{data.title}</title>
+  <Seo title={data.fullTitle} description={data.description} path={data.url} />
+  <Header active={data.active} />
+  <div class="shell">
+    <nav class="sidebar" aria-label="Section"><div class="sidebar-inner">
+      <div class="side-switch"><a href="/docs/" class="on">Docs</a><a href="/tutorials/" class="">Tutorials</a></div>
+      {#each data.sidebar as sec}
+        <h2>{sec.name}</h2>
+        <ul>{#each sec.items as item}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/each}</ul>
+      {/each}
+    </div></nav>
+    <main id="main">
+      <article class="prose">
+        <p class="crumbs"><a href="/docs/">Docs</a><span>/</span>{data.section}</p>
+        <h1>{data.title}</h1>
+        {#if data.description}<p class="lead">{data.description}</p>{/if}
+        {@html data.html}
+      </article>
+      <nav class="pager" aria-label="Pagination">
+        {#if data.prevUrl}<a class="prev" href={data.prevUrl}><small>Previous</small>{data.prevTitle}</a>{:else}<span></span>{/if}
+        {#if data.nextUrl}<a class="next" href={data.nextUrl}><small>Next</small>{data.nextTitle}</a>{/if}
+      </nav>
+      <p class="edit"><a href={data.editUrl}>Edit this page on GitHub</a></p>
+    </main>
+    {#if data.hasToc}
+      <aside class="toc"><div class="toc-inner"><h2>On this page</h2><ul>
+        {#each data.toc as t}<li class="l{t.level}"><a href="#{t.id}">{t.text}</a></li>{/each}
+      </ul></div></aside>
+    {:else}
+      <aside class="toc"></aside>
+    {/if}
+  </div>
+</DataSource>

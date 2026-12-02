@@ -1,0 +1,18 @@
+<script>
+  import { tutorials_index } from "$sources";
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+
+<title>Tutorials</title>
+<Seo title="Tutorials · Perk" description="Step-by-step tutorials: build pages, load data, handle forms, sign users in, test and deploy a Perk app." path="/tutorials/" />
+<body class="page-index" />
+<Header active="tutorials" />
+<main id="main" class="index">
+  <div class="index-hero"><p class="eyebrow">Tutorials</p><h1>Build it, one step at a time</h1><p class="lead">Each tutorial is a complete, working exercise. Every page sample on these pages is compiled by the real Perk compiler when the site is built.</p></div>
+  <section class="index-section"><div class="cards tutorials">
+    <DataSource source={tutorials_index} load="server" let:data>
+      {#each data.cards as card}<a class="card" href={card.url}><span class="num">{card.num}</span><h3>{card.title}</h3><p>{card.description}</p>{#if card.meta}<span class="card-meta">{card.meta}</span>{/if}</a>{/each}
+    </DataSource>
+  </div></section>
+</main>
