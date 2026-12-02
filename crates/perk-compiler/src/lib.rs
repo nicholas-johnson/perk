@@ -129,6 +129,9 @@ pub struct Config {
     /// Scope `<style>` blocks to the file that wrote them. On unless
     /// `perk.toml` sets `[build] css_scope = false`.
     pub css_scope: bool,
+    /// `[build] output = "static"`: every page is prerendered unless it
+    /// says otherwise, which is then an error.
+    pub static_output: bool,
 }
 
 /// Per-route numbers reported by a build.
@@ -141,12 +144,80 @@ pub struct RouteSummary {
 
 /// 64-bit FNV-1a, used for content-addressed asset names and CSS scope ids.
 pub(crate) fn hash(s: &str) -> String {
+    hash_bytes(s.as_bytes())
+}
+
+pub(crate) fn hash_bytes(bytes: &[u8]) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in s.bytes() {
-        h ^= u64::from(b);
+    for b in bytes {
+        h ^= u64::from(*b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{:08x}", h >> 32)
+}
+
+/// Above this many bytes in all, `public/` gets a warning: every file is
+/// built into the binary.
+const PUBLIC_WARN_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Every file under `public/`: `(url path, file)`, sorted. Editor and
+/// system clutter is skipped; other dotfiles, such as `.nojekyll`, are kept.
+fn public_files(dir: &std::path::Path) -> Result<Vec<(String, PathBuf)>, String> {
+    fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<(String, PathBuf)>) -> std::io::Result<()> {
+        let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(|e| e.path());
+        for e in entries {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if matches!(name.as_str(), ".DS_Store" | "Thumbs.db" | ".git") || name.ends_with('~') || name.ends_with(".swp") {
+                continue;
+            }
+            if p.is_dir() {
+                walk(root, &p, out)?;
+            } else {
+                let rel = p.strip_prefix(root).unwrap();
+                let url: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+                out.push((format!("/{}", url.join("/")), p.canonicalize()?));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    if dir.is_dir() {
+        walk(dir, dir, &mut out).map_err(|e| format!("reading {}: {e}", dir.display()))?;
+    }
+    Ok(out)
+}
+
+/// A content type from a file name, for `public/`.
+fn content_type(path: &str) -> &'static str {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => "application/json",
+        "webmanifest" => "application/manifest+json",
+        "xml" => "application/xml",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "pdf" => "application/pdf",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    }
 }
 
 /// Compiles every page under `routes_dir`. On failure, returns rendered
@@ -204,6 +275,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         }
     }
     let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut not_found = "None".to_owned();
 
     for file in &prepared.pages {
         let page = match codegen::generate_routed(&file.page, &opts, &file.params) {
@@ -215,6 +287,19 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         };
         let path = file.pattern.clone();
         let display = &file.display;
+        let prerender = file.not_found || file.page.prerender.unwrap_or(cfg.static_output);
+        if cfg.static_output && !file.not_found {
+            let at = format!("src/routes/{display}");
+            if file.page.prerender == Some(false) {
+                let _ = writeln!(errors, "error: {at}: `prerender = false`, but perk.toml sets `[build] output = \"static\"`\n");
+            }
+            for s in &page.client_sources {
+                let _ = writeln!(errors, "error: {at}: `{s}` loads with `load=\"client\"`, which needs a server; perk.toml sets `[build] output = \"static\"`\n  = help: use `load=\"server\"`; the data is read when the site is built\n");
+            }
+            if page.post_form {
+                let _ = writeln!(errors, "error: {at}: a `<form method=\"post\">` needs a server; perk.toml sets `[build] output = \"static\"`\n");
+            }
+        }
         let stem: String = file.rel.with_extension("").to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
 
         let mut js_bytes = 0;
@@ -242,21 +327,64 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             css_urls.push(format!("/_perk/assets/{name}"));
         }
 
+        let pairs: Vec<String> = file.params.iter().map(|p| format!("({p:?}.into(), self.{}.clone())", codegen::raw_ident(p))).collect();
+        let params_impl = if file.not_found {
+            String::new()
+        } else {
+            format!("impl ::perk::RouteParams for Params {{\n    const PATTERN: &'static str = {path:?};\n    fn pairs(&self) -> ::std::vec::Vec<(::std::string::String, ::std::string::String)> {{ vec![{}] }}\n}}\n", pairs.join(", "))
+        };
         let _ = writeln!(
             modules,
-            "/// Compiled from `src/routes/{display}`.\n#[allow(unused, unused_mut, non_snake_case, non_upper_case_globals, clippy::all)]\npub mod page_{stem} {{\nconst CSS: &[&str] = &{:?};\nconst JS: Option<&str> = {:?};\n{}}}\n",
+            "/// Compiled from `src/routes/{display}`.\n#[allow(unused, unused_mut, non_snake_case, non_upper_case_globals, clippy::all)]\npub mod page_{stem} {{\nconst CSS: &[&str] = &{:?};\nconst JS: Option<&str> = {:?};\n{}{params_impl}}}\n",
             css_urls, js_url, page.rust
         );
+        if file.not_found {
+            not_found = format!("Some(page_{stem}::render_boxed)");
+            continue;
+        }
         let params = &file.params;
         let data = if page.has_data { format!("Some(page_{stem}::data_boxed)") } else { "None".into() };
-        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {}, render: page_{stem}::render_boxed, data: {data}, js_bytes: {js_bytes}, css_bytes: {css_bytes} }},", page.prerender);
-        summaries.push(RouteSummary { path, prerender: page.prerender, js_bytes, css_bytes });
+        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, js_bytes: {js_bytes}, css_bytes: {css_bytes} }},");
+        summaries.push(RouteSummary { path, prerender, js_bytes, css_bytes });
     }
     if !errors.is_empty() {
         return Err(errors);
     }
     if runtime_used {
         assets.push((runtime_name, "text/javascript; charset=utf-8", runtime));
+    }
+
+    // `public/`: copied as it is, at the same paths.
+    let public = public_files(&cfg.crate_dir.join("public"))?;
+    let mut public_bytes = 0u64;
+    let mut public_out = String::new();
+    for (url, file) in &public {
+        let clash = if url.starts_with("/_perk/") {
+            Some("`/_perk/` belongs to Perk".to_owned())
+        } else if url == "/404.html" && not_found != "None" {
+            Some("`src/routes/404.perk` is written as `404.html`".to_owned())
+        } else {
+            summaries.iter().find(|r| r.path == *url).map(|r| format!("the page `{}` has the same path", r.path))
+        };
+        if let Some(why) = clash {
+            let _ = writeln!(errors, "error: public{url}: {why}\n");
+            continue;
+        }
+        let bytes = fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
+        public_bytes += bytes.len() as u64;
+        let _ = writeln!(
+            public_out,
+            "            ::perk::PublicFile {{ path: {url:?}, content_type: {:?}, body: include_bytes!({:?}), etag: {:?} }},",
+            content_type(url),
+            file.display().to_string(),
+            hash_bytes(&bytes)
+        );
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    if cargo_directives && public_bytes > PUBLIC_WARN_BYTES {
+        println!("cargo:warning=public/ holds {} MB, all built into the binary; serve large media from a CDN", public_bytes / (1024 * 1024));
     }
 
     let st = &cfg.state_type;
@@ -267,7 +395,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         fs::write(asset_dir.join(name), body).map_err(|e| e.to_string())?;
         let _ = writeln!(out, "            ::perk::Asset {{ path: \"/_perk/assets/{name}\", content_type: {ct:?}, body: include_str!(concat!(env!(\"OUT_DIR\"), \"/perk_assets/{name}\")) }},");
     }
-    out.push_str("        ],\n    }\n}\n");
+    let _ = writeln!(out, "        ],\n        public: vec![\n{public_out}        ],\n        not_found: {not_found},\n        static_output: {},\n    }}\n}}", cfg.static_output);
     fs::write(cfg.out_dir.join("perk_generated.rs"), out).map_err(|e| e.to_string())?;
     Ok(summaries)
 }
@@ -323,6 +451,7 @@ impl Build {
         println!("cargo:rerun-if-changed=src/lib");
         println!("cargo:rerun-if-changed=perk.toml");
         println!("cargo:rerun-if-changed=src/app.css");
+        println!("cargo:rerun-if-changed=public");
         println!("cargo:rerun-if-env-changed=PERK_DEV");
         let file = match FileConfig::load(&crate_dir) {
             Ok(file) => file.build,
@@ -364,6 +493,7 @@ impl Build {
             // `perk dev` sets this for its builds.
             dev: std::env::var("PERK_DEV").is_ok_and(|v| v == "1"),
             css_scope: file.css_scope,
+            static_output: file.output == config::Output::Static,
         };
         if let Err(e) = compile(&cfg) {
             eprintln!("{e}");

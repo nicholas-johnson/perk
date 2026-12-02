@@ -118,6 +118,9 @@ pub struct PageFile {
     /// Byte offset of the style body, for diagnostics.
     pub style_at: Option<usize>,
     pub nodes: Vec<Node>,
+    /// `export const prerender = true | false` in the module script.
+    /// A page without one takes its nearest layout's.
+    pub prerender: Option<bool>,
 }
 
 const VOID: [&str; 13] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
@@ -156,7 +159,28 @@ pub fn parse(src: &str) -> Result<PageFile, Diag> {
     }
     let mut page = p.page;
     page.nodes = nodes;
+    if let Some((src, pos)) = &page.module_script {
+        page.prerender = module_prerender(src, *pos)?;
+    }
     Ok(page)
+}
+
+/// Reads `export const prerender = true` (or `false`) from a module script.
+/// Anything else after `export const prerender` is an error.
+fn module_prerender(src: &str, base: usize) -> Result<Option<bool>, Diag> {
+    let Some(i) = src.find("export const prerender") else {
+        return Ok(None);
+    };
+    let rest = src[i + "export const prerender".len()..].trim_start();
+    let value = rest.strip_prefix('=').map(str::trim_start).unwrap_or("");
+    let word: String = value.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    let after = value[word.len()..].trim_start();
+    let ends = after.is_empty() || after.starts_with(';') || after.starts_with('\n');
+    match word.as_str() {
+        "true" if ends => Ok(Some(true)),
+        "false" if ends => Ok(Some(false)),
+        _ => Err(Diag::new(base + i, "`prerender` must be `true` or `false`").help("write `export const prerender = true;` (or `false`); it is read by the compiler, not run")),
+    }
 }
 
 /// Elements a `<head>` block may hold.
@@ -484,10 +508,10 @@ impl<'a> Parser<'a> {
         if (tag == "html" || tag == "body") && children.iter().any(|c| !matches!(c, Node::Text(t) if t.trim().is_empty())) {
             return Err(Diag::new(pos, format!("`<{tag}>` takes attributes only, such as `<{tag} lang=\"en\" />`")).help("the page itself is the body; this tag only sets attributes on the document"));
         }
-        if tag == "html" || tag == "body" || tag == "head" {
-            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Handler { .. })) {
-                return Err(Diag::new(pos, format!("`<{tag}>` cannot take an event handler (`{}`)", a.name)));
-            }
+        if matches!(tag.as_str(), "html" | "body" | "head")
+            && let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Handler { .. }))
+        {
+            return Err(Diag::new(pos, format!("`<{tag}>` cannot take an event handler (`{}`)", a.name)));
         }
         if tag == "head" && !attrs.is_empty() {
             return Err(Diag::new(pos, "`<head>` takes no attributes"));

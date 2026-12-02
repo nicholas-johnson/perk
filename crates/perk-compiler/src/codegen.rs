@@ -243,6 +243,8 @@ pub struct PageOutput {
     pub client_sources: Vec<String>,
     /// The page loads at least one source, so it gets `__data.json`.
     pub has_data: bool,
+    /// The page has a `<form method="post">`.
+    pub post_form: bool,
 }
 
 struct Gen<'a> {
@@ -272,6 +274,7 @@ struct Gen<'a> {
     head_layer: Option<usize>,
     /// Rendering one head element: nothing in it may depend on browser state.
     in_head_element: bool,
+    post_form: bool,
 }
 
 pub fn generate(page: &PageFile, opts: &Options) -> Result<PageOutput, Diag> {
@@ -298,7 +301,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     // resolver name.
     let mut nodes = page.nodes.clone();
     resolve_sources(&mut nodes, &script.source_imports)?;
-    let prerender = page.module_script.as_ref().is_some_and(|(s, _)| s.contains("export const prerender = true"));
+    let prerender = page.prerender.unwrap_or(false);
 
     let mut g = Gen {
         opts,
@@ -320,6 +323,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         components: script.components.clone(),
         head_layer: None,
         in_head_element: false,
+        post_form: false,
     };
 
     let mut scope = Vec::new();
@@ -341,7 +345,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     let rust = g.rust_module(&body, needs_js, &data_shapes)?;
     let js = needs_js.then(|| g.js_module(&user_js));
     let has_data = !g.uses.is_empty();
-    Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data })
+    Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data, post_form: g.post_form })
 }
 
 fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Result<(), Diag> {
@@ -376,7 +380,7 @@ fn lookup<'s>(scope: &'s Scope, name: &str) -> Option<&'s Binding> {
 }
 
 /// A parameter or field name that is a Rust keyword, written so it parses.
-fn raw_ident(name: &str) -> String {
+pub(crate) fn raw_ident(name: &str) -> String {
     const KW: [&str; 12] = ["type", "match", "move", "ref", "self", "struct", "use", "fn", "impl", "loop", "mod", "where"];
     if KW.contains(&name) { format!("r#{name}") } else { name.to_owned() }
 }
@@ -842,6 +846,7 @@ impl Gen<'_> {
         }
         out.push_str("out.push_str(\">\");\n");
         if is_post_form(e) {
+            self.post_form = true;
             out.push_str("out.push_str(\"<input type=\\\"hidden\\\" name=\\\"_csrf\\\" value=\\\"\");\n");
             out.push_str("::perk::js::escape_into(&mut out, &ctx.csrf_token());\n");
             out.push_str("out.push_str(\"\\\">\");\n");

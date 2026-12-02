@@ -1,0 +1,317 @@
+//! Prerendering a whole site: which pages exist, rendering them once, and
+//! checking that every link between them resolves.
+//!
+//! The build starts from every fixed prerendered route and every entry an
+//! app listed for a dynamic one ([`App::entries`](crate::App::entries)). It
+//! renders each page, reads the root-relative `href`s in its HTML, and
+//! follows any that lead to a prerendered page not rendered yet. A link that
+//! leads nowhere, or to an `#anchor` its page does not have, is reported.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use crate::app::Route;
+use crate::data::RouteInput;
+
+/// Splits a route pattern such as `/docs/{slug}` into segments.
+fn pattern_segs(pattern: &str) -> Vec<&str> {
+    pattern.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect()
+}
+
+/// The route that serves `path` (percent-encoded, without query or
+/// fragment), and its decoded parameters. A fixed segment beats a
+/// parameter, as in the router.
+pub(crate) fn match_route<S>(routes: &[Route<S>], path: &str) -> Option<(usize, Vec<(String, String)>)> {
+    let segs: Vec<&str> = path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
+    let mut best: Option<(usize, Vec<(String, String)>)> = None;
+    for (i, r) in routes.iter().enumerate() {
+        let pat = pattern_segs(r.path);
+        if pat.len() != segs.len() {
+            continue;
+        }
+        let mut params = Vec::new();
+        let mut ok = true;
+        for (p, s) in pat.iter().zip(&segs) {
+            if let Some(name) = p.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+                params.push((name.to_owned(), percent_decode(s)));
+            } else if p != s {
+                ok = false;
+                break;
+            }
+        }
+        if ok && best.as_ref().is_none_or(|(_, b)| params.len() < b.len()) {
+            best = Some((i, params));
+        }
+    }
+    best
+}
+
+/// Fills a pattern's `{name}` segments with percent-encoded values.
+pub(crate) fn fill(pattern: &str, params: &[(String, String)]) -> Result<String, String> {
+    let mut out = pattern.to_owned();
+    for (name, value) in params {
+        if value.is_empty() {
+            return Err(format!("{pattern}: `{name}` is empty"));
+        }
+        if value.contains('/') {
+            return Err(format!("{pattern}: `{name}` = {value:?} contains `/`, which a single segment cannot hold"));
+        }
+        let slot = format!("{{{name}}}");
+        if !out.contains(&slot) {
+            return Err(format!("{pattern} has no parameter `{name}`"));
+        }
+        out = out.replacen(&slot, &encode_segment(value), 1);
+    }
+    if let Some(start) = out.find('{') {
+        let name = &out[start + 1..out[start..].find('}').map_or(out.len(), |e| start + e)];
+        return Err(format!("{pattern}: no value for `{name}`"));
+    }
+    Ok(out)
+}
+
+pub(crate) fn encode_segment(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+pub(crate) fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `/docs/caching/` and `/docs/caching` are the same page.
+pub(crate) fn normalize(path: &str) -> &str {
+    if path.len() > 1 { path.trim_end_matches('/') } else { path }
+}
+
+/// Where a page's HTML goes in a static build: `/` → `index.html`,
+/// `/docs/a%20b` → `docs/a b/index.html`.
+pub(crate) fn page_file(url: &str) -> String {
+    let url = normalize(url);
+    if url == "/" {
+        return "index.html".into();
+    }
+    let segs: Vec<String> = url.trim_start_matches('/').split('/').map(percent_decode).collect();
+    format!("{}/index.html", segs.join("/"))
+}
+
+/// Root-relative links in `html`: `(path, fragment)`. Query strings are
+/// dropped; protocol-relative and external links are skipped.
+pub(crate) fn links(html: &str) -> Vec<(String, Option<String>)> {
+    let mut out = Vec::new();
+    for part in html.split("href=\"").skip(1) {
+        let href = part.split('"').next().unwrap_or("").replace("&amp;", "&");
+        let (rest, frag) = match href.split_once('#') {
+            Some((p, f)) => (p.to_owned(), Some(f.to_owned())),
+            None => (href.clone(), None),
+        };
+        let path = rest.split('?').next().unwrap_or("").to_owned();
+        if path.is_empty() {
+            // `#top` on the same page: the caller knows which page.
+            if let Some(f) = frag {
+                out.push((String::new(), Some(f)));
+            }
+            continue;
+        }
+        if !path.starts_with('/') || path.starts_with("//") {
+            continue;
+        }
+        out.push((path, frag));
+    }
+    out
+}
+
+/// Every `id="…"` in `html`.
+pub(crate) fn ids(html: &str) -> BTreeSet<String> {
+    html.split(" id=\"").skip(1).map(|p| p.split('"').next().unwrap_or("").to_owned()).collect()
+}
+
+/// One prerendered page.
+pub(crate) struct BuiltPage {
+    /// Percent-encoded, without a trailing slash (except `/`).
+    pub url: String,
+    pub route: usize,
+    pub params: Vec<(String, String)>,
+    pub html: String,
+}
+
+/// A crawl's pages and the problems it found.
+pub(crate) struct Crawl {
+    pub pages: Vec<BuiltPage>,
+    /// Problems that always fail a build: a render error, a listed entry
+    /// that does not exist, a prerendered route with no pages.
+    pub errors: Vec<String>,
+    /// Links that lead nowhere. A build fails on them unless told not to.
+    pub broken: Vec<String>,
+}
+
+/// What a link may point at besides a page: assets, public files, file
+/// routes and data endpoints.
+pub(crate) struct Known<'a> {
+    pub files: &'a BTreeSet<String>,
+}
+
+pub(crate) async fn crawl<S, F>(routes: &[Route<S>], seeds: Vec<(String, Option<String>)>, known: Known<'_>, render: F) -> Crawl
+where
+    F: Fn(usize, RouteInput) -> crate::BoxFut<'static, Result<String, crate::Error>>,
+{
+    let mut errors = Vec::new();
+    let mut broken = Vec::new();
+    let mut queue: VecDeque<(String, Option<String>)> = VecDeque::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for (url, from) in seeds {
+        let url = normalize(&url).to_owned();
+        if seen.insert(url.clone()) {
+            queue.push_back((url, from));
+        }
+    }
+    let mut pages: Vec<BuiltPage> = Vec::new();
+    // (page, link path, fragment) for links to rendered pages, checked at the end.
+    let mut anchors: Vec<(String, String, String)> = Vec::new();
+    while let Some((url, from)) = queue.pop_front() {
+        let Some((ri, params)) = match_route(routes, &url) else {
+            errors.push(format!("{url}: no route serves this path"));
+            continue;
+        };
+        let input = RouteInput { params: params.clone(), query: Vec::new() };
+        let html = match render(ri, input).await {
+            Ok(html) => html,
+            Err(crate::Error::NotFound) => {
+                match from {
+                    Some(from) if from != ENTRY => broken.push(format!("{from}: links to {url}, which is not found")),
+                    _ => errors.push(format!("{url}: listed as an entry, but its page is not found")),
+                }
+                continue;
+            }
+            Err(e) => {
+                errors.push(format!("{url}: {e}"));
+                continue;
+            }
+        };
+        for (path, frag) in links(&html) {
+            if path.is_empty() {
+                if let Some(f) = frag {
+                    anchors.push((url.clone(), url.clone(), f));
+                }
+                continue;
+            }
+            let target = normalize(&path).to_owned();
+            if known.files.contains(&path) || known.files.contains(&target) {
+                continue;
+            }
+            match match_route(routes, &target) {
+                Some((ti, _)) if routes[ti].prerender => {
+                    if let Some(f) = frag.filter(|f| !f.is_empty()) {
+                        anchors.push((url.clone(), target.clone(), f));
+                    }
+                    if seen.insert(target.clone()) {
+                        queue.push_back((target, Some(url.clone())));
+                    }
+                }
+                // A page rendered per request: it exists, but its anchors are unknown.
+                Some(_) => {}
+                None => broken.push(format!("{url}: broken link to {path}")),
+            }
+        }
+        pages.push(BuiltPage { url, route: ri, params, html });
+    }
+    let ids_by_url: BTreeMap<&str, BTreeSet<String>> = pages.iter().map(|p| (p.url.as_str(), ids(&p.html))).collect();
+    for (from, target, frag) in anchors {
+        if let Some(set) = ids_by_url.get(target.as_str())
+            && !set.contains(&frag)
+        {
+            broken.push(format!("{from}: link to missing anchor {target}#{frag}"));
+        }
+    }
+    for (i, r) in routes.iter().enumerate() {
+        if r.prerender && !r.params.is_empty() && !pages.iter().any(|p| p.route == i) {
+            errors.push(format!("{}: prerendered, but no entries are listed and no page links to it; list them with `App::entries`", r.path));
+        }
+    }
+    pages.sort_by(|a, b| a.url.cmp(&b.url));
+    broken.sort();
+    broken.dedup();
+    Crawl { pages, errors, broken }
+}
+
+/// Marks a seed that came from `App::entries` rather than a link.
+pub(crate) const ENTRY: &str = "\u{0}entry";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fill_encodes_and_refuses_slashes() {
+        assert_eq!(fill("/docs/{slug}", &[("slug".into(), "a b".into())]).unwrap(), "/docs/a%20b");
+        assert!(fill("/docs/{slug}", &[("slug".into(), "a/b".into())]).is_err());
+        assert!(fill("/docs/{slug}", &[]).is_err());
+        assert_eq!(page_file("/docs/a%20b/"), "docs/a b/index.html");
+        assert_eq!(page_file("/"), "index.html");
+    }
+
+    fn never(_: &crate::RequestContext<()>, _: &RouteInput) -> crate::BoxFut<'static, Result<crate::Page, crate::Error>> {
+        unreachable!("the crawl test renders through its own closure")
+    }
+
+    fn route(path: &'static str, params: &'static [&'static str], prerender: bool) -> Route<()> {
+        Route { path, params, prerender, render: never, data: None, js_bytes: 0, css_bytes: 0 }
+    }
+
+    #[tokio::test]
+    async fn crawl_follows_links_and_reports_what_is_broken() {
+        let routes = vec![route("/", &[], true), route("/docs/{slug}", &["slug"], true), route("/account", &[], false), route("/tags/{tag}", &["tag"], true)];
+        let files: BTreeSet<String> = ["/style.css".to_owned()].into();
+        let html = |i: usize, input: &RouteInput| -> Result<String, crate::Error> {
+            match (i, input.param("slug")) {
+                (0, _) => Ok(r##"<a href="/docs/intro/">Intro</a><a href="/account">Me</a><link href="/style.css"><a href="/nope">x</a>"##.into()),
+                (1, "intro") => Ok(r##"<h2 id="setup">Setup</h2><a href="/docs/next#setup">n</a><a href="#setup">s</a><a href="#gone">g</a>"##.into()),
+                (1, "next") => Ok(r#"<p id="other">Next</p>"#.into()),
+                (1, "missing") => Err(crate::Error::NotFound),
+                _ => Err(crate::Error::NotFound),
+            }
+        };
+        let seeds = vec![("/".to_owned(), None), ("/docs/missing".to_owned(), Some(ENTRY.to_owned()))];
+        let c = crawl(&routes, seeds, Known { files: &files }, move |i, input| {
+            let r = html(i, &input);
+            Box::pin(async move { r })
+        })
+        .await;
+        let urls: Vec<&str> = c.pages.iter().map(|p| p.url.as_str()).collect();
+        assert_eq!(urls, ["/", "/docs/intro", "/docs/next"], "found by following links");
+        assert_eq!(c.pages[1].params, [("slug".to_owned(), "intro".to_owned())]);
+        assert_eq!(
+            c.broken,
+            ["/: broken link to /nope", "/docs/intro: link to missing anchor /docs/intro#gone", "/docs/intro: link to missing anchor /docs/next#setup"],
+        );
+        assert!(c.errors.iter().any(|e| e == "/docs/missing: listed as an entry, but its page is not found"), "{:?}", c.errors);
+        assert!(c.errors.iter().any(|e| e.starts_with("/tags/{tag}: prerendered, but no entries")), "{:?}", c.errors);
+        assert_eq!(c.errors.len(), 2, "{:?}", c.errors);
+    }
+
+    #[test]
+    fn links_skip_external_and_keep_fragments() {
+        let html = r##"<a href="/docs/x/#top">x</a><a href="https://e.com/">e</a><a href="//cdn/x">c</a><a href="#here">h</a><a href="/s?q=1&amp;r=2">s</a>"##;
+        let l = links(html);
+        assert_eq!(l, vec![("/docs/x/".into(), Some("top".into())), (String::new(), Some("here".into())), ("/s".into(), None)]);
+    }
+}

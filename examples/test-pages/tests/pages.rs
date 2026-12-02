@@ -377,6 +377,54 @@ async fn state_arguments_come_from_the_browser() {
 }
 
 #[tokio::test]
+async fn listed_entries_are_prerendered_and_others_render_per_request() {
+    let r = router().await;
+    let listed = send(&r, get("/head/notes", None)).await;
+    assert_eq!(listed.header("cache-control"), "public, max-age=300", "prerendered");
+    let other = send(&r, get("/head/other", None)).await;
+    assert_eq!(other.status, StatusCode::OK);
+    assert_eq!(other.header("cache-control"), "no-cache", "rendered on request");
+    assert!(other.body.contains("Unknown other"));
+}
+
+#[tokio::test]
+async fn not_found_uses_404_perk_and_trailing_slashes_redirect() {
+    let r = router().await;
+    let res = send(&r, get("/no/such/page", None)).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    assert_eq!(res.inner("not-found"), "Page not found");
+    assert!(res.body.contains("id=\"site-layout\""), "wrapped in the root layout");
+    assert!(res.body.contains("<title>Not found</title>"));
+
+    let slash = send(&r, get("/static/?x=1", None)).await;
+    assert_eq!(slash.status, StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(slash.header("location"), "/static?x=1");
+}
+
+#[tokio::test]
+async fn public_files_and_file_routes_are_served() {
+    let r = router().await;
+    let robots = send(&r, get("/robots.txt", None)).await;
+    assert_eq!(robots.status, StatusCode::OK);
+    assert_eq!(robots.body, "User-agent: *\nAllow: /\n");
+    assert_eq!(robots.header("content-type"), "text/plain; charset=utf-8");
+    assert_eq!(robots.header("cache-control"), "public, max-age=3600");
+    let etag = robots.header("etag").to_owned();
+    let mut again = get("/robots.txt", None);
+    again.headers_mut().insert("if-none-match", etag.parse().unwrap());
+    assert_eq!(send(&r, again).await.status, StatusCode::NOT_MODIFIED);
+
+    let sitemap = send(&r, get("/sitemap.txt", None)).await;
+    assert_eq!(sitemap.header("cache-control"), "public, max-age=300");
+    let urls: Vec<&str> = sitemap.body.lines().collect();
+    assert!(urls.contains(&"/head/notes") && urls.contains(&"/static") && urls.contains(&"/"), "{urls:?}");
+    assert!(!urls.contains(&"/text"), "only prerendered pages: {urls:?}");
+
+    let now = send(&r, get("/now.txt", None)).await;
+    assert_eq!(now.body, "last message: ");
+}
+
+#[tokio::test]
 async fn prerendered_pages_write_their_data() {
     let app = test_pages::app(false);
     let dir = std::env::temp_dir().join(format!("perk-test-pages-build-{}", std::process::id()));
@@ -384,6 +432,10 @@ async fn prerendered_pages_write_their_data() {
     assert!(report.files.contains(&"snapshot/index.html".to_owned()));
     assert!(report.files.contains(&"snapshot/__data.json".to_owned()), "{:?}", report.files);
     assert!(!report.files.iter().any(|f| f == "static/__data.json"), "a page without sources has no data file");
+    for f in ["head/notes/index.html", "head/notes/__data.json", "404.html", "robots.txt", "sitemap.txt"] {
+        assert!(report.files.contains(&f.to_owned()), "{f} in {:?}", report.files);
+    }
+    assert!(report.broken_links.is_empty(), "{:?}", report.broken_links);
     let file = std::fs::read_to_string(dir.join("snapshot/__data.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&file).unwrap();
     assert_eq!(json["s"]["items"]["items"][0], serde_json::json!({ "name": "Wrench <M8>" }), "projected to the names the page reads");

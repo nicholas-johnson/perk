@@ -1,3 +1,6 @@
+<script context="module">
+  export const prerender = true;
+</script>
 <head>
   <title template="%s · Head test">Head test</title>
   <meta name="description" content="From the layout">

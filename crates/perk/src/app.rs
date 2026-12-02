@@ -55,10 +55,65 @@ pub struct Asset {
     pub body: &'static str,
 }
 
+/// A file from the app's `public/` directory, served and written as it is.
+pub struct PublicFile {
+    pub path: &'static str,
+    pub content_type: &'static str,
+    pub body: &'static [u8],
+    /// A strong validator: a hash of the body.
+    pub etag: &'static str,
+}
+
 /// Everything the compiler generated for an application.
 pub struct Manifest<S> {
     pub routes: Vec<Route<S>>,
     pub assets: Vec<Asset>,
+    /// Files from `public/`.
+    pub public: Vec<PublicFile>,
+    /// `src/routes/404.perk`, rendered once and served for every page not found.
+    pub not_found: Option<RenderFn<S>>,
+    /// `[build] output = "static"`: every page is prerendered, and
+    /// [`App::build`] refuses anything that needs a server.
+    pub static_output: bool,
+}
+
+/// A route's parameters, generated as `Params` in each page's module. Used
+/// to list a dynamic route's pages with [`App::entries`].
+pub trait RouteParams: Send + 'static {
+    /// The route, such as `/docs/{slug}`.
+    const PATTERN: &'static str;
+    /// `(name, value)` for each `{name}` in the pattern.
+    fn pairs(&self) -> Vec<(String, String)>;
+}
+
+type EntriesFn<S> = Arc<dyn Fn(Arc<S>) -> BoxFut<'static, Result<Vec<Vec<(String, String)>>, Error>> + Send + Sync>;
+type FileFn<S> = Arc<dyn Fn(FileContext<S>) -> BoxFut<'static, Result<Vec<u8>, Error>> + Send + Sync>;
+
+/// What a file route's function receives.
+pub struct FileContext<S> {
+    /// The request's context; at build time, a context with no request.
+    pub ctx: RequestContext<S>,
+    pages: Arc<Vec<String>>,
+}
+
+impl<S> FileContext<S> {
+    /// The URL of every prerendered page, sorted, such as `/` and
+    /// `/docs/caching`: what a sitemap lists.
+    pub fn pages(&self) -> &[String] {
+        &self.pages
+    }
+
+    /// The application state.
+    pub fn state(&self) -> &S {
+        &self.ctx
+    }
+}
+
+struct FileRoute<S> {
+    path: String,
+    content_type: String,
+    prerender: bool,
+    f: FileFn<S>,
 }
 
 /// Submitted form fields.
@@ -92,6 +147,9 @@ pub struct App<S> {
     /// Settings the app set with a builder call; [`App::configure`] leaves
     /// these alone.
     set_by_code: SetByCode,
+    entries: Vec<(&'static str, EntriesFn<S>)>,
+    files: Vec<FileRoute<S>>,
+    allow_broken_links: bool,
 }
 
 #[cfg(test)]
@@ -110,6 +168,22 @@ struct Shared<S> {
     sessions: SessionStore,
     secure_cookies: bool,
     login_path: String,
+    not_found: Option<String>,
+}
+
+impl<S> Shared<S> {
+    /// An error page; `404.perk` for a page not found, when the app has one.
+    fn error(&self, e: &Error) -> Response<Body> {
+        match (&self.not_found, e) {
+            (Some(html), Error::NotFound) => Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(Body::from(html.clone()))
+                .unwrap(),
+            _ => error_page(e),
+        }
+    }
 }
 
 impl<S> Shared<S> {
@@ -137,6 +211,24 @@ fn redis_store(_url: Option<&str>) -> SessionStore {
 /// Summary of a static build.
 pub struct BuildReport {
     pub files: Vec<String>,
+    /// Links that lead nowhere, when [`App::allow_broken_links`] let the
+    /// build go on.
+    pub broken_links: Vec<String>,
+}
+
+/// Everything prerendering produced. Paths are root-relative URLs,
+/// percent-encoded, such as `/docs/caching`.
+pub struct Prerendered {
+    /// `(url, html)` for every prerendered page, sorted by URL.
+    pub pages: Vec<(String, String)>,
+    /// `(url, json)`: the `__data.json` of each page that loads sources.
+    pub data: Vec<(String, String)>,
+    /// `(path, content type, body)` for every prerendered file route.
+    pub files: Vec<(String, String, Vec<u8>)>,
+    /// `404.perk`, if the app has one.
+    pub not_found: Option<String>,
+    /// Links to nothing, or to an anchor their page does not have.
+    pub broken_links: Vec<String>,
 }
 
 impl<S: Send + Sync + 'static> App<S> {
@@ -152,6 +244,9 @@ impl<S: Send + Sync + 'static> App<S> {
             secure_cookies: true,
             login_path: "/login".into(),
             set_by_code: SetByCode::default(),
+            entries: Vec::new(),
+            files: Vec::new(),
+            allow_broken_links: false,
         }
     }
 
@@ -232,111 +327,304 @@ impl<S: Send + Sync + 'static> App<S> {
         self.state.clone()
     }
 
-    /// Renders every prerendered route with a request-free context.
-    pub async fn prerender(&self) -> Result<Vec<(&'static str, String)>, Error> {
-        let mut out = Vec::new();
-        for r in self.manifest.routes.iter().filter(|r| r.prerender) {
-            if !r.params.is_empty() {
-                return Err(Error::Internal(format!("dynamic route {} cannot be prerendered", r.path)));
+    /// Lists the pages of a prerendered dynamic route. `P` is the route's
+    /// generated `Params`, such as `generated::page_docs__slug_::Params`;
+    /// the function gets the application state.
+    ///
+    /// ```ignore
+    /// use generated::page_docs__slug_::Params;
+    /// app.entries(|state: Arc<AppState>| async move {
+    ///     Ok(state.docs.iter().map(|d| Params { slug: d.slug.clone() }).collect())
+    /// })
+    /// ```
+    ///
+    /// Pages that other prerendered pages link to are found without being
+    /// listed; listing them all is still the safer habit.
+    pub fn entries<P, F, Fut>(mut self, f: F) -> Self
+    where
+        P: RouteParams,
+        F: Fn(Arc<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Vec<P>, Error>> + Send + 'static,
+    {
+        let f = Arc::new(f);
+        self.entries.push((
+            P::PATTERN,
+            Arc::new(move |state| {
+                let f = f.clone();
+                Box::pin(async move { Ok(f(state).await?.iter().map(RouteParams::pairs).collect()) })
+            }),
+        ));
+        self
+    }
+
+    /// A route that returns a file rather than a page, rendered on every
+    /// request, such as a feed that changes between deploys.
+    /// [`App::prerendered_file`] renders it once instead.
+    pub fn file<F, Fut, B>(self, path: &str, content_type: &str, f: F) -> Self
+    where
+        F: Fn(FileContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<B, Error>> + Send + 'static,
+        B: Into<Vec<u8>>,
+    {
+        self.add_file(path, content_type, false, f)
+    }
+
+    /// A file route rendered once, like a prerendered page: written by
+    /// [`App::build`] and served from memory. Typical for `sitemap.xml`,
+    /// `robots.txt` or a search index.
+    ///
+    /// ```ignore
+    /// app.prerendered_file("/sitemap.xml", "application/xml", |f| async move {
+    ///     Ok(sitemap(f.pages()))
+    /// })
+    /// ```
+    pub fn prerendered_file<F, Fut, B>(self, path: &str, content_type: &str, f: F) -> Self
+    where
+        F: Fn(FileContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<B, Error>> + Send + 'static,
+        B: Into<Vec<u8>>,
+    {
+        self.add_file(path, content_type, true, f)
+    }
+
+    fn add_file<F, Fut, B>(mut self, path: &str, content_type: &str, prerender: bool, f: F) -> Self
+    where
+        F: Fn(FileContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<B, Error>> + Send + 'static,
+        B: Into<Vec<u8>>,
+    {
+        let f = Arc::new(f);
+        self.files.push(FileRoute {
+            path: path.to_owned(),
+            content_type: content_type.to_owned(),
+            prerender,
+            f: Arc::new(move |ctx| {
+                let f = f.clone();
+                Box::pin(async move { f(ctx).await.map(Into::into) })
+            }),
+        });
+        self
+    }
+
+    /// Lets [`App::build`] finish when a prerendered page links to nothing
+    /// or to a missing anchor. The links are reported either way.
+    pub fn allow_broken_links(mut self, on: bool) -> Self {
+        self.allow_broken_links = on;
+        self
+    }
+
+    /// Paths a link may point at that are not pages: assets, public files,
+    /// file routes and data endpoints.
+    fn known_files(&self) -> std::collections::BTreeSet<String> {
+        let mut known: std::collections::BTreeSet<String> = self.manifest.assets.iter().map(|a| a.path.to_owned()).collect();
+        known.extend(self.manifest.public.iter().map(|p| p.path.to_owned()));
+        known.extend(self.files.iter().map(|f| f.path.clone()));
+        known.insert("/404.html".into());
+        known
+    }
+
+    /// Renders every prerendered page, its `__data.json`, every prerendered
+    /// file route and `404.perk`, with a context that has no request.
+    ///
+    /// Dynamic routes are rendered for their [`entries`](App::entries) and
+    /// for any URL a prerendered page links to. Fails if a page fails to
+    /// render, a listed entry is not found, or a prerendered dynamic route
+    /// ends up with no pages. Broken links are returned, not failed on.
+    pub async fn prerender(&self) -> Result<Prerendered, Error> {
+        let routes = &self.manifest.routes;
+        let mut errors = Vec::new();
+        let mut seeds = Vec::new();
+        for r in routes.iter().filter(|r| r.prerender && r.params.is_empty()) {
+            seeds.push((r.path.to_owned(), None));
+        }
+        for (pattern, f) in &self.entries {
+            match routes.iter().find(|r| r.path == *pattern) {
+                None => errors.push(format!("entries for {pattern}: no such route")),
+                Some(r) if !r.prerender => errors.push(format!("entries for {pattern}: the page is not prerendered; add `export const prerender = true` to it or its layout")),
+                Some(_) => match f(self.state.clone()).await {
+                    Ok(list) => {
+                        for params in list {
+                            match crate::site::fill(pattern, &params) {
+                                Ok(url) => seeds.push((url, Some(crate::site::ENTRY.to_owned()))),
+                                Err(e) => errors.push(format!("entries for {e}")),
+                            }
+                        }
+                    }
+                    Err(e) => errors.push(format!("entries for {pattern}: {e}")),
+                },
             }
-            let ctx = RequestContext::for_build(self.state.clone());
-            let page = (r.render)(&ctx, &RouteInput::default()).await?;
-            out.push((r.path, page.html));
         }
-        Ok(out)
-    }
+        let known = self.known_files();
+        let state = self.state.clone();
+        let renders: Vec<RenderFn<S>> = routes.iter().map(|r| r.render).collect();
+        let crawl = crate::site::crawl(routes, seeds, crate::site::Known { files: &known }, move |i, input| {
+            let ctx = RequestContext::for_build(state.clone());
+            let render = renders[i];
+            Box::pin(async move { render(&ctx, &input).await.map(|p| p.html) })
+        })
+        .await;
+        errors.extend(crawl.errors);
 
-    /// The `__data.json` of every prerendered route that loads sources: the
-    /// data its HTML was rendered from, keyed by the route's path.
-    pub async fn prerender_data(&self) -> Result<Vec<(&'static str, String)>, Error> {
-        let mut out = Vec::new();
-        for r in self.manifest.routes.iter().filter(|r| r.prerender) {
-            let Some(data) = r.data else { continue };
+        let mut data = Vec::new();
+        for p in &crawl.pages {
+            let Some(d) = routes[p.route].data else { continue };
             let ctx = RequestContext::for_build(self.state.clone());
-            out.push((r.path, data(&ctx, &RouteInput::default()).await?.value.to_string()));
+            let input = RouteInput { params: p.params.clone(), query: Vec::new() };
+            match d(&ctx, &input).await {
+                Ok(v) => data.push((data_path(&p.url), v.value.to_string())),
+                Err(e) => errors.push(format!("{}: {e}", data_path(&p.url))),
+            }
         }
-        Ok(out)
-    }
-
-    /// Writes prerendered routes and every asset to `dir`.
-    pub async fn build(&self, dir: &Path) -> std::io::Result<BuildReport> {
+        let urls: Arc<Vec<String>> = Arc::new(crawl.pages.iter().map(|p| p.url.clone()).collect());
         let mut files = Vec::new();
-        let pages = self.prerender().await.map_err(std::io::Error::other)?;
-        for (path, html) in pages {
-            let rel = if path == "/" { "index.html".to_owned() } else { format!("{}/index.html", &path[1..]) };
-            let file = dir.join(&rel);
-            std::fs::create_dir_all(file.parent().unwrap())?;
-            std::fs::write(&file, html)?;
-            files.push(rel);
+        for f in self.files.iter().filter(|f| f.prerender) {
+            let fc = FileContext { ctx: RequestContext::for_build(self.state.clone()), pages: urls.clone() };
+            match (f.f)(fc).await {
+                Ok(body) => files.push((f.path.clone(), f.content_type.clone(), body)),
+                Err(e) => errors.push(format!("{}: {e}", f.path)),
+            }
         }
-        for (path, json) in self.prerender_data().await.map_err(std::io::Error::other)? {
-            let rel = data_path(path)[1..].to_owned();
+        let not_found = match self.manifest.not_found {
+            None => None,
+            Some(render) => {
+                let ctx = RequestContext::for_build(self.state.clone());
+                match render(&ctx, &RouteInput::default()).await {
+                    Ok(p) => Some(p.html),
+                    Err(e) => {
+                        errors.push(format!("404.perk: {e}"));
+                        None
+                    }
+                }
+            }
+        };
+        if !errors.is_empty() {
+            return Err(Error::Internal(format!("prerendering failed:\n  {}", errors.join("\n  "))));
+        }
+        Ok(Prerendered { pages: crawl.pages.into_iter().map(|p| (p.url, p.html)).collect(), data, files, not_found, broken_links: crawl.broken })
+    }
+
+    /// What `[build] output = "static"` cannot have: anything that needs a
+    /// server once the site is built.
+    fn static_problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.manifest.static_output {
+            return out;
+        }
+        for (path, _) in &self.actions {
+            out.push(format!("form action {path}: a static site has no server to post to"));
+        }
+        for f in self.files.iter().filter(|f| !f.prerender) {
+            out.push(format!("file route {}: use `prerendered_file` in a static site", f.path));
+        }
+        for r in self.manifest.routes.iter().filter(|r| !r.prerender) {
+            out.push(format!("{}: not prerendered", r.path));
+        }
+        out
+    }
+
+    /// Writes prerendered pages, their data, file routes, `404.html`,
+    /// `public/` and every asset to `dir`.
+    ///
+    /// Fails on anything [`App::prerender`] fails on, and on a broken link
+    /// unless [`App::allow_broken_links`] is on. With
+    /// `[build] output = "static"`, it also fails if the app has a form
+    /// action or a file route rendered per request.
+    pub async fn build(&self, dir: &Path) -> std::io::Result<BuildReport> {
+        let problems = self.static_problems();
+        if !problems.is_empty() {
+            return Err(std::io::Error::other(format!("a static build cannot have:\n  {}", problems.join("\n  "))));
+        }
+        let site = self.prerender().await.map_err(std::io::Error::other)?;
+        if !site.broken_links.is_empty() {
+            if !self.allow_broken_links {
+                return Err(std::io::Error::other(format!("{} broken link(s):\n  {}", site.broken_links.len(), site.broken_links.join("\n  "))));
+            }
+            for b in &site.broken_links {
+                eprintln!("warning: {b}");
+            }
+        }
+        let mut files = Vec::new();
+        let mut write = |rel: String, body: &[u8]| -> std::io::Result<()> {
             let file = dir.join(&rel);
             std::fs::create_dir_all(file.parent().unwrap())?;
-            std::fs::write(&file, json)?;
+            std::fs::write(&file, body)?;
             files.push(rel);
+            Ok(())
+        };
+        for (url, html) in &site.pages {
+            write(crate::site::page_file(url), html.as_bytes())?;
+        }
+        for (url, json) in &site.data {
+            write(crate::site::percent_decode(url.trim_start_matches('/')), json.as_bytes())?;
+        }
+        for (path, _, body) in &site.files {
+            write(path.trim_start_matches('/').to_owned(), body)?;
+        }
+        if let Some(html) = &site.not_found {
+            write("404.html".into(), html.as_bytes())?;
+        }
+        for p in &self.manifest.public {
+            write(p.path.trim_start_matches('/').to_owned(), p.body)?;
         }
         for a in &self.manifest.assets {
-            let rel = a.path.trim_start_matches('/');
-            let file = dir.join(rel);
-            std::fs::create_dir_all(file.parent().unwrap())?;
-            std::fs::write(&file, a.body)?;
-            files.push(rel.to_owned());
+            write(a.path.trim_start_matches('/').to_owned(), a.body.as_bytes())?;
         }
-        Ok(BuildReport { files })
+        Ok(BuildReport { files, broken_links: site.broken_links })
     }
 
-    /// Builds the router. Prerendered routes are rendered once, here.
+    /// Builds the router. Prerendered pages and files are rendered once,
+    /// here; a broken link between them is printed as a warning.
     pub async fn into_router(self) -> Result<Router, Error> {
-        let prerendered: HashMap<&str, String> = self.prerender().await?.into_iter().collect();
-        let prerendered_data: HashMap<&str, String> = self.prerender_data().await?.into_iter().collect();
+        let site = self.prerender().await?;
+        for b in &site.broken_links {
+            eprintln!("perk: warning: {b}");
+        }
+        let pages: HashMap<String, String> = site.pages.into_iter().collect();
+        let page_data: HashMap<String, String> = site.data.into_iter().collect();
+        let pages = Arc::new(pages);
+        let page_data = Arc::new(page_data);
         let shared = Arc::new(Shared {
             state: self.state,
             sessions: self.sessions,
             secure_cookies: self.secure_cookies,
             login_path: self.login_path,
+            not_found: site.not_found,
         });
         let mut router = Router::new();
 
         for route in self.manifest.routes {
             let path = route.path;
             let dynamic = !route.params.is_empty();
+            let prerendered = route.prerender;
             if let Some(data) = route.data {
                 let shared = shared.clone();
-                let fixed = prerendered_data.get(path).cloned();
+                let page_data = page_data.clone();
                 router = router.route(
                     &data_path(path),
                     get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
                         let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                        match &fixed {
-                            // A prerendered page's data is fixed at build time,
-                            // except for sources the browser asks for by name.
-                            Some(json) if input.only().is_none() => static_json(json.clone()),
-                            _ => data_endpoint(&shared, data, &input, &headers).await,
+                        // A prerendered page's data is fixed at build time,
+                        // except for sources the browser asks for by name.
+                        let fixed = if prerendered && input.only().is_none() { page_data.get(&data_path(&request_path(path, &input.params))) } else { None };
+                        match fixed {
+                            Some(json) => static_json(json.clone()),
+                            None => data_endpoint(&shared, data, &input, &headers).await,
                         }
                     }),
                 );
             }
-            if let Some(html) = prerendered.get(path) {
-                let html = html.clone();
-                router = router.route(
-                    path,
-                    get(move || async move {
-                        Response::builder()
-                            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-                            // In development a reload must show the new build.
-                            .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=300" })
-                            .body(Body::from(html))
-                            .unwrap()
-                    }),
-                );
-                continue;
-            }
             let shared = shared.clone();
+            let pages = pages.clone();
             let render = route.render;
             router = router.route(
                 path,
                 get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                    if prerendered {
+                        let url = if dynamic { request_path(path, &params.0) } else { path.to_owned() };
+                        if let Some(html) = pages.get(&url) {
+                            return static_html(html.clone());
+                        }
+                    }
                     let ctx = shared.context(&headers);
                     let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
                     match render(&ctx, &input).await {
@@ -345,7 +633,7 @@ impl<S: Send + Sync + 'static> App<S> {
                             let next = if dynamic { request_path(path, &input.params) } else { path.to_owned() };
                             redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookie())
                         }
-                        Err(e) => error_page(&e),
+                        Err(e) => shared.error(&e),
                     }
                 }),
             );
@@ -368,8 +656,47 @@ impl<S: Send + Sync + 'static> App<S> {
                         match action(ctx.clone(), Form(fields)).await {
                             Ok(Redirect(to)) => redirect(&to, ctx.take_set_cookie()),
                             Err(Error::Unauthorized) => redirect(&shared.login_path, ctx.take_set_cookie()),
-                            Err(e) => error_page(&e),
+                            Err(e) => shared.error(&e),
                         }
+                    }
+                }),
+            );
+        }
+
+        let built_files: HashMap<String, (String, Vec<u8>)> = site.files.into_iter().map(|(p, ct, b)| (p, (ct, b))).collect();
+        let page_urls: Arc<Vec<String>> = Arc::new(pages.keys().cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect());
+        for f in self.files {
+            if let Some((ct, body)) = built_files.get(&f.path) {
+                let (ct, body) = (ct.clone(), body.clone());
+                router = router.route(
+                    &f.path,
+                    get(move || async move {
+                        Response::builder()
+                            .header(header::CONTENT_TYPE, ct)
+                            .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=300" })
+                            .body(Body::from(body))
+                            .unwrap()
+                    }),
+                );
+                continue;
+            }
+            let shared = shared.clone();
+            let page_urls = page_urls.clone();
+            let (ct, func) = (f.content_type.clone(), f.f.clone());
+            router = router.route(
+                &f.path,
+                get(move |headers: HeaderMap| async move {
+                    let ctx = shared.context(&headers);
+                    match func(FileContext { ctx: ctx.clone(), pages: page_urls }).await {
+                        Ok(body) => {
+                            let mut res = Response::builder().header(header::CONTENT_TYPE, ct);
+                            res = cache_headers(res, ctx.is_personalised());
+                            if let Some(c) = ctx.take_set_cookie() {
+                                res = res.header(header::SET_COOKIE, c);
+                            }
+                            res.body(Body::from(body)).unwrap()
+                        }
+                        Err(e) => shared.error(&e),
                     }
                 }),
             );
@@ -388,11 +715,53 @@ impl<S: Send + Sync + 'static> App<S> {
             );
         }
 
+        for file in self.manifest.public {
+            router = router.route(
+                file.path,
+                get(move |headers: HeaderMap| async move {
+                    let etag = format!("\"{}\"", file.etag);
+                    let res = Response::builder()
+                        .header(header::CONTENT_TYPE, file.content_type)
+                        // Not content-hashed, so a browser checks back hourly.
+                        .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=3600" })
+                        .header(header::ETAG, &etag);
+                    if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == etag.as_bytes()) {
+                        return res.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
+                    }
+                    res.body(Body::from(file.body)).unwrap()
+                }),
+            );
+        }
+
         if crate::dev::enabled() {
             router = crate::dev::install(router);
         }
-        Ok(router.fallback(|| async { error_page(&Error::NotFound) }))
+        let fallback = shared.clone();
+        Ok(router.fallback(move |uri: axum::http::Uri| async move {
+            // `/docs/caching/` is the page at `/docs/caching`, as on a static host.
+            let path = uri.path();
+            if path.len() > 1 && path.ends_with('/') {
+                let mut to = path.trim_end_matches('/').to_owned();
+                if to.is_empty() {
+                    to.push('/');
+                }
+                if let Some(q) = uri.query() {
+                    to = format!("{to}?{q}");
+                }
+                return Response::builder().status(StatusCode::PERMANENT_REDIRECT).header(header::LOCATION, HeaderValue::from_str(&to).unwrap_or(HeaderValue::from_static("/"))).body(Body::empty()).unwrap();
+            }
+            fallback.error(&Error::NotFound)
+        }))
     }
+}
+
+fn static_html(html: String) -> Response<Body> {
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        // In development a reload must show the new build.
+        .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=300" })
+        .body(Body::from(html))
+        .unwrap()
 }
 
 /// `GET {route}/__data.json`: the page's sources as JSON, projected to the
@@ -469,16 +838,7 @@ fn request_path(pattern: &str, params: &[(String, String)]) -> String {
     out
 }
 
-fn encode_segment(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
+use crate::site::encode_segment;
 
 fn query_pairs(q: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();

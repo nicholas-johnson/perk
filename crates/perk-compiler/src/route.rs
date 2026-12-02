@@ -34,6 +34,8 @@ pub struct PreparedPage {
     /// layout's own `<style>` plus those of the components it imports.
     /// `(name, css)`; every page under the layout links the same file.
     pub layout_css: Vec<(String, String)>,
+    /// `src/routes/404.perk`: the page for paths that match nothing. Not a route.
+    pub not_found: bool,
 }
 
 pub struct Prepared {
@@ -128,14 +130,20 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
         } else if let Some(pos) = first_slot(&f.page.nodes) {
             let d = Diag::new(pos, "`<slot>` belongs in `layout.perk` or a component").help("a page passes children by nesting them in the component tag");
             errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
-        } else if let Err(d) = check_page_prerender(f) {
-            errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+        } else if f.rel.file_name().is_some_and(|n| n == "404.perk") {
+            if f.rel != Path::new("404.perk") {
+                let d = Diag::new(0, "`404.perk` goes directly in `src/routes`").help("one page answers every path that matches nothing");
+                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+            } else if f.page.prerender == Some(false) {
+                let d = Diag::new(0, "`404.perk` is always prerendered").help("remove `export const prerender = false`");
+                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+            }
         }
     }
 
     let mut patterns: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, f) in parsed.iter().enumerate() {
-        if f.layout || !f.classified {
+        if f.layout || !f.classified || f.rel == Path::new("404.perk") {
             continue;
         }
         patterns.entry(f.pattern.clone()).or_default().push(i);
@@ -226,7 +234,8 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
             continue;
         }
         let (page, layout_css) = compose(&layouts, f, &components, &mut buf, &mut spans);
-        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, layout_css });
+        let not_found = f.rel == Path::new("404.perk");
+        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, layout_css, not_found });
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -325,23 +334,7 @@ fn check_layout(f: &Parsed) -> Result<(), Diag> {
             return Err(Diag::new(*second, "a layout can have only one `<slot>`"));
         }
     }
-    if let Some((src, pos)) = &f.page.module_script {
-        if let Some(i) = src.find("export const prerender = true") {
-            return Err(Diag::new(pos + i, "`prerender` belongs on the page, not on `layout.perk`"));
-        }
-    }
     Ok(())
-}
-
-fn check_page_prerender(f: &Parsed) -> Result<(), Diag> {
-    let Some(name) = &f.param else { return Ok(()) };
-    let Some((src, pos)) = &f.page.module_script else {
-        return Ok(());
-    };
-    let Some(i) = src.find("export const prerender = true") else {
-        return Ok(());
-    };
-    Err(Diag::new(pos + i, format!("`[{name}]` has no single page to prerender")).help("remove `prerender`, or use a fixed path. Content collections are not in this milestone"))
 }
 
 fn check_state(layouts: &[&Parsed], page: &Parsed, components: &Set) -> Result<(), String> {
@@ -521,6 +514,8 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
         style_global: false,
         style_at: None,
         nodes,
+        // The page's own setting, else the nearest layout's.
+        prerender: page.page.prerender.or_else(|| layouts.iter().rev().find_map(|l| l.page.prerender)),
     };
     (file, layout_css)
 }

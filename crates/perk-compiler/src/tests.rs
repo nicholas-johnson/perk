@@ -135,6 +135,7 @@ fn tailwind_stylesheet_is_linked_before_page_css() {
         tailwind: Some(Tailwind { cli: Some(fake_tailwind(&dir)), input: None, minify: true }),
         dev: false,
         css_scope: true,
+        static_output: false,
     };
     let summaries = compile(&cfg).unwrap();
 
@@ -181,7 +182,7 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
     for (rel, src) in files {
         let path = if let Some(rest) = rel.strip_prefix("lib/") {
             dir.join("lib").join(rest)
-        } else if rel.starts_with("src/") {
+        } else if rel.starts_with("src/") || rel.starts_with("public/") {
             dir.join(rel)
         } else {
             dir.join("routes").join(rel)
@@ -196,7 +197,7 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
         Some(_) => super::load_file_config(&dir).unwrap().build.css_scope,
         None => css_scope,
     };
-    let cfg = Config { routes_dir: dir.join("routes"), out_dir: dir.join("out"), crate_dir: dir.clone(), state_type: "crate::AppState".into(), sources_module: "crate::sources".into(), dev: false, tailwind: None, css_scope };
+    let cfg = Config { routes_dir: dir.join("routes"), out_dir: dir.join("out"), crate_dir: dir.clone(), state_type: "crate::AppState".into(), sources_module: "crate::sources".into(), dev: false, tailwind: None, css_scope, static_output: config.is_some_and(|c| c.contains("output = \"static\"")) };
     let result = compile(&cfg).map(|_| {
         let rust = std::fs::read_to_string(dir.join("out/perk_generated.rs")).unwrap();
         let mut js = String::new();
@@ -375,11 +376,83 @@ fn route_files_that_are_not_one_parameter_are_rejected() {
     let err = compile_tree("dup", &[("blog/[slug].perk", "<p>A</p>\n"), ("blog/[slug]/index.perk", "<p>B</p>\n")]).unwrap_err();
     assert!(err.contains("both serve `/blog/{slug}`"), "{err}");
 
-    let err = compile_tree("pre-layout", &[("layout.perk", "<script context=\"module\">\nexport const prerender = true;\n</script>\n<slot />\n"), ("index.perk", "<p>Home</p>\n")]).unwrap_err();
-    assert!(err.contains("`prerender` belongs on the page"), "{err}");
+}
 
-    let err = compile_tree("pre-dyn", &[("blog/[slug].perk", "<script context=\"module\">\nexport const prerender = true;\n</script>\n<p>{slug}</p>\n")]).unwrap_err();
-    assert!(err.contains("no single page to prerender"), "{err}");
+#[test]
+fn prerender_is_inherited_from_layouts_and_dynamic_routes_take_it() {
+    let module = |v: &str| format!("<script context=\"module\">\nexport const prerender = {v};\n</script>\n");
+    let tree = compile_tree(
+        "pre-inherit",
+        &[
+            ("docs/layout.perk", &format!("{}<slot />\n", module("true"))),
+            ("docs/[slug].perk", "<p>{slug}</p>\n"),
+            ("docs/live.perk", &format!("{}<p>Live</p>\n", module("false"))),
+            ("index.perk", "<p>Home</p>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("path: \"/docs/{slug}\", params: &[\"slug\"], prerender: true"), "{r}");
+    assert!(r.contains("path: \"/docs/live\", params: &[], prerender: false"), "{r}");
+    assert!(r.contains("path: \"/\", params: &[], prerender: false"), "{r}");
+    // Each page's `Params` names its route, for `App::entries`.
+    assert!(r.contains("const PATTERN: &'static str = \"/docs/{slug}\";"), "{r}");
+    assert!(r.contains("vec![(\"slug\".into(), self.slug.clone())]"), "{r}");
+
+    let err = compile_tree("pre-bad", &[("index.perk", &format!("{}<p>x</p>\n", module("yes")))]).unwrap_err();
+    assert!(err.contains("`prerender` must be `true` or `false`"), "{err}");
+}
+
+#[test]
+fn not_found_page_is_prerendered_and_not_a_route() {
+    let tree = compile_tree("404", &[("layout.perk", "<header>Site</header>\n<slot />\n"), ("404.perk", "<title>Not found</title>\n<h1>Not found</h1>\n"), ("index.perk", "<p>Home</p>\n")]).unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("not_found: Some(page_404::render_boxed)"), "{r}");
+    assert!(!r.contains("path: \"/404\""), "{r}");
+    let page = r.split("pub mod page_404").nth(1).unwrap();
+    assert!(page.contains("Site") && page.contains("Not found"), "wrapped in the root layout: {page}");
+
+    let err = compile_tree("404-nested", &[("docs/404.perk", "<p>x</p>\n")]).unwrap_err();
+    assert!(err.contains("`404.perk` goes directly in `src/routes`"), "{err}");
+    let err = compile_tree("404-dynamic", &[("404.perk", "<script context=\"module\">export const prerender = false;</script>\n<p>x</p>\n")]).unwrap_err();
+    assert!(err.contains("always prerendered"), "{err}");
+}
+
+#[test]
+fn static_output_prerenders_everything_and_refuses_what_needs_a_server() {
+    let cfg = "[build]\noutput = \"static\"\n";
+    let tree = compile_files("static-ok", &[("index.perk", "<p>Home</p>\n"), ("blog/[slug].perk", "<p>{slug}</p>\n")], true, Some(cfg)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(tree.rust.contains("static_output: true"), "{}", tree.rust);
+    assert!(!tree.rust.contains("prerender: false"), "{}", tree.rust);
+
+    let err = compile_files(
+        "static-bad",
+        &[
+            ("off.perk", "<script context=\"module\">export const prerender = false;</script>\n<p>x</p>\n"),
+            ("client.perk", "<script>import { feed } from \"$sources\";</script>\n<DataSource source={feed} load=\"client\" let:data><p>{data.x}</p></DataSource>\n"),
+            ("form.perk", "<form method=\"post\" action=\"/x\"><button>Go</button></form>\n"),
+        ],
+        true,
+        Some(cfg),
+    )
+    .unwrap_err();
+    assert!(err.contains("src/routes/off.perk: `prerender = false`"), "{err}");
+    assert!(err.contains("src/routes/client.perk: `feed` loads with `load=\"client\"`"), "{err}");
+    assert!(err.contains("src/routes/form.perk: a `<form method=\"post\">` needs a server"), "{err}");
+}
+
+#[test]
+fn public_files_are_embedded_and_must_not_clash() {
+    let tree = compile_tree("public", &[("index.perk", "<p>Home</p>\n"), ("public/favicon.svg", "<svg/>"), ("public/.nojekyll", ""), ("public/img/a.png", "png"), ("public/.DS_Store", "x")]).unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("::perk::PublicFile { path: \"/favicon.svg\", content_type: \"image/svg+xml\", body: include_bytes!("), "{r}");
+    assert!(r.contains("path: \"/.nojekyll\""), "{r}");
+    assert!(r.contains("path: \"/img/a.png\", content_type: \"image/png\""), "{r}");
+    assert!(!r.contains("DS_Store"), "{r}");
+
+    let err = compile_tree("public-clash", &[("about.perk", "<p>About</p>\n"), ("public/about", "x"), ("public/_perk/x.js", "x")]).unwrap_err();
+    assert!(err.contains("public/about: the page `/about` has the same path"), "{err}");
+    assert!(err.contains("public/_perk/x.js: `/_perk/` belongs to Perk"), "{err}");
 }
 
 #[test]

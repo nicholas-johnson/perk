@@ -10,6 +10,7 @@
 //! tailwind = false                # app-wide Tailwind stylesheet
 //! tailwind_input = "src/tailwind.css"
 //! dist = "dist"                   # where `perk build` writes
+//! output = "server"               # or "static": every page prerendered
 //!
 //! [server]
 //! addr = "127.0.0.1:3000"
@@ -70,12 +71,25 @@ pub struct BuildConfig {
     pub tailwind_input: Option<PathBuf>,
     /// Where `perk build` writes the prerendered site. Default: `dist`.
     pub dist: PathBuf,
+    /// What the app builds to. Default: a server.
+    pub output: Output,
 }
 
 impl Default for BuildConfig {
     fn default() -> Self {
-        Self { css_scope: true, tailwind: false, tailwind_input: None, dist: "dist".into() }
+        Self { css_scope: true, tailwind: false, tailwind_input: None, dist: "dist".into(), output: Output::Server }
     }
+}
+
+/// `[build] output`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Output {
+    /// A server: pages render per request unless they set `prerender`.
+    Server,
+    /// Files for a static host: every page is prerendered, and anything
+    /// that needs a server is an error.
+    Static,
 }
 
 /// `[server]`: read by the app at start-up.
