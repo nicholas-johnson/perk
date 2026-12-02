@@ -507,6 +507,18 @@ impl Gen<'_> {
         if let Some(s) = self.imported.iter().find(|s| s.name == name) { Ok(s.name.clone()) } else { Err(Diag::new(pos, format!("`{name}` is not imported from \"$sources\"")).help(format!("add `import {{ {name} }} from \"$sources\";` to the page script"))) }
     }
 
+    /// `{@html}` writes server-loaded data only: never `$state`, and never a
+    /// route parameter, which the visitor controls.
+    fn check_raw(&self, root: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
+        match lookup(scope, root) {
+            Some(Binding::ServerSource(_) | Binding::Loop) => Ok(()),
+            Some(Binding::ClientSource(_)) => Err(Diag::new(pos, "`{@html}` cannot appear inside a region the browser renders").help("raw HTML is written by the server only; load this source with `load=\"server\"`")),
+            Some(Binding::Param) => Err(Diag::new(pos, format!("`{{@html}}` cannot write the route parameter `{root}`")).help("the visitor chooses the URL, so writing it unescaped would let anyone inject HTML. Use `{…}` instead")),
+            None if self.is_state(root, scope) => Err(Diag::new(pos, "`{@html}` cannot write `$state`").help("raw HTML is written by the server only; build it in a resolver")),
+            None => Err(self.unknown(root, pos)),
+        }
+    }
+
     fn unknown(&self, name: &str, pos: usize) -> Diag {
         Diag::new(pos, format!("`{name}` is not defined here")).help("template expressions can read `$state` variables, a `<DataSource let:…>` binding, an `{#each}` item, or the route's `[param]`")
     }
@@ -662,6 +674,9 @@ impl Gen<'_> {
         if let Node::Use { name, pos, .. } = node {
             return Err(self.unknown_component(name, *pos));
         }
+        if let Node::Expr { expr: Expr::Path { root, pos, .. }, raw: true, .. } = node {
+            self.check_raw(root, *pos, scope)?;
+        }
         if !self.is_dynamic(node, scope) {
             return self.rs_inner(node, scope, out);
         }
@@ -677,8 +692,9 @@ impl Gen<'_> {
     fn rs_inner(&mut self, node: &Node, scope: &Scope, out: &mut String) -> Result<(), Diag> {
         match node {
             Node::Text(_) | Node::Slot { .. } | Node::Use { .. } => unreachable!(),
-            Node::Expr { expr, .. } => {
-                let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(expr, scope)?);
+            Node::Expr { expr, raw, .. } => {
+                let f = if *raw { "raw" } else { "text" };
+                let _ = writeln!(out, "::perk::js::{f}(&mut out, &{});", self.rs_val(expr, scope)?);
             }
             Node::Element(e) => self.rs_element(e, scope, out)?,
             Node::If { branches, els, .. } => {
@@ -1102,6 +1118,11 @@ impl Gen<'_> {
         match node {
             Node::Text(_) | Node::Source { .. } | Node::Slot { .. } | Node::Use { .. } => {
                 unreachable!()
+            }
+            Node::Expr { expr, raw: true, .. } => {
+                let pos = if let Expr::Path { pos, .. } = expr { *pos } else { 0 };
+                return Err(Diag::new(pos, "`{@html}` cannot appear inside a region the browser renders")
+                    .help("this region depends on `$state` or loads with `load=\"client\"`; raw HTML is written by the server only. Move the `{@html}` outside it"));
             }
             Node::Expr { expr, .. } => {
                 let _ = writeln!(out, "h += r.esc({});", self.js_val(expr, scope)?);

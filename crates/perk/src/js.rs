@@ -263,6 +263,14 @@ pub fn text(out: &mut String, v: &Val) {
     escape_into(out, &v.to_text());
 }
 
+/// Writes `{@html …}`: the value as-is, unescaped. `null` and `undefined`
+/// write nothing. The compiler only allows server-loaded data here.
+pub fn raw(out: &mut String, v: &Val) {
+    if !matches!(v, Val::Null | Val::Undefined) {
+        out.push_str(&v.to_text());
+    }
+}
+
 /// Writes a bound attribute. `true` produces a bare attribute, `false`, `null`
 /// and `undefined` omit it, anything else is written as escaped text.
 pub fn attr(out: &mut String, name: &str, v: &Val) {

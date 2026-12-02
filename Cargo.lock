@@ -564,6 +564,7 @@ dependencies = [
  "futures-core",
  "getrandom",
  "perk-config",
+ "pulldown-cmark",
  "redis",
  "serde",
  "serde_json",

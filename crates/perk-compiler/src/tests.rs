@@ -564,3 +564,35 @@ fn tailwind_without_a_cli_explains_how_to_install_it() {
     assert!(err.contains("running"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn html_block_writes_server_data_unescaped() {
+    let src = "<script>import { post } from \"$sources\";</script>\n<DataSource source={post} load=\"server\" let:data>\n<article>{@html data.body}</article>\n{#each data.notes as n}{@html n.html}{/each}\n</DataSource>";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("post.perk", src)));
+    assert!(p.rust.contains("::perk::js::raw(&mut out, &::perk::js::ToJs::to_js(&v_data.body))"), "{}", p.rust);
+    assert!(p.rust.contains("::perk::js::raw(&mut out, &::perk::js::ToJs::to_js(&v_n.html))"), "{}", p.rust);
+    assert!(p.js.is_none());
+}
+
+#[test]
+fn html_block_rejects_what_the_server_does_not_own() {
+    let cases = [
+        ("<script>let x = $state(\"<b>\");</script>\n{@html x}", "cannot write `$state`"),
+        ("<script>import { post } from \"$sources\";</script>\n<DataSource source={post} load=\"client\" let:data>{@html data.body}</DataSource>", "region the browser renders"),
+        ("<script>import { post } from \"$sources\";\nlet open = $state(false);</script>\n<DataSource source={post} load=\"server\" let:data>{#if open}{@html data.body}{/if}</DataSource>", "region the browser renders"),
+        ("{@html \"<b>\"}", "takes a field"),
+        ("{@html}", "needs a value"),
+        ("{@html nope}", "`nope` is not defined here"),
+    ];
+    for (src, want) in cases {
+        let d = compile_page(src, &OPTS).err().unwrap_or_else(|| panic!("must fail: {src}"));
+        let msg = d.render("p.perk", src);
+        assert!(msg.contains(want), "{src}\n{msg}");
+    }
+}
+
+#[test]
+fn html_block_rejects_a_route_parameter() {
+    let err = compile_tree("raw-param", &[("blog/[slug].perk", "<p>{@html slug}</p>\n")]).err().expect("must fail");
+    assert!(err.contains("cannot write the route parameter `slug`"), "{err}");
+}

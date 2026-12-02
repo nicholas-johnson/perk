@@ -11,6 +11,8 @@ mod data;
 pub mod dev;
 mod error;
 pub mod js;
+#[cfg(feature = "markdown")]
+pub mod markdown;
 mod session;
 
 pub use app::{App, Asset, BoxFut, BuildReport, DataFn, Form, Manifest, Page, Redirect, RenderFn, Route, data_path, document};

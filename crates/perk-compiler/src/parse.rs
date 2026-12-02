@@ -16,6 +16,8 @@ pub enum Node {
     Expr {
         id: usize,
         expr: Expr,
+        /// `{@html expr}`: written without escaping. Always a field path.
+        raw: bool,
     },
     Element(Element),
     If {
@@ -219,11 +221,23 @@ impl<'a> Parser<'a> {
                     return Ok((nodes, Stop::EndIf(pos)));
                 } else if t == "/each" {
                     return Ok((nodes, Stop::EndEach(pos)));
+                } else if let Some(rest) = t.strip_prefix("@html").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
+                    let at = inner_pos + lead + 5;
+                    if rest.trim().is_empty() {
+                        return Err(Diag::new(pos, "`{@html}` needs a value, such as `{@html data.body}`"));
+                    }
+                    let lead_ws = rest.len() - rest.trim_start().len();
+                    let expr = expr::parse(rest, at)?;
+                    if !matches!(expr, Expr::Path { .. }) {
+                        return Err(Diag::new(at + lead_ws, "`{@html}` takes a field, such as `{@html data.body}`").help("the HTML comes from a server-loaded source; build it in the resolver"));
+                    }
+                    let id = self.id();
+                    nodes.push(Node::Expr { id, expr, raw: true });
                 } else if t.starts_with(['#', '/', ':', '@']) {
                     return Err(Diag::new(pos, format!("unknown block `{{{t}}}`")));
                 } else {
                     let id = self.id();
-                    nodes.push(Node::Expr { id, expr: expr::parse(&inner, inner_pos)? });
+                    nodes.push(Node::Expr { id, expr: expr::parse(&inner, inner_pos)?, raw: false });
                 }
             } else {
                 let end = r.find(['<', '{']).unwrap_or(r.len());
