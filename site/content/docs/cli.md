@@ -9,11 +9,13 @@ The `perk` command creates apps, adds pages to them, and runs them while you wor
 
 ## Installing
 
-The crates are not on crates.io yet. Install the command from the repository:
+Install the command from crates.io:
 
 ```bash
-cargo install --git https://github.com/nicholas-johnson/rust-kit perk-cli
+cargo install perk-cli
 ```
+
+To try unreleased changes, install it from the repository instead with `cargo install --git https://github.com/nicholas-johnson/rust-kit perk-cli`.
 
 Inside a checkout of the repository you can also run it without installing, as `cargo run -p perk-cli -- <command>`.
 
@@ -60,8 +62,10 @@ my-app/
 |---|---|
 | `--name <name>` | The package name. Defaults to the last part of the path. |
 | `--tailwind` | Turns on [Tailwind](/docs/styling/) with `[build] tailwind = true` in `perk.toml`, uses utility classes in the layout, and adds a `package.json` for the Tailwind CLI. Run `npm install` before the first build. |
-| `--perk-path <dir>` | Depends on a local checkout of the repository instead of Git. |
+| `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
+
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.1.x writes `perk = "0.1"` and `perk-compiler = "0.1"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 

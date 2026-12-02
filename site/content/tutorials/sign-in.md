@@ -38,14 +38,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = "0.1"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [build-dependencies]
-perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = "0.1"
 ```
 
 ```rust title=build.rs

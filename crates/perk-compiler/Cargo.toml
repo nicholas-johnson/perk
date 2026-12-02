@@ -4,6 +4,11 @@ description = "Compiles Perk page files into a native Rust renderer and browser 
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["web", "framework", "compiler", "ssr", "frontend"]
+categories = ["web-programming", "compilers"]
 
 [dependencies]
-perk-config = { path = "../perk-config" }
+perk-config = { path = "../perk-config", version = "0.1.0" }

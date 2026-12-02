@@ -17,7 +17,7 @@ cargo build --release
 
 The release binary is all you need. At build time, `build.rs` compiled the pages into Rust and the generated code embeds every asset with `include_str!`, so nothing from `target/` or `OUT_DIR` is read at run time. When the binary starts and calls [`App::into_router`](/docs/runtime-api/#app), it renders every prerendered route once and keeps the HTML in memory.
 
-Build on the same platform you deploy to, or cross-compile as you would for any Rust program. Perk's crates come from git, so the build machine needs access to the repository the first time it fetches dependencies.
+Build on the same platform you deploy to, or cross-compile as you would for any Rust program. The build machine needs access to crates.io, or to a mirror or vendored copy of your dependencies, the first time it fetches them.
 
 ### Configuration
 

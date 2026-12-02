@@ -37,10 +37,10 @@ Two dependencies matter:
 
 ```toml
 [dependencies]
-perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = "0.1"
 
 [build-dependencies]
-perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = "0.1"
 ```
 
 `perk-compiler` only runs at build time and has no dependencies of its own. `perk` is linked into your binary. The generated code reaches `serde_json` and `tokio::try_join!` through `perk`, so you do not need `serde_json` yourself unless your own code uses it. You will want `serde` (for views), `tokio`, and `axum` (to serve the router).

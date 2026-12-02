@@ -15,14 +15,14 @@ tests. Inside a Cargo workspace it is added to the workspace's members.
   --name          the package name (default: the last part of <path>)
   --tailwind      turn on Tailwind CSS (needs the Tailwind CLI; see the README)
   --perk-path     depend on a local checkout of the Perk repository
-  --git           depend on Perk from this git URL (default: the
-                  official repository, or the enclosing Perk checkout)
+  --git           depend on Perk from this git URL
+
+By default the app depends on the crates.io release that matches this
+command's version, or on the enclosing Perk checkout when there is one.
 ";
 
-const DEFAULT_GIT: &str = "https://github.com/nicholas-johnson/rust-kit";
-
 const FILES: &[(&str, &str)] = &[
-    ("Cargo.toml", include_str!("../templates/app/Cargo.toml")),
+    ("Cargo.toml", include_str!("../templates/app/Cargo.toml.template")),
     ("build.rs", include_str!("../templates/app/build.rs")),
     (".gitignore", include_str!("../templates/app/gitignore")),
     ("README.md", include_str!("../templates/app/README.md")),
@@ -43,6 +43,18 @@ const PACKAGE_JSON: &str = "{\n  \"private\": true,\n  \"devDependencies\": {\n 
 enum Dep {
     Path(PathBuf),
     Git(String),
+    /// The crates.io release matching this command, such as `"0.1"`.
+    Registry,
+}
+
+/// The version requirement new apps put on the crates.io releases: the
+/// command's own major and minor version, so `perk new` from 0.1.x writes
+/// `"0.1"` and the app gets the compatible patch releases.
+fn registry_requirement() -> String {
+    let mut parts = env!("CARGO_PKG_VERSION").split('.');
+    let major = parts.next().unwrap_or("0");
+    let minor = parts.next().unwrap_or("0");
+    format!("{major}.{minor}")
 }
 
 struct Options {
@@ -97,7 +109,7 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
         Some(git) => git,
         None => match &workspace {
             Some(root) if root.join("crates/perk/Cargo.toml").is_file() => Dep::Path(root.clone()),
-            _ => Dep::Git(DEFAULT_GIT.into()),
+            _ => Dep::Registry,
         },
     };
     let (perk_dep, compiler_dep) = match &dep {
@@ -107,6 +119,10 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
             (format!("{{ path = \"{rel}/crates/perk\" }}"), format!("{{ path = \"{rel}/crates/perk-compiler\" }}"))
         }
         Dep::Git(url) => (format!("{{ git = \"{url}\" }}"), format!("{{ git = \"{url}\" }}")),
+        Dep::Registry => {
+            let req = format!("\"{}\"", registry_requirement());
+            (req.clone(), req)
+        }
     };
     let files = app_files(&name, &perk_dep, &compiler_dep, opts.tailwind);
     for (rel, body) in &files {
@@ -316,6 +332,13 @@ mod tests {
         assert_eq!(relative(Path::new("/a/b/c"), Path::new("/a")), PathBuf::from("../.."));
         assert_eq!(relative(Path::new("/a/b"), Path::new("/a/x/y")), PathBuf::from("../x/y"));
         assert_eq!(relative(Path::new("/tmp/app"), Path::new("/home/perk")), PathBuf::from("/home/perk"));
+    }
+
+    #[test]
+    fn registry_requirement_is_major_and_minor() {
+        let req = registry_requirement();
+        assert_eq!(req.split('.').count(), 2, "{req}");
+        assert!(env!("CARGO_PKG_VERSION").starts_with(&format!("{req}.")), "{req}");
     }
 
     #[test]

@@ -31,9 +31,9 @@ There is no `Max-Age` or `Expires`, so it is a browser-session cookie. How long 
 
 `SessionStore` is a map from session id to the user id, the CSRF token and the time the session was last used.
 
-- **Idle timeout.** A session expires after 12 hours without a request that loads it. Each request that finds the session resets the clock.
+- **Idle timeout.** A session expires after 12 hours without a request that loads it, unless `[sessions] idle_minutes` or `SessionStore::with_idle_timeout` sets another limit. Each request that finds the session resets the clock.
 - **Expiry is lazy.** An expired session is removed when someone presents its id, not on a timer.
-- **One process.** Two server processes do not share sessions. There is no lock and no shared store.
+- **One process, unless you use Redis.** The memory and file stores belong to one server process. The Redis store is shared by every process that points at the same server.
 
 `App::new` uses an in-memory store with the 12-hour timeout, so a restart of that process signs everyone out. To keep sessions, set a file store in [`perk.toml`](/docs/configuration/), which `App::configure` applies:
 
@@ -56,10 +56,22 @@ The JSON is a map from session id to `user_id` (a string, or `null` for an anony
 
 The account demo's `serve` command stores sessions in `sessions.json` in the working directory. `perk dev` uses `target/perk-dev/<package>/sessions.json` instead, and ignores `session_store` and `[sessions]`, so a rebuild keeps the dev session.
 
-`SessionStore::new(idle_timeout)` builds an in-memory store with a different timeout. `persistent` always uses 12 hours. The cookie name stays `perk_session`.
+`SessionStore::new(idle_timeout)` builds an in-memory store with a different timeout, and `.with_idle_timeout(duration)` changes it on any store. The cookie name stays `perk_session`.
 
 > [!IMPORTANT]
-> Point one process at the file. A second process writing the same path can overwrite the first process's sessions. Run a single instance. A store that several instances share is on the [roadmap](/docs/roadmap/).
+> Point one process at the file. A second process writing the same path can overwrite the first process's sessions. To run several instances, use the Redis store.
+
+### Sharing sessions with Redis
+
+Turn on the `perk` crate's `redis` feature, then choose the store in `perk.toml`:
+
+```toml
+[sessions]
+store = "redis"
+url = "redis://127.0.0.1/"
+```
+
+or in code, with `perk::SessionStore::redis("redis://127.0.0.1/")?`. Each session is one key, `perk_session:<id>`, that expires with the idle timeout, so Redis removes abandoned sessions itself. `.with_prefix(…)` on the Redis backend changes the key prefix, for example to keep two apps apart on one server.
 
 ## Who is signed in
 
@@ -176,8 +188,7 @@ This is automatic. You cannot forget to mark a page private, because the same ca
 ## Not available yet
 
 - Storing your own values in the session. `SessionData` holds only the user id and CSRF token.
-- Configuring the cookie name, domain, lifetime or idle timeout through `App`. `persistent` uses the 12-hour timeout.
-- A store shared by more than one process.
+- Configuring the cookie name, domain or lifetime.
 - Signing out all of a user's sessions.
 
 See the [roadmap](/docs/roadmap/).

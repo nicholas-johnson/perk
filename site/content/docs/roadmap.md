@@ -22,7 +22,7 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 | Data | `<DataSource>` with `load="server"` (concurrent, once per request) and `load="client"` (fetched once per page load, with Retry) |
 | Handoff | A minimal, HTML-safe JSON payload with only the fields browser code reads |
 | Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing` |
-| Security | Server-side sessions with opaque cookies, session rotation at sign-in, a file store that survives a restart, automatic CSRF tokens, origin checks, cache headers for personalised pages |
+| Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages |
 | Static output | `prerender = true`, `App::build(dir)` |
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Diagnostics | Compile errors with file, line, column and a help line |
@@ -55,8 +55,7 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 
 ### Server and operations
 
-- **A shared session store.** A file keeps one process's sessions across a restart. Two processes must not write the same file, and there is no store that several instances share.
-- **Session configuration.** The idle timeout (12 hours) and cookie name (`perk_session`) are fixed for `SessionStore::persistent`. `App` has no method that changes them.
+- **Cookie configuration.** The cookie name (`perk_session`), domain and lifetime are fixed. The idle timeout is configurable, and the Redis store (the `redis` feature) shares sessions between processes.
 - **Custom error pages.** Error responses use a fixed minimal template.
 - **Static file serving.** There is no `public/` directory; add your own axum route.
 - **A real upstream client in the demo.** The demo's accounts service is an in-memory stand-in with latency and call counters. A real HTTP client would replace `examples/account-demo/src/upstream.rs` and nothing else.
@@ -64,7 +63,6 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 ### Tooling
 
 - **More project templates.** `perk new` writes one starter app; there are no templates for, say, a blog or a signed-in dashboard. See [CLI](/docs/cli/).
-- **crates.io releases.** Depend on the Git repository.
 - **Editor support.** No syntax highlighting or language server for `.perk` files.
 
 ## Known limits in what exists

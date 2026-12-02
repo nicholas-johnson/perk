@@ -4,6 +4,11 @@ description = "The `perk.toml` schema, shared by the Perk compiler, runtime and 
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["web", "framework", "config", "perk"]
+categories = ["web-programming", "config"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

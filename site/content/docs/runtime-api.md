@@ -9,7 +9,7 @@ The `perk` crate is what your application and the generated code run against. It
 
 ```toml
 [dependencies]
-perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = "0.1"
 ```
 
 Everything below is exported from the crate root unless it says `perk::js`.

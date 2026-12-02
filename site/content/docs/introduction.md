@@ -85,7 +85,7 @@ What works today:
 What does not exist yet includes more than one dynamic segment per route, per-instance component state, array or object state, keyed lists, query-string inputs, and a session store shared by several processes. See [Pages and routes](/docs/pages-and-routes/) for layouts, the single `[param]` segment, and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. Each remaining gap is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
-> The crates are not published to crates.io. You depend on them from the Git repository, and APIs may change between commits. Pin a revision if you build anything you care about.
+> Perk is at 0.1, its first release on crates.io. Until 1.0, a new minor version (0.2, 0.3) may change the API; patch releases (0.1.x) do not.
 
 ## Where to go next
 

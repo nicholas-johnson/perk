@@ -7,7 +7,7 @@ order: 3
 
 ## Is Perk ready for production?
 
-Not yet, for most teams. Version 0.1 is the first milestone of a [design proposal](/docs/design/). The code is tested and its security defaults are deliberate, but sessions live in memory, a component's `$state` is shared by every use on the page, a route can take only one parameter, and the crates are not on crates.io. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists every gap.
+Not yet, for most teams. Version 0.1 is the first milestone of a [design proposal](/docs/design/). The code is tested and its security defaults are deliberate, but sessions are kept by a single process unless you use the Redis store, a component's `$state` is shared by every use on the page, and a route can take only one parameter. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists every gap.
 
 ## Do I need Node.js or a bundler?
 

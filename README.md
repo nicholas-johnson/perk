@@ -22,7 +22,7 @@ site                      generator for rust-kit.com (docs, tutorials, landing p
 ## Start a new app
 
 ```bash
-cargo install --git https://github.com/nicholas-johnson/rust-kit perk-cli
+cargo install perk-cli
 ```
 
 ```bash

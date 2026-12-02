@@ -13,7 +13,7 @@ This page takes you from an empty directory to a running server with an interact
 ## Prerequisites
 
 - A Rust toolchain that supports **edition 2024** (Rust 1.85 or newer). Check with `rustc --version`.
-- Network access to GitHub. The crates are not on crates.io; Cargo fetches them from the repository.
+- Network access to crates.io, where Cargo fetches the crates.
 - A browser. No Node.js, npm, or bundler is needed at any point.
 
 ## 1. Create the crate
@@ -35,13 +35,13 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = "0.1"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 
 [build-dependencies]
-perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = "0.1"
 ```
 
 Why each one:
@@ -55,7 +55,7 @@ Why each one:
 | `serde` | Your data source views derive `Serialize`. |
 
 > [!TIP]
-> Cargo records the exact commit in `Cargo.lock`. To pin it explicitly, add `rev = "<commit>"` to both Git dependencies.
+> `"0.1"` accepts any 0.1.x release, and Cargo records the exact version in `Cargo.lock`. To try unreleased changes, use `{ git = "https://github.com/nicholas-johnson/rust-kit" }` for both crates instead.
 
 ## 3. Add the build script
 
