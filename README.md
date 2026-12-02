@@ -571,8 +571,10 @@ secure_cookies = true                # default: unset, and the app decides
 login_path = "/login"                # where pages that need a user redirect
 
 [sessions]
-store = "memory"                     # or "file": keep sessions across restarts
+store = "memory"                     # "file" keeps sessions across restarts; "redis" shares them
 path = "sessions.json"               # the file for store = "file"
+# url = "redis://127.0.0.1/"         # the server for store = "redis" (needs the `redis` feature)
+# idle_minutes = 720                 # sign out after this long idle
 ```
 
 An unknown key or section is an error that names the file, line and key:

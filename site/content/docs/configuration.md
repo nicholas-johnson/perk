@@ -30,6 +30,8 @@ login_path = "/login"                # where pages that need a user redirect
 [sessions]
 store = "memory"                     # or "file"
 path = "sessions.json"               # the file for store = "file"
+# url = "redis://127.0.0.1/"         # the server for store = "redis"
+# idle_minutes = 720                 # sign out after this long idle
 ```
 
 ### `[build]`
@@ -55,8 +57,12 @@ path = "sessions.json"               # the file for store = "file"
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `store` | `memory` | `memory` forgets every session when the process exits. `file` saves them to `path`, so a restart keeps everyone signed in. See [Sessions](/docs/sessions/). |
+| `store` | `memory` | `memory` forgets every session when the process exits. `file` saves them to `path`, so a restart keeps everyone signed in. `redis` keeps them at `url`, so several processes share them; it needs the `rustkit` crate's `redis` feature. See [Sessions](/docs/sessions/). |
 | `path` | `sessions.json` | The session file, relative to the working directory. |
+| `url` | none | The Redis server for `store = "redis"`, such as `redis://127.0.0.1/`. Required with that store. |
+| `idle_minutes` | 720 | Signs a visitor out after this many minutes without a request, on any store. |
+
+`store = "redis"` without `url`, or in a build without the `redis` feature, stops the app at start-up with an error that says which.
 
 Under `rustkit dev`, sessions always live in `target/rustkit-dev/<package>/sessions.json`, so a rebuild does not sign you out.
 
@@ -98,6 +104,8 @@ When the app starts, environment variables named `RUSTKIT_<SECTION>_<KEY>` overr
 | `RUSTKIT_SERVER_LOGIN_PATH` | `[server] login_path` |
 | `RUSTKIT_SESSIONS_STORE` | `[sessions] store` |
 | `RUSTKIT_SESSIONS_PATH` | `[sessions] path` |
+| `RUSTKIT_SESSIONS_URL` | `[sessions] url` |
+| `RUSTKIT_SESSIONS_IDLE_MINUTES` | `[sessions] idle_minutes` |
 | `RUSTKIT_CONFIG` | reads this whole file instead of the built-in one |
 
 A bad value is an error that names the variable, such as `RUSTKIT_SESSIONS_STORE=redis`. The `rustkit` command applies the same overrides when it picks an address. `[build]` has no overrides; change the file and rebuild.

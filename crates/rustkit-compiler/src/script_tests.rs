@@ -98,8 +98,12 @@ fn renamed_source_resolves_to_its_resolver() {
     let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("page.rk", src)));
     assert_eq!(p.server_sources, ["account"]);
     assert_eq!(p.client_sources, ["activity"]);
-    assert!(p.rust.contains("crate::sources::account(ctx)"), "{}", p.rust);
+    assert!(p.rust.contains("::rustkit::resolve(crate::sources::account, \"account\""), "{}", p.rust);
     assert!(p.rust.contains("src_account"), "{}", p.rust);
+    // `__data.json` and the payload name sources by resolver, never by the local name.
+    assert!(p.rust.contains("static DATA_account:"), "{}", p.rust);
+    assert!(p.rust.contains("static DATA_activity:"), "{}", p.rust);
+    assert!(!p.rust.contains("DATA_me") && !p.rust.contains("DATA_feed"), "{}", p.rust);
     let js = p.js.unwrap();
     assert!(js.contains("source: \"activity\""), "{js}");
     assert!(!js.contains("\"feed\""), "{js}");
@@ -126,7 +130,10 @@ fn renamed_source_in_a_component() {
         ],
     )
     .unwrap();
-    assert!(built.rust.contains("crate::sources::account(ctx)"), "{}", built.rust);
+    assert!(built.rust.contains("::rustkit::resolve(crate::sources::account, \"account\""), "{}", built.rust);
+    // The component's `me` and the page's `account` are one source, with both pages' fields.
+    let data = built.rust.lines().find(|l| l.starts_with("static DATA_account")).unwrap_or_else(|| panic!("{}", built.rust));
+    assert!(data.contains("displayName") && data.contains("email"), "{data}");
     assert!(built.js.contains("shown"), "the component's state survives removing its import: {}", built.js);
 }
 

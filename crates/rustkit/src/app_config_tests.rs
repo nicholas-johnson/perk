@@ -4,10 +4,7 @@ use super::*;
 use crate::Config;
 
 fn app() -> App<()> {
-    fn no_sources<'a>(_: &'a str, _: &'a RequestContext<()>, _: &'a [(&'a str, &'a str)]) -> Option<BoxFut<'a, Result<serde_json::Value, Error>>> {
-        None
-    }
-    App::new(Manifest { routes: Vec::new(), assets: Vec::new(), client_sources: &[], source_api: no_sources }, ())
+    App::new(Manifest { routes: Vec::new(), assets: Vec::new() }, ())
 }
 
 fn config(text: &str) -> Config {

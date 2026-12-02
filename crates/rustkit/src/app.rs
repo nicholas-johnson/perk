@@ -119,6 +119,21 @@ impl<S> Shared<S> {
     }
 }
 
+/// The store for `[sessions] store = "redis"`. A missing URL or a build
+/// without the `redis` feature is a start-up error, like a bad `rustkit.toml`.
+#[cfg(feature = "redis")]
+fn redis_store(url: Option<&str>) -> SessionStore {
+    let Some(url) = url else {
+        panic!("error: rustkit.toml: [sessions] store = \"redis\" needs `url`, such as url = \"redis://127.0.0.1/\"");
+    };
+    SessionStore::redis(url).unwrap_or_else(|e| panic!("error: rustkit.toml: [sessions] url: {e}"))
+}
+
+#[cfg(not(feature = "redis"))]
+fn redis_store(_url: Option<&str>) -> SessionStore {
+    panic!("error: rustkit.toml: [sessions] store = \"redis\" needs the `redis` feature: rustkit = {{ …, features = [\"redis\"] }}")
+}
+
 /// Summary of a static build.
 pub struct BuildReport {
     pub files: Vec<String>,
@@ -160,9 +175,14 @@ impl<S: Send + Sync + 'static> App<S> {
         }
         // Under `rustkit dev` the dev session file stays in charge.
         if !self.set_by_code.sessions && crate::dev::session_file().is_none() {
-            self.sessions = match config.sessions.store {
+            let store = match config.sessions.store {
                 crate::config::StoreKind::Memory => SessionStore::default(),
                 crate::config::StoreKind::File => SessionStore::persistent(&config.sessions.path),
+                crate::config::StoreKind::Redis => redis_store(config.sessions.url.as_deref()),
+            };
+            self.sessions = match config.sessions.idle_minutes {
+                Some(m) => store.with_idle_timeout(Duration::from_secs(m * 60)),
+                None => store,
             };
         }
         self

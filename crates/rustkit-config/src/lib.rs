@@ -107,11 +107,18 @@ pub struct SessionsConfig {
     /// The file for `store = "file"`, relative to the working directory.
     /// Default: `sessions.json`.
     pub path: PathBuf,
+    /// The server for `store = "redis"`, such as `redis://127.0.0.1/`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Signs a visitor out after this many idle minutes. Default: the
+    /// store's own (12 hours).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_minutes: Option<u64>,
 }
 
 impl Default for SessionsConfig {
     fn default() -> Self {
-        Self { store: StoreKind::Memory, path: "sessions.json".into() }
+        Self { store: StoreKind::Memory, path: "sessions.json".into(), url: None, idle_minutes: None }
     }
 }
 
@@ -122,6 +129,9 @@ pub enum StoreKind {
     Memory,
     /// Saved to `[sessions] path`, so a restart keeps everyone signed in.
     File,
+    /// Kept in Redis at `[sessions] url`, so several processes share them.
+    /// Needs the `rustkit` crate's `redis` feature.
+    Redis,
 }
 
 /// A bad `rustkit.toml` or environment override. Displays as
@@ -224,15 +234,42 @@ impl Config {
             let mut table = toml::Table::try_from(&*self).map_err(|e| err(e.to_string()))?;
             let sect = table.entry(section).or_insert_with(|| toml::Value::Table(toml::Table::new()));
             let sect = sect.as_table_mut().ok_or_else(|| err(format!("`{section}` is not a table")))?;
-            let value = match sect.get(&key) {
-                Some(toml::Value::Boolean(_)) => toml::Value::Boolean(parse_bool(&raw).ok_or_else(|| err(format!("expected true or false, got `{raw}`")))?),
-                Some(toml::Value::Integer(_)) => toml::Value::Integer(raw.trim().parse().map_err(|_| err(format!("expected a whole number, got `{raw}`")))?),
-                Some(_) => toml::Value::String(raw.clone()),
-                // An unset optional key: a boolean if it reads as one.
-                None => parse_bool(&raw).map_or_else(|| toml::Value::String(raw.clone()), toml::Value::Boolean),
+            let candidates = match sect.get(&key) {
+                Some(toml::Value::Boolean(_)) => vec![toml::Value::Boolean(parse_bool(&raw).ok_or_else(|| err(format!("expected true or false, got `{raw}`")))?)],
+                Some(toml::Value::Integer(_)) => vec![toml::Value::Integer(raw.trim().parse().map_err(|_| err(format!("expected a whole number, got `{raw}`")))?)],
+                Some(_) => vec![toml::Value::String(raw.clone())],
+                // An unset optional key has no type to go by: try a boolean,
+                // then a whole number, then text, and keep the first that fits.
+                None => {
+                    let mut v = Vec::new();
+                    if let Some(b) = parse_bool(&raw) {
+                        v.push(toml::Value::Boolean(b));
+                    }
+                    if let Ok(n) = raw.trim().parse::<i64>() {
+                        v.push(toml::Value::Integer(n));
+                    }
+                    v.push(toml::Value::String(raw.clone()));
+                    v
+                }
             };
-            sect.insert(key.clone(), value);
-            *self = Config::deserialize(toml::Value::Table(table)).map_err(|e| err(describe(&e)))?;
+            let mut last = None;
+            for value in candidates {
+                let mut t = table.clone();
+                if let Some(toml::Value::Table(sect)) = t.get_mut(section) {
+                    sect.insert(key.clone(), value);
+                }
+                match Config::deserialize(toml::Value::Table(t)) {
+                    Ok(c) => {
+                        *self = c;
+                        last = None;
+                        break;
+                    }
+                    Err(e) => last = Some(e),
+                }
+            }
+            if let Some(e) = last {
+                return Err(err(describe(&e)));
+            }
         }
         Ok(())
     }
@@ -392,7 +429,7 @@ mod tests {
     fn bad_values_are_errors() {
         let e = parse("[build]\ncss_scope = \"no\"\n").unwrap_err();
         assert!(e.message.contains("bool"), "{e}");
-        let e = parse("[sessions]\nstore = \"redis\"\n").unwrap_err();
+        let e = parse("[sessions]\nstore = \"carrier-pigeon\"\n").unwrap_err();
         assert!(e.message.contains("memory") && e.message.contains("file"), "{e}");
         let e = parse("[server\n").unwrap_err();
         assert_eq!(e.origin, "rustkit.toml:1:8");
@@ -426,6 +463,20 @@ mod tests {
     }
 
     #[test]
+    fn sessions_can_live_in_redis() {
+        let c = parse("[sessions]\nstore = \"redis\"\nurl = \"redis://127.0.0.1/\"\nidle_minutes = 30\n").unwrap();
+        assert_eq!(c.sessions.store, StoreKind::Redis);
+        assert_eq!(c.sessions.url.as_deref(), Some("redis://127.0.0.1/"));
+        assert_eq!(c.sessions.idle_minutes, Some(30));
+        let mut c = Config::default();
+        c.apply_env(env(&[("RUSTKIT_SESSIONS_STORE", "redis"), ("RUSTKIT_SESSIONS_URL", "redis://cache/")])).unwrap();
+        assert_eq!(c.sessions.store, StoreKind::Redis);
+        assert_eq!(c.sessions.url.as_deref(), Some("redis://cache/"));
+        c.apply_env(env(&[("RUSTKIT_SESSIONS_IDLE_MINUTES", "45")])).unwrap();
+        assert_eq!(c.sessions.idle_minutes, Some(45));
+    }
+
+    #[test]
     fn an_unset_optional_key_takes_a_boolean() {
         let mut c = Config::default();
         c.apply_env(env(&[("RUSTKIT_SERVER_SECURE_COOKIES", "true")])).unwrap();
@@ -438,7 +489,7 @@ mod tests {
         assert_eq!(e.origin, "environment variable RUSTKIT_SERVER_PORT");
         assert!(e.message.contains("unknown key `port`"), "{e}");
 
-        let e = Config::default().apply_env(env(&[("RUSTKIT_SESSIONS_STORE", "redis")])).unwrap_err();
+        let e = Config::default().apply_env(env(&[("RUSTKIT_SESSIONS_STORE", "carrier-pigeon")])).unwrap_err();
         assert_eq!(e.origin, "environment variable RUSTKIT_SESSIONS_STORE");
 
         let mut c = parse("[server]\nsecure_cookies = true\n").unwrap();
