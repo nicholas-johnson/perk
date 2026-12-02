@@ -40,6 +40,8 @@ fn stamp(nodes: &mut [Node], id: Option<&str>) {
 
 fn stamp_node(node: &mut Node, id: Option<&str>) {
     match node {
+        // Head content and the document's own attributes never take a scope.
+        Node::Element(e) if matches!(e.tag.as_str(), "head" | "html" | "body") => unscoped(node),
         Node::Element(e) => {
             if e.scope == ScopeMark::Open {
                 e.scope = match id {
@@ -59,6 +61,28 @@ fn stamp_node(node: &mut Node, id: Option<&str>) {
         }
         Node::Each { body, .. } | Node::Source { body, .. } => stamp(body, id),
         Node::Use { children, .. } => stamp(children, id),
+        Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+    }
+}
+
+fn unscoped(node: &mut Node) {
+    match node {
+        Node::Element(e) => {
+            e.scope = ScopeMark::Plain;
+            for c in &mut e.children {
+                unscoped(c);
+            }
+        }
+        Node::If { branches, els, .. } => {
+            for (_, body) in branches {
+                body.iter_mut().for_each(unscoped);
+            }
+            if let Some(body) = els {
+                body.iter_mut().for_each(unscoped);
+            }
+        }
+        Node::Each { body, .. } | Node::Source { body, .. } => body.iter_mut().for_each(unscoped),
+        Node::Use { children, .. } => children.iter_mut().for_each(unscoped),
         Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
     }
 }

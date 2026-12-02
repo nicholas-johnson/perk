@@ -135,6 +135,7 @@ fn tailwind_stylesheet_is_linked_before_page_css() {
         tailwind: Some(Tailwind { cli: Some(fake_tailwind(&dir)), input: None, minify: true }),
         dev: false,
         css_scope: true,
+        static_output: false,
     };
     let summaries = compile(&cfg).unwrap();
 
@@ -179,7 +180,13 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
     let dir = std::env::temp_dir().join(format!("perk-route-{label}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     for (rel, src) in files {
-        let path = if let Some(rest) = rel.strip_prefix("lib/") { dir.join("lib").join(rest) } else { dir.join("routes").join(rel) };
+        let path = if let Some(rest) = rel.strip_prefix("lib/") {
+            dir.join("lib").join(rest)
+        } else if rel.starts_with("src/") || rel.starts_with("public/") {
+            dir.join(rel)
+        } else {
+            dir.join("routes").join(rel)
+        };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, src).unwrap();
     }
@@ -190,13 +197,16 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
         Some(_) => super::load_file_config(&dir).unwrap().build.css_scope,
         None => css_scope,
     };
-    let cfg = Config { routes_dir: dir.join("routes"), out_dir: dir.join("out"), crate_dir: dir.clone(), state_type: "crate::AppState".into(), sources_module: "crate::sources".into(), dev: false, tailwind: None, css_scope };
+    let cfg = Config { routes_dir: dir.join("routes"), out_dir: dir.join("out"), crate_dir: dir.clone(), state_type: "crate::AppState".into(), sources_module: "crate::sources".into(), dev: false, tailwind: None, css_scope, static_output: config.is_some_and(|c| c.contains("output = \"static\"")) };
     let result = compile(&cfg).map(|_| {
         let rust = std::fs::read_to_string(dir.join("out/perk_generated.rs")).unwrap();
         let mut js = String::new();
         let mut css = String::new();
         if let Ok(entries) = std::fs::read_dir(dir.join("out/perk_assets")) {
-            for e in entries.flatten() {
+            // Directory order differs between file systems; read in name order.
+            let mut entries: Vec<_> = entries.flatten().collect();
+            entries.sort_by_key(|e| e.file_name());
+            for e in entries {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let text = std::fs::read_to_string(e.path()).unwrap_or_default();
                 if name.ends_with(".js") {
@@ -234,10 +244,14 @@ fn layouts_wrap_pages_and_are_not_routes() {
     let nav = blog.find("Blog").unwrap();
     let posts = blog.find("Posts").unwrap();
     assert!(site < nav && nav < posts, "outer layout, then inner, then the page");
-    assert!(blog.contains("document(\"Blog\""));
-    // The pages have no <style> of their own; the root layout's sheet is linked.
-    assert!(generated.contains("const CSS: &[&str] = &[\"/_perk/assets/blog_index."));
-    assert!(generated.contains("const CSS: &[&str] = &[\"/_perk/assets/index."));
+    // Both titles reach the head; the page's has the higher layer and wins at run time.
+    assert!(blog.contains("out.push_str(\"From layout\");\n__head.title(1, None, out);"), "{blog}");
+    assert!(blog.contains("out.push_str(\"Blog\");\n__head.title(2, None, out);"), "{blog}");
+    // The pages have no <style> of their own; both link the root layout's one sheet.
+    let sheet = generated.split("\"/_perk/assets/layout.").nth(1).unwrap().split('"').next().unwrap();
+    assert!(generated.contains(&format!("const CSS: &[&str] = &[\"/_perk/assets/layout.{sheet}\"];")), "{generated}");
+    assert_eq!(generated.matches(&format!("const CSS: &[&str] = &[\"/_perk/assets/layout.{sheet}\"];")).count(), 2, "{generated}");
+    assert_eq!(generated.matches(&format!("path: \"/_perk/assets/layout.{sheet}\"")).count(), 1, "one asset: {generated}");
     let home = generated.split("pub mod page_index").nth(1).unwrap();
     assert!(home.contains("Site"));
     assert!(!home.contains("id=\\\"blog\\\""));
@@ -365,11 +379,83 @@ fn route_files_that_are_not_one_parameter_are_rejected() {
     let err = compile_tree("dup", &[("blog/[slug].perk", "<p>A</p>\n"), ("blog/[slug]/index.perk", "<p>B</p>\n")]).unwrap_err();
     assert!(err.contains("both serve `/blog/{slug}`"), "{err}");
 
-    let err = compile_tree("pre-layout", &[("layout.perk", "<script context=\"module\">\nexport const prerender = true;\n</script>\n<slot />\n"), ("index.perk", "<p>Home</p>\n")]).unwrap_err();
-    assert!(err.contains("`prerender` belongs on the page"), "{err}");
+}
 
-    let err = compile_tree("pre-dyn", &[("blog/[slug].perk", "<script context=\"module\">\nexport const prerender = true;\n</script>\n<p>{slug}</p>\n")]).unwrap_err();
-    assert!(err.contains("no single page to prerender"), "{err}");
+#[test]
+fn prerender_is_inherited_from_layouts_and_dynamic_routes_take_it() {
+    let module = |v: &str| format!("<script context=\"module\">\nexport const prerender = {v};\n</script>\n");
+    let tree = compile_tree(
+        "pre-inherit",
+        &[
+            ("docs/layout.perk", &format!("{}<slot />\n", module("true"))),
+            ("docs/[slug].perk", "<p>{slug}</p>\n"),
+            ("docs/live.perk", &format!("{}<p>Live</p>\n", module("false"))),
+            ("index.perk", "<p>Home</p>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("path: \"/docs/{slug}\", params: &[\"slug\"], prerender: true"), "{r}");
+    assert!(r.contains("path: \"/docs/live\", params: &[], prerender: false"), "{r}");
+    assert!(r.contains("path: \"/\", params: &[], prerender: false"), "{r}");
+    // Each page's `Params` names its route, for `App::entries`.
+    assert!(r.contains("const PATTERN: &'static str = \"/docs/{slug}\";"), "{r}");
+    assert!(r.contains("vec![(\"slug\".into(), self.slug.clone())]"), "{r}");
+
+    let err = compile_tree("pre-bad", &[("index.perk", &format!("{}<p>x</p>\n", module("yes")))]).unwrap_err();
+    assert!(err.contains("`prerender` must be `true` or `false`"), "{err}");
+}
+
+#[test]
+fn not_found_page_is_prerendered_and_not_a_route() {
+    let tree = compile_tree("404", &[("layout.perk", "<header>Site</header>\n<slot />\n"), ("404.perk", "<title>Not found</title>\n<h1>Not found</h1>\n"), ("index.perk", "<p>Home</p>\n")]).unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("not_found: Some(page_404::render_boxed)"), "{r}");
+    assert!(!r.contains("path: \"/404\""), "{r}");
+    let page = r.split("pub mod page_404").nth(1).unwrap();
+    assert!(page.contains("Site") && page.contains("Not found"), "wrapped in the root layout: {page}");
+
+    let err = compile_tree("404-nested", &[("docs/404.perk", "<p>x</p>\n")]).unwrap_err();
+    assert!(err.contains("`404.perk` goes directly in `src/routes`"), "{err}");
+    let err = compile_tree("404-dynamic", &[("404.perk", "<script context=\"module\">export const prerender = false;</script>\n<p>x</p>\n")]).unwrap_err();
+    assert!(err.contains("always prerendered"), "{err}");
+}
+
+#[test]
+fn static_output_prerenders_everything_and_refuses_what_needs_a_server() {
+    let cfg = "[build]\noutput = \"static\"\n";
+    let tree = compile_files("static-ok", &[("index.perk", "<p>Home</p>\n"), ("blog/[slug].perk", "<p>{slug}</p>\n")], true, Some(cfg)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(tree.rust.contains("static_output: true"), "{}", tree.rust);
+    assert!(!tree.rust.contains("prerender: false"), "{}", tree.rust);
+
+    let err = compile_files(
+        "static-bad",
+        &[
+            ("off.perk", "<script context=\"module\">export const prerender = false;</script>\n<p>x</p>\n"),
+            ("client.perk", "<script>import { feed } from \"$sources\";</script>\n<DataSource source={feed} load=\"client\" let:data><p>{data.x}</p></DataSource>\n"),
+            ("form.perk", "<form method=\"post\" action=\"/x\"><button>Go</button></form>\n"),
+        ],
+        true,
+        Some(cfg),
+    )
+    .unwrap_err();
+    assert!(err.contains("src/routes/off.perk: `prerender = false`"), "{err}");
+    assert!(err.contains("src/routes/client.perk: `feed` loads with `load=\"client\"`"), "{err}");
+    assert!(err.contains("src/routes/form.perk: a `<form method=\"post\">` needs a server"), "{err}");
+}
+
+#[test]
+fn public_files_are_embedded_and_must_not_clash() {
+    let tree = compile_tree("public", &[("index.perk", "<p>Home</p>\n"), ("public/favicon.svg", "<svg/>"), ("public/.nojekyll", ""), ("public/img/a.png", "png"), ("public/.DS_Store", "x")]).unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("::perk::PublicFile { path: \"/favicon.svg\", content_type: \"image/svg+xml\", body: include_bytes!("), "{r}");
+    assert!(r.contains("path: \"/.nojekyll\""), "{r}");
+    assert!(r.contains("path: \"/img/a.png\", content_type: \"image/png\""), "{r}");
+    assert!(!r.contains("DS_Store"), "{r}");
+
+    let err = compile_tree("public-clash", &[("about.perk", "<p>About</p>\n"), ("public/about", "x"), ("public/_perk/x.js", "x")]).unwrap_err();
+    assert!(err.contains("public/about: the page `/about` has the same path"), "{err}");
+    assert!(err.contains("public/_perk/x.js: `/_perk/` belongs to Perk"), "{err}");
 }
 
 #[test]
@@ -411,10 +497,15 @@ fn components_are_inlined_into_pages_and_layouts() {
     assert!(header < card && card < inside, "layout component, then the page's component, then its children");
     assert!(home.contains("new"), "a component can import another component");
     assert!(built.css.contains("#app-header") && built.css.contains(".card") && built.css.contains("rebeccapurple"), "component css, then the page's: {}", built.css);
-    let header_css = built.css.find("#app-header").unwrap();
+    // The layout's component lives in the layout's sheet, linked first; within
+    // the page's sheet, the component's rules come before the page's.
+    let css_line = home.lines().find(|l| l.starts_with("const CSS")).unwrap();
+    let layout_at = css_line.find("/_perk/assets/layout.").expect("layout sheet");
+    let page_at = css_line.find("/_perk/assets/index.").expect("page sheet");
+    assert!(layout_at < page_at, "the layout's sheet is linked first: {css_line}");
     let card_css = built.css.find(".card").unwrap();
     let page_css = built.css.find("rebeccapurple").unwrap();
-    assert!(header_css < card_css && card_css < page_css, "page rules come last");
+    assert!(card_css < page_css, "page rules come last");
     assert!(built.js.contains("ticks") && built.js.contains("$s.ticks"), "component state is the page's state: {}", built.js);
     // Two uses share one declaration.
     let twice = compile_tree("twice", &[("lib/Ticks.perk", "<script>\nlet ticks = $state(0);\n</script>\n<output>{ticks}</output>\n"), ("index.perk", "<script>\nimport Ticks from \"$lib/Ticks.perk\";\n</script>\n<Ticks /><Ticks />\n")]).unwrap();
@@ -563,4 +654,140 @@ fn tailwind_without_a_cli_explains_how_to_install_it() {
     let err = tw.run(&dir).unwrap_err();
     assert!(err.contains("running"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn html_block_writes_server_data_unescaped() {
+    let src = "<script>import { post } from \"$sources\";</script>\n<DataSource source={post} load=\"server\" let:data>\n<article>{@html data.body}</article>\n{#each data.notes as n}{@html n.html}{/each}\n</DataSource>";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("post.perk", src)));
+    assert!(p.rust.contains("::perk::js::raw(&mut out, &::perk::js::ToJs::to_js(&v_data.body))"), "{}", p.rust);
+    assert!(p.rust.contains("::perk::js::raw(&mut out, &::perk::js::ToJs::to_js(&v_n.html))"), "{}", p.rust);
+    assert!(p.js.is_none());
+}
+
+#[test]
+fn html_block_rejects_what_the_server_does_not_own() {
+    let cases = [
+        ("<script>let x = $state(\"<b>\");</script>\n{@html x}", "cannot write `$state`"),
+        ("<script>import { post } from \"$sources\";</script>\n<DataSource source={post} load=\"client\" let:data>{@html data.body}</DataSource>", "region the browser renders"),
+        ("<script>import { post } from \"$sources\";\nlet open = $state(false);</script>\n<DataSource source={post} load=\"server\" let:data>{#if open}{@html data.body}{/if}</DataSource>", "region the browser renders"),
+        ("{@html \"<b>\"}", "takes a field"),
+        ("{@html}", "needs a value"),
+        ("{@html nope}", "`nope` is not defined here"),
+    ];
+    for (src, want) in cases {
+        let d = compile_page(src, &OPTS).err().unwrap_or_else(|| panic!("must fail: {src}"));
+        let msg = d.render("p.perk", src);
+        assert!(msg.contains(want), "{src}\n{msg}");
+    }
+}
+
+#[test]
+fn html_block_rejects_a_route_parameter() {
+    let err = compile_tree("raw-param", &[("blog/[slug].perk", "<p>{@html slug}</p>\n")]).err().expect("must fail");
+    assert!(err.contains("cannot write the route parameter `slug`"), "{err}");
+}
+
+#[test]
+fn title_reads_data_inside_a_data_source() {
+    let src = "<script>import { post } from \"$sources\";</script>\n<title>Fallback</title>\n<DataSource source={post} load=\"server\" let:data>\n<title>Post: {data.title}</title>\n<h1>{data.title}</h1>\n</DataSource>";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("post.perk", src)));
+    // Neither title lands in the body, and the expression is kept.
+    assert!(!p.rust.contains("<title"), "{}", p.rust);
+    assert!(p.rust.contains("out.push_str(\"Post: \");\n::perk::js::text(&mut out, &::perk::js::ToJs::to_js(&v_data.title));\n__head.title(0, None, out);"), "{}", p.rust);
+    assert!(p.rust.contains("document_with(&__head"), "{}", p.rust);
+}
+
+#[test]
+fn head_blocks_are_keyed_and_unscoped() {
+    let src = "<head>\n  <meta name=\"description\" content={data.summary}>\n  <link rel=\"canonical\" href=\"/x\">\n  <link rel=\"preconnect\" href=\"https://a\">\n  <meta key=\"og\" property=\"og:title\" content=\"X\">\n  <script>window.x = {a: 1}</script>\n</head>\n<html lang=\"fr\" />\n<body class=\"docs\" />\n<p>Hi</p>\n";
+    let src = format!("<script>import {{ post }} from \"$sources\";</script>\n<DataSource source={{post}} load=\"server\" let:data>{src}</DataSource>\n<style>p {{ color: red; }}</style>");
+    let p = compile_page(&src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("p.perk", &src)));
+    let r = &p.rust;
+    assert!(r.contains("__head.push(0, Some(\"meta:name:description\"), out);"), "{r}");
+    assert!(r.contains("__head.push(0, Some(\"link:canonical\"), out);"), "{r}");
+    assert!(r.contains("__head.push(0, None, out);"), "{r}");
+    assert!(r.contains("__head.push(0, Some(\"key:og\"), out);"), "{r}");
+    // The script is passed through: braces are text, not an expression.
+    assert!(r.contains("window.x = {a: 1}"), "{r}");
+    assert!(r.contains("__head.html_attr(0, \"lang\", out);"), "{r}");
+    assert!(r.contains("__head.body_attr(0, \"class\", out);"), "{r}");
+    // Head elements get no scope attribute; the paragraph does.
+    let head_part = &r[..r.find("<p").unwrap()];
+    assert!(!head_part.contains("data-perk"), "{r}");
+    assert!(!r.contains("key=\\\"og\\\""), "the key attribute is not written: {r}");
+}
+
+#[test]
+fn svg_title_stays_in_the_drawing() {
+    let src = "<svg viewBox=\"0 0 1 1\"><title>Logo</title></svg>";
+    let p = compile_page(src, &OPTS).unwrap();
+    assert!(p.rust.contains("<title>Logo</title>"), "{}", p.rust);
+    assert!(!p.rust.contains("__head.title"), "{}", p.rust);
+}
+
+#[test]
+fn head_mistakes_are_diagnosed() {
+    let cases = [
+        ("<title><b>Bold</b></title>", "`<title>` holds text and `{…}` only"),
+        ("<head><div>x</div></head>", "`<div>` cannot go in `<head>`"),
+        ("<head>text</head>", "holds elements, not text"),
+        ("<head><style>p{}</style></head>", "`<style>` cannot go in `<head>`"),
+        ("<head><head></head></head>", "cannot go inside another `<head>`"),
+        ("<html lang=\"en\"><p>x</p></html>", "takes attributes only"),
+        ("<script>let open = $state(false);</script>\n{#if open}<title>Open</title>{/if}", "cannot appear inside a region the browser renders"),
+        ("<script>let t = $state(\"a\");</script>\n<title>{t}</title>", "written once, by the server"),
+        ("<title template=\"Site\">Home</title>", "holds `%s`"),
+    ];
+    for (src, want) in cases {
+        let d = compile_page(src, &OPTS).err().unwrap_or_else(|| panic!("must fail: {src}"));
+        let msg = d.render("p.perk", src);
+        assert!(msg.contains(want), "{src}\n{msg}");
+    }
+}
+
+#[test]
+fn a_component_can_add_head_tags() {
+    let generated = compile_tree(
+        "head-component",
+        &[
+            ("layout.perk", "<script>\nimport Seo from \"$lib/Seo.perk\";\n</script>\n<title template=\"%s · Site\">Site</title>\n<slot />\n<Seo text=\"layout\" />\n"),
+            ("index.perk", "<title>Home</title>\n<p>Home</p>\n"),
+            ("lib/Seo.perk", "<head><meta name=\"description\" content={text}></head>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let home = generated.rust.split("pub mod page_index").nth(1).unwrap();
+    assert!(home.contains("__head.title(0, Some(\"%s · Site\"), out);"), "{home}");
+    assert!(home.contains("__head.title(1, None, out);"), "{home}");
+    assert!(home.contains("__head.push(0, Some(\"meta:name:description\"), out);"), "{home}");
+}
+
+#[test]
+fn stylesheets_link_app_then_layouts_then_page() {
+    let tree = compile_tree(
+        "sheets",
+        &[
+            ("src/app.css", "body { margin: 0; }\n"),
+            ("layout.perk", "<script>\nimport Nav from \"$lib/Nav.perk\";\n</script>\n<Nav />\n<slot />\n<style>header { color: red; }</style>\n"),
+            ("docs/layout.perk", "<aside>Docs</aside>\n<slot />\n<style>aside { float: left; }</style>\n"),
+            ("docs/a.perk", "<p>A</p>\n<style>p { color: blue; }</style>\n"),
+            ("docs/b.perk", "<p>B</p>\n"),
+            ("lib/Nav.perk", "<nav>Nav</nav>\n<style>nav { display: flex; }</style>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    let a = r.split("pub mod page_docs_a").nth(1).unwrap();
+    let css_line = a.lines().find(|l| l.starts_with("const CSS")).unwrap();
+    let order: Vec<&str> = css_line.split("/_perk/assets/").skip(1).map(|u| u.split('.').next().unwrap()).collect();
+    assert_eq!(order, ["app", "layout", "docs_layout", "docs_a"], "{css_line}");
+    let b = r.split("pub mod page_docs_b").nth(1).unwrap();
+    let b_line = b.lines().find(|l| l.starts_with("const CSS")).unwrap();
+    assert!(css_line.starts_with(b_line.trim_end_matches("];")), "b shares a's first three sheets: {b_line}");
+    // The layout's sheet holds the component it imports; the page's does not.
+    assert!(tree.css.contains("nav[data-perk="), "{}", tree.css);
+    assert_eq!(tree.css.matches("display: flex").count(), 1, "{}", tree.css);
+    // app.css is not scoped.
+    assert!(tree.css.contains("body { margin: 0; }"), "{}", tree.css);
 }

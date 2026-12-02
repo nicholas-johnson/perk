@@ -1,0 +1,16 @@
+<script>
+  import Mark from "./Mark.perk";
+</script>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand"><a class="brand" href="/"><Mark /><span class="wordmark">rust<span>-kit</span></span></a>
+      <p>Rust renders. The browser responds.</p></div>
+    <div class="footer-cols">
+      <div><h2>Learn</h2><a href="/docs/getting-started/">Getting started</a><a href="/tutorials/">Tutorials</a><a href="/docs/">Documentation</a></div>
+      <div><h2>Reference</h2><a href="/docs/template-syntax/">Template syntax</a><a href="/docs/diagnostics/">Diagnostics</a><a href="/docs/runtime-api/">Runtime API</a></div>
+      <div><h2>Project</h2><a href="https://github.com/nicholas-johnson/perk">GitHub</a><a href="/docs/roadmap/">Roadmap</a><a href="/docs/design/">Design proposal</a></div>
+    </div>
+  </div>
+  <p class="fineprint">Perk is an independent open-source project. It is not affiliated with or endorsed by the Rust Foundation. Licensed MIT OR Apache-2.0.</p>
+</footer>

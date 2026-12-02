@@ -1,0 +1,58 @@
+//! perk-rs.com, served and built through Perk.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+async fn get(router: &axum::Router, path: &str) -> (StatusCode, String, String) {
+    let res = router.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+    let status = res.status();
+    let location = res.headers().get("location").map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
+    let body = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    (status, body, location)
+}
+
+#[tokio::test]
+async fn the_site_serves_and_builds() {
+    let state = site::AppState::load(&site::AppState::root()).unwrap_or_else(|e| panic!("{}", e.join("\n")));
+    let docs = state.docs.len();
+    let app = site::app(state);
+    assert!(app.routes().iter().all(|r| r.prerender), "perk.toml makes every page static");
+
+    let dir = std::env::temp_dir().join(format!("perk-site-build-{}", std::process::id()));
+    let report = app.build(&dir).await.unwrap_or_else(|e| panic!("{e}"));
+    assert!(report.broken_links.is_empty(), "{:?}", report.broken_links);
+    for f in ["index.html", "docs/index.html", "docs/caching/index.html", "tutorials/counter/index.html", "404.html", "search.json", "sitemap.xml", "robots.txt", "CNAME", ".nojekyll", "site.js", "favicon.svg"] {
+        assert!(dir.join(f).is_file(), "{f} was not written");
+    }
+    assert_eq!(report.files.iter().filter(|f| f.starts_with("docs/") && f.ends_with("/index.html")).count(), docs + 1);
+    assert!(!report.files.iter().any(|f| f.ends_with("__data.json")), "a static site writes no page data");
+    std::fs::remove_dir_all(&dir).ok();
+
+    let router = site::app(site::AppState::load(&site::AppState::root()).unwrap()).into_router().await.unwrap();
+    let (status, page, _) = get(&router, "/docs/caching").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("<title>Caching · Perk</title>"), "{}", &page[..600]);
+    assert!(page.contains("<link rel=\"canonical\" href=\"https://perk-rs.com/docs/caching/\">"));
+    assert!(page.contains("<body class=\"page-docs\">"));
+    assert!(page.contains("<a href=\"/docs/caching/\" aria-current=\"page\">Caching</a>"), "the sidebar marks the page");
+    assert!(page.contains("class=\"anchor\""), "the Markdown body is written as HTML");
+
+    let css = page.split("rel=\"stylesheet\" href=\"").nth(1).unwrap().split('"').next().unwrap();
+    let (status, body, _) = get(&router, css).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains(".topbar"));
+    assert_eq!(get(&router, "/site.js").await.0, StatusCode::OK);
+    assert!(get(&router, "/search.json").await.1.starts_with("[{\"t\":"));
+
+    let (status, _, location) = get(&router, "/docs/caching/").await;
+    assert_eq!((status, location.as_str()), (StatusCode::PERMANENT_REDIRECT, "/docs/caching"));
+    let (status, body, _) = get(&router, "/no/such/page").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body.contains("Nothing rendered here"));
+
+    let (_, home, _) = get(&router, "/").await;
+    assert!(home.contains("<title>Perk</title>"));
+    assert!(home.contains("generated · render()"), "the landing page shows the compiler's output");
+}

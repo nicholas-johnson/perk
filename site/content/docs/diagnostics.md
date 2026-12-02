@@ -77,7 +77,7 @@ Any call, including a method call such as `data.name.toUpperCase()`, is rejected
 | `unterminated attribute value` | A quoted attribute value with no closing quote. | Close the quote. |
 | `` unclosed `{` in attribute `` | `class="a {x"`. | Close the brace. |
 | `` unclosed `{` `` | A `{` in text or an attribute with no matching `}`. An unclosed string inside braces also ends up here, because the scanner skips strings. | Close it. To show a literal brace, use `&#123;`. |
-| `` unknown block `{…}` `` | A tag starting with `#`, `/`, `:` or `@` that is not `#if`, `#each`, `:else`, `/if` or `/each`. `{@html …}` and `{#await}` do not exist. | Use one of the supported blocks. |
+| `` unknown block `{…}` `` | A tag starting with `#`, `/`, `:` or `@` that is not `#if`, `#each`, `:else`, `/if` or `/each`. `{#await}` does not exist; `{@html}` is the only `@` block. | Use one of the supported blocks. |
 | `` `{#if}` is not closed with `{/if}` `` | Missing `{/if}`, a `{/each}` in its place, or a second `{:else}` after the final `{:else}`. | Close the block correctly. |
 | `` expected `{:else}` or `{:else if …}` `` | Anything else after `:else`, such as `{:else unless x}`. | Use `{:else}` or `{:else if cond}`. |
 | `` `{:else}` outside `{#if}` `` | `{:else}` with no open `{#if}`. | Move it inside the `{#if}`. |

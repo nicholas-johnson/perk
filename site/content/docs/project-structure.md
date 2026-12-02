@@ -14,13 +14,16 @@ my-app/
 ├── Cargo.toml          perk + perk-compiler (build) dependencies
 ├── perk.toml        optional settings: [build], [server], [sessions]
 ├── build.rs            calls perk_compiler::build_script()
+├── public/             files served and built as they are: favicon, robots.txt
 ├── src/
+│   ├── app.css         optional: one unscoped stylesheet for every page
 │   ├── main.rs         server entry point (or lib.rs + main.rs)
 │   ├── sources.rs      crate::sources: data source resolvers and views
 │   ├── actions.rs      form action handlers (any module name)
 │   ├── lib/            shared components, imported as $lib/….perk
 │   │   └── Header.perk
 │   └── routes/         one .perk file per page
+│       ├── 404.perk          optional: the not-found page
 │       ├── index.perk        → /
 │       ├── login.perk        → /login
 │       └── account/
@@ -170,10 +173,10 @@ pub fn app(upstream_latency: Duration, secure_cookies: bool) -> perk::App<AppSta
 
 Form actions are plain async functions registered with `App::action(path, handler)`. They do not have to live in any particular module; the demo uses `src/actions.rs`. Each takes a `RequestContext` and the submitted `Form` and returns a `Redirect` or an `Error`. See [Form actions](/docs/form-actions/).
 
-## What is not part of a project yet
+## `public/`
 
-- No config file, environment variable, or CLI flag changes how pages compile.
-- No `public/` or `static/` directory is served automatically. If you need static files, add an axum route or a `tower-http` service to the router yourself.
-- No generator creates this layout for you.
+Every file under `public/` is served at the same path and written by `App::build` as it is: `public/favicon.svg` is `/favicon.svg`, `public/img/logo.png` is `/img/logo.png`. Dotfiles such as `.nojekyll` are included; `.DS_Store`, `Thumbs.db` and editor backups are skipped.
 
-All of these are tracked on the [roadmap](/docs/roadmap/).
+The files are built into the binary, like compiled assets, so a server deploy is still one file. They are not content-hashed, so they are served with `Cache-Control: public, max-age=3600` and an `ETag`. The build warns when `public/` holds more than 10 MB; serve large media from a CDN. A public file at the same path as a page, a file under `public/_perk/`, or `public/404.html` alongside a `404.perk` is a compile error.
+
+Files generated from data, such as a sitemap, are [file routes](/docs/prerendering/#files-that-are-not-pages) instead.

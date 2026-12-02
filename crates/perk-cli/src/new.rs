@@ -288,6 +288,7 @@ mod tests {
                 crate_dir: dir.clone(),
                 tailwind: None,
                 css_scope: true,
+                static_output: false,
             };
             let routes = perk_compiler::compile_quiet(&cfg).unwrap_or_else(|e| panic!("{e}"));
             let paths: Vec<&str> = routes.iter().map(|r| r.path.as_str()).collect();

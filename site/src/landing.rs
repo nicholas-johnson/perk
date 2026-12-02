@@ -1,12 +1,11 @@
 //! The home page. The showcase code, the byte counts and the diagnostic are
 //! produced by the real compiler when the site is built.
 
-use std::path::Path;
-
 use perk_compiler::{Options, compile_page, runtime_js};
 
+use crate::Page;
 use crate::markdown::indent;
-use crate::templates::{Ctx, MARK_SVG, footer, head, header};
+use crate::sources::{FeatureView, LandingView, tutorial_cards};
 use crate::{esc, highlight::highlight};
 
 /// The account page from the design proposal, verbatim.
@@ -109,7 +108,7 @@ const ICONS: [&str; 6] = [
     r#"<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M6 16v-5M11 16V7M16 16v-8M21 16V4"/></svg>"#,
 ];
 
-pub fn render(ctx: &Ctx, _root: &Path) -> String {
+pub fn render(tutorials: &[Page]) -> LandingView {
     let opts = Options { state_type: "crate::AppState", sources_module: "crate::sources" };
     let page = compile_page(SHOWCASE, &opts).expect("showcase compiles");
     let js = page.js.clone().expect("showcase is interactive").replace("__RUNTIME__", "runtime.js");
@@ -118,64 +117,6 @@ pub fn render(ctx: &Ctx, _root: &Path) -> String {
     let runtime = runtime_js(false).len();
     let diag = compile_page(BROKEN, &opts).err().expect("broken sample fails").render("src/routes/account.perk", BROKEN);
 
-    let mut s = head(
-        ctx,
-        "",
-        "Perk compiles a page into a native Rust renderer and just enough browser JavaScript. Visitors read real HTML before a single script runs.",
-        "/",
-    );
-    s.push_str("<body class=\"landing\">\n<input type=\"checkbox\" id=\"nav-open\" class=\"nav-open\" hidden>\n");
-    s.push_str(&header(""));
-    s.push_str("<main id=\"main\">");
-
-    // Hero
-    s.push_str(&format!(
-        r##"<section class="hero"><div class="grid-bg"></div><div class="hero-inner">
-<div>
-  <a class="badge" href="/docs/roadmap/"><b>v0.1</b> First milestone of the design proposal →</a>
-  <h1><span class="r">Rust renders.</span><br><span class="b">The browser responds.</span></h1>
-  <p class="sub">Write a page as a template, a script and a stylesheet. Perk compiles it into a native Rust renderer for the first response and just enough JavaScript for the parts that move.</p>
-  <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="/tutorials/">Take the tutorials</a></div>
-  <div class="install"><span>$</span> cargo run -p account-demo -- serve</div>
-</div>
-<div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="big-mark">{MARK_SVG}</div>
-  <span class="tag-float t1">fn render(ctx)</span><span class="tag-float t2">&lt;button onclick&gt;</span><span class="tag-float t3">0 B JS · static</span></div>
-</div></section>"##
-    ));
-
-    // Stats
-    s.push_str(&format!(
-        r#"<section class="band reveal" aria-label="By the numbers"><div class="stats">
-<div class="stat"><b class="r">0 B</b><span>of JavaScript on a page with no state or handlers</span></div>
-<div class="stat"><b class="g">{} B</b><span>page module for the account page, plus a {:.1} KB shared runtime</span></div>
-<div class="stat"><b class="r">{fields}</b><span>server field handed to the browser. The compiler sends only what browser code reads</span></div>
-<div class="stat"><b class="g">1</b><span>upstream read per page view, asserted by the acceptance tests</span></div>
-</div></section>"#,
-        js.len(),
-        runtime as f64 / 1024.0
-    ));
-
-    // Showcase
-    s.push_str(r#"<section class="band reveal" id="one-file"><div class="band-head"><p class="eyebrow">One file, two targets</p><h2>Write the page once. Get a server and a browser out of it.</h2><p>This is the account page from the design proposal. On the right is exactly what the compiler produced for it when this site was built.</p></div><div class="showcase">"#);
-    s.push_str(&code("perk", "src/routes/account.perk", SHOWCASE));
-    s.push_str(&format!(
-        r#"<div><div class="tabs"><input type="radio" name="out" id="tab-rs" checked><input type="radio" name="out" id="tab-js">
-<div class="tab-labels"><label for="tab-rs">Rust renderer<small>{} lines</small></label><label for="tab-js">Browser module<small>{} B</small></label></div>
-<div class="panel p-rs">{}</div><div class="panel p-js">{}</div></div>
-<p class="showcase-note">The greeting is rendered by Rust and sent as HTML. Only the two <code>{{#if}}</code> blocks get browser render functions, and the editor reads <code>displayName</code> from the page instead of asking the server again.</p></div>"#,
-        rust.lines().count(),
-        js.len(),
-        code("rust", "generated · render()", &rust),
-        code("js", "generated · account.js", &indent(&js))
-    ));
-    s.push_str("</div></section>");
-
-    // Flow
-    s.push_str(r#"<section class="band reveal" id="lifecycle"><div class="band-head"><p class="eyebrow">The lifecycle</p><h2>Each language runs where it is best.</h2><p>Rust handles requests, sessions, service calls and the first render. Your JavaScript runs in the browser. Production needs no server-side JavaScript engine and no browser Wasm runtime.</p></div><div class="flow">"#);
-    s.push_str(flow_svg());
-    s.push_str(r#"<div class="legend"><span><i style="background:#ff7a2f"></i>Rust, on your server</span><span><i style="background:#2dd4bf"></i>JavaScript, in the visitor's browser</span></div></div></section>"#);
-
-    // Features
     let features = [
         ("", "Readable before JavaScript", "Personalised pages arrive as finished HTML. A visitor on a slow phone reads their account before a single script is parsed.", "/docs/how-it-works/"),
         (" b", "Zero JavaScript by default", "A page with no state and no handlers compiles to HTML and CSS only. Interactivity costs bytes only where you use it.", "/docs/blocks-and-updates/"),
@@ -184,44 +125,23 @@ pub fn render(ctx: &Ctx, _root: &Path) -> String {
         (" b", "A boundary you can trust", "Template expressions mean the same thing in Rust and JavaScript. Anything that can't is a build error that tells you what to do instead.", "/docs/expressions/"),
         (" b", "Measured, not claimed", "Every server-rendered page carries Server-Timing that separates upstream latency from render time, and builds report JavaScript bytes per route.", "/docs/performance/"),
     ];
-    s.push_str(r#"<section class="band reveal" id="features"><div class="band-head"><p class="eyebrow">Why Perk</p><h2>Small surface. Strong defaults.</h2></div><div class="features">"#);
-    for (i, (class, title, body, href)) in features.iter().enumerate() {
-        s.push_str(&format!(
-            r#"<div class="feature{class}"><div class="ico">{}</div><h3>{title}</h3><p>{body}</p><a href="{href}">Learn more →</a></div>"#,
-            ICONS[i]
-        ));
+    LandingView {
+        showcase: code("perk", "src/routes/account.perk", SHOWCASE),
+        rust_lines: rust.lines().count(),
+        rust: code("rust", "generated · render()", &rust),
+        js_bytes: js.len(),
+        js: code("js", "generated · account.js", &indent(&js)),
+        runtime_kb: format!("{:.1}", runtime as f64 / 1024.0),
+        fields,
+        flow: flow_svg().to_owned(),
+        diagnostic: terminal(&diag),
+        features: features
+            .iter()
+            .enumerate()
+            .map(|(i, (class, title, body, href))| FeatureView { class: format!("feature{class}"), icon: ICONS[i].to_owned(), title: (*title).to_owned(), body: (*body).to_owned(), href: (*href).to_owned() })
+            .collect(),
+        tutorials: tutorial_cards(tutorials, 6),
     }
-    s.push_str("</div></section>");
-
-    // Diagnostics
-    s.push_str(&format!(
-        r#"<section class="band reveal" id="diagnostics"><div class="split"><div><p class="eyebrow">Compiler-checked</p><h2>The build tells you when Rust and the browser would disagree.</h2><p>An imported JavaScript formatter can't produce exactly the same text in Rust. Instead of shipping a page that flickers, the compiler stops and points you at the fix.</p><ul><li>Errors point at the exact line and column</li><li>Every error comes with a suggested fix</li><li>Every error is listed in the <a href="/docs/diagnostics/">diagnostics reference</a></li></ul></div>
-<div class="terminal"><div class="bar"><i></i><i></i><i></i></div><pre>{}</pre></div></div></section>"#,
-        terminal(&diag)
-    ));
-
-    // Tutorials
-    s.push_str(r#"<section class="band reveal" id="learn"><div class="band-head"><p class="eyebrow">Learn by building</p><h2>From an empty folder to a deployed app.</h2><p>Every tutorial is a complete exercise, and every page sample in them is compiled when this site builds.</p></div><div class="cards tutorials">"#);
-    for (i, p) in ctx.tutorials.iter().take(6).enumerate() {
-        let meta = match (&p.level, &p.duration) {
-            (Some(l), Some(d)) => format!("<span class=\"card-meta\">{} · {}</span>", esc(l), esc(d)),
-            _ => String::new(),
-        };
-        s.push_str(&format!(
-            "<a class=\"card\" href=\"{}\"><span class=\"num\">{:02}</span><h3>{}</h3><p>{}</p>{meta}</a>",
-            p.url(),
-            i + 1,
-            esc(&p.title),
-            esc(&p.description)
-        ));
-    }
-    s.push_str("</div></section>");
-
-    s.push_str(r#"<section class="cta-band reveal"><div class="inner"><div><h2>Ship pages people can read immediately.</h2><p>Start with the guide, or read the design proposal it all came from.</p></div><div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started →</a><a class="btn" href="/docs/design/">Read the proposal</a></div></div></section>"#);
-    s.push_str("</main>");
-    s.push_str(&footer());
-    s.push_str("</body>\n</html>\n");
-    s
 }
 
 /// Colours a rendered diagnostic like a terminal.

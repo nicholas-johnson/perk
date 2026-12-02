@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 31, "{paths:?}");
+    assert_eq!(paths.len(), 32, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -25,7 +25,7 @@ async fn every_route_renders() {
 async fn pages_without_state_ship_no_javascript() {
     let app = test_pages::app(false);
     for r in app.routes() {
-        let interactive = !matches!(r.path, "/" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/blog/{slug}/comments" | "/components" | "/snapshot");
+        let interactive = !matches!(r.path, "/" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/blog/{slug}/comments" | "/components" | "/snapshot" | "/head/{slug}");
         assert_eq!(r.js_bytes > 0, interactive, "{}: js_bytes = {}", r.path, r.js_bytes);
     }
     let router = app.into_router().await.unwrap();
@@ -44,6 +44,29 @@ async fn title_is_hoisted_into_the_head() {
     let res = send(&router().await, get("/title", None)).await;
     assert!(res.body.contains("<title>Hoisted title</title>"));
     assert_eq!(res.body.matches("<title>").count(), 1);
+}
+
+#[tokio::test]
+async fn head_blocks_merge_layout_and_page() {
+    let res = send(&router().await, get("/head/notes", None)).await;
+    let head = &res.body[..res.body.find("</head>").unwrap()];
+    // The page's title, wrapped in the layout's template, escaped once.
+    assert!(head.contains("<title>Notes &amp; drafts · Head test</title>"), "{head}");
+    assert_eq!(res.body.matches("<title>").count(), 1);
+    // The page's description replaces the layout's.
+    assert!(head.contains("<meta name=\"description\" content=\"A &lt;tag&gt; &amp; more\">"), "{head}");
+    assert!(!head.contains("From the layout"), "{head}");
+    assert!(head.contains("<link rel=\"canonical\" href=\"https://example.com/head/notes\">"), "{head}");
+    assert!(head.contains("<link rel=\"icon\" href=\"/favicon.svg\">"), "{head}");
+    // The inline script runs before the stylesheets.
+    let script = head.find("dataset.theme").unwrap();
+    assert!(head.find("rel=\"stylesheet\"").is_none_or(|css| script < css), "{head}");
+    // The page sets `lang`; the layout's body class stays.
+    assert!(res.body.contains("<html lang=\"fr\">"), "{}", &res.body[..200]);
+    assert!(res.body.contains("<body class=\"head-test\">"));
+    // `{@html}` writes the body unescaped; `{…}` escapes it.
+    assert_eq!(res.inner("raw"), "A <tag> & more");
+    assert_eq!(res.inner("head-title"), "Notes &amp; drafts");
 }
 
 #[tokio::test]
@@ -354,6 +377,54 @@ async fn state_arguments_come_from_the_browser() {
 }
 
 #[tokio::test]
+async fn listed_entries_are_prerendered_and_others_render_per_request() {
+    let r = router().await;
+    let listed = send(&r, get("/head/notes", None)).await;
+    assert_eq!(listed.header("cache-control"), "public, max-age=300", "prerendered");
+    let other = send(&r, get("/head/other", None)).await;
+    assert_eq!(other.status, StatusCode::OK);
+    assert_eq!(other.header("cache-control"), "no-cache", "rendered on request");
+    assert!(other.body.contains("Unknown other"));
+}
+
+#[tokio::test]
+async fn not_found_uses_404_perk_and_trailing_slashes_redirect() {
+    let r = router().await;
+    let res = send(&r, get("/no/such/page", None)).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    assert_eq!(res.inner("not-found"), "Page not found");
+    assert!(res.body.contains("id=\"site-layout\""), "wrapped in the root layout");
+    assert!(res.body.contains("<title>Not found</title>"));
+
+    let slash = send(&r, get("/static/?x=1", None)).await;
+    assert_eq!(slash.status, StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(slash.header("location"), "/static?x=1");
+}
+
+#[tokio::test]
+async fn public_files_and_file_routes_are_served() {
+    let r = router().await;
+    let robots = send(&r, get("/robots.txt", None)).await;
+    assert_eq!(robots.status, StatusCode::OK);
+    assert_eq!(robots.body, "User-agent: *\nAllow: /\n");
+    assert_eq!(robots.header("content-type"), "text/plain; charset=utf-8");
+    assert_eq!(robots.header("cache-control"), "public, max-age=3600");
+    let etag = robots.header("etag").to_owned();
+    let mut again = get("/robots.txt", None);
+    again.headers_mut().insert("if-none-match", etag.parse().unwrap());
+    assert_eq!(send(&r, again).await.status, StatusCode::NOT_MODIFIED);
+
+    let sitemap = send(&r, get("/sitemap.txt", None)).await;
+    assert_eq!(sitemap.header("cache-control"), "public, max-age=300");
+    let urls: Vec<&str> = sitemap.body.lines().collect();
+    assert!(urls.contains(&"/head/notes") && urls.contains(&"/static") && urls.contains(&"/"), "{urls:?}");
+    assert!(!urls.contains(&"/text"), "only prerendered pages: {urls:?}");
+
+    let now = send(&r, get("/now.txt", None)).await;
+    assert_eq!(now.body, "last message: ");
+}
+
+#[tokio::test]
 async fn prerendered_pages_write_their_data() {
     let app = test_pages::app(false);
     let dir = std::env::temp_dir().join(format!("perk-test-pages-build-{}", std::process::id()));
@@ -361,6 +432,10 @@ async fn prerendered_pages_write_their_data() {
     assert!(report.files.contains(&"snapshot/index.html".to_owned()));
     assert!(report.files.contains(&"snapshot/__data.json".to_owned()), "{:?}", report.files);
     assert!(!report.files.iter().any(|f| f == "static/__data.json"), "a page without sources has no data file");
+    for f in ["head/notes/index.html", "head/notes/__data.json", "404.html", "robots.txt", "sitemap.txt"] {
+        assert!(report.files.contains(&f.to_owned()), "{f} in {:?}", report.files);
+    }
+    assert!(report.broken_links.is_empty(), "{:?}", report.broken_links);
     let file = std::fs::read_to_string(dir.join("snapshot/__data.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&file).unwrap();
     assert_eq!(json["s"]["items"]["items"][0], serde_json::json!({ "name": "Wrench <M8>" }), "projected to the names the page reads");
@@ -421,16 +496,22 @@ async fn scoped_styles_stay_on_their_file_and_globals_cross_it() {
     assert_eq!(attr_in_tag(&page.body, "page-banner", "data-perk"), page_id);
     assert!(!page.body.contains("id=\"inner\""));
 
+    // The layout's sheet and the page's are separate files; read them all.
     let marker = "rel=\"stylesheet\" href=\"";
-    let href_at = page.body.find(marker).expect("stylesheet link");
-    let href = page.body[href_at + marker.len()..].split('"').next().unwrap();
-    let css = send(&r, get(href, None)).await;
-    assert_eq!(css.status, StatusCode::OK, "{href}");
-    assert!(css.body.contains(&format!(".copy[data-perk=\"{page_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(&format!(".copy[data-perk=\"{chip_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(&format!("#site-layout[data-perk=\"{layout_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(".banner { font-weight: 700; }"), "the global rule is not scoped: {}", css.body);
-    assert!(!css.body.contains(".banner[data-perk"), "{}", css.body);
+    let hrefs: Vec<&str> = page.body.split(marker).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+    assert_eq!(hrefs.len(), 2, "layout sheet, then the page's: {hrefs:?}");
+    assert!(hrefs[0].starts_with("/_perk/assets/layout."), "{hrefs:?}");
+    let mut css = String::new();
+    for href in &hrefs {
+        let res = send(&r, get(href, None)).await;
+        assert_eq!(res.status, StatusCode::OK, "{href}");
+        css.push_str(&res.body);
+    }
+    assert!(css.contains(&format!(".copy[data-perk=\"{page_id}\"]")), "{css}");
+    assert!(css.contains(&format!(".copy[data-perk=\"{chip_id}\"]")), "{css}");
+    assert!(css.contains(&format!("#site-layout[data-perk=\"{layout_id}\"]")), "{css}");
+    assert!(css.contains(".banner { font-weight: 700; }"), "the global rule is not scoped: {css}");
+    assert!(!css.contains(".banner[data-perk"), "{css}");
 
     let on = send(&r, get("/scoped-on", None)).await;
     assert!(on.body.contains("id=\"inner\""));

@@ -564,6 +564,7 @@ dependencies = [
  "futures-core",
  "getrandom",
  "perk-config",
+ "pulldown-cmark",
  "redis",
  "serde",
  "serde_json",
@@ -794,8 +795,14 @@ dependencies = [
 name = "site"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "http-body-util",
+ "perk",
  "perk-compiler",
  "pulldown-cmark",
+ "serde",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

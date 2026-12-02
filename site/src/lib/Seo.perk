@@ -1,0 +1,10 @@
+<head>
+  <meta name="description" content={description}>
+  <link rel="canonical" href="https://perk-rs.com{path}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Perk">
+  <meta property="og:title" content={title}>
+  <meta property="og:description" content={description}>
+  <meta property="og:url" content="https://perk-rs.com{path}">
+  <meta name="twitter:card" content="summary">
+</head>

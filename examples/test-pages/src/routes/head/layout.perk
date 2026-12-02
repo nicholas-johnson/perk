@@ -1,0 +1,12 @@
+<script context="module">
+  export const prerender = true;
+</script>
+<head>
+  <title template="%s · Head test">Head test</title>
+  <meta name="description" content="From the layout">
+  <link rel="icon" href="/favicon.svg">
+  <script>document.documentElement.dataset.theme = "dark"</script>
+</head>
+<html lang="en-GB" />
+<body class="head-test" />
+<slot />

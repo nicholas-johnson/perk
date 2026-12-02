@@ -1,0 +1,20 @@
+<script>
+  import { docs_index } from "$sources";
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+
+<title>Documentation</title>
+<Seo title="Documentation · Perk" description="Everything about Perk: concepts, data sources, actions, sessions, the compiler and the runtime." path="/docs/" />
+<body class="page-index" />
+<Header active="docs" />
+<main id="main" class="index">
+  <div class="index-hero"><p class="eyebrow">Documentation</p><h1>Learn how Perk thinks</h1><p class="lead">One page file. A native renderer on the server, just enough JavaScript in the browser. Start with the basics or jump to the reference.</p></div>
+  <DataSource source={docs_index} load="server" let:data>
+    {#each data.sections as sec}
+      <section class="index-section"><h2 id={sec.id}>{sec.name}</h2><div class="cards">
+        {#each sec.cards as card}<a class="card" href={card.url}><h3>{card.title}</h3><p>{card.description}</p></a>{/each}
+      </div></section>
+    {/each}
+  </DataSource>
+</main>

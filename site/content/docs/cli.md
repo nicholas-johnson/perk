@@ -186,7 +186,7 @@ async fn main() {
 | Call | Behaviour to know |
 |---|---|
 | `App::into_router()` | Prerenders every `prerender` route first and returns `Err` if any of them fails, for example because it read the session. |
-| `App::build(dir)` | Writes prerendered routes as `<path>/index.html` (`/` becomes `index.html`) and every asset under `_perk/assets/`. Existing files are overwritten, not removed. Returns a [`BuildReport`](/docs/runtime-api/#compiled-output-types) listing the relative paths. |
+| `App::build(dir)` | Writes prerendered routes as `<path>/index.html` (`/` becomes `index.html`), prerendered file routes, `404.html`, `public/`, and every asset under `_perk/assets/`; fails on [broken links](/docs/prerendering/#links-are-checked). Existing files are overwritten, not removed. Returns a [`BuildReport`](/docs/runtime-api/#compiled-output-types) listing the relative paths. |
 | `App::routes()` | The compiled routes with `path`, `prerender`, `js_bytes` and `css_bytes`. |
 
 The binary built by `cargo build --release` contains every page and asset, so `serve` needs nothing else at run time. The output of `build` is useful when a CDN or another web server should serve the static pages and assets directly; see [Deployment](/docs/deployment/).

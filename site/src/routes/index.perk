@@ -1,0 +1,57 @@
+<script>
+  import { landing } from "$sources";
+  import Header from "$lib/Header.perk";
+  import Mark from "$lib/Mark.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+
+<Seo title="Perk" description="Perk compiles a page into a native Rust renderer and just enough browser JavaScript. Visitors read real HTML before a single script runs." path="/" />
+<body class="landing" />
+<Header active="" />
+<main id="main">
+<section class="hero"><div class="grid-bg"></div><div class="hero-inner">
+<div>
+  <a class="badge" href="/docs/roadmap/"><b>v0.1</b> First milestone of the design proposal →</a>
+  <h1><span class="r">Rust renders.</span><br><span class="b">The browser responds.</span></h1>
+  <p class="sub">Write a page as a template, a script and a stylesheet. Perk compiles it into a native Rust renderer for the first response and just enough JavaScript for the parts that move.</p>
+  <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="/tutorials/">Take the tutorials</a></div>
+  <div class="install"><span>$</span> cargo run -p account-demo -- serve</div>
+</div>
+<div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="big-mark"><Mark /></div>
+  <span class="tag-float t1">fn render(ctx)</span><span class="tag-float t2">&lt;button onclick&gt;</span><span class="tag-float t3">0 B JS · static</span></div>
+</div></section>
+
+<DataSource source={landing} load="server" let:data>
+<section class="band reveal" aria-label="By the numbers"><div class="stats">
+<div class="stat"><b class="r">0 B</b><span>of JavaScript on a page with no state or handlers</span></div>
+<div class="stat"><b class="g">{data.jsBytes} B</b><span>page module for the account page, plus a {data.runtimeKb} KB shared runtime</span></div>
+<div class="stat"><b class="r">{data.fields}</b><span>server field handed to the browser. The compiler sends only what browser code reads</span></div>
+<div class="stat"><b class="g">1</b><span>upstream read per page view, asserted by the acceptance tests</span></div>
+</div></section>
+
+<section class="band reveal" id="one-file"><div class="band-head"><p class="eyebrow">One file, two targets</p><h2>Write the page once. Get a server and a browser out of it.</h2><p>This is the account page from the design proposal. On the right is exactly what the compiler produced for it when this site was built.</p></div><div class="showcase">
+{@html data.showcase}
+<div><div class="tabs"><input type="radio" name="out" id="tab-rs" checked><input type="radio" name="out" id="tab-js">
+<div class="tab-labels"><label for="tab-rs">Rust renderer<small>{data.rustLines} lines</small></label><label for="tab-js">Browser module<small>{data.jsBytes} B</small></label></div>
+<div class="panel p-rs">{@html data.rust}</div><div class="panel p-js">{@html data.js}</div></div>
+<p class="showcase-note">The greeting is rendered by Rust and sent as HTML. Only the two <code>&#123;#if}</code> blocks get browser render functions, and the editor reads <code>displayName</code> from the page instead of asking the server again.</p></div>
+</div></section>
+
+<section class="band reveal" id="lifecycle"><div class="band-head"><p class="eyebrow">The lifecycle</p><h2>Each language runs where it is best.</h2><p>Rust handles requests, sessions, service calls and the first render. Your JavaScript runs in the browser. Production needs no server-side JavaScript engine and no browser Wasm runtime.</p></div><div class="flow">
+{@html data.flow}
+<div class="legend"><span><i style="background:#ff7a2f"></i>Rust, on your server</span><span><i style="background:#2dd4bf"></i>JavaScript, in the visitor's browser</span></div></div></section>
+
+<section class="band reveal" id="features"><div class="band-head"><p class="eyebrow">Why Perk</p><h2>Small surface. Strong defaults.</h2></div><div class="features">
+{#each data.features as f}<div class={f.class}><div class="ico">{@html f.icon}</div><h3>{f.title}</h3><p>{f.body}</p><a href={f.href}>Learn more →</a></div>{/each}
+</div></section>
+
+<section class="band reveal" id="diagnostics"><div class="split"><div><p class="eyebrow">Compiler-checked</p><h2>The build tells you when Rust and the browser would disagree.</h2><p>An imported JavaScript formatter can't produce exactly the same text in Rust. Instead of shipping a page that flickers, the compiler stops and points you at the fix.</p><ul><li>Errors point at the exact line and column</li><li>Every error comes with a suggested fix</li><li>Every error is listed in the <a href="/docs/diagnostics/">diagnostics reference</a></li></ul></div>
+<div class="terminal"><div class="bar"><i></i><i></i><i></i></div><pre>{@html data.diagnostic}</pre></div></div></section>
+
+<section class="band reveal" id="learn"><div class="band-head"><p class="eyebrow">Learn by building</p><h2>From an empty folder to a deployed app.</h2><p>Every tutorial is a complete exercise, and every page sample in them is compiled when this site builds.</p></div><div class="cards tutorials">
+{#each data.tutorials as card}<a class="card" href={card.url}><span class="num">{card.num}</span><h3>{card.title}</h3><p>{card.description}</p>{#if card.meta}<span class="card-meta">{card.meta}</span>{/if}</a>{/each}
+</div></section>
+</DataSource>
+
+<section class="cta-band reveal"><div class="inner"><div><h2>Ship pages people can read immediately.</h2><p>Start with the guide, or read the design proposal it all came from.</p></div><div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started →</a><a class="btn" href="/docs/design/">Read the proposal</a></div></div></section>
+</main>

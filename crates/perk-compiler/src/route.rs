@@ -30,6 +30,12 @@ pub struct PreparedPage {
     /// The dynamic segments' names, in path order.
     pub params: Vec<String>,
     pub page: PageFile,
+    /// One stylesheet per layout that has CSS, outermost first: the
+    /// layout's own `<style>` plus those of the components it imports.
+    /// `(name, css)`; every page under the layout links the same file.
+    pub layout_css: Vec<(String, String)>,
+    /// `src/routes/404.perk`: the page for paths that match nothing. Not a route.
+    pub not_found: bool,
 }
 
 pub struct Prepared {
@@ -124,14 +130,20 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
         } else if let Some(pos) = first_slot(&f.page.nodes) {
             let d = Diag::new(pos, "`<slot>` belongs in `layout.perk` or a component").help("a page passes children by nesting them in the component tag");
             errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
-        } else if let Err(d) = check_page_prerender(f) {
-            errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+        } else if f.rel.file_name().is_some_and(|n| n == "404.perk") {
+            if f.rel != Path::new("404.perk") {
+                let d = Diag::new(0, "`404.perk` goes directly in `src/routes`").help("one page answers every path that matches nothing");
+                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+            } else if f.page.prerender == Some(false) {
+                let d = Diag::new(0, "`404.perk` is always prerendered").help("remove `export const prerender = false`");
+                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+            }
         }
     }
 
     let mut patterns: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, f) in parsed.iter().enumerate() {
-        if f.layout || !f.classified {
+        if f.layout || !f.classified || f.rel == Path::new("404.perk") {
             continue;
         }
         patterns.entry(f.pattern.clone()).or_default().push(i);
@@ -221,8 +233,9 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
             errors.push_str(&msg);
             continue;
         }
-        let page = compose(&layouts, f, &components, &mut buf, &mut spans);
-        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page });
+        let (page, layout_css) = compose(&layouts, f, &components, &mut buf, &mut spans);
+        let not_found = f.rel == Path::new("404.perk");
+        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, layout_css, not_found });
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -321,23 +334,7 @@ fn check_layout(f: &Parsed) -> Result<(), Diag> {
             return Err(Diag::new(*second, "a layout can have only one `<slot>`"));
         }
     }
-    if let Some((src, pos)) = &f.page.module_script {
-        if let Some(i) = src.find("export const prerender = true") {
-            return Err(Diag::new(pos + i, "`prerender` belongs on the page, not on `layout.perk`"));
-        }
-    }
     Ok(())
-}
-
-fn check_page_prerender(f: &Parsed) -> Result<(), Diag> {
-    let Some(name) = &f.param else { return Ok(()) };
-    let Some((src, pos)) = &f.page.module_script else {
-        return Ok(());
-    };
-    let Some(i) = src.find("export const prerender = true") else {
-        return Ok(());
-    };
-    Err(Diag::new(pos + i, format!("`[{name}]` has no single page to prerender")).help("remove `prerender`, or use a fixed path. Content collections are not in this milestone"))
 }
 
 fn check_state(layouts: &[&Parsed], page: &Parsed, components: &Set) -> Result<(), String> {
@@ -414,10 +411,12 @@ fn layout_chain(files: &[Parsed], page: &Path) -> Vec<usize> {
     out
 }
 
-fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut String, spans: &mut Vec<Span>) -> PageFile {
+fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut String, spans: &mut Vec<Span>) -> (PageFile, Vec<(String, String)>) {
     let mut nodes = page.page.nodes.clone();
-    for layout in layouts.iter().rev() {
+    stamp_layer(&mut nodes, layouts.len());
+    for (depth, layout) in layouts.iter().enumerate().rev() {
         let mut tree = layout.page.nodes.clone();
+        stamp_layer(&mut tree, depth);
         let mut child = Some(std::mem::take(&mut nodes));
         fill_slot(&mut tree, &mut child);
         nodes = tree;
@@ -425,7 +424,7 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
     let mut next = 0usize;
     renumber(&mut nodes, &mut next);
 
-    let mut css = String::new();
+    let mut layout_css = Vec::new();
     let mut seen_css = BTreeSet::new();
     let push_style = |css: &mut String, style: &str| {
         if style.trim().is_empty() {
@@ -439,7 +438,9 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
             css.push('\n');
         }
     };
+    let mut css = String::new();
     for f in layouts.iter().copied().chain(std::iter::once(page)) {
+        let mut sheet = String::new();
         for import in &f.component_imports {
             let Some(comp) = components.by_path.get(&import.path) else {
                 continue;
@@ -450,13 +451,21 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
                 }
                 if let Some(nested) = components.by_path.get(path) {
                     if let Some(style) = &nested.style {
-                        push_style(&mut css, style);
+                        push_style(&mut sheet, style);
                     }
                 }
             }
         }
         if let Some(style) = &f.page.style {
-            push_style(&mut css, style);
+            push_style(&mut sheet, style);
+        }
+        if f.layout {
+            if !sheet.trim().is_empty() {
+                let name: String = f.rel.with_extension("").to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+                layout_css.push((name, sheet));
+            }
+        } else {
+            css = sheet;
         }
     }
 
@@ -498,15 +507,44 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
         Some((merged, base))
     };
 
-    let title = page.page.title.clone().or_else(|| layouts.iter().rev().find_map(|l| l.page.title.clone()));
-    PageFile {
+    let file = PageFile {
         script,
         module_script: page.page.module_script.clone(),
         style: if css.trim().is_empty() { None } else { Some(css) },
         style_global: false,
         style_at: None,
-        title,
         nodes,
+        // The page's own setting, else the nearest layout's.
+        prerender: page.page.prerender.or_else(|| layouts.iter().rev().find_map(|l| l.page.prerender)),
+    };
+    (file, layout_css)
+}
+
+/// The attribute that records which file a `<head>`, `<html />` or `<body />`
+/// came from: 0 for the outermost layout, up to the page itself. The inner
+/// file wins when two set the same tag or attribute.
+pub const LAYER_ATTR: &str = "__perk_layer";
+
+fn stamp_layer(nodes: &mut [Node], layer: usize) {
+    for n in nodes {
+        match n {
+            Node::Element(e) if matches!(e.tag.as_str(), "head" | "html" | "body") => {
+                if !e.attrs.iter().any(|a| a.name == LAYER_ATTR) {
+                    e.attrs.push(parse::Attr { name: LAYER_ATTR.into(), value: AttrValue::Static(layer.to_string()) });
+                }
+            }
+            Node::Element(e) => stamp_layer(&mut e.children, layer),
+            Node::If { branches, els, .. } => {
+                for (_, body) in branches {
+                    stamp_layer(body, layer);
+                }
+                if let Some(body) = els {
+                    stamp_layer(body, layer);
+                }
+            }
+            Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => stamp_layer(body, layer),
+            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+        }
     }
 }
 

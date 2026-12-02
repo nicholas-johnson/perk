@@ -29,7 +29,7 @@ What the compiler does with it:
 1. Scopes the text between `<style>` and `</style>` to this file, as described below. `<style global>` is copied unchanged.
 2. Names the file after the page and a hash of the CSS it emits, for example `profile.3f9a0c12.css`.
 3. Embeds it in your binary and serves it at `/_perk/assets/profile.3f9a0c12.css` with `Cache-Control: public, max-age=31536000, immutable`.
-4. Adds a `<link rel="stylesheet">` element pointing at that file to the page's `<head>`.
+4. Adds a `<link rel="stylesheet">` element pointing at that file to the page's `<head>`, after the [app and layout sheets](#sharing-styles-between-pages).
 
 Because the file name changes whenever the CSS changes, browsers can cache it for a year and still never see a stale version.
 
@@ -93,13 +93,23 @@ Missing file, or a file that does not set `css_scope`, means scoping stays on. A
 
 ## Sharing styles between pages
 
-A [`layout.perk`](/docs/pages-and-routes/#layouts) `<style>` is concatenated ahead of each wrapped page's `<style>`, in one hashed file per page. A [component's](/docs/pages-and-routes/#components) `<style>` is concatenated ahead of the file that imports it, nested components first. Each file's selectors carry that file's `data-perk`, so a page rule does not restyle a component, and the page's rules win only where both match the same element. The same component's CSS is included once per page. There is still no single stylesheet URL shared across pages. Your options today:
+A page links up to three kinds of stylesheet, in this order:
 
-- **Repeat the shared rules in each page's `<style>`.** The bundled demo does this for its navigation and base typography. Each page's CSS file is cached separately, so the cost is a little duplicated download, not a slower page.
-- **Add a stylesheet link by hand.** You cannot add to `<head>`, but a `<link rel="stylesheet">` in the template body works in every current browser. You would serve that file yourself, for example with an extra axum route.
-- **Use `@import`** at the top of a page's `<style>` to pull in a stylesheet you serve yourself. This costs an extra round trip before rendering, so prefer one of the first two.
+| Sheet | From | Scoped | Shared by |
+| --- | --- | --- | --- |
+| App | `src/app.css`, and Tailwind when it is on | no | every page |
+| Layout | each `layout.perk`'s `<style>`, plus the components it imports | to each file | every page under that layout |
+| Page | the page's `<style>`, plus the components only it imports | to each file | that page |
 
-A separate shared stylesheet file is on the [roadmap](/docs/roadmap/).
+Link order is the cascade order, outermost first, so the page's rules win where both match the same element.
+
+### One stylesheet per layout
+
+A [`layout.perk`](/docs/pages-and-routes/#layouts) `<style>` is compiled into its own hashed file, such as `docs_layout.5c1e2a90.css`, and every page under the layout links the same one. A browser downloads it once and keeps it for a year. A [component's](/docs/pages-and-routes/#components) `<style>` goes into the sheet of the outermost file that imports it, nested components first, and is included once. Each file's selectors carry that file's `data-perk`, so a page rule does not restyle a component.
+
+### `src/app.css`
+
+A file at `src/app.css` is linked from every page, ahead of the layouts' sheets, and is **not** scoped: it is the place for resets, fonts, variables and site-wide rules. It is served from `/_perk/assets/app.<hash>.css`.
 
 ## Loading and error states
 

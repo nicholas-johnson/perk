@@ -24,7 +24,20 @@ Add a module script with `export const prerender = true`:
 </article>
 ```
 
-The `<script context="module">` block is separate from the ordinary page `<script>`. In v0.1 the compiler reads exactly one thing from it: whether it contains the text `export const prerender = true`. Write it on one line, exactly like that. Anything else in the module script is ignored, and it is not included in the browser module.
+The `<script context="module">` block is separate from the ordinary page `<script>`. The compiler reads one thing from it: `export const prerender = true` or `false`. Any other value is a compile error. The rest of the module script is ignored, and it is not included in the browser module.
+
+### For a whole folder
+
+The same module script in a `layout.perk` prerenders every page under it. A page can opt back out with `export const prerender = false`; the page's own setting wins, then the nearest layout's:
+
+```perk partial title=src/routes/docs/layout.perk
+<script context="module">
+  export const prerender = true;
+</script>
+
+<nav><a href="/docs">Docs</a></nav>
+<slot />
+```
 
 This article has no state and no handlers, so the compiler emits no JavaScript for it. The test `article_builds_to_static_html_without_javascript` checks that the built `article/index.html` contains no `<script` at all, and that the route reports `js_bytes == 0`.
 
@@ -50,7 +63,7 @@ If any prerendered page fails to render, `into_router` returns the error, and th
 
 ### Written to disk
 
-`App::build(dir)` prerenders the same routes and writes them, together with every compiled asset, into a directory:
+`App::build(dir)` prerenders the same routes and writes them, together with their `__data.json`, every [prerendered file route](#files-that-are-not-pages), `404.html` from [`404.perk`](/docs/errors/#not-found), the files in [`public/`](/docs/project-structure/#public) and every compiled asset, into a directory:
 
 ```rust
 let app = account_demo::app(Duration::ZERO, true);
@@ -70,7 +83,7 @@ Route paths map to files like this:
 
 Assets go under `_perk/assets/`, for example `_perk/assets/article.3f2a9c10.css`. The paths in the HTML are root-relative (`/_perk/assets/…`), so serve the directory from the root of a domain.
 
-`App::build` writes all assets, including those of routes that are not prerendered. It does not write anything for request-time routes; they still need the server.
+`App::build` writes all assets, including those of routes that are not prerendered. It does not write anything for request-time routes; they still need the server. It fails if a page fails to render or a [link is broken](#links-are-checked); `BuildReport::files` lists what it wrote.
 
 The reference app wires this to a subcommand:
 
@@ -123,6 +136,78 @@ Only `require_user` has the build-time check. `ctx.user()` simply returns `None`
 ### POST forms do not work
 
 A `<form method="post">` on a prerendered page gets a CSRF token, as every form does. But that token belongs to a session created in the throwaway build-time store, which no visitor will ever have. Every submission is rejected with "This form has expired". Keep forms on request-time pages.
+
+## Dynamic routes
+
+A dynamic route is prerendered for the parameter values you list, plus any that other prerendered pages link to. List them with `App::entries`, typed by the route's generated `Params`:
+
+```rust
+use std::sync::Arc;
+use crate::generated::page_blog__slug_::Params;
+
+perk::App::new(generated::manifest(), state)
+    .entries(|state: Arc<AppState>| async move {
+        Ok(state.posts.iter().map(|p| Params { slug: p.slug.clone() }).collect())
+    })
+```
+
+Each page's module is named after its file, with every character other than a letter or digit replaced by `_`: `src/routes/blog/[slug].perk` is `page_blog__slug_`. `Params` has one `String` field per `[param]`, and the compiler implements `perk::RouteParams` for it, so a typo in a field is a compile error and the entries always reach the right route.
+
+Rendering then crawls: it starts from every fixed prerendered page and every listed entry, renders each, and follows root-relative links (`href="/…"`) to prerendered pages it has not rendered yet. A page that every post links to, such as a tag page, is found without being listed. Listing every value is still the safer habit, because a page no one links to is only found through its entry.
+
+The build fails when:
+
+- a listed entry's page returns `Error::NotFound`;
+- a prerendered dynamic route has no pages at all, because nothing lists or links to it;
+- a value cannot be a path segment: empty, or containing `/`.
+
+In the server, a prerendered dynamic route serves the stored HTML for the values it rendered and renders any other value per request, as an ordinary page.
+
+**Prior art.** Next.js has `generateStaticParams`, Astro `getStaticPaths`, and SvelteKit `entries` plus a crawler. Perk takes the last approach: a typed list in Rust, with the crawl as a backstop and a link checker.
+
+## Links are checked
+
+While crawling, Perk checks every root-relative link on every prerendered page:
+
+- A link to a path no route, asset, public file or file route serves is a broken link.
+- A link to `#anchor` on a prerendered page, its own included, must match an `id` on that page.
+- Links to request-time pages are only checked for a matching route. External and protocol-relative links are not checked.
+
+`/docs/intro/` and `/docs/intro` are the same page. `App::build` fails on broken links and lists them all; `App::allow_broken_links(true)` turns them into warnings. `App::into_router` prints them as warnings, so a broken link never stops a server starting.
+
+## Files that are not pages
+
+A sitemap, a `robots.txt`, a feed or a search index is a file route: a function that returns bytes. `App::prerendered_file` renders it once, after the pages, so it can list them:
+
+```rust
+app.prerendered_file("/sitemap.xml", "application/xml", |f| async move {
+    let urls: String = f.pages().iter().map(|u| format!("<url><loc>https://example.com{u}</loc></url>")).collect();
+    Ok(format!("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">{urls}</urlset>"))
+})
+```
+
+`FileContext::pages` lists every prerendered page's URL, and `FileContext::state` is the application state. `App::file` registers the same kind of route rendered per request, with the request's context in `f.ctx`. Files that never change belong in [`public/`](/docs/project-structure/#public).
+
+## A static site
+
+To build a site that needs no server at all, set the output in `perk.toml`:
+
+```toml
+[build]
+output = "static"
+```
+
+Every page is then prerendered, as if its root layout said `prerender = true`, and anything that needs a server is an error:
+
+| Needs a server | Reported by |
+| --- | --- |
+| `export const prerender = false` | the compiler |
+| a `load="client"` source | the compiler |
+| a `<form method="post">` | the compiler |
+| a form action (`App::action`) | `App::build` |
+| a file route rendered per request (`App::file`) | `App::build` |
+
+A static build writes no `__data.json`: nothing on a static site fetches it. Deploy the directory to any static host. GitHub Pages, Netlify, Cloudflare Pages and Vercel serve `404.html` for missing paths and `docs/intro/index.html` at `/docs/intro/`. perk-rs.com is built this way; its source is the `site` crate in the repository.
 
 ## Choosing what to prerender
 
