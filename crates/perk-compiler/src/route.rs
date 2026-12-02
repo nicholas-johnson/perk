@@ -30,6 +30,10 @@ pub struct PreparedPage {
     /// The dynamic segments' names, in path order.
     pub params: Vec<String>,
     pub page: PageFile,
+    /// One stylesheet per layout that has CSS, outermost first: the
+    /// layout's own `<style>` plus those of the components it imports.
+    /// `(name, css)`; every page under the layout links the same file.
+    pub layout_css: Vec<(String, String)>,
 }
 
 pub struct Prepared {
@@ -221,8 +225,8 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
             errors.push_str(&msg);
             continue;
         }
-        let page = compose(&layouts, f, &components, &mut buf, &mut spans);
-        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page });
+        let (page, layout_css) = compose(&layouts, f, &components, &mut buf, &mut spans);
+        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, layout_css });
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -414,7 +418,7 @@ fn layout_chain(files: &[Parsed], page: &Path) -> Vec<usize> {
     out
 }
 
-fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut String, spans: &mut Vec<Span>) -> PageFile {
+fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut String, spans: &mut Vec<Span>) -> (PageFile, Vec<(String, String)>) {
     let mut nodes = page.page.nodes.clone();
     stamp_layer(&mut nodes, layouts.len());
     for (depth, layout) in layouts.iter().enumerate().rev() {
@@ -427,7 +431,7 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
     let mut next = 0usize;
     renumber(&mut nodes, &mut next);
 
-    let mut css = String::new();
+    let mut layout_css = Vec::new();
     let mut seen_css = BTreeSet::new();
     let push_style = |css: &mut String, style: &str| {
         if style.trim().is_empty() {
@@ -441,7 +445,9 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
             css.push('\n');
         }
     };
+    let mut css = String::new();
     for f in layouts.iter().copied().chain(std::iter::once(page)) {
+        let mut sheet = String::new();
         for import in &f.component_imports {
             let Some(comp) = components.by_path.get(&import.path) else {
                 continue;
@@ -452,13 +458,21 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
                 }
                 if let Some(nested) = components.by_path.get(path) {
                     if let Some(style) = &nested.style {
-                        push_style(&mut css, style);
+                        push_style(&mut sheet, style);
                     }
                 }
             }
         }
         if let Some(style) = &f.page.style {
-            push_style(&mut css, style);
+            push_style(&mut sheet, style);
+        }
+        if f.layout {
+            if !sheet.trim().is_empty() {
+                let name: String = f.rel.with_extension("").to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+                layout_css.push((name, sheet));
+            }
+        } else {
+            css = sheet;
         }
     }
 
@@ -500,14 +514,15 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
         Some((merged, base))
     };
 
-    PageFile {
+    let file = PageFile {
         script,
         module_script: page.page.module_script.clone(),
         style: if css.trim().is_empty() { None } else { Some(css) },
         style_global: false,
         style_at: None,
         nodes,
-    }
+    };
+    (file, layout_css)
 }
 
 /// The attribute that records which file a `<head>`, `<html />` or `<body />`

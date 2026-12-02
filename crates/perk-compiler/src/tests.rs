@@ -179,7 +179,13 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
     let dir = std::env::temp_dir().join(format!("perk-route-{label}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     for (rel, src) in files {
-        let path = if let Some(rest) = rel.strip_prefix("lib/") { dir.join("lib").join(rest) } else { dir.join("routes").join(rel) };
+        let path = if let Some(rest) = rel.strip_prefix("lib/") {
+            dir.join("lib").join(rest)
+        } else if rel.starts_with("src/") {
+            dir.join(rel)
+        } else {
+            dir.join("routes").join(rel)
+        };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, src).unwrap();
     }
@@ -237,9 +243,11 @@ fn layouts_wrap_pages_and_are_not_routes() {
     // Both titles reach the head; the page's has the higher layer and wins at run time.
     assert!(blog.contains("out.push_str(\"From layout\");\n__head.title(1, None, out);"), "{blog}");
     assert!(blog.contains("out.push_str(\"Blog\");\n__head.title(2, None, out);"), "{blog}");
-    // The pages have no <style> of their own; the root layout's sheet is linked.
-    assert!(generated.contains("const CSS: &[&str] = &[\"/_perk/assets/blog_index."));
-    assert!(generated.contains("const CSS: &[&str] = &[\"/_perk/assets/index."));
+    // The pages have no <style> of their own; both link the root layout's one sheet.
+    let sheet = generated.split("\"/_perk/assets/layout.").nth(1).unwrap().split('"').next().unwrap();
+    assert!(generated.contains(&format!("const CSS: &[&str] = &[\"/_perk/assets/layout.{sheet}\"];")), "{generated}");
+    assert_eq!(generated.matches(&format!("const CSS: &[&str] = &[\"/_perk/assets/layout.{sheet}\"];")).count(), 2, "{generated}");
+    assert_eq!(generated.matches(&format!("path: \"/_perk/assets/layout.{sheet}\"")).count(), 1, "one asset: {generated}");
     let home = generated.split("pub mod page_index").nth(1).unwrap();
     assert!(home.contains("Site"));
     assert!(!home.contains("id=\\\"blog\\\""));
@@ -672,4 +680,33 @@ fn a_component_can_add_head_tags() {
     assert!(home.contains("__head.title(0, Some(\"%s · Site\"), out);"), "{home}");
     assert!(home.contains("__head.title(1, None, out);"), "{home}");
     assert!(home.contains("__head.push(0, Some(\"meta:name:description\"), out);"), "{home}");
+}
+
+#[test]
+fn stylesheets_link_app_then_layouts_then_page() {
+    let tree = compile_tree(
+        "sheets",
+        &[
+            ("src/app.css", "body { margin: 0; }\n"),
+            ("layout.perk", "<script>\nimport Nav from \"$lib/Nav.perk\";\n</script>\n<Nav />\n<slot />\n<style>header { color: red; }</style>\n"),
+            ("docs/layout.perk", "<aside>Docs</aside>\n<slot />\n<style>aside { float: left; }</style>\n"),
+            ("docs/a.perk", "<p>A</p>\n<style>p { color: blue; }</style>\n"),
+            ("docs/b.perk", "<p>B</p>\n"),
+            ("lib/Nav.perk", "<nav>Nav</nav>\n<style>nav { display: flex; }</style>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    let a = r.split("pub mod page_docs_a").nth(1).unwrap();
+    let css_line = a.lines().find(|l| l.starts_with("const CSS")).unwrap();
+    let order: Vec<&str> = css_line.split("/_perk/assets/").skip(1).map(|u| u.split('.').next().unwrap()).collect();
+    assert_eq!(order, ["app", "layout", "docs_layout", "docs_a"], "{css_line}");
+    let b = r.split("pub mod page_docs_b").nth(1).unwrap();
+    let b_line = b.lines().find(|l| l.starts_with("const CSS")).unwrap();
+    assert!(css_line.starts_with(b_line.trim_end_matches("];")), "b shares a's first three sheets: {b_line}");
+    // The layout's sheet holds the component it imports; the page's does not.
+    assert!(tree.css.contains("nav[data-perk="), "{}", tree.css);
+    assert_eq!(tree.css.matches("display: flex").count(), 1, "{}", tree.css);
+    // app.css is not scoped.
+    assert!(tree.css.contains("body { margin: 0; }"), "{}", tree.css);
 }

@@ -444,16 +444,22 @@ async fn scoped_styles_stay_on_their_file_and_globals_cross_it() {
     assert_eq!(attr_in_tag(&page.body, "page-banner", "data-perk"), page_id);
     assert!(!page.body.contains("id=\"inner\""));
 
+    // The layout's sheet and the page's are separate files; read them all.
     let marker = "rel=\"stylesheet\" href=\"";
-    let href_at = page.body.find(marker).expect("stylesheet link");
-    let href = page.body[href_at + marker.len()..].split('"').next().unwrap();
-    let css = send(&r, get(href, None)).await;
-    assert_eq!(css.status, StatusCode::OK, "{href}");
-    assert!(css.body.contains(&format!(".copy[data-perk=\"{page_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(&format!(".copy[data-perk=\"{chip_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(&format!("#site-layout[data-perk=\"{layout_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(".banner { font-weight: 700; }"), "the global rule is not scoped: {}", css.body);
-    assert!(!css.body.contains(".banner[data-perk"), "{}", css.body);
+    let hrefs: Vec<&str> = page.body.split(marker).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+    assert_eq!(hrefs.len(), 2, "layout sheet, then the page's: {hrefs:?}");
+    assert!(hrefs[0].starts_with("/_perk/assets/layout."), "{hrefs:?}");
+    let mut css = String::new();
+    for href in &hrefs {
+        let res = send(&r, get(href, None)).await;
+        assert_eq!(res.status, StatusCode::OK, "{href}");
+        css.push_str(&res.body);
+    }
+    assert!(css.contains(&format!(".copy[data-perk=\"{page_id}\"]")), "{css}");
+    assert!(css.contains(&format!(".copy[data-perk=\"{chip_id}\"]")), "{css}");
+    assert!(css.contains(&format!("#site-layout[data-perk=\"{layout_id}\"]")), "{css}");
+    assert!(css.contains(".banner { font-weight: 700; }"), "the global rule is not scoped: {css}");
+    assert!(!css.contains(".banner[data-perk"), "{css}");
 
     let on = send(&r, get("/scoped-on", None)).await;
     assert!(on.body.contains("id=\"inner\""));

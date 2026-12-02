@@ -3,7 +3,9 @@
 //! Reads `.perk` page files from a routes directory and writes:
 //! - one Rust file with a native `render` function per route and a manifest,
 //! - one browser module per interactive route plus the shared runtime,
-//! - one stylesheet per route that has a `<style>` block,
+//! - one stylesheet per route that has a `<style>` block, and one per layout
+//!   that has one, shared by every page under it,
+//! - `src/app.css`, when the crate has one, as an unscoped app-wide sheet,
 //! - with Tailwind turned on, one app-wide stylesheet linked from every route.
 //!
 //! Use [`build_script`] from a crate's `build.rs`, or [`Build`] to turn on
@@ -190,6 +192,18 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         global_css.push(format!("/_perk/assets/{name}"));
         assets.push((name, "text/css; charset=utf-8", css));
     }
+    // `src/app.css`: one unscoped stylesheet for the whole app.
+    let app_css_path = cfg.crate_dir.join("src/app.css");
+    if app_css_path.is_file() {
+        let css = fs::read_to_string(&app_css_path).map_err(|e| format!("reading {}: {e}", app_css_path.display()))?;
+        if !css.trim().is_empty() {
+            let name = format!("app.{}.css", hash(&css));
+            global_css_bytes += css.len();
+            global_css.push(format!("/_perk/assets/{name}"));
+            assets.push((name, "text/css; charset=utf-8", css));
+        }
+    }
+    let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 
     for file in &prepared.pages {
         let page = match codegen::generate_routed(&file.page, &opts, &file.params) {
@@ -212,8 +226,16 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             assets.push((name.clone(), "text/javascript; charset=utf-8", js));
             format!("/_perk/assets/{name}")
         });
-        let css_bytes = global_css_bytes + page.css.as_ref().map_or(0, String::len);
+        let mut css_bytes = global_css_bytes + page.css.as_ref().map_or(0, String::len);
         let mut css_urls = global_css.clone();
+        for (layout, css) in &file.layout_css {
+            let name = format!("{layout}.{}.css", hash(css));
+            css_bytes += css.len();
+            if layout_sheets.insert(name.clone()) {
+                assets.push((name.clone(), "text/css; charset=utf-8", css.clone()));
+            }
+            css_urls.push(format!("/_perk/assets/{name}"));
+        }
         if let Some(css) = &page.css {
             let name = format!("{stem}.{}.css", hash(css));
             assets.push((name.clone(), "text/css; charset=utf-8", css.to_string()));
@@ -300,6 +322,7 @@ impl Build {
         println!("cargo:rerun-if-changed=src/routes");
         println!("cargo:rerun-if-changed=src/lib");
         println!("cargo:rerun-if-changed=perk.toml");
+        println!("cargo:rerun-if-changed=src/app.css");
         println!("cargo:rerun-if-env-changed=PERK_DEV");
         let file = match FileConfig::load(&crate_dir) {
             Ok(file) => file.build,
