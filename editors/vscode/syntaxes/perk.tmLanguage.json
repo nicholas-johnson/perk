@@ -1,0 +1,273 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Perk",
+  "scopeName": "source.perk",
+  "fileTypes": ["perk"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#script" },
+    { "include": "#style" },
+    { "include": "#block" },
+    { "include": "#mustache" },
+    { "include": "#closing-tag" },
+    { "include": "#tag" },
+    { "include": "#entity" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.block.html",
+      "begin": "<!--",
+      "end": "-->",
+      "captures": { "0": { "name": "punctuation.definition.comment.html" } }
+    },
+
+    "script": {
+      "name": "meta.script.perk",
+      "begin": "(<)(script)(?=[\\s>/])",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.script.html" }
+      },
+      "end": "(</)(script)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.script.html" },
+        "3": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "patterns": [
+        {
+          "begin": "\\G",
+          "end": ">",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html" } },
+          "patterns": [{ "include": "#attribute" }]
+        },
+        {
+          "name": "meta.embedded.block.javascript",
+          "contentName": "source.js",
+          "begin": "(?<=>)",
+          "end": "(?=</script\\s*>)",
+          "patterns": [{ "include": "source.js" }]
+        }
+      ]
+    },
+
+    "style": {
+      "name": "meta.style.perk",
+      "begin": "(<)(style)(?=[\\s>/])",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.style.html" }
+      },
+      "end": "(</)(style)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.style.html" },
+        "3": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "patterns": [
+        {
+          "begin": "\\G",
+          "end": ">",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html" } },
+          "patterns": [{ "include": "#attribute" }]
+        },
+        {
+          "name": "meta.embedded.block.css",
+          "contentName": "source.css",
+          "begin": "(?<=>)",
+          "end": "(?=</style\\s*>)",
+          "patterns": [{ "include": "source.css" }]
+        }
+      ]
+    },
+
+    "block": {
+      "patterns": [
+        {
+          "name": "meta.block.if.perk",
+          "begin": "(\\{)\\s*(#)(if)\\b",
+          "beginCaptures": {
+            "1": { "name": "punctuation.section.embedded.begin.perk" },
+            "2": { "name": "keyword.control.conditional.perk" },
+            "3": { "name": "keyword.control.conditional.perk" }
+          },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.perk" } },
+          "contentName": "meta.embedded.expression.perk",
+          "patterns": [{ "include": "#expression" }]
+        },
+        {
+          "name": "meta.block.each.perk",
+          "begin": "(\\{)\\s*(#)(each)\\b",
+          "beginCaptures": {
+            "1": { "name": "punctuation.section.embedded.begin.perk" },
+            "2": { "name": "keyword.control.loop.perk" },
+            "3": { "name": "keyword.control.loop.perk" }
+          },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.perk" } },
+          "patterns": [
+            {
+              "begin": "\\s+(as)\\s+",
+              "beginCaptures": { "1": { "name": "keyword.control.as.perk" } },
+              "end": "(?=\\})",
+              "patterns": [
+                { "match": "[A-Za-z_$][\\w$]*", "name": "variable.parameter.perk" },
+                { "match": ",", "name": "punctuation.separator.comma.perk" }
+              ]
+            },
+            {
+              "contentName": "meta.embedded.expression.perk",
+              "begin": "(?<=each)",
+              "end": "(?=\\s+as\\s|\\})",
+              "patterns": [{ "include": "#expression" }]
+            }
+          ]
+        },
+        {
+          "name": "meta.block.else.perk",
+          "begin": "(\\{)\\s*(:)(else)(?:\\s+(if)\\b)?",
+          "beginCaptures": {
+            "1": { "name": "punctuation.section.embedded.begin.perk" },
+            "2": { "name": "keyword.control.conditional.perk" },
+            "3": { "name": "keyword.control.conditional.perk" },
+            "4": { "name": "keyword.control.conditional.perk" }
+          },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.perk" } },
+          "contentName": "meta.embedded.expression.perk",
+          "patterns": [{ "include": "#expression" }]
+        },
+        {
+          "name": "meta.block.end.perk",
+          "match": "(\\{)\\s*(/)(if|each)\\s*(\\})",
+          "captures": {
+            "1": { "name": "punctuation.section.embedded.begin.perk" },
+            "2": { "name": "keyword.control.perk" },
+            "3": { "name": "keyword.control.perk" },
+            "4": { "name": "punctuation.section.embedded.end.perk" }
+          }
+        }
+      ]
+    },
+
+    "mustache": {
+      "name": "meta.embedded.expression.perk",
+      "begin": "\\{",
+      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.perk" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.perk" } },
+      "patterns": [{ "include": "#expression" }]
+    },
+
+    "expression": {
+      "patterns": [{ "include": "source.js#expression" }]
+    },
+
+    "closing-tag": {
+      "patterns": [
+        {
+          "name": "meta.tag.end.perk",
+          "match": "(</)([A-Z][\\w.]*)\\s*(>)",
+          "captures": {
+            "1": { "name": "punctuation.definition.tag.begin.html" },
+            "2": { "name": "support.class.component.perk" },
+            "3": { "name": "punctuation.definition.tag.end.html" }
+          }
+        },
+        {
+          "name": "meta.tag.end.perk",
+          "match": "(</)([a-z][\\w:-]*)\\s*(>)",
+          "captures": {
+            "1": { "name": "punctuation.definition.tag.begin.html" },
+            "2": { "name": "entity.name.tag.html" },
+            "3": { "name": "punctuation.definition.tag.end.html" }
+          }
+        }
+      ]
+    },
+
+    "tag": {
+      "patterns": [
+        {
+          "name": "meta.tag.component.perk",
+          "begin": "(<)([A-Z][\\w.]*)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.html" },
+            "2": { "name": "support.class.component.perk" }
+          },
+          "end": "/?>",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html" } },
+          "patterns": [{ "include": "#attribute" }]
+        },
+        {
+          "name": "meta.tag.perk",
+          "begin": "(<)([a-z][\\w:-]*)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.html" },
+            "2": { "name": "entity.name.tag.html" }
+          },
+          "end": "/?>",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html" } },
+          "patterns": [{ "include": "#attribute" }]
+        }
+      ]
+    },
+
+    "attribute": {
+      "patterns": [
+        {
+          "name": "meta.directive.let.perk",
+          "match": "\\b(let)(:)([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": { "name": "keyword.control.directive.perk" },
+            "2": { "name": "punctuation.definition.keyword.perk" },
+            "3": { "name": "variable.parameter.perk" }
+          }
+        },
+        {
+          "match": "(?<==)[^\\s\"'=<>`{}]+",
+          "name": "string.unquoted.html"
+        },
+        {
+          "match": "\\bon[a-z]+\\b",
+          "name": "entity.other.attribute-name.event.perk"
+        },
+        {
+          "match": "[A-Za-z_:@][\\w:.-]*",
+          "name": "entity.other.attribute-name.html"
+        },
+        {
+          "match": "=",
+          "name": "punctuation.separator.key-value.html"
+        },
+        { "include": "#mustache" },
+        {
+          "name": "string.quoted.double.html",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.html" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.html" } },
+          "patterns": [{ "include": "#mustache" }, { "include": "#entity" }]
+        },
+        {
+          "name": "string.quoted.single.html",
+          "begin": "'",
+          "end": "'",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.html" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.html" } },
+          "patterns": [{ "include": "#mustache" }, { "include": "#entity" }]
+        }
+      ]
+    },
+
+    "entity": {
+      "name": "constant.character.entity.html",
+      "match": "(&)(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+)(;)",
+      "captures": {
+        "1": { "name": "punctuation.definition.entity.html" },
+        "2": { "name": "punctuation.definition.entity.html" }
+      }
+    }
+  }
+}

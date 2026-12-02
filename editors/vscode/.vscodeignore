@@ -1,0 +1,7 @@
+scripts/**
+node_modules/**
+*.vsix
+.gitignore
+package-lock.json
+images/*.svg
+test/**

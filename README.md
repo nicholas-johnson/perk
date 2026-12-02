@@ -17,6 +17,7 @@ crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, 
 examples/account-demo     the proposal's static article and account page
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for perk-rs.com (docs, tutorials, landing page)
+editors/vscode            syntax highlighting for .perk files in VS Code and Cursor
 ```
 
 ## Start a new app

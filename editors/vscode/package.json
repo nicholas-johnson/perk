@@ -1,0 +1,58 @@
+{
+  "name": "perk",
+  "displayName": "Perk",
+  "description": "Syntax highlighting for Perk (.perk) pages and components",
+  "version": "0.1.0",
+  "publisher": "perk-rs",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "homepage": "https://perk-rs.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nicholas-johnson/perk",
+    "directory": "editors/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/nicholas-johnson/perk/issues"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages"],
+  "keywords": ["perk", "rust", "ssr", "template", "syntax"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "perk",
+        "aliases": ["Perk", "perk"],
+        "extensions": [".perk"],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icon.png",
+          "dark": "./images/icon.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "perk",
+        "scopeName": "source.perk",
+        "path": "./syntaxes/perk.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.javascript": "javascript",
+          "meta.embedded.block.css": "css",
+          "meta.embedded.expression.perk": "javascript"
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.2.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.1.0"
+  }
+}

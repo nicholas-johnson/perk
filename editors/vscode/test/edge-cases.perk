@@ -1,0 +1,37 @@
+<script context="module">
+  export const prerender = true;
+</script>
+<script>
+  import Who from "$lib/Who.perk";
+  import { numbers } from "$sources";
+  let page = $state(1);
+  const close = "}"; // a brace inside a string
+</script>
+
+<!-- a comment with {#if braces} and <tags> -->
+<Who />
+<DataSource
+  source={numbers}
+  load="client"
+  args={{ page, size: 3 }}
+  let:rows
+>
+  {#each rows.items as row, i}
+    <p class="row row-{i}" title='Row {row.id}'>{row.label} &amp; {i + 1}</p>
+  {:else}
+    <p>None</p>
+  {/each}
+</DataSource>
+
+{#if page > 2}
+  <b>{page}</b>
+{:else if page === 1}
+  <i>{"first }"}</i>
+{:else}
+  <span data-x=bare>{`p ${page}`}</span>
+{/if}
+<button onclick={() => { page = page + 1; }}>Next</button>
+
+<style global>
+  .row { color: red; }
+</style>
