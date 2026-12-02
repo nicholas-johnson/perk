@@ -260,7 +260,8 @@ The browser half was checked by hand in Chromium:
 - Sessions use an opaque 256-bit cookie (`HttpOnly`, `SameSite=Lax`, and `Secure`
   unless the app turns it off; the demo does so on loopback) with server-side
   state.
-- The session id rotates at sign-in.
+- The session id rotates at sign-in, and the CSRF token with it.
+- Sessions expire after 12 hours without use, in every store.
 - Every action checks the CSRF token with a constant-time comparison and
   checks `Origin`.
 - Every `<form method="post">` gets its CSRF token automatically, whether Rust
@@ -292,16 +293,98 @@ let app = account_demo::app(Duration::from_millis(25), secure)
 The file is rewritten when a session is created, used, or destroyed. A new
 process that opens the same path accepts the old cookie: the visitor is still
 signed in, and a CSRF token from a page loaded before the restart still
-matches. The 12-hour idle clock is stored in the file, so a restart does not
-extend it. On Unix the file mode is `0600`.
+matches. The idle clock is stored in the file, so a restart does not extend
+it. On Unix the file mode is `0600`.
 
 The account demo's `serve` command uses `sessions.json` in the working
 directory. `rustkit dev` keeps using `target/rustkit-dev/<package>/sessions.json`
 and ignores `session_store` and `[sessions]`, so a rebuild does not sign you
 out either.
 
-Two processes must not share the file. There is no lock and no shared store,
-so run one instance.
+Two processes must not share the file. There is no lock. To run several
+instances, use a shared store.
+
+### Shared sessions
+
+Build `rustkit` with the `redis` feature and every instance pointed at the same
+Redis server shares one set of sessions. A visitor who signs in on one
+instance is signed in on all of them, and signing out anywhere signs out
+everywhere. The default build has no Redis dependency.
+
+```toml
+rustkit = { version = "0.1", features = ["redis"] }
+```
+
+```rust
+let app = account_demo::app(Duration::from_millis(25), secure)
+    .session_store(rustkit::SessionStore::redis("redis://sessions.internal:6379")?);
+```
+
+Each session is one key, `rk_session:<id>`, holding the user id and the CSRF
+token as JSON. Every read or write resets the key's expiry, so Redis drops
+abandoned sessions by itself. Sign-in deletes the old key and writes the new
+one in one `MULTI`. Anything that speaks the Redis protocol at version 6.2 or
+later works, Valkey included. To keep two applications on one database apart,
+change the prefix:
+
+```rust
+let sessions = rustkit::RedisSessions::new(&url)?.with_prefix("shop_session:");
+let app = app.session_store(rustkit::SessionStore::custom(sessions));
+```
+
+Nothing connects until the first request needs a session. Each Redis call
+times out after two seconds. If Redis is down, visitors appear signed out
+and posts fail their CSRF check; the store never falls back to trusting the
+cookie. Only `redis://` URLs work today; `rediss://` (TLS) needs one of the
+redis crate's TLS features, which Rust-kit does not turn on.
+
+Redis fits because it is what most deployments already run for this. Expiry
+is built in, so no sweeper process is needed. A session costs one round trip
+per request, and `GETEX` reads the session and resets its clock in one call.
+
+### Your own session backend
+
+Implement `rustkit::SessionBackend` to keep sessions anywhere else, such as a
+Postgres table, then pass it to `SessionStore::custom`:
+
+```rust
+use std::time::Duration;
+use rustkit::{BackendError, BoxFut, SessionBackend, SessionData};
+
+struct PgSessions { /* a pool, created lazily */ }
+
+impl SessionBackend for PgSessions {
+    // Return the row unless it has been idle longer than `idle`; bump last_seen.
+    fn get<'a>(&'a self, id: &'a str, idle: Duration)
+        -> BoxFut<'a, Result<Option<SessionData>, BackendError>> { todo!() }
+    // Insert or replace the row and set last_seen to now.
+    fn put<'a>(&'a self, id: &'a str, data: &'a SessionData, idle: Duration)
+        -> BoxFut<'a, Result<(), BackendError>> { todo!() }
+    fn delete<'a>(&'a self, id: &'a str)
+        -> BoxFut<'a, Result<(), BackendError>> { todo!() }
+    // Optional: `rotate` (delete the old id, put the new one) defaults to
+    // delete-then-put; override it to do both in one transaction.
+}
+
+let app = app.session_store(rustkit::SessionStore::custom(PgSessions::new(url)));
+```
+
+The store keeps the policy, so every backend gets it. It generates the
+256-bit ids and CSRF tokens. It refuses malformed ids before they reach the
+backend. It rotates the id at sign-in, compares CSRF tokens in constant time,
+and treats a backend error as "no session". A backend only stores what it is
+given and enforces the idle timeout it is passed.
+
+The request context reads sessions synchronously. A custom backend's futures
+run on a thread with its own Tokio runtime, and the request waits for the
+answer. On a multi-threaded runtime, the default for `#[tokio::main]`, it
+waits through `block_in_place`, so other requests keep running. Create
+connections on first use, inside the backend's futures, not on the
+application's runtime.
+
+Sessions expire after 12 hours without use, whatever the backend. To change
+that, use `SessionStore::new(idle)` for memory or `.with_idle_timeout(idle)`
+on any store.
 
 ### Layouts and one route parameter
 
@@ -465,7 +548,6 @@ and CLI share; `rustkit::Config` and `rustkit_compiler::FileConfig` are its
   handlers. See [Components](#components) above.
 - **Not built yet**: rest parameters (`[...slug]`), optional
   segments (`[[slug]]`), more than one `[param]` per route, and content
-  collections. A session file is one process; a store shared by several
-  instances is not built.
+  collections.
 - **Views**: they must serialize with `#[serde(rename_all = "camelCase")]` so
   that their JSON names match what templates read.

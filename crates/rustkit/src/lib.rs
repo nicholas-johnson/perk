@@ -15,7 +15,9 @@ mod session;
 pub use app::{App, Asset, BoxFut, BuildReport, Form, Manifest, Page, Redirect, RenderFn, Route, SourceApiFn, document};
 pub use context::{RequestContext, User};
 pub use error::Error;
-pub use session::{SessionStore, constant_time_eq, random_token};
+pub use session::{BackendError, DEFAULT_IDLE_TIMEOUT, SessionBackend, SessionData, SessionStore, constant_time_eq, random_token};
+#[cfg(feature = "redis")]
+pub use session::RedisSessions;
 
 /// The `rustkit.toml` schema: [`Config`], its sections, and errors.
 pub use rustkit_config as config;
