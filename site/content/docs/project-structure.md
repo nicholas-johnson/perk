@@ -1,30 +1,30 @@
 ---
 title: Project structure
-description: The files a Rust-kit app is made of, which names are fixed, and where the generated code and assets end up.
+description: The files a Perk app is made of, which names are fixed, and where the generated code and assets end up.
 section: Start here
 order: 3
 ---
 
-A Rust-kit app is an ordinary Cargo crate with a build script. The only optional config file is [`rustkit.toml`](/docs/configuration/) in the crate root. This page describes each piece, using the layout from [Getting started](/docs/getting-started/) and the bundled `examples/account-demo`.
+A Perk app is an ordinary Cargo crate with a build script. The only optional config file is [`perk.toml`](/docs/configuration/) in the crate root. This page describes each piece, using the layout from [Getting started](/docs/getting-started/) and the bundled `examples/account-demo`.
 
 ## The layout
 
 ```text
 my-app/
-├── Cargo.toml          rustkit + rustkit-compiler (build) dependencies
-├── rustkit.toml        optional settings: [build], [server], [sessions]
-├── build.rs            calls rustkit_compiler::build_script()
+├── Cargo.toml          perk + perk-compiler (build) dependencies
+├── perk.toml        optional settings: [build], [server], [sessions]
+├── build.rs            calls perk_compiler::build_script()
 ├── src/
 │   ├── main.rs         server entry point (or lib.rs + main.rs)
 │   ├── sources.rs      crate::sources: data source resolvers and views
 │   ├── actions.rs      form action handlers (any module name)
-│   ├── lib/            shared components, imported as $lib/….rk
-│   │   └── Header.rk
-│   └── routes/         one .rk file per page
-│       ├── index.rk        → /
-│       ├── login.rk        → /login
+│   ├── lib/            shared components, imported as $lib/….perk
+│   │   └── Header.perk
+│   └── routes/         one .perk file per page
+│       ├── index.perk        → /
+│       ├── login.perk        → /login
 │       └── account/
-│           └── index.rk    → /account
+│           └── index.perk    → /account
 └── tests/
     └── acceptance.rs   tests against the real router
 ```
@@ -37,37 +37,37 @@ Two dependencies matter:
 
 ```toml
 [dependencies]
-rustkit = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
 
 [build-dependencies]
-rustkit-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
 ```
 
-`rustkit-compiler` only runs at build time and has no dependencies of its own. `rustkit` is linked into your binary. The generated code reaches `serde_json` and `tokio::try_join!` through `rustkit`, so you do not need `serde_json` yourself unless your own code uses it. You will want `serde` (for views), `tokio`, and `axum` (to serve the router).
+`perk-compiler` only runs at build time and has no dependencies of its own. `perk` is linked into your binary. The generated code reaches `serde_json` and `tokio::try_join!` through `perk`, so you do not need `serde_json` yourself unless your own code uses it. You will want `serde` (for views), `tokio`, and `axum` (to serve the router).
 
 ## `build.rs`
 
 ```rust title=build.rs
 fn main() {
-    rustkit_compiler::build_script();
+    perk_compiler::build_script();
 }
 ```
 
 `build_script()` is a convenience wrapper. It reads `src/routes` relative to `CARGO_MANIFEST_DIR`, writes into `OUT_DIR`, and assumes `crate::AppState` and `crate::sources`. On a compile error it prints every page's diagnostics and exits, which fails the Cargo build.
 
-If you need different paths or names, `rustkit_compiler::compile(&Config { … })` takes them explicitly. See [Compiler API](/docs/compiler-api/).
+If you need different paths or names, `perk_compiler::compile(&Config { … })` takes them explicitly. See [Compiler API](/docs/compiler-api/).
 
-## `rustkit.toml`
+## `perk.toml`
 
-Optional. The app's settings, in three sections: `[build]` (CSS scoping, Tailwind, the output directory), `[server]` (address, `Secure` cookies, login path) and `[sessions]` (memory or a file). `build_script()` reads `[build]` from the crate root and tells Cargo to rebuild when it changes; the app reads the rest at start-up through `rustkit::config!()`, and the `rustkit` command reads the address and output directory. Unknown keys fail the build. [Configuration](/docs/configuration/) lists every key.
+Optional. The app's settings, in three sections: `[build]` (CSS scoping, Tailwind, the output directory), `[server]` (address, `Secure` cookies, login path) and `[sessions]` (memory or a file). `build_script()` reads `[build]` from the crate root and tells Cargo to rebuild when it changes; the app reads the rest at start-up through `perk::config!()`, and the `perk` command reads the address and output directory. Unknown keys fail the build. [Configuration](/docs/configuration/) lists every key.
 
 ## `src/routes/`
 
-Every `.rk` file under this directory, at any depth, becomes one route. Files with any other extension are ignored, so you can keep notes or fixtures next to pages without affecting the build. The mapping from file path to URL is covered in [Pages and routes](/docs/pages-and-routes/).
+Every `.perk` file under this directory, at any depth, becomes one route. Files with any other extension are ignored, so you can keep notes or fixtures next to pages without affecting the build. The mapping from file path to URL is covered in [Pages and routes](/docs/pages-and-routes/).
 
 Each page is a single file with up to four parts, in any order at the top level:
 
-```rk title=anatomy.rk partial
+```perk title=anatomy.perk partial
 <script context="module">
   export const prerender = true;    // optional: build-time rendering
 </script>
@@ -86,7 +86,7 @@ Each page is a single file with up to four parts, in any order at the top level:
 </style>
 ```
 
-A `layout.rk` in a folder wraps the pages there; see [Pages and routes](/docs/pages-and-routes/#layouts). Shared components live in `src/lib` and are imported with `import Header from "$lib/Header.rk"`; see [Components](/docs/pages-and-routes/#components). `$lib` is the directory next to `src/routes`. It is not a route.
+A `layout.perk` in a folder wraps the pages there; see [Pages and routes](/docs/pages-and-routes/#layouts). Shared components live in `src/lib` and are imported with `import Header from "$lib/Header.perk"`; see [Components](/docs/pages-and-routes/#components). `$lib` is the directory next to `src/routes`. It is not a route.
 
 ## `crate::AppState`
 
@@ -105,10 +105,10 @@ pub struct AppState {
 This module holds one async function per data source. The function name is the source name that pages import:
 
 ```rust title=src/sources.rs
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct AccountView {
@@ -134,7 +134,7 @@ The generated code only refers to `crate::sources` for sources that pages actual
 
 ```rust title=src/lib.rs
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rustkit_generated.rs"));
+    include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 ```
 
@@ -142,21 +142,21 @@ Inside `OUT_DIR` the compiler writes:
 
 | Path | Contents |
 | --- | --- |
-| `rustkit_generated.rs` | One `page_<name>` module per route with `render` and `render_boxed`, plus `data` and `data_boxed` for pages that load sources, and `manifest()`. |
-| `rk_assets/<name>.<hash>.js` | The browser module for each interactive page. |
-| `rk_assets/runtime.<hash>.js` | The shared browser runtime, if any page is interactive. |
-| `rk_assets/<name>.<hash>.css` | The stylesheet for each page with a non-empty `<style>`. |
+| `perk_generated.rs` | One `page_<name>` module per route with `render` and `render_boxed`, plus `data` and `data_boxed` for pages that load sources, and `manifest()`. |
+| `perk_assets/<name>.<hash>.js` | The browser module for each interactive page. |
+| `perk_assets/runtime.<hash>.js` | The shared browser runtime, if any page is interactive. |
+| `perk_assets/<name>.<hash>.css` | The stylesheet for each page with a non-empty `<style>`. |
 
-Assets are embedded into your binary with `include_str!`, so a release build is a single executable with no asset directory to deploy. They are served under `/_rk/assets/` with a year-long immutable cache header; the hash in the name changes whenever the content does. See [Generated code](/docs/generated-code/) for a walk through the generated file.
+Assets are embedded into your binary with `include_str!`, so a release build is a single executable with no asset directory to deploy. They are served under `/_perk/assets/` with a year-long immutable cache header; the hash in the name changes whenever the content does. See [Generated code](/docs/generated-code/) for a walk through the generated file.
 
 ## Library plus binary
 
 The demo splits its crate into `lib.rs` (state, sources, actions, and an `app()` function that returns a configured `App`) and a thin `main.rs` that parses arguments and serves. That split lets integration tests in `tests/` build the same app and drive the router in-process:
 
 ```rust title=src/lib.rs
-pub fn app(upstream_latency: Duration, secure_cookies: bool) -> rustkit::App<AppState> {
+pub fn app(upstream_latency: Duration, secure_cookies: bool) -> perk::App<AppState> {
     let state = AppState { accounts_service: upstream::AccountsService::demo(upstream_latency) };
-    rustkit::App::new(generated::manifest(), state)
+    perk::App::new(generated::manifest(), state)
         .secure_cookies(secure_cookies)
         .action("/account/profile", actions::update_profile)
         .action("/login", actions::login)

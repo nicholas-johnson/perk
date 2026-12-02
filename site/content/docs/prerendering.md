@@ -5,13 +5,13 @@ section: Server
 order: 4
 ---
 
-A page whose content is the same for every visitor does not need to be rendered on every request. Mark it for prerendering and Rust-kit renders it once, with no request and no session, then serves that HTML for every request. The same HTML can also be written to disk and served from any static host.
+A page whose content is the same for every visitor does not need to be rendered on every request. Mark it for prerendering and Perk renders it once, with no request and no session, then serves that HTML for every request. The same HTML can also be written to disk and served from any static host.
 
 ## Marking a page
 
 Add a module script with `export const prerender = true`:
 
-```rk title=article.rk
+```perk title=article.perk
 <script context="module">
   export const prerender = true;
 </script>
@@ -68,7 +68,7 @@ Route paths map to files like this:
 | `/article` | `article/index.html` |
 | `/docs/intro` | `docs/intro/index.html` |
 
-Assets go under `_rk/assets/`, for example `_rk/assets/article.3f2a9c10.css`. The paths in the HTML are root-relative (`/_rk/assets/…`), so serve the directory from the root of a domain.
+Assets go under `_perk/assets/`, for example `_perk/assets/article.3f2a9c10.css`. The paths in the HTML are root-relative (`/_perk/assets/…`), so serve the directory from the root of a domain.
 
 `App::build` writes all assets, including those of routes that are not prerendered. It does not write anything for request-time routes; they still need the server.
 
@@ -78,7 +78,7 @@ The reference app wires this to a subcommand:
 cargo run -p account-demo -- build dist
 ```
 
-This is the demo's own `main.rs`, not a Rust-kit command. Your app decides how to expose `build`. See [CLI](/docs/cli/).
+This is the demo's own `main.rs`, not a Perk command. Your app decides how to expose `build`. See [CLI](/docs/cli/).
 
 ## What a prerendered page cannot do
 
@@ -97,7 +97,7 @@ So `into_router` and `build` fail instead of producing a page that was rendered 
 - **Remove `prerender`** if the whole page is personal. It becomes a normal request-time page.
 - **Load the personal part on the client.** Keep the page prerendered and wrap the personal data in `<DataSource load="client">`. The static HTML contains a loading placeholder, and the browser fetches the data with the visitor's cookie from the page's `__data.json?__only={name}`, which runs live even though the page is static. See [Client loading](/docs/client-loading/).
 
-```rk title=home.rk
+```perk title=home.perk
 <script context="module">
   export const prerender = true;
 </script>

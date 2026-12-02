@@ -5,24 +5,24 @@ section: Reference
 order: 5
 ---
 
-The compiler's output is ordinary Rust and JavaScript that you can read. Reading it is the fastest way to answer questions such as "how many times does this page call the accounts service?" or "what does the browser receive?". This page walks through a real compiled page, then the application-wide parts of `rustkit_generated.rs`.
+The compiler's output is ordinary Rust and JavaScript that you can read. Reading it is the fastest way to answer questions such as "how many times does this page call the accounts service?" or "what does the browser receive?". This page walks through a real compiled page, then the application-wide parts of `perk_generated.rs`.
 
 ## Where to find it
 
 `build.rs` writes everything into Cargo's `OUT_DIR` for your crate, which lives under `target/`:
 
 ```bash
-find target -name rustkit_generated.rs
-ls "$(dirname "$(find target -name rustkit_generated.rs | head -1)")/rk_assets"
+find target -name perk_generated.rs
+ls "$(dirname "$(find target -name perk_generated.rs | head -1)")/perk_assets"
 ```
 
-The Rust file is a single module tree with no formatting applied; run it through `rustfmt` if you want to read it comfortably. The `rk_assets` directory holds the browser modules, the runtime and the stylesheets. You can also call [`compile_page`](/docs/compiler-api/#compile-page) on one page's source and print the result.
+The Rust file is a single module tree with no formatting applied; run it through `rustfmt` if you want to read it comfortably. The `perk_assets` directory holds the browser modules, the runtime and the stylesheets. You can also call [`compile_page`](/docs/compiler-api/#compile-page) on one page's source and print the result.
 
 ## A page to compile
 
 Here is a cut-down account page: a greeting from a server-loaded source, a button that toggles an editor, and the editor form. Open the two panels under the sample to see the output this site's build produced from it with the real compiler. The rest of this page quotes from that output.
 
-```rk title=profile.rk
+```perk title=profile.perk
 <script>
   import { account } from "$sources";
   let editing = $state(false);
@@ -52,19 +52,19 @@ Each page becomes a module, `page_<stem>`. When the whole application is compile
 
 ```rust partial
 pub mod page_profile {
-const CSS: &[&str] = &["/_rk/assets/profile.1a2b3c4d.css"];
-const JS: Option<&str> = Some("/_rk/assets/profile.5e6f7a8b.js");
+const CSS: &[&str] = &["/_perk/assets/profile.1a2b3c4d.css"];
+const JS: Option<&str> = Some("/_perk/assets/profile.5e6f7a8b.js");
 pub struct Params {
 }
-fn args_account(__input: &::rustkit::RouteInput, params: &Params) -> ::rustkit::Args { /* … */ }
-static BROWSER_account: ::rustkit::Shape = /* … */;
-static DATA_account: ::rustkit::Shape = /* … */;
-pub async fn render(ctx: &::rustkit::RequestContext<crate::AppState>, __input: &::rustkit::RouteInput)
-    -> ::std::result::Result<::rustkit::Page, ::rustkit::Error> { /* … */ }
-pub fn render_boxed<'a>(/* … */) -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Page, ::rustkit::Error>> { /* … */ }
-pub async fn data(ctx: &::rustkit::RequestContext<crate::AppState>, __input: &::rustkit::RouteInput)
-    -> ::std::result::Result<::rustkit::Data, ::rustkit::Error> { /* … */ }
-pub fn data_boxed<'a>(/* … */) -> ::rustkit::BoxFut<'a, ::std::result::Result<::rustkit::Data, ::rustkit::Error>> { /* … */ }
+fn args_account(__input: &::perk::RouteInput, params: &Params) -> ::perk::Args { /* … */ }
+static BROWSER_account: ::perk::Shape = /* … */;
+static DATA_account: ::perk::Shape = /* … */;
+pub async fn render(ctx: &::perk::RequestContext<crate::AppState>, __input: &::perk::RouteInput)
+    -> ::std::result::Result<::perk::Page, ::perk::Error> { /* … */ }
+pub fn render_boxed<'a>(/* … */) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Page, ::perk::Error>> { /* … */ }
+pub async fn data(ctx: &::perk::RequestContext<crate::AppState>, __input: &::perk::RouteInput)
+    -> ::std::result::Result<::perk::Data, ::perk::Error> { /* … */ }
+pub fn data_boxed<'a>(/* … */) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Data, ::perk::Error>> { /* … */ }
 }
 ```
 
@@ -75,13 +75,13 @@ The hashes above are illustrative. `Params` has one `String` field per route `[p
 ```rust partial
 let params = Params {  };
 let __t0 = ::std::time::Instant::now();
-let (src_account,) = ::rustkit::__private::try_join!(
-    ::rustkit::resolve(crate::sources::account, "account", ctx, args_account(__input, &params))
+let (src_account,) = ::perk::__private::try_join!(
+    ::perk::resolve(crate::sources::account, "account", ctx, args_account(__input, &params))
 )?;
 let __sources_time = __t0.elapsed();
 ```
 
-Every source the page loads with `load="server"` is listed once, in the order the page first uses it, and called through `try_join!`. `rustkit::resolve` calls a resolver with or without an args struct, deserializing the args first; a malformed argument is a `400`. Independent reads start together, each source runs exactly once per request however many times the template reads it, and the first error aborts the render. The resolver path comes from the `sources_module` setting, `crate::sources` by default. Pages with no server sources skip the `try_join!` line.
+Every source the page loads with `load="server"` is listed once, in the order the page first uses it, and called through `try_join!`. `perk::resolve` calls a resolver with or without an args struct, deserializing the args first; a malformed argument is a `400`. Independent reads start together, each source runs exactly once per request however many times the template reads it, and the first error aborts the render. The resolver path comes from the `sources_module` setting, `crate::sources` by default. Pages with no server sources skip the `try_join!` line.
 
 ### 2. Write the HTML
 
@@ -89,25 +89,25 @@ Every source the page loads with `load="server"` is listed once, in the order th
 let mut out = ::std::string::String::with_capacity(4096);
 { let v_data = &src_account;
     out.push_str("\n  <h1>Hello, ");
-    ::rustkit::js::text(&mut out, &::rustkit::js::ToJs::to_js(&v_data.display_name));
-    out.push_str("</h1>\n  <button data-rk-on=\"click:h0\">Edit</button>\n  <!--rk:b5-->");
+    ::perk::js::text(&mut out, &::perk::js::ToJs::to_js(&v_data.display_name));
+    out.push_str("</h1>\n  <button data-perk-on=\"click:h0\">Edit</button>\n  <!--perk:b5-->");
 ```
 
 Things to notice:
 
 - **Bindings.** `let:data` becomes a local `v_data` borrowing the loaded value. Loop items become `v_item` and so on.
 - **Field names.** `data.displayName` becomes `v_data.display_name`: the compiler converts camelCase segments to snake_case, and prefixes Rust keywords with `r#`, so `data.type` reads `v_data.r#type`.
-- **Escaping.** Every interpolation goes through `rustkit::js::text`, every bound attribute through `rustkit::js::attr`. Both apply the rules in [JS value semantics](/docs/js-value-semantics/).
+- **Escaping.** Every interpolation goes through `perk::js::text`, every bound attribute through `perk::js::attr`. Both apply the rules in [JS value semantics](/docs/js-value-semantics/).
 - **Literal coalescing.** Adjacent literal writes are merged into one `push_str`, so the closing `</h1>`, the whole button and the block marker are a single call.
-- **Handlers.** `onclick={…}` never runs in Rust. It becomes `data-rk-on="click:h0"`, naming handler `h0` in the browser module.
-- **Blocks.** The `{#if editing}` reads state, so it is a [block](/docs/blocks-and-updates/). Its initial HTML is written between `<!--rk:b5-->` and `<!--/rk:b5-->`, where `b5` is the node's id.
+- **Handlers.** `onclick={…}` never runs in Rust. It becomes `data-perk-on="click:h0"`, naming handler `h0` in the browser module.
+- **Blocks.** The `{#if editing}` reads state, so it is a [block](/docs/blocks-and-updates/). Its initial HTML is written between `<!--perk:b5-->` and `<!--/perk:b5-->`, where `b5` is the node's id.
 
 ### 3. Render blocks with their initial state
 
 ```rust partial
-if (::rustkit::js::Val::Bool(false)).truthy() {
+if (::perk::js::Val::Bool(false)).truthy() {
     out.push_str("\n    <form method=\"post\" action=\"/account/profile\"><input type=\"hidden\" name=\"_csrf\" value=\"");
-    ::rustkit::js::escape_into(&mut out, &ctx.csrf_token());
+    ::perk::js::escape_into(&mut out, &ctx.csrf_token());
 ```
 
 On the server, `editing` is always its initial value, so the condition is the literal `false`. The branch is still compiled, behind a condition that is always false. Every `<form method="post">` gets a hidden `_csrf` field straight after its start tag.
@@ -115,17 +115,17 @@ On the server, `editing` is always its initial value, so the condition is the li
 ### 4. Build the handoff payload
 
 ```rust partial
-static BROWSER_account: ::rustkit::Shape =
-    ::rustkit::Shape::Fields(&[("displayName", "display_name", ::rustkit::Shape::Whole)]);
+static BROWSER_account: ::perk::Shape =
+    ::perk::Shape::Fields(&[("displayName", "display_name", ::perk::Shape::Whole)]);
 
 let __payload = {
-    use ::rustkit::__private::serde_json::{Map, Value, to_value};
+    use ::perk::__private::serde_json::{Map, Value, to_value};
     let mut s = Map::new();
-    s.insert("account".into(), ::rustkit::project(&to_value(&src_account)?, &BROWSER_account));
+    s.insert("account".into(), ::perk::project(&to_value(&src_account)?, &BROWSER_account));
     let mut p = Map::new();
     p.insert("s".into(), Value::Object(s));
     p.insert("csrf".into(), Value::String(ctx.csrf_token()));
-    Some(::rustkit::js::html_safe_json(&Value::Object(p)))
+    Some(::perk::js::html_safe_json(&Value::Object(p)))
 };
 ```
 
@@ -134,8 +134,8 @@ Block `b5` reads `data.displayName`, and the browser will render it when `editin
 ### 5. Wrap the document and report timings
 
 ```rust partial
-let html = ::rustkit::document("Profile", CSS, &out, __payload.as_deref(), JS);
-Ok(::rustkit::Page { html, sources_time: __sources_time, render_time: __t1.elapsed() })
+let html = ::perk::document("Profile", CSS, &out, __payload.as_deref(), JS);
+Ok(::perk::Page { html, sources_time: __sources_time, render_time: __t1.elapsed() })
 ```
 
 The `<title>` was lifted out of the template and passed to [`document`](/docs/runtime-api/#document). The two durations become the `Server-Timing` header; see [Performance](/docs/performance/).
@@ -166,7 +166,7 @@ start($s, {
 |---|---|
 | `state({…})` | The reactive store, a `Proxy` seeded with each `$state` initial value. Assigning a different value schedules an update. |
 | page script | Any script lines other than `$sources` imports, component imports and `$state` declarations, copied after the store with state names rewritten to `$s.name`. |
-| `events` | Every event type a handler uses. The runtime adds one capturing listener per type on `document` and dispatches by `data-rk-on`. |
+| `events` | Every event type a handler uses. The runtime adds one capturing listener per type on `document` and dispatches by `data-perk-on`. |
 | `blocks` | One entry per block: `deps` lists the state it reads; `render(c, r)` returns its HTML from scope `c`. A client source block also has `source` and `bind`. |
 | `handlers` | Factories: given a scope, return the handler function. Your handler code is copied as written, with state names rewritten. |
 | `ssr` | For each server-rendered block or handler, how to rebuild its scope from the payload `P`. This is why `b5` can render without fetching `account`. |
@@ -180,10 +180,10 @@ A page that loads sources also gets `data`, which serves `GET /profile/__data.js
 ```rust partial
 const SOURCES: &[&str] = &["account", "activity"];
 const SERVER_SOURCES: &[&str] = &["account"];
-pub async fn data(ctx: &::rustkit::RequestContext<crate::AppState>, __input: &::rustkit::RouteInput)
-    -> ::std::result::Result<::rustkit::Data, ::rustkit::Error> {
+pub async fn data(ctx: &::perk::RequestContext<crate::AppState>, __input: &::perk::RouteInput)
+    -> ::std::result::Result<::perk::Data, ::perk::Error> {
     // `?__only=a,b` must name sources in SOURCES; without it, SERVER_SOURCES run.
-    let (d_account, d_activity) = ::rustkit::__private::try_join!(
+    let (d_account, d_activity) = ::perk::__private::try_join!(
         async { if __want("account") { /* resolve, then project with DATA_account */ } else { Ok(None) } },
         async { if __want("activity") { /* resolve, then project with DATA_activity */ } else { Ok(None) } },
     )?;
@@ -193,21 +193,21 @@ pub async fn data(ctx: &::rustkit::RequestContext<crate::AppState>, __input: &::
 
 See [The data endpoint](/docs/data-sources/#the-data-endpoint) for the HTTP contract.
 
-## The rest of rustkit_generated.rs
+## The rest of perk_generated.rs
 
 After the page modules comes `manifest()`. This is the account demo's, from `examples/account-demo`:
 
 ```rust partial
-pub fn manifest() -> ::rustkit::Manifest<crate::AppState> {
-    ::rustkit::Manifest {
+pub fn manifest() -> ::perk::Manifest<crate::AppState> {
+    ::perk::Manifest {
         routes: vec![
-            ::rustkit::Route { path: "/account", params: &[], prerender: false, render: page_account::render_boxed, data: Some(page_account::data_boxed), js_bytes: 8938, css_bytes: 849 },
-            ::rustkit::Route { path: "/article", params: &[], prerender: true, render: page_article::render_boxed, data: None, js_bytes: 0, css_bytes: 666 },
+            ::perk::Route { path: "/account", params: &[], prerender: false, render: page_account::render_boxed, data: Some(page_account::data_boxed), js_bytes: 8938, css_bytes: 849 },
+            ::perk::Route { path: "/article", params: &[], prerender: true, render: page_article::render_boxed, data: None, js_bytes: 0, css_bytes: 666 },
             // …
         ],
         assets: vec![
-            ::rustkit::Asset { path: "/_rk/assets/account.a8714854.js", content_type: "text/javascript; charset=utf-8",
-                body: include_str!(concat!(env!("OUT_DIR"), "/rk_assets/account.a8714854.js")) },
+            ::perk::Asset { path: "/_perk/assets/account.a8714854.js", content_type: "text/javascript; charset=utf-8",
+                body: include_str!(concat!(env!("OUT_DIR"), "/perk_assets/account.a8714854.js")) },
             // …
         ],
     }
@@ -220,4 +220,4 @@ pub fn manifest() -> ::rustkit::Manifest<crate::AppState> {
 
 ## Asset names
 
-Asset files are named `<stem>.<hash>.<ext>`. The stem is the page path relative to the routes directory with every non-alphanumeric character replaced by `_`, so `docs/getting-started.rk` gives `docs_getting_started`. The hash is the top 32 bits of a 64-bit FNV-1a hash of the final file contents, as 8 hex digits. The runtime is `runtime.<hash>.js`, shared by every page. Since a name changes whenever the contents do, the router can serve `/_rk/assets/` with a one-year `immutable` cache lifetime.
+Asset files are named `<stem>.<hash>.<ext>`. The stem is the page path relative to the routes directory with every non-alphanumeric character replaced by `_`, so `docs/getting-started.perk` gives `docs_getting_started`. The hash is the top 32 bits of a 64-bit FNV-1a hash of the final file contents, as 8 hex digits. The runtime is `runtime.<hash>.js`, shared by every page. Since a name changes whenever the contents do, the router can serve `/_perk/assets/` with a one-year `immutable` cache lifetime.

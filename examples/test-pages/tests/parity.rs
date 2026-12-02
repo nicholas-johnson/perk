@@ -1,7 +1,7 @@
 //! Rust and the browser must render the same HTML.
 //!
 //! For each interactive page, these tests take the HTML Rust sent, find every
-//! block (`<!--rk:bN-->…<!--/rk:bN-->`), then load the page's real browser
+//! block (`<!--perk:bN-->…<!--/perk:bN-->`), then load the page's real browser
 //! module and the real runtime in Node and ask each block's render function
 //! for its HTML with the same state and the same handoff payload. The two must
 //! match, apart from block and handler ids, which differ by design.
@@ -30,14 +30,14 @@ fn node() -> Option<&'static str> {
 }
 
 const STUB: &str = r#"export { state } from "./runtime.mjs";
-export function start($s, page) { globalThis.__rk = { $s, page }; }
+export function start($s, page) { globalThis.__perk = { $s, page }; }
 "#;
 
 const HARNESS: &str = r#"import { readFileSync } from "node:fs";
 const input = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const { esc, attr, LOADING } = await import("./runtime.mjs");
 await import("./page.mjs");
-const { $s, page } = globalThis.__rk;
+const { $s, page } = globalThis.__perk;
 Object.assign($s, input.overrides ?? {});
 const P = input.payload ?? { s: {} };
 let seq = 0;
@@ -48,7 +48,7 @@ const r = {
   on: (type) => `${type}:#${seq++}`,
   block(key, c) {
     const id = "i" + seq++;
-    return `<!--rk:${id}-->${render(key, c)}<!--/rk:${id}-->`;
+    return `<!--perk:${id}-->${render(key, c)}<!--/perk:${id}-->`;
   },
 };
 function render(key, c) {
@@ -78,9 +78,9 @@ fn ssr_blocks(html: &str) -> Vec<(String, String)> {
         let at = i + off;
         let end = at + html[at..].find("-->").unwrap() + 3;
         let inner = &html[at + 4..end - 3];
-        if let Some(key) = inner.strip_prefix("rk:") {
+        if let Some(key) = inner.strip_prefix("perk:") {
             stack.push((key.to_owned(), end));
-        } else if let Some(key) = inner.strip_prefix("/rk:") {
+        } else if let Some(key) = inner.strip_prefix("/perk:") {
             let (open, start) = stack.pop().expect("balanced markers");
             assert_eq!(open, key, "markers nest properly");
             out.push((open, html[start..at].to_owned()));
@@ -99,23 +99,23 @@ fn normalize(html: &str) -> String {
     let mut rest = html;
     loop {
         let next_marker = rest.find("<!--");
-        let next_on = rest.find("data-rk-on=\"");
+        let next_on = rest.find("data-perk-on=\"");
         match (next_marker, next_on) {
             (Some(m), on) if on.is_none_or(|o| m < o) => {
                 let end = m + rest[m..].find("-->").unwrap() + 3;
                 out.push_str(&rest[..m]);
                 let c = &rest[m + 4..end - 3];
-                out.push_str(if c.starts_with("rk:") {
-                    "<!--rk-->"
-                } else if c.starts_with("/rk:") {
-                    "<!--/rk-->"
+                out.push_str(if c.starts_with("perk:") {
+                    "<!--perk-->"
+                } else if c.starts_with("/perk:") {
+                    "<!--/perk-->"
                 } else {
                     &rest[m..end]
                 });
                 rest = &rest[end..];
             }
             (_, Some(o)) => {
-                let start = o + "data-rk-on=\"".len();
+                let start = o + "data-perk-on=\"".len();
                 let end = start + rest[start..].find('"').unwrap();
                 out.push_str(&rest[..start]);
                 let events: Vec<&str> = rest[start..end].split(' ').map(|p| p.split(':').next().unwrap()).collect();
@@ -141,11 +141,11 @@ async fn load(router: &Router, path: &str) -> Page {
     let module_url = html.module_url().unwrap_or_else(|| panic!("{path} has no browser module"));
     let module = send(router, get(&module_url, None)).await.body;
     let runtime_name = module.split("from \"./").nth(1).unwrap().split('"').next().unwrap().to_owned();
-    let runtime = send(router, get(&format!("/_rk/assets/{runtime_name}"), None)).await.body;
+    let runtime = send(router, get(&format!("/_perk/assets/{runtime_name}"), None)).await.body;
 
     // Tests run in parallel and may load the same page; give each load its own directory.
     static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("rk-parity-{}-{}-{}", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), path.trim_matches('/').replace('/', "_")));
+    let dir = std::env::temp_dir().join(format!("perk-parity-{}-{}-{}", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), path.trim_matches('/').replace('/', "_")));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("runtime.mjs"), runtime).unwrap();
     std::fs::write(dir.join("stub.mjs"), STUB).unwrap();
@@ -252,7 +252,7 @@ async fn client_loaded_data_renders_like_server_loaded_data() {
     let page = load(&router, "/blog/notes/live").await;
     let data: Value = serde_json::from_str::<Value>(&send(&router, get("/blog/notes/live/__data.json?__only=post_live", None)).await.body).unwrap()["s"]["post_live"].clone();
     let blocks = ssr_blocks(&page.html.body);
-    let post = blocks.iter().find(|(_, h)| h.contains("id=\"post\"") || h.contains("rk-loading")).expect("client post block");
+    let post = blocks.iter().find(|(_, h)| h.contains("id=\"post\"") || h.contains("perk-loading")).expect("client post block");
     let got = run(node, &page, &[post.0.clone()], json!({}), json!({ "post_live": data }));
     let browser_post = inner_html(&got[&post.0], "post").expect("browser rendered the post");
     assert_eq!(browser_post, server.inner("post"));
@@ -269,7 +269,7 @@ async fn nested_and_attribute_blocks_follow_state() {
     let outer = ssr.iter().find(|(_, h)| h.contains("id=\"outer\"")).unwrap().0.clone();
     let got = run(node, &page, &[outer.clone()], json!({ "inner": true, "n": 7 }), json!({}));
     let html = &got[&outer];
-    assert!(html.contains("Outer block, n = <!--rk:"), "n is its own block inside the outer block: {html}");
+    assert!(html.contains("Outer block, n = <!--perk:"), "n is its own block inside the outer block: {html}");
     assert!(html.contains("id=\"inner\""), "{html}");
     assert!(html.contains("&lt;b&gt;not bold&lt;/b&gt;"), "state strings are escaped: {html}");
     assert!(!html.contains("inner-off"));
@@ -281,6 +281,6 @@ async fn nested_and_attribute_blocks_follow_state() {
     let got = run(node, &page, &all, json!({ "count": 3 }), json!({}));
     let dec = got.values().find(|h| h.contains("id=\"dec\"")).unwrap();
     assert!(!dec.contains("disabled"), "count 3 enables the decrement button: {dec}");
-    assert!(got.values().any(|h| h.contains("That is <!--rk:")), "message block shows at 3");
+    assert!(got.values().any(|h| h.contains("That is <!--perk:")), "message block shows at 3");
     std::fs::remove_dir_all(&page.dir).ok();
 }

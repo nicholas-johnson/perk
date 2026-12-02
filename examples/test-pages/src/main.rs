@@ -1,7 +1,7 @@
 #[tokio::main]
 async fn main() {
-    // rustkit.toml as it was at build time, with RUSTKIT_* overrides.
-    let config = rustkit::config!().unwrap_or_else(|e| {
+    // perk.toml as it was at build time, with PERK_* overrides.
+    let config = perk::config!().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2);
     });

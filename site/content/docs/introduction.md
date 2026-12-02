@@ -1,11 +1,11 @@
 ---
 title: Introduction
-description: What Rust-kit is, the idea behind it, who it is for, and what state the first release is in.
+description: What Perk is, the idea behind it, who it is for, and what state the first release is in.
 section: Start here
 order: 1
 ---
 
-Rust-kit is a small web framework for writing pages as a template, a script, and a stylesheet in one `.rk` file. At build time the compiler turns each page into a **native Rust render function** plus, only when the page needs one, a **small browser module** for its interactive parts. The server sends complete HTML, so a visitor can read the page before any JavaScript runs.
+Perk is a small web framework for writing pages as a template, a script, and a stylesheet in one `.perk` file. At build time the compiler turns each page into a **native Rust render function** plus, only when the page needs one, a **small browser module** for its interactive parts. The server sends complete HTML, so a visitor can read the page before any JavaScript runs.
 
 If you have used Svelte or SvelteKit, the authoring model will feel familiar. What is different is *where each language runs*.
 
@@ -13,7 +13,7 @@ If you have used Svelte or SvelteKit, the authoring model will feel familiar. Wh
 
 Most component frameworks render the first view of a page by running the same JavaScript components on the server that later run in the browser. That means production needs a JavaScript engine on the server, or the page waits for a bundle before it shows anything useful.
 
-Rust-kit splits the work differently:
+Perk splits the work differently:
 
 | Work | Runs in | Written in |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Event handlers are the opposite. They only ever run in the browser, so they can 
 
 Here is a complete page. It is compiled by the real compiler every time this site is built; expand the panels under it to see the generated Rust and JavaScript.
 
-```rk title=greeting.rk
+```perk title=greeting.perk
 <script>
   import { account } from "$sources";
   let editing = $state(false);
@@ -62,7 +62,7 @@ A page with no state and no handlers gets no JavaScript at all, not even a `<scr
 
 ## Who it is for
 
-Rust-kit is aimed at teams who:
+Perk is aimed at teams who:
 
 - already run Rust services and want server-rendered pages without adding a Node.js tier,
 - care about pages that are readable and usable before JavaScript loads,
@@ -77,12 +77,12 @@ This is version 0.1, the **first milestone** of a [design proposal](/docs/design
 
 What works today:
 
-- `.rk` pages with `{expr}`, `{#if}`, `{#each}`, `<DataSource>`, event handlers, `$state`, a per-page stylesheet scoped to the file that wrote it, layouts, one `[param]` segment, and components imported from `src/lib`.
+- `.perk` pages with `{expr}`, `{#if}`, `{#each}`, `<DataSource>`, event handlers, `$state`, a per-page stylesheet scoped to the file that wrote it, layouts, one `[param]` segment, and components imported from `src/lib`.
 - Server-loaded and client-loaded data sources, with a minimal handoff payload.
 - Server-side sessions, with a file store that keeps a sign-in across a restart, CSRF-checked form actions, and sensible cache headers.
 - Prerendering of public pages to static HTML.
 
-What does not exist yet includes more than one dynamic segment per route, per-instance component state, array or object state, keyed lists, query-string inputs, and a session store shared by several processes. See [Pages and routes](/docs/pages-and-routes/) for layouts, the single `[param]` segment, and component imports, and [Styling](/docs/styling/) for `data-rk` scoping. Each remaining gap is listed on the [roadmap](/docs/roadmap/).
+What does not exist yet includes more than one dynamic segment per route, per-instance component state, array or object state, keyed lists, query-string inputs, and a session store shared by several processes. See [Pages and routes](/docs/pages-and-routes/) for layouts, the single `[param]` segment, and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. Each remaining gap is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
 > The crates are not published to crates.io. You depend on them from the Git repository, and APIs may change between commits. Pin a revision if you build anything you care about.

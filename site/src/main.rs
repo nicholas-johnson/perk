@@ -1,8 +1,8 @@
 //! Builds rust-kit.com.
 //!
 //! `cargo run -p site -- build [out]` renders `site/content/**/*.md` and the
-//! landing page into static files. Every ```rk code block is compiled with the
-//! real Rust-kit compiler; a sample that fails to compile fails the build
+//! landing page into static files. Every ```perk code block is compiled with the
+//! real Perk compiler; a sample that fails to compile fails the build
 //! (unless marked `fail`, in which case it must fail and its diagnostic is
 //! shown). Internal links and anchors are checked too.
 
@@ -265,7 +265,7 @@ fn main() {
     }
     let samples = markdown::SAMPLES.load(std::sync::atomic::Ordering::Relaxed);
     println!(
-        "built {} pages ({} docs, {} tutorials), compiled {samples} rk samples, into {}",
+        "built {} pages ({} docs, {} tutorials), compiled {samples} perk samples, into {}",
         built.len() + 1,
         docs.len(),
         tutorials.len(),

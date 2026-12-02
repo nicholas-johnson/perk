@@ -1,0 +1,11 @@
+# Perk settings for the account demo. See the README's "Configuration".
+
+[server]
+addr = "127.0.0.1:3000"
+login_path = "/login"
+# secure_cookies is left unset: `serve` turns it off on a loopback address.
+
+[sessions]
+# Keep everyone signed in across a restart.
+store = "file"
+path = "sessions.json"

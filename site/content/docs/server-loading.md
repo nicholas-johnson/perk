@@ -11,7 +11,7 @@ Use it for anything the page is about: the greeting on an account page, the titl
 
 ## A server-loaded page
 
-```rk title=account.rk
+```perk title=account.perk
 <script>
   import { account } from "$sources";
 </script>
@@ -38,7 +38,7 @@ This page has no state and no event handlers, so the compiler emits no JavaScrip
 For each page, the compiler generates one async `render` function. Before it writes any HTML, it collects every distinct source the page loads with `load="server"` and starts all of them together with `tokio::try_join!`:
 
 ```rust
-let (src_account, src_activity,) = ::rustkit::__private::try_join!(
+let (src_account, src_activity,) = ::perk::__private::try_join!(
     crate::sources::account(ctx),
     crate::sources::activity(ctx)
 )?;
@@ -101,7 +101,7 @@ It may **not** appear anywhere the browser renders: inside an `{#if}` or `{#each
 
 The compiler stops the build when it finds one:
 
-```rk fail title=account.rk
+```perk fail title=account.perk
 <script>
   import { account } from "$sources";
   let open = $state(false);
@@ -122,7 +122,7 @@ There are two ways to fix it, depending on what you want:
 
 The first fix looks like this:
 
-```rk title=account.rk
+```perk title=account.perk
 <script>
   import { account } from "$sources";
   let open = $state(false);

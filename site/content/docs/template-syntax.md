@@ -13,7 +13,7 @@ Text is copied to the output exactly as written, including HTML entities. `&amp;
 
 A `{` always starts an expression. To show a literal brace, write the entity: `&#123;` for `{` and `&#125;` for `}`.
 
-```rk title=text.rk
+```perk title=text.perk
 <p>Fish &amp; chips &mdash; &copy; 2026</p>
 <p>Write &#123;name&#125; to interpolate.</p>
 ```
@@ -29,7 +29,7 @@ A `{` always starts an expression. To show a literal brace, write the entity: `&
 | `true` / `false` | `true` / `false` |
 | `null`, `undefined`, Rust `None` | Nothing (empty text) |
 
-```rk title=interpolation.rk
+```perk title=interpolation.perk
 <script>
   import { account } from "$sources";
 </script>
@@ -77,7 +77,7 @@ This makes `disabled={busy}`, `checked={done}` and `hidden={!open}` work as you 
 
 In a **mixed** attribute, each expression is rendered as text, so `true` becomes the word `true` and `null` becomes nothing.
 
-```rk title=attributes.rk
+```perk title=attributes.perk
 <script>
   let busy = $state(false);
   let size = $state("small");
@@ -96,7 +96,7 @@ There are no directives: `class:active={x}`, `bind:value={x}` and `{...spread}` 
 
 ## If blocks
 
-```rk title=if.rk
+```perk title=if.perk
 <script>
   let step = $state(1);
 </script>
@@ -120,7 +120,7 @@ If a condition reads `$state`, the whole `{#if}` becomes a block that the browse
 
 ## Each blocks
 
-```rk title=each.rk
+```perk title=each.perk
 <script>
   import { activity } from "$sources";
 </script>
@@ -149,7 +149,7 @@ If a condition reads `$state`, the whole `{#if}` becomes a block that the browse
 
 `<DataSource>` loads data from a source in `crate::sources` and makes it available to its children.
 
-```rk title=datasource.rk
+```perk title=datasource.perk
 <script>
   import { account, activity } from "$sources";
 </script>
@@ -179,7 +179,7 @@ The details are in [Data sources](/docs/data-sources/), [Loading on the server](
 
 An attribute whose name starts with `on` and has more letters after it is an event handler. Its value must be a single `{…}` containing JavaScript that evaluates to a function:
 
-```rk title=events.rk partial
+```perk title=events.perk partial
 <button onclick={() => count = count + 1}>Add one</button>
 <input oninput={(e) => query = e.target.value} />
 <form onsubmit={confirmSubmit}>…</form>
@@ -206,11 +206,11 @@ These are compile errors or are not recognised in this release:
 | Function and method calls in `{…}` | Compile error; see [Expressions](/docs/expressions/) |
 | `{#each}` over `$state` | Compile error |
 | `class:`, `bind:`, `use:` directives, spread attributes | Not recognised |
-| `<slot />` in a page, `<svelte:head>`-style head content | `<slot />` belongs in [`layout.rk`](/docs/pages-and-routes/#layouts) or a component. Extra head content is not available |
+| `<slot />` in a page, `<svelte:head>`-style head content | `<slot />` belongs in [`layout.perk`](/docs/pages-and-routes/#layouts) or a component. Extra head content is not available |
 
 A capitalised tag with no matching import fails:
 
-```rk title=card.rk fail
+```perk title=card.perk fail
 <h1>Products</h1>
 <Card title="Lamp" />
 ```

@@ -14,11 +14,11 @@ The finished page arrives as complete HTML, ships no JavaScript, and never expos
 
 ## Prerequisites
 
-- The `hello-rk` project from [Your first page](/tutorials/your-first-page/). The [counter](/tutorials/counter/) page can stay; this tutorial doesn't touch it.
+- The `hello-perk` project from [Your first page](/tutorials/your-first-page/). The [counter](/tutorials/counter/) page can stay; this tutorial doesn't touch it.
 
 ## How data gets onto a page
 
-Rust-kit pages don't call services directly. Every piece of data has three parts:
+Perk pages don't call services directly. Every piece of data has three parts:
 
 1. **A service** that knows how to fetch it. Here it's an in-memory struct. In a real app it would be a database pool or an HTTP client. It lives in `AppState`.
 2. **A source**: an `async fn` in `crate::sources` (the *resolver*) that returns a serializable *view*. The function's name is the source's name.
@@ -36,7 +36,7 @@ Create `src/tasks.rs`:
 //! A real app would call a database or an HTTP API here. The methods are
 //! `async` and return `Result` so that swapping one in changes this file only.
 
-use rustkit::Error;
+use perk::Error;
 
 #[derive(Clone, Debug)]
 pub struct Task {
@@ -75,7 +75,7 @@ impl TaskService {
 }
 ```
 
-`list` is `async` and returns `rustkit::Error` on failure even though it can't fail. That's on purpose: it has the same shape as a real network call, so replacing it later won't ripple through the rest of the app. The `internal_notes` field stands in for data your backend has but your pages shouldn't show.
+`list` is `async` and returns `perk::Error` on failure even though it can't fail. That's on purpose: it has the same shape as a real network call, so replacing it later won't ripple through the rest of the app. The `internal_notes` field stands in for data your backend has but your pages shouldn't show.
 
 ## Step 2: Write the source
 
@@ -87,10 +87,10 @@ Replace `pub mod sources {}` with a real module. Create `src/sources.rs`:
 //! The generated render code calls these functions by name. Templates read
 //! the views' fields in camelCase (`data.summary`).
 
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct TaskListView {
@@ -121,7 +121,7 @@ pub async fn tasks(ctx: &Ctx) -> Result<TaskListView, Error> {
 
 A few things to notice:
 
-- **The signature is fixed.** A resolver takes `&RequestContext<AppState>`, and optionally an args struct, and returns `Result<View, rustkit::Error>`. The context dereferences to your `AppState`, so `ctx.tasks` reaches the service.
+- **The signature is fixed.** A resolver takes `&RequestContext<AppState>`, and optionally an args struct, and returns `Result<View, perk::Error>`. The context dereferences to your `AppState`, so `ctx.tasks` reaches the service.
 - **The view is not the record.** `TaskItem` has no `id` and no `internal_notes`. Whatever the view doesn't contain can't reach a page.
 - **Derived values are computed here.** Templates can't do arithmetic or call functions, so the resolver works out `summary` and the 1-based `position`.
 - **Field names are plain Rust.** Templates read fields in camelCase (`data.displayName`), the generated Rust reads the matching snake_case field (`display_name`), and data sent to the browser goes out under the template's name. You don't need `#[serde(rename_all = "camelCase")]`, though a view that has it still works.
@@ -131,14 +131,14 @@ A few things to notice:
 Replace `src/lib.rs`:
 
 ```rust title=src/lib.rs
-//! hello-rk: a Rust-kit app.
+//! hello-perk: a Perk app.
 
 pub mod sources;
 pub mod tasks;
 
-/// The routes `build.rs` compiled from `src/routes/**/*.rk`.
+/// The routes `build.rs` compiled from `src/routes/**/*.perk`.
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rustkit_generated.rs"));
+    include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 
 /// Shared application state. Resolvers reach it through `ctx`.
@@ -146,9 +146,9 @@ pub struct AppState {
     pub tasks: tasks::TaskService,
 }
 
-pub fn app() -> rustkit::App<AppState> {
+pub fn app() -> perk::App<AppState> {
     let state = AppState { tasks: tasks::TaskService::demo() };
-    rustkit::App::new(generated::manifest(), state)
+    perk::App::new(generated::manifest(), state)
         // Plain http on localhost: don't mark the session cookie `Secure`.
         .secure_cookies(false)
 }
@@ -158,9 +158,9 @@ pub fn app() -> rustkit::App<AppState> {
 
 ## Step 4: Render the list
 
-Create `src/routes/tasks.rk`:
+Create `src/routes/tasks.perk`:
 
-```rk title=tasks.rk
+```perk title=tasks.perk
 <script>
   import { tasks } from "$sources";
 </script>
@@ -210,7 +210,7 @@ Line by line:
 Expand **Generated Rust** under the sample. You'll find a line that starts the source read before any HTML is written:
 
 ```rust
-let (src_tasks,) = ::rustkit::__private::try_join!(crate::sources::tasks(ctx))?;
+let (src_tasks,) = ::perk::__private::try_join!(crate::sources::tasks(ctx))?;
 ```
 
 Then a `for` loop over `&v_data.items` renders the list. There's no **Generated JavaScript**: nothing on this page reads state, so it ships HTML and CSS only.
@@ -249,7 +249,7 @@ Two mistakes are worth making once, so you recognise them later.
 
 **Calling a function in the template.** Suppose you want the titles in upper case:
 
-```rk fail title=tasks.rk
+```perk fail title=tasks.perk
 <script>
   import { tasks } from "$sources";
 </script>
@@ -261,7 +261,7 @@ Two mistakes are worth making once, so you recognise them later.
 </DataSource>
 ```
 
-The compiler refuses, and its help text tells you the fix: compute the value in the resolver and expose it as a field. Rust can't run `toUpperCase()` the way a browser would, and Rust-kit won't guess.
+The compiler refuses, and its help text tells you the fix: compute the value in the resolver and expose it as a field. Rust can't run `toUpperCase()` the way a browser would, and Perk won't guess.
 
 **Forgetting the resolver.** Rename `tasks` in `sources.rs` to `task_list` and run `cargo build`. The page still compiles (it only knows the name), but rustc doesn't:
 
@@ -276,7 +276,7 @@ The name in `import { tasks }` must match a public `async fn` in `src/sources.rs
 When a request for `/tasks` arrives, the generated `render` function:
 
 1. **Starts every server source at once.** This page has one, but with two or more, they're joined with `try_join!` so they run concurrently, and each source is read exactly once per request no matter how many times the template uses it. If any resolver returns an error, rendering stops and that error becomes the response.
-2. **Writes the HTML.** Field reads like `data.summary` compile to plain Rust field accesses (`src_tasks.summary`), converted through `rustkit::js::ToJs` so that numbers, booleans, `Option` and strings print exactly as JavaScript would print them.
+2. **Writes the HTML.** Field reads like `data.summary` compile to plain Rust field accesses (`src_tasks.summary`), converted through `perk::js::ToJs` so that numbers, booleans, `Option` and strings print exactly as JavaScript would print them.
 3. **Records timings.** Run `curl -si http://127.0.0.1:3000/tasks | grep server-timing`. The `sources` figure is the time spent in your resolver; `render` is the time spent writing HTML. With an in-memory service both are tiny. [Measuring performance](/tutorials/measuring-performance/) makes `sources` interesting.
 
 The page also answers `GET /tasks/__data.json`. Try `curl -s http://127.0.0.1:3000/tasks/__data.json`: it runs the same resolver and returns `{"s":{"tasks":{…}}}`, holding only the fields the template reads. `TaskItem` has no `id`, and even a field it did have would stay on the server unless a template read it.

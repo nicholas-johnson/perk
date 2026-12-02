@@ -10,11 +10,11 @@ duration: 30 min
 
 A profile page at `/profile` that shows a display name and a short bio. An **Edit profile** button opens a form, already filled in with the current values, without another request to the server. Saving posts the form to a Rust *action*, which validates the input, updates the store, and redirects back to the page.
 
-Along the way you'll see the *handoff payload*, the small JSON document the server embeds so the browser can render server data, and you'll see the CSRF protection Rust-kit adds to every form without being asked.
+Along the way you'll see the *handoff payload*, the small JSON document the server embeds so the browser can render server data, and you'll see the CSRF protection Perk adds to every form without being asked.
 
 ## Prerequisites
 
-- The `hello-rk` project as you left it at the end of [An activity feed](/tutorials/activity-feed/).
+- The `hello-perk` project as you left it at the end of [An activity feed](/tutorials/activity-feed/).
 - You should be comfortable with sources and resolvers from [Loading data on the server](/tutorials/server-data/).
 
 ## Step 1: A store you can write to
@@ -26,7 +26,7 @@ So far every service has been read-only. Create `src/profile.rs` with one profil
 
 use std::sync::Mutex;
 
-use rustkit::Error;
+use perk::Error;
 
 #[derive(Clone, Debug)]
 pub struct Profile {
@@ -75,10 +75,10 @@ Replace `src/sources.rs`. Only the `profile` source and its view are new:
 //! The generated render code calls these functions by name. Templates read
 //! the views' fields in camelCase (`data.displayName`).
 
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct TaskListView {
@@ -144,12 +144,12 @@ pub async fn profile(ctx: &Ctx) -> Result<ProfileView, Error> {
 An *action* handles a form `POST`. Create `src/actions.rs`:
 
 ```rust title=src/actions.rs
-//! Form actions. By the time one runs, Rust-kit has already checked the
+//! Form actions. By the time one runs, Perk has already checked the
 //! request's origin and its CSRF token.
 
-use rustkit::{Error, Form, Redirect};
+use perk::{Error, Form, Redirect};
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 pub async fn update_profile(ctx: Ctx, form: Form) -> Result<Redirect, Error> {
     let name = form.get("displayName").unwrap_or("").trim();
@@ -180,7 +180,7 @@ Always validate on the server, even if the form has `maxlength` and `required`. 
 Replace `src/lib.rs`:
 
 ```rust title=src/lib.rs
-//! hello-rk: a Rust-kit app.
+//! hello-perk: a Perk app.
 
 pub mod actions;
 pub mod feed;
@@ -190,9 +190,9 @@ pub mod tasks;
 
 use std::time::Duration;
 
-/// The routes `build.rs` compiled from `src/routes/**/*.rk`.
+/// The routes `build.rs` compiled from `src/routes/**/*.perk`.
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rustkit_generated.rs"));
+    include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 
 /// Shared application state. Resolvers and actions reach it through `ctx`.
@@ -202,7 +202,7 @@ pub struct AppState {
     pub profile: profile::ProfileStore,
 }
 
-pub fn app() -> rustkit::App<AppState> {
+pub fn app() -> perk::App<AppState> {
     // Set FLAKY_FEED=1 to make every other feed read fail.
     let flaky = std::env::var_os("FLAKY_FEED").is_some();
     let state = AppState {
@@ -210,7 +210,7 @@ pub fn app() -> rustkit::App<AppState> {
         feed: feed::FeedService::new(Duration::from_millis(800), flaky),
         profile: profile::ProfileStore::demo(),
     };
-    rustkit::App::new(generated::manifest(), state)
+    perk::App::new(generated::manifest(), state)
         // Plain http on localhost: don't mark the session cookie `Secure`.
         .secure_cookies(false)
         .action("/profile", actions::update_profile)
@@ -221,9 +221,9 @@ pub fn app() -> rustkit::App<AppState> {
 
 ## Step 5: Write the page
 
-Create `src/routes/profile.rk`:
+Create `src/routes/profile.perk`:
 
-```rk title=profile.rk
+```perk title=profile.perk
 <script>
   import { profile } from "$sources";
   let editing = $state(false);
@@ -295,16 +295,16 @@ Three parts of the response matter here:
 ```text
 cache-control: private, no-store
 vary: Cookie
-set-cookie: rk_session=1e49…; Path=/; HttpOnly; SameSite=Lax
+set-cookie: perk_session=1e49…; Path=/; HttpOnly; SameSite=Lax
 ```
 
 ```html
-<script type="application/json" id="rk-payload">{"csrf":"2b07…","s":{"profile":{"bio":"Writes programs for engines that do not exist yet.","displayName":"Ada Lovelace"}}}</script>
+<script type="application/json" id="perk-payload">{"csrf":"2b07…","s":{"profile":{"bio":"Writes programs for engines that do not exist yet.","displayName":"Ada Lovelace"}}}</script>
 ```
 
 - **The payload carries exactly what the browser needs.** `s.profile` holds `bio` and `displayName` because the browser-rendered editor reads those two fields. If the view had a field the editor doesn't read, it wouldn't be here. JSON in the payload is escaped so it can't close the `<script>` element early, whatever your users type.
-- **`csrf` is a per-session token.** Rust-kit adds a hidden `_csrf` input to every `<form method="post">`. When the server renders the form, the token goes straight into the HTML. When the browser renders it, as here, the token comes from the payload.
-- **The page now has a session.** Issuing a token needs a session to tie it to, so Rust-kit creates an anonymous one and sets a cookie. Because the response now depends on that session, it's marked `private, no-store` with `Vary: Cookie`, so shared caches won't store one visitor's token and hand it to another.
+- **`csrf` is a per-session token.** Perk adds a hidden `_csrf` input to every `<form method="post">`. When the server renders the form, the token goes straight into the HTML. When the browser renders it, as here, the token comes from the payload.
+- **The page now has a session.** Issuing a token needs a session to tie it to, so Perk creates an anonymous one and sets a cookie. Because the response now depends on that session, it's marked `private, no-store` with `Vary: Cookie`, so shared caches won't store one visitor's token and hand it to another.
 
 Now post the form the way a browser would. Copy the `csrf` value into the command:
 

@@ -5,7 +5,7 @@ section: Server
 order: 1
 ---
 
-Rust-kit changes data the way the web always has: an HTML `<form method="post">` sends fields to a URL, the server does the work, and the browser is redirected to a page that shows the result. On the server, that URL is handled by a **form action**, an async Rust function you register on the `App`.
+Perk changes data the way the web always has: an HTML `<form method="post">` sends fields to a URL, the server does the work, and the browser is redirected to a page that shows the result. On the server, that URL is handled by a **form action**, an async Rust function you register on the `App`.
 
 There is no client-side mutation API. Every write goes through an action, works without JavaScript, and is protected against cross-site request forgery before your code runs.
 
@@ -13,7 +13,7 @@ There is no client-side mutation API. Every write goes through an action, works 
 
 The page posts to `/account/profile`:
 
-```rk title=profile.rk
+```perk title=profile.perk
 <script>
   import { account } from "$sources";
 </script>
@@ -31,9 +31,9 @@ The page posts to `/account/profile`:
 The action validates the input, calls the service, and redirects:
 
 ```rust
-use rustkit::{Error, Form, Redirect};
+use perk::{Error, Form, Redirect};
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 pub async fn update_profile(ctx: Ctx, form: Form) -> Result<Redirect, Error> {
     let user = ctx.require_user()?;
@@ -50,7 +50,7 @@ pub async fn update_profile(ctx: Ctx, form: Form) -> Result<Redirect, Error> {
 And the app registers it:
 
 ```rust
-rustkit::App::new(generated::manifest(), state)
+perk::App::new(generated::manifest(), state)
     .action("/account/profile", actions::update_profile)
     .action("/login", actions::login)
     .action("/logout", actions::logout)
@@ -69,7 +69,7 @@ where
 
 The context is owned rather than borrowed so the future can be `'static`. It is a cheap `Arc` clone, and it dereferences to your `AppState` just as it does in resolvers.
 
-An action path can be the same as a page path. In the demo, `GET /login` renders `login.rk` and `POST /login` runs `actions::login`.
+An action path can be the same as a page path. In the demo, `GET /login` renders `login.perk` and `POST /login` runs `actions::login`.
 
 ## Reading fields with `Form`
 
@@ -79,7 +79,7 @@ An action path can be the same as a page path. In the demo, `GET /login` renders
 let name = form.get("name").unwrap_or("").trim();
 ```
 
-Each field name holds one value. The hidden `_csrf` field is still present in the map; ignore it. File uploads (`multipart/form-data`) are not supported. A body that cannot be decoded as a URL-encoded form is rejected by the underlying router before your action runs, with a plain-text error rather than a Rust-kit error page.
+Each field name holds one value. The hidden `_csrf` field is still present in the map; ignore it. File uploads (`multipart/form-data`) are not supported. A body that cannot be decoded as a URL-encoded form is rejected by the underlying router before your action runs, with a plain-text error rather than a Perk error page.
 
 ## Redirecting with `Redirect::to`
 
@@ -89,7 +89,7 @@ On success, an action returns `Redirect::to(path)`. The framework sends:
 HTTP/1.1 303 See Other
 location: /account
 cache-control: no-store
-set-cookie: rk_session=…; Path=/; HttpOnly; SameSite=Lax; Secure
+set-cookie: perk_session=…; Path=/; HttpOnly; SameSite=Lax; Secure
 ```
 
 `303 See Other` tells the browser to follow the redirect with a `GET`. That is the Post/Redirect/Get pattern: the visitor lands on an ordinary page, and pressing reload re-fetches that page instead of re-submitting the form. The `Set-Cookie` line is only present when the action changed the session, for example by calling `ctx.login(...)`.

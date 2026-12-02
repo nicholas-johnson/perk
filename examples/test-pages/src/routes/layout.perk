@@ -1,0 +1,11 @@
+<script>
+  import Footer from "$lib/Footer.perk";
+</script>
+<header id="site-layout"><a href="/">Perk test pages</a></header>
+<slot />
+<Footer note="Perk test pages" />
+
+<style>
+  #site-layout { font-weight: 600; margin: 0 0 1rem; }
+  #site-layout a { color: inherit; }
+</style>

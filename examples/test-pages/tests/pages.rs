@@ -163,8 +163,8 @@ async fn counter_renders_initial_state_and_blocks() {
     assert!(res.tag("dec").contains(" disabled"), "count starts at 0");
     assert_eq!(strip_markers(&res.inner("value")), "0");
     assert!(!res.body.contains("id=\"msg\""));
-    assert!(res.body.contains("data-rk-on=\"click:"));
-    assert!(res.body.matches("<!--rk:").count() >= 3, "dec attribute, value text and message are blocks");
+    assert!(res.body.contains("data-perk-on=\"click:"));
+    assert!(res.body.matches("<!--perk:").count() >= 3, "dec attribute, value text and message are blocks");
     assert!(res.payload().is_none(), "nothing from the server is needed in the browser");
 }
 
@@ -196,7 +196,7 @@ async fn client_loaded_list_starts_as_a_loading_region() {
 
     let client = send(&r, get("/list-client", None)).await;
     assert!(!client.body.contains("<article>"));
-    assert!(client.body.contains("class=\"rk-loading\""));
+    assert!(client.body.contains("class=\"perk-loading\""));
 
     // What the browser fetches for the client-loaded region.
     let api = send(&r, get("/list-client/__data.json?__only=items_live", None)).await;
@@ -215,7 +215,7 @@ async fn client_loaded_list_starts_as_a_loading_region() {
     let server = send(&r, get("/list-server/__data.json", None)).await;
     let json: serde_json::Value = serde_json::from_str(&server.body).unwrap();
     assert_eq!(json["s"]["items"]["items"].as_array().unwrap().len(), 3);
-    assert_eq!(send(&r, get("/_rk/source/items_live", None)).await.status, StatusCode::NOT_FOUND, "the old per-source endpoint is gone");
+    assert_eq!(send(&r, get("/_perk/source/items_live", None)).await.status, StatusCode::NOT_FOUND, "the old per-source endpoint is gone");
 }
 
 #[tokio::test]
@@ -342,7 +342,7 @@ async fn source_args_come_from_the_route_the_query_and_the_page() {
 async fn state_arguments_come_from_the_browser() {
     let r = router().await;
     let page = send(&r, get("/pager", None)).await;
-    assert!(page.body.contains("rk-loading"), "the numbers load in the browser");
+    assert!(page.body.contains("perk-loading"), "the numbers load in the browser");
     // The browser sends `page` from its `$state`; `step` comes from the page's query.
     let p1 = send(&r, get("/pager/__data.json?__only=numbers&page=1", None)).await;
     assert_eq!(p1.body, r#"{"s":{"numbers":{"numbers":[0,1,2],"page":1}}}"#);
@@ -356,7 +356,7 @@ async fn state_arguments_come_from_the_browser() {
 #[tokio::test]
 async fn prerendered_pages_write_their_data() {
     let app = test_pages::app(false);
-    let dir = std::env::temp_dir().join(format!("rk-test-pages-build-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("perk-test-pages-build-{}", std::process::id()));
     let report = app.build(&dir).await.unwrap();
     assert!(report.files.contains(&"snapshot/index.html".to_owned()));
     assert!(report.files.contains(&"snapshot/__data.json".to_owned()), "{:?}", report.files);
@@ -377,7 +377,7 @@ async fn prerendered_pages_write_their_data() {
 async fn components_render_on_the_server() {
     let r = router().await;
     let home = send(&r, get("/", None)).await;
-    assert_eq!(home.inner("site-footer"), "Rust-kit test pages", "a layout can import a component");
+    assert_eq!(home.inner("site-footer"), "Perk test pages", "a layout can import a component");
     assert!(!home.body.contains("<script"), "a static component adds no script");
 
     let page = send(&r, get("/components", None)).await;
@@ -412,13 +412,13 @@ fn attr_in_tag(html: &str, id: &str, attr: &str) -> String {
 async fn scoped_styles_stay_on_their_file_and_globals_cross_it() {
     let r = router().await;
     let page = send(&r, get("/scoped", None)).await;
-    let page_id = attr_in_tag(&page.body, "page-copy", "data-rk");
-    let chip_id = attr_in_tag(&page.body, "outer", "data-rk");
-    let layout_id = attr_in_tag(&page.body, "site-layout", "data-rk");
+    let page_id = attr_in_tag(&page.body, "page-copy", "data-perk");
+    let chip_id = attr_in_tag(&page.body, "outer", "data-perk");
+    let layout_id = attr_in_tag(&page.body, "site-layout", "data-perk");
     assert_ne!(page_id, chip_id, "a component does not wear the page's scope");
     assert_ne!(page_id, layout_id, "a layout does not wear the page's scope");
     assert_ne!(chip_id, layout_id);
-    assert_eq!(attr_in_tag(&page.body, "page-banner", "data-rk"), page_id);
+    assert_eq!(attr_in_tag(&page.body, "page-banner", "data-perk"), page_id);
     assert!(!page.body.contains("id=\"inner\""));
 
     let marker = "rel=\"stylesheet\" href=\"";
@@ -426,16 +426,16 @@ async fn scoped_styles_stay_on_their_file_and_globals_cross_it() {
     let href = page.body[href_at + marker.len()..].split('"').next().unwrap();
     let css = send(&r, get(href, None)).await;
     assert_eq!(css.status, StatusCode::OK, "{href}");
-    assert!(css.body.contains(&format!(".copy[data-rk=\"{page_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(&format!(".copy[data-rk=\"{chip_id}\"]")), "{}", css.body);
-    assert!(css.body.contains(&format!("#site-layout[data-rk=\"{layout_id}\"]")), "{}", css.body);
+    assert!(css.body.contains(&format!(".copy[data-perk=\"{page_id}\"]")), "{}", css.body);
+    assert!(css.body.contains(&format!(".copy[data-perk=\"{chip_id}\"]")), "{}", css.body);
+    assert!(css.body.contains(&format!("#site-layout[data-perk=\"{layout_id}\"]")), "{}", css.body);
     assert!(css.body.contains(".banner { font-weight: 700; }"), "the global rule is not scoped: {}", css.body);
-    assert!(!css.body.contains(".banner[data-rk"), "{}", css.body);
+    assert!(!css.body.contains(".banner[data-perk"), "{}", css.body);
 
     let on = send(&r, get("/scoped-on", None)).await;
     assert!(on.body.contains("id=\"inner\""));
-    assert_eq!(attr_in_tag(&on.body, "inner", "data-rk"), chip_id);
-    assert_eq!(attr_in_tag(&on.body, "page-copy", "data-rk"), page_id, "the same style text keeps the same scope");
+    assert_eq!(attr_in_tag(&on.body, "inner", "data-perk"), chip_id);
+    assert_eq!(attr_in_tag(&on.body, "page-copy", "data-perk"), page_id, "the same style text keeps the same scope");
 }
 
 #[tokio::test]

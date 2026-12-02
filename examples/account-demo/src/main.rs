@@ -3,8 +3,8 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() {
-    // rustkit.toml as it was at build time, with RUSTKIT_* overrides.
-    let config = rustkit::config!().unwrap_or_else(|e| {
+    // perk.toml as it was at build time, with PERK_* overrides.
+    let config = perk::config!().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2);
     });
@@ -23,12 +23,12 @@ async fn main() {
         }
         Some("serve") | None => {
             let addr = args.get(1).unwrap_or(&config.server.addr);
-            // Under `rustkit dev` this adopts the dev server's socket instead.
-            let listener = rustkit::dev::listener(addr).await.expect("bind");
+            // Under `perk dev` this adopts the dev server's socket instead.
+            let listener = perk::dev::listener(addr).await.expect("bind");
             let local = listener.local_addr().expect("local address");
             let secure = config.server.secure_cookies.unwrap_or(!local.ip().is_loopback());
             // Imitate a 25 ms round trip to the accounts service. Sessions
-            // and the login path come from rustkit.toml.
+            // and the login path come from perk.toml.
             let app = account_demo::app(Duration::from_millis(25), secure).configure(&config);
             let router = app.into_router().await.expect("prerender failed");
             println!("listening on http://{local}");

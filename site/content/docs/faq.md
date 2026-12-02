@@ -1,11 +1,11 @@
 ---
 title: FAQ
-description: Short answers to common questions about Rust-kit, its design choices, and whether it fits your project.
+description: Short answers to common questions about Perk, its design choices, and whether it fits your project.
 section: Project
 order: 3
 ---
 
-## Is Rust-kit ready for production?
+## Is Perk ready for production?
 
 Not yet, for most teams. Version 0.1 is the first milestone of a [design proposal](/docs/design/). The code is tested and its security defaults are deliberate, but sessions live in memory, a component's `$state` is shared by every use on the page, a route can take only one parameter, and the crates are not on crates.io. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists every gap.
 
@@ -27,13 +27,13 @@ Because the template is rendered twice: once by Rust, then again by the browser 
 
 ## Why does `{name || "Anonymous"}` show `true`?
 
-In Rust-kit templates, `&&` and `||` produce booleans in both renderers. Use `{#if name}{name}{:else}Anonymous{/if}`. See [Expressions](/docs/expressions/#and-return-booleans).
+In Perk templates, `&&` and `||` produce booleans in both renderers. Use `{#if name}{name}{:else}Anonymous{/if}`. See [Expressions](/docs/expressions/#and-return-booleans).
 
 ## How is this different from SvelteKit?
 
 The authoring model is inspired by Svelte: a template, a script and a style in one file, with `$state` and `{#if}`/`{#each}` blocks. The differences are where code runs and how much ships:
 
-| | SvelteKit | Rust-kit 0.1 |
+| | SvelteKit | Perk 0.1 |
 | --- | --- | --- |
 | Server rendering | JavaScript on Node or an edge runtime | Native Rust, compiled from the template |
 | Data loading | JavaScript `load` functions | Rust resolvers in `crate::sources` |
@@ -44,11 +44,11 @@ The authoring model is inspired by Svelte: a template, a script and a style in o
 
 ## How is this different from htmx or Leptos?
 
-Briefly: htmx keeps all rendering on the server and swaps HTML fragments over the network; Rust-kit renders updates in the browser from state, without a round trip. Leptos and similar Rust frameworks compile Rust components to WebAssembly for the browser; Rust-kit keeps Rust on the server and writes the browser half in JavaScript. Pick whichever matches where you want your logic to live.
+Briefly: htmx keeps all rendering on the server and swaps HTML fragments over the network; Perk renders updates in the browser from state, without a round trip. Leptos and similar Rust frameworks compile Rust components to WebAssembly for the browser; Perk keeps Rust on the server and writes the browser half in JavaScript. Pick whichever matches where you want your logic to live.
 
 ## Is there hydration?
 
-No. The browser does not re-render the page on load. It finds the `<!--rk:…-->` markers around the blocks Rust rendered, attaches delegated event listeners, and leaves the DOM alone until state changes. See [Blocks and updates](/docs/blocks-and-updates/#markers).
+No. The browser does not re-render the page on load. It finds the `<!--perk:…-->` markers around the blocks Rust rendered, attaches delegated event listeners, and leaves the DOM alone until state changes. See [Blocks and updates](/docs/blocks-and-updates/#markers).
 
 ## How much JavaScript does a page ship?
 
@@ -64,7 +64,7 @@ Not in this release. Page scripts and handlers are copied into the browser modul
 
 ## Can I import npm packages or other modules in a page script?
 
-No. `import { … } from "$sources"` names a data source, and `import Name from "$lib/….rk"` inlines a [component](/docs/pages-and-routes/#components). Other imports are not resolved or bundled.
+No. `import { … } from "$sources"` names a data source, and `import Name from "$lib/….perk"` inlines a [component](/docs/pages-and-routes/#components). Other imports are not resolved or bundled.
 
 ## Why are arrays not allowed in `$state`?
 
@@ -76,7 +76,7 @@ No. Templates read JSON-style names like `data.displayName`. The Rust renderer c
 
 ## Can a page read the URL or query string?
 
-A route can take one parameter. `blog/[slug].rk` is `/blog/{slug}` and `{slug}` is in the template. See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment). Sources can read both the parameter and the query string, through an args struct; see [Arguments](/docs/data-sources/#arguments). A template cannot read the query string directly, so a value like `?next=` must come through a source's view. Rest parameters, optional segments and a second dynamic segment are on the [roadmap](/docs/roadmap/).
+A route can take one parameter. `blog/[slug].perk` is `/blog/{slug}` and `{slug}` is in the template. See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment). Sources can read both the parameter and the query string, through an args struct; see [Arguments](/docs/data-sources/#arguments). A template cannot read the query string directly, so a value like `?next=` must come through a source's view. Rest parameters, optional segments and a second dynamic segment are on the [roadmap](/docs/roadmap/).
 
 ## Why did I lose focus while typing?
 
@@ -88,7 +88,7 @@ Yes. `App::into_router()` returns a normal `axum::Router`. Merge it with your ow
 
 ## Where do sessions live?
 
-On the server, behind the `rk_session` cookie, with a 12-hour idle timeout. `App::new` keeps the map in memory, so a restart of that process signs everyone out. `App::session_store(SessionStore::persistent(path))` writes the same map to a file, and a new process that opens that path keeps the sign-in and the CSRF token. Two processes must not share the file. See [Sessions](/docs/sessions/).
+On the server, behind the `perk_session` cookie, with a 12-hour idle timeout. `App::new` keeps the map in memory, so a restart of that process signs everyone out. `App::session_store(SessionStore::persistent(path))` writes the same map to a file, and a new process that opens that path keeps the sign-in and the CSRF token. Two processes must not share the file. See [Sessions](/docs/sessions/).
 
 ## Is there a CLI?
 

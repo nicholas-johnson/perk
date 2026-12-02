@@ -5,7 +5,7 @@ section: Reference
 order: 4
 ---
 
-A Rust-kit template expression can run twice: once in Rust, when the server renders the page, and again in JavaScript, when the browser re-renders a [block](/docs/blocks-and-updates/) after state changes. If the two disagreed, a page would change its text the moment the browser took over. The `rustkit::js` module exists to prevent that. It gives the Rust renderer a small model of JavaScript values and implements the rules the template language needs.
+A Perk template expression can run twice: once in Rust, when the server renders the page, and again in JavaScript, when the browser re-renders a [block](/docs/blocks-and-updates/) after state changes. If the two disagreed, a page would change its text the moment the browser took over. The `perk::js` module exists to prevent that. It gives the Rust renderer a small model of JavaScript values and implements the rules the template language needs.
 
 This page describes those rules. The function signatures are in the [Runtime API](/docs/runtime-api/#the-js-module).
 
@@ -71,7 +71,7 @@ This is the one place the template language departs from JavaScript on purpose. 
 
 The consequence is that the common JavaScript fallback idiom shows the word `true`:
 
-```rk title=fallback.rk
+```perk title=fallback.perk
 <script>
   let name = $state("");
 </script>

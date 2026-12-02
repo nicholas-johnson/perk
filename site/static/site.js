@@ -10,7 +10,7 @@
     b.addEventListener("click", () => {
       const next = root.dataset.theme === "dark" ? "light" : "dark";
       root.dataset.theme = next;
-      localStorage.setItem("rk-theme", next);
+      localStorage.setItem("perk-theme", next);
     }),
   );
 

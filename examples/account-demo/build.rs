@@ -1,3 +1,3 @@
 fn main() {
-    rustkit_compiler::build_script();
+    perk_compiler::build_script();
 }

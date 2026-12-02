@@ -1,6 +1,6 @@
 ---
 title: Styling
-description: How a page's style block becomes a hashed stylesheet, how selectors are scoped to the file that wrote them, and the classes Rust-kit renders for loading and error states.
+description: How a page's style block becomes a hashed stylesheet, how selectors are scoped to the file that wrote them, and the classes Perk renders for loading and error states.
 section: Core concepts
 order: 6
 ---
@@ -9,7 +9,7 @@ Each page can have one `<style>` block. The compiler scopes its selectors to tha
 
 ## One stylesheet per page
 
-```rk title=profile.rk
+```perk title=profile.perk
 <title>Profile</title>
 
 <main class="profile">
@@ -28,7 +28,7 @@ What the compiler does with it:
 
 1. Scopes the text between `<style>` and `</style>` to this file, as described below. `<style global>` is copied unchanged.
 2. Names the file after the page and a hash of the CSS it emits, for example `profile.3f9a0c12.css`.
-3. Embeds it in your binary and serves it at `/_rk/assets/profile.3f9a0c12.css` with `Cache-Control: public, max-age=31536000, immutable`.
+3. Embeds it in your binary and serves it at `/_perk/assets/profile.3f9a0c12.css` with `Cache-Control: public, max-age=31536000, immutable`.
 4. Adds a `<link rel="stylesheet">` element pointing at that file to the page's `<head>`.
 
 Because the file name changes whenever the CSS changes, browsers can cache it for a year and still never see a stale version.
@@ -45,15 +45,15 @@ A page with no `<style>`, or one that contains only whitespace, gets no styleshe
 
 ## Styles are scoped to the file
 
-Scoping is on unless [`rustkit.toml`](/docs/project-structure/#rustkit-toml) sets `css_scope = false`. A page, a layout, and a component each get their own scope.
+Scoping is on unless [`perk.toml`](/docs/project-structure/#perk-toml) sets `css_scope = false`. A page, a layout, and a component each get their own scope.
 
-The compiler adds `data-rk="…"` to every element that file owns. The value is eight hex digits from a hash of that file's style text, so two files that write the same CSS share a marker and two files that write different CSS do not. Each selector then matches only those elements. The attribute goes on the last compound, before a pseudo-element:
+The compiler adds `data-perk="…"` to every element that file owns. The value is eight hex digits from a hash of that file's style text, so two files that write the same CSS share a marker and two files that write different CSS do not. Each selector then matches only those elements. The attribute goes on the last compound, before a pseudo-element:
 
 | You write | The browser receives |
 | --- | --- |
-| `h1 { margin: 0; }` | `h1[data-rk="3f9a0c12"] { margin: 0; }` |
-| `.profile a:hover { color: inherit; }` | `.profile a:hover[data-rk="3f9a0c12"] { color: inherit; }` |
-| `a::before { content: ""; }` | `a[data-rk="3f9a0c12"]::before { content: ""; }` |
+| `h1 { margin: 0; }` | `h1[data-perk="3f9a0c12"] { margin: 0; }` |
+| `.profile a:hover { color: inherit; }` | `.profile a:hover[data-perk="3f9a0c12"] { color: inherit; }` |
+| `a::before { content: ""; }` | `a[data-perk="3f9a0c12"]::before { content: ""; }` |
 
 A declaration block is copied as written, so a nested rule inside it is not rewritten. Write that selector as its own rule.
 
@@ -65,7 +65,7 @@ A component's elements keep the component's marker after it is inlined. Children
 
 `:global(selector)` scopes the rest of the rule and emits `selector` unchanged. A `:global { … }` block emits its rules unchanged. `<style global>` does both for the whole block, and does not mark the file's elements.
 
-```rk title=banner.rk
+```perk title=banner.perk
 <p class="copy">This page.</p>
 <p class="banner">Everywhere this sheet loads.</p>
 
@@ -73,16 +73,16 @@ A component's elements keep the component's marker after it is inlined. Children
   .copy { color: #036; }
   :global(.banner) { font-weight: 700; }
   :global {
-    .rk-loading { opacity: 0.6; }
+    .perk-loading { opacity: 0.6; }
   }
 </style>
 ```
 
-`.rk-loading` and `.rk-error` are inserted by the runtime, not by the template, so they have no `data-rk`. Style them with `:global`.
+`.perk-loading` and `.perk-error` are inserted by the runtime, not by the template, so they have no `data-perk`. Style them with `:global`.
 
 ### Turning scoping off
 
-[`rustkit.toml`](/docs/configuration/) in the crate root, next to `Cargo.toml`:
+[`perk.toml`](/docs/configuration/) in the crate root, next to `Cargo.toml`:
 
 ```toml
 [build]
@@ -93,7 +93,7 @@ Missing file, or a file that does not set `css_scope`, means scoping stays on. A
 
 ## Sharing styles between pages
 
-A [`layout.rk`](/docs/pages-and-routes/#layouts) `<style>` is concatenated ahead of each wrapped page's `<style>`, in one hashed file per page. A [component's](/docs/pages-and-routes/#components) `<style>` is concatenated ahead of the file that imports it, nested components first. Each file's selectors carry that file's `data-rk`, so a page rule does not restyle a component, and the page's rules win only where both match the same element. The same component's CSS is included once per page. There is still no single stylesheet URL shared across pages. Your options today:
+A [`layout.perk`](/docs/pages-and-routes/#layouts) `<style>` is concatenated ahead of each wrapped page's `<style>`, in one hashed file per page. A [component's](/docs/pages-and-routes/#components) `<style>` is concatenated ahead of the file that imports it, nested components first. Each file's selectors carry that file's `data-perk`, so a page rule does not restyle a component, and the page's rules win only where both match the same element. The same component's CSS is included once per page. There is still no single stylesheet URL shared across pages. Your options today:
 
 - **Repeat the shared rules in each page's `<style>`.** The bundled demo does this for its navigation and base typography. Each page's CSS file is cached separately, so the cost is a little duplicated download, not a slower page.
 - **Add a stylesheet link by hand.** You cannot add to `<head>`, but a `<link rel="stylesheet">` in the template body works in every current browser. You would serve that file yourself, for example with an extra axum route.
@@ -103,42 +103,42 @@ A separate shared stylesheet file is on the [roadmap](/docs/roadmap/).
 
 ## Loading and error states
 
-Rust-kit renders two pieces of markup of its own, both for `<DataSource load="client">`. Style them with these classes.
+Perk renders two pieces of markup of its own, both for `<DataSource load="client">`. Style them with these classes.
 
-### `.rk-loading`
+### `.perk-loading`
 
 While a client-loaded source is being fetched, its region contains:
 
 ```html
-<p class="rk-loading" aria-busy="true">Loading…</p>
+<p class="perk-loading" aria-busy="true">Loading…</p>
 ```
 
 Rust renders this placeholder in the initial HTML when the source is visible on page load, and the browser renders the same markup when the source first appears later. A common treatment is to dim it or reserve space so the page does not jump:
 
 ```css
-:global(.rk-loading) { opacity: 0.6; min-height: 3rem; }
+:global(.perk-loading) { opacity: 0.6; min-height: 3rem; }
 ```
 
-### `.rk-error`
+### `.perk-error`
 
 If the fetch fails (a network error, or any non-2xx response), the region shows:
 
 ```html
-<p class="rk-error" role="alert">Couldn't load this. <button type="button" data-rk-retry="activity">Retry</button></p>
+<p class="perk-error" role="alert">Couldn't load this. <button type="button" data-perk-retry="activity">Retry</button></p>
 ```
 
 If the source had loaded successfully earlier in the page's life, the previous content stays visible above this message. Clicking Retry fetches the source again.
 
 ```css
-:global(.rk-error) { color: #b00020; }
-:global(.rk-error button) { margin-inline-start: 0.5rem; }
+:global(.perk-error) { color: #b00020; }
+:global(.perk-error button) { margin-inline-start: 0.5rem; }
 ```
 
 The text of both messages is fixed and in English in this release.
 
 ## Styling blocks
 
-Blocks are invisible to CSS. The `<!--rk:…-->` markers are comments, so they do not create elements, do not affect selectors like `:first-child`, and cannot be styled. A block re-render replaces DOM nodes, so:
+Blocks are invisible to CSS. The `<!--perk:…-->` markers are comments, so they do not create elements, do not affect selectors like `:first-child`, and cannot be styled. A block re-render replaces DOM nodes, so:
 
 - CSS transitions on elements inside a block restart from their initial state after each update.
 - `:focus` and `:hover` states on replaced elements are lost until the pointer moves or focus returns.
@@ -149,7 +149,7 @@ This means a CSS transition will not animate a change made through state: the el
 
 Attribute rules apply to `class` and `style` like any other attribute:
 
-```rk title=status.rk
+```perk title=status.perk
 <script>
   let status = $state("idle");
 </script>
@@ -166,6 +166,6 @@ Attribute rules apply to `class` and `style` like any other attribute:
 ## Summary
 
 - One `<style>` per page becomes one hashed, immutable CSS file linked in `<head>`.
-- Selectors are scoped to the file that wrote them, with `data-rk`. `:global`, `<style global>`, and `css_scope = false` opt out.
-- `.rk-loading` and `.rk-error` mark client-loading states. Style them with `:global`.
+- Selectors are scoped to the file that wrote them, with `data-perk`. `:global`, `<style global>`, and `css_scope = false` opt out.
+- `.perk-loading` and `.perk-error` mark client-loading states. Style them with `:global`.
 - A layout's CSS is copied into each page's sheet, still scoped to the layout. A stylesheet shared by URL is not available yet.

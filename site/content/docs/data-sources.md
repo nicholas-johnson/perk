@@ -20,10 +20,10 @@ Sources live in the `crate::sources` module of your app. The compiler hard-codes
 Here is the `account` source from the reference app, `examples/account-demo/src/sources.rs`:
 
 ```rust
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct AccountView {
@@ -41,7 +41,7 @@ pub async fn account(ctx: &Ctx) -> Result<AccountView, Error> {
 
 And a page that uses it:
 
-```rk title=greeting.rk
+```perk title=greeting.perk
 <script>
   import { account } from "$sources";
 </script>
@@ -69,18 +69,18 @@ pub async fn name(ctx: &RequestContext<AppState>, args: NameArgs) -> Result<View
 | Name | Must match the name the page imports. A page can rename it on import, `import { account as me } from "$sources"`, and then writes `source={me}`; the compiler still calls `crate::sources::account`, and `__data.json` names it `account`. |
 | Context | `&RequestContext<AppState>`: the session and your app state. |
 | Args | Optional. A struct deriving `serde::Deserialize` that owns its data (`String`, not `&str`). See [Arguments](#arguments). |
-| Return | `Result<View, rustkit::Error>`. The error decides the response; see [Errors](/docs/errors/). |
+| Return | `Result<View, perk::Error>`. The error decides the response; see [Errors](/docs/errors/). |
 | View | A struct deriving `serde::Serialize`. Fields keep their Rust names; see [Field names](#field-names). |
 
-The generated code calls your resolver through `rustkit::resolve`, which accepts either form. For the page above the compiler writes something close to:
+The generated code calls your resolver through `perk::resolve`, which accepts either form. For the page above the compiler writes something close to:
 
 ```rust
-let (src_account,) = ::rustkit::__private::try_join!(
-    ::rustkit::resolve(crate::sources::account, "account", ctx, args_account(__input, &params))
+let (src_account,) = ::perk::__private::try_join!(
+    ::perk::resolve(crate::sources::account, "account", ctx, args_account(__input, &params))
 )?;
 ```
 
-If the function has neither shape, `rustc` reports that it "is not a Rust-kit resolver", pointing at the call in the generated file.
+If the function has neither shape, `rustc` reports that it "is not a Perk resolver", pointing at the call in the generated file.
 
 ## Arguments
 
@@ -109,10 +109,10 @@ pub async fn comments(ctx: &Ctx, args: CommentsArgs) -> Result<CommentsView, Err
 Its fields are filled from three places. Where two give the same name, the later one wins:
 
 1. **The query string.** `/blog/notes/comments?page=2` sets `page`.
-2. **The route's parameters.** On `blog/[slug]/comments.rk`, `slug` comes from the path. A query string cannot override it.
+2. **The route's parameters.** On `blog/[slug]/comments.perk`, `slug` comes from the path. A query string cannot override it.
 3. **The page's `args`.** The `<DataSource>` can pass its own values:
 
-```rk title=comments.rk
+```perk title=comments.perk
 <script>
   import { comments } from "$sources";
 </script>
@@ -166,7 +166,7 @@ If you only want to know whether someone is signed in, `ctx.user()` returns `Opt
 
 ## Field names
 
-Templates read JavaScript-style names: `data.displayName`. Views keep Rust names: `display_name`. Rust-kit maps between them on both targets:
+Templates read JavaScript-style names: `data.displayName`. Views keep Rust names: `display_name`. Perk maps between them on both targets:
 
 - The **Rust renderer** converts each field name to snake_case and reads the struct field: `data.displayName` becomes `v_data.display_name`.
 - The **browser** gets JSON built from the fields the page reads, under the names the template uses. For each name, the serde key is looked up as written (`displayName`) and then in snake_case (`display_name`).
@@ -204,7 +204,7 @@ Anything else, such as a date type, fails in `rustc` with a missing `ToJs` imple
 
 The view is your boundary. Upstream records often have fields the browser must never see. Build the view field by field from what you fetched, rather than putting upstream structs straight into it, so that a field added upstream later is not added to your page data without anyone noticing.
 
-Rust-kit adds a second boundary: only fields a template reads are ever serialized. In the demo, `AccountView` has an `email` that no template reads, so neither the HTML, the inline payload nor `__data.json` contains it; the acceptance tests check that `alice@example.com` never appears. That protects you from a field you forgot, but it moves the moment a template starts reading the field, so keep the view itself honest.
+Perk adds a second boundary: only fields a template reads are ever serialized. In the demo, `AccountView` has an `email` that no template reads, so neither the HTML, the inline payload nor `__data.json` contains it; the acceptance tests check that `alice@example.com` never appears. That protects you from a field you forgot, but it moves the moment a template starts reading the field, so keep the view itself honest.
 
 ## One resolver, two paths
 
@@ -236,7 +236,7 @@ The page's own `args={{ … }}` values are added on the server, so the query str
 
 ```http
 GET /account/__data.json?__only=activity HTTP/1.1
-Cookie: rk_session=…
+Cookie: perk_session=…
 
 HTTP/1.1 200 OK
 content-type: application/json

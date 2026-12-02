@@ -38,19 +38,19 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rustkit = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [build-dependencies]
-rustkit-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
 ```
 
 ```rust title=build.rs
 fn main() {
-    rustkit_compiler::build_script();
+    perk_compiler::build_script();
 }
 ```
 
@@ -68,7 +68,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use rustkit::Error;
+use perk::Error;
 
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -119,10 +119,10 @@ Create `src/sources.rs`:
 ```rust title=src/sources.rs
 //! Data sources. Each resolver decides for itself whether it needs a user.
 
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct MeView {
@@ -147,7 +147,7 @@ pub async fn me(ctx: &Ctx) -> Result<MeView, Error> {
 }
 ```
 
-`ctx.require_user()` returns the signed-in `User` (its `id` is whatever string you passed to `login`), or `Err(Error::Unauthorized)`. The `?` hands that error straight back to Rust-kit, which knows what to do with it.
+`ctx.require_user()` returns the signed-in `User` (its `id` is whatever string you passed to `login`), or `Err(Error::Unauthorized)`. The `?` hands that error straight back to Perk, which knows what to do with it.
 
 This is the most important line in the tutorial. The resolver doesn't take a user id from the URL or the form. It takes it from the session, so there's no request Bob can make that returns Alice's notes. Authorization lives next to the data it protects, and it applies the same way whether the page loads the source on the server or the browser loads it from the page's `__data.json`.
 
@@ -156,11 +156,11 @@ This is the most important line in the tutorial. The resolver doesn't take a use
 Create `src/actions.rs`:
 
 ```rust title=src/actions.rs
-//! Sign-in and sign-out. Rust-kit checks origin and CSRF before these run.
+//! Sign-in and sign-out. Perk checks origin and CSRF before these run.
 
-use rustkit::{Error, Form, Redirect};
+use perk::{Error, Form, Redirect};
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 /// Demo sign-in: picks one of the seeded accounts, with no password.
 /// A real app verifies a credential or finishes an identity-provider flow here.
@@ -196,9 +196,9 @@ pub mod sources;
 
 use std::time::Duration;
 
-/// The routes `build.rs` compiled from `src/routes/**/*.rk`.
+/// The routes `build.rs` compiled from `src/routes/**/*.perk`.
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rustkit_generated.rs"));
+    include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 
 pub struct AppState {
@@ -207,9 +207,9 @@ pub struct AppState {
 
 /// Builds the app. `latency` is added to every accounts-service call.
 /// `secure_cookies` must be true whenever browsers reach the app over https.
-pub fn app(latency: Duration, secure_cookies: bool) -> rustkit::App<AppState> {
+pub fn app(latency: Duration, secure_cookies: bool) -> perk::App<AppState> {
     let state = AppState { accounts: accounts::AccountsService::demo(latency) };
-    rustkit::App::new(generated::manifest(), state)
+    perk::App::new(generated::manifest(), state)
         .secure_cookies(secure_cookies)
         .action("/login", actions::login)
         .action("/logout", actions::logout)
@@ -237,7 +237,7 @@ async fn main() {
 
 The home page is public and the same for everyone, so it's prerendered (you'll learn more about that in [A static blog](/tutorials/static-blog/)):
 
-```rk title=index.rk
+```perk title=index.perk
 <script context="module">
   export const prerender = true;
 </script>
@@ -255,9 +255,9 @@ The home page is public and the same for everyone, so it's prerendered (you'll l
 </style>
 ```
 
-Save it as `src/routes/index.rk`. The sign-in page is `src/routes/login.rk`:
+Save it as `src/routes/index.perk`. The sign-in page is `src/routes/login.perk`:
 
-```rk title=login.rk
+```perk title=login.perk
 <title>Sign in</title>
 
 <main>
@@ -280,9 +280,9 @@ Save it as `src/routes/index.rk`. The sign-in page is `src/routes/login.rk`:
 </style>
 ```
 
-And the notes page is `src/routes/notes.rk`:
+And the notes page is `src/routes/notes.perk`:
 
-```rk title=notes.rk
+```perk title=notes.perk
 <script>
   import { me } from "$sources";
 </script>
@@ -342,7 +342,7 @@ location: /login?next=/notes
 cache-control: no-store
 ```
 
-The resolver returned `Unauthorized`, and because this was a page request, Rust-kit turned it into a redirect to the login path with the page's path in `next`. The browser endpoint for a client source returns `401` instead, since a fetch can't usefully follow a redirect to a form.
+The resolver returned `Unauthorized`, and because this was a page request, Perk turned it into a redirect to the login path with the page's path in `next`. The browser endpoint for a client source returns `401` instead, since a fetch can't usefully follow a redirect to a form.
 
 Now sign in, keeping cookies in a file:
 
@@ -352,18 +352,18 @@ TOKEN=$(grep -o 'name="_csrf" value="[0-9a-f]*"' login.html | cut -d'"' -f4)
 curl -si -b jar.txt -c jar.txt -d "user=alice&_csrf=$TOKEN" http://127.0.0.1:3000/login
 ```
 
-The `GET /login` response set an `rk_session` cookie, because the form's CSRF token needs a session. The `POST` response sets a *different* `rk_session` value: that's the rotation you read about in Step 4. Now `curl -s -b jar.txt http://127.0.0.1:3000/notes` returns Alice's page.
+The `GET /login` response set a `perk_session` cookie, because the form's CSRF token needs a session. The `POST` response sets a *different* `perk_session` value: that's the rotation you read about in Step 4. Now `curl -s -b jar.txt http://127.0.0.1:3000/notes` returns Alice's page.
 
 Two more details:
 
 - The token from `login.html` no longer works after sign-in. A new session has a new token. Post `/logout` with the old token and you get `400`; take the token from the notes page instead.
-- `logout` answers with `set-cookie: rk_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`, which tells the browser to drop the cookie.
+- `logout` answers with `set-cookie: perk_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`, which tells the browser to drop the cookie.
 
 ## About `next`
 
 The redirect puts the page you wanted in `?next=`, but neither pages nor actions can read query parameters yet, so this tutorial's `login` action always sends you to `/notes`. When query access lands you'll be able to redirect to `next`. When you do, accept only paths that start with a single `/`, so the parameter can't send people to another site. Track it on the [roadmap](/docs/roadmap/).
 
-Also note that if an *action* returns `Unauthorized` (say, `require_user` inside a form handler), Rust-kit redirects to the login path without a `next`. The login path is `/login` by default; change it with `App::login_path("/sign-in")`.
+Also note that if an *action* returns `Unauthorized` (say, `require_user` inside a form handler), Perk redirects to the login path without a `next`. The login path is `/login` by default; change it with `App::login_path("/sign-in")`.
 
 ## What just happened
 

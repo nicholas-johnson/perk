@@ -38,14 +38,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rustkit = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [build-dependencies]
-rustkit-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
@@ -91,7 +91,7 @@ impl Res {
         Some(c.split(';').next().unwrap().to_owned())
     }
 
-    /// The CSRF token Rust-kit put in the page's first POST form.
+    /// The CSRF token Perk put in the page's first POST form.
     fn csrf(&self) -> String {
         let marker = "name=\"_csrf\" value=\"";
         let start = self.body.find(marker).expect("page has a CSRF field") + marker.len();
@@ -150,8 +150,8 @@ async fn sign_in(router: &Router, user: &str) -> String {
 What each helper is for:
 
 - **`send`** clones the router (cheap: it's reference-counted inside), sends one request with `oneshot`, and collects the status, headers and body into a plain struct.
-- **`get` and `post`** build requests the way a browser would. `post` sets `Origin` to match `Host`, because Rust-kit refuses a form post whose `Origin` names a different host. Tests that forget this get a `403` and a confusing afternoon.
-- **`csrf`** pulls the token out of the hidden `_csrf` input Rust-kit adds to every POST form. Reading it from the HTML, rather than asking the framework, proves the token really is in the page.
+- **`get` and `post`** build requests the way a browser would. `post` sets `Origin` to match `Host`, because Perk refuses a form post whose `Origin` names a different host. Tests that forget this get a `403` and a confusing afternoon.
+- **`csrf`** pulls the token out of the hidden `_csrf` input Perk adds to every POST form. Reading it from the HTML, rather than asking the framework, proves the token really is in the page.
 - **`setup`** builds the app with zero latency and insecure cookies, and keeps an `Arc` of the state via `app.state()` so tests can read the service's counters after the app has been turned into a router.
 - **`sign_in`** does exactly what a person does: loads the login page (which starts an anonymous session), posts the form with that session's token, and returns the new cookie. It also asserts that the session id changed.
 
@@ -245,7 +245,7 @@ async fn signing_out_ends_the_session() {
     let res = send(&router, post("/logout", Some(&alice), &format!("_csrf={token}"))).await;
     assert_eq!(res.status, StatusCode::SEE_OTHER);
     assert_eq!(res.header("location"), "/");
-    assert_eq!(res.cookie().as_deref(), Some("rk_session="));
+    assert_eq!(res.cookie().as_deref(), Some("perk_session="));
 
     // The old cookie no longer works.
     let after = send(&router, get("/notes", Some(&alice))).await;
@@ -299,7 +299,7 @@ Walking through them one at a time:
 
 ## Testing interactive pages
 
-These tests cover the server half of an app. They can check that a page ships a module (`body.contains("<script type=\"module\"")`), fetch that module by its URL like any other asset, and read the handoff payload out of `<script id="rk-payload">`. They can't click a button. For the browser half, point a browser automation tool such as Playwright at `cargo run`. The [testing guide](/docs/testing/) goes into more depth.
+These tests cover the server half of an app. They can check that a page ships a module (`body.contains("<script type=\"module\"")`), fetch that module by its URL like any other asset, and read the handoff payload out of `<script id="perk-payload">`. They can't click a button. For the browser half, point a browser automation tool such as Playwright at `cargo run`. The [testing guide](/docs/testing/) goes into more depth.
 
 ## Next steps
 

@@ -1,18 +1,18 @@
 ---
 title: Runtime API
-description: Every public item in the rustkit crate, with signatures, behaviour and examples.
+description: Every public item in the perk crate, with signatures, behaviour and examples.
 section: Reference
 order: 2
 ---
 
-The `rustkit` crate is what your application and the generated code run against. It is small: one application builder, a request context, an error type, a handful of plain structs, two security helpers, and the `js` module that gives the Rust renderer JavaScript's value rules.
+The `perk` crate is what your application and the generated code run against. It is small: one application builder, a request context, an error type, a handful of plain structs, two security helpers, and the `js` module that gives the Rust renderer JavaScript's value rules.
 
 ```toml
 [dependencies]
-rustkit = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
 ```
 
-Everything below is exported from the crate root unless it says `rustkit::js`.
+Everything below is exported from the crate root unless it says `perk::js`.
 
 ## App
 
@@ -23,7 +23,7 @@ Everything below is exported from the crate root unless it says `rustkit::js`.
 | `new` | `fn new(manifest: Manifest<S>, state: S) -> Self` | Creates the app with an empty in-memory session store, `Secure` cookies on, and `/login` as the login path. |
 | `secure_cookies` | `fn secure_cookies(self, on: bool) -> Self` | Whether the session cookie carries `Secure`. Default `true`. Turn it off only for plain-HTTP local development. |
 | `login_path` | `fn login_path(self, path: impl Into<String>) -> Self` | Where to send a visitor when something returns `Error::Unauthorized`. Default `/login`. |
-| `session_store` | `fn session_store(self, store: SessionStore) -> Self` | Replaces the in-memory store. Under `rustkit dev`, the dev session file is left in place. |
+| `session_store` | `fn session_store(self, store: SessionStore) -> Self` | Replaces the in-memory store. Under `perk dev`, the dev session file is left in place. |
 | `action` | `fn action<F, Fut>(self, path: &str, f: F) -> Self` | Registers a `POST` form action. `F: Fn(RequestContext<S>, Form) -> Fut`, `Fut: Future<Output = Result<Redirect, Error>> + Send`. |
 | `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled routes, for reporting or tests. |
 | `state` | `fn state(&self) -> Arc<S>` | A handle on the shared state, for example to read counters in tests. |
@@ -33,8 +33,8 @@ Everything below is exported from the crate root unless it says `rustkit::js`.
 | `into_router` | `async fn into_router(self) -> Result<axum::Router, Error>` | Prerenders, then builds the router. Fails if any prerender fails. |
 
 ```rust
-pub fn app() -> rustkit::App<AppState> {
-    rustkit::App::new(generated::manifest(), AppState::new())
+pub fn app() -> perk::App<AppState> {
+    perk::App::new(generated::manifest(), AppState::new())
         .secure_cookies(true)
         .action("/account/profile", actions::update_profile)
         .action("/logout", actions::logout)
@@ -49,7 +49,7 @@ pub fn app() -> rustkit::App<AppState> {
 | Any other route | `GET` | Renders per request. Adds `Server-Timing: sources;dur=…, render;dur=…`. `Cache-Control: private, no-store` plus `Vary: Cookie` if the render read the session, otherwise `no-cache`. `Error::Unauthorized` becomes a 303 to `{login_path}?next={route}`. |
 | `{route}/__data.json` | `GET` | For each route that loads a source. Runs the page's server sources, or those named by `?__only=a,b`, and returns `{"s": {…}}` projected to the fields the page's templates read. Always `private, no-store` with `Vary: Cookie` and `Server-Timing`, except a prerendered route's static file without `__only` (`public, max-age=300`). Requests with `Sec-Fetch-Site: cross-site` get 403. Errors are JSON `{"error": "…"}` with the error's status. See [The data endpoint](/docs/data-sources/#the-data-endpoint). |
 | Each action path | `POST` | Checks origin (403), then the `_csrf` field (400, "This form has expired. Reload the page and try again."), then runs the action. `Ok(Redirect)` becomes a 303; `Error::Unauthorized` redirects to `login_path`. |
-| `/_rk/assets/…` | `GET` | Content-hashed JS and CSS. `Cache-Control: public, max-age=31536000, immutable`. |
+| `/_perk/assets/…` | `GET` | Content-hashed JS and CSS. `Cache-Control: public, max-age=31536000, immutable`. |
 | Anything else | | 404 error page. |
 
 Error pages are small HTML documents showing the status code and [`public_message`](#error). `Upstream` and `Internal` errors are also printed to stderr with their details. See [Errors](/docs/errors/), [Caching](/docs/caching/) and [Security](/docs/security/).
@@ -68,7 +68,7 @@ Error pages are small HTML documents showing the status code and [`public_messag
 | `is_personalised` | `fn is_personalised(&self) -> bool` | True once anything has read the session. Decides the cache headers. |
 
 ```rust
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 pub async fn account(ctx: &Ctx) -> Result<AccountView, Error> {
     let user = ctx.require_user()?;
@@ -90,7 +90,7 @@ The id is whatever string you passed to `login`.
 
 ## Error
 
-Every resolver, renderer and action returns `Result<_, rustkit::Error>`. Each variant maps to a status code and a message that is safe to show a visitor.
+Every resolver, renderer and action returns `Result<_, perk::Error>`. Each variant maps to a status code and a message that is safe to show a visitor.
 
 | Variant | `status()` | `public_message()` |
 |---|---|---|
@@ -219,7 +219,7 @@ Generated code uses these to load sources and to shape what leaves the server. Y
 pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String
 ```
 
-Wraps a rendered body in the HTML document: doctype, `lang="en"`, charset and viewport meta tags, the escaped `<title>`, a stylesheet link and a `modulepreload` link when present, then the body, the [handoff payload](/docs/handoff-payload/) in `<script type="application/json" id="rk-payload">`, and the module `<script>`. Generated code calls it; you rarely need to. There is no way to customise the document shell yet. A layout wraps the body; see [Pages and routes](/docs/pages-and-routes/#layouts).
+Wraps a rendered body in the HTML document: doctype, `lang="en"`, charset and viewport meta tags, the escaped `<title>`, a stylesheet link and a `modulepreload` link when present, then the body, the [handoff payload](/docs/handoff-payload/) in `<script type="application/json" id="perk-payload">`, and the module `<script>`. Generated code calls it; you rarely need to. There is no way to customise the document shell yet. A layout wraps the body; see [Pages and routes](/docs/pages-and-routes/#layouts).
 
 ## Sessions and secrets
 
@@ -247,7 +247,7 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool;
 
 ## The js module
 
-`rustkit::js` holds the JavaScript value semantics the server renderer uses. Generated code calls it for every interpolation, attribute and condition. [JS value semantics](/docs/js-value-semantics/) explains the rules in depth.
+`perk::js` holds the JavaScript value semantics the server renderer uses. Generated code calls it for every interpolation, attribute and condition. [JS value semantics](/docs/js-value-semantics/) explains the rules in depth.
 
 | Item | Signature | Purpose |
 |---|---|---|

@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Common problems with Rust-kit pages, sessions and forms, what causes them, and how to fix them.
+description: Common problems with Perk pages, sessions and forms, what causes them, and how to fix them.
 section: Guides
 order: 4
 ---
@@ -13,7 +13,7 @@ This page lists problems people run into, grouped by where they show up: the bui
 
 ```text
 error: `$state(…)` can only initialise a top-level `let`
- --> src/routes/page.rk:3:13
+ --> src/routes/page.perk:3:13
   |
 3 |     let n = $state(0);
   |             ^
@@ -74,7 +74,7 @@ error: a `load="server"` source cannot appear inside a region the browser render
 
 A region inside `{#if open}` may first appear after the response has been sent, when no server is rendering. Use `load="client"` for that source, or move it outside the condition.
 
-### rustc errors in rustkit_generated.rs
+### rustc errors in perk_generated.rs
 
 The page compiled, but Rust did not. Common causes:
 
@@ -105,7 +105,7 @@ pub struct ActivityItem {
 }
 ```
 
-Check what the browser actually receives in the `rk-payload` script tag or the page's `__data.json` response.
+Check what the browser actually receives in the `perk-payload` script tag or the page's `__data.json` response.
 
 ### The page shows "true" instead of a value
 

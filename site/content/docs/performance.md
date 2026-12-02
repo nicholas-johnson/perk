@@ -1,11 +1,11 @@
 ---
 title: Performance
-description: What Rust-kit does for performance by design, how to measure your own pages, and what has not been measured yet.
+description: What Perk does for performance by design, how to measure your own pages, and what has not been measured yet.
 section: Guides
 order: 2
 ---
 
-Rust-kit makes a few structural choices that should keep pages fast: HTML that reads correctly without JavaScript, no JavaScript at all on pages that do not need it, server data loaded concurrently and once, and a native render function instead of a JavaScript engine on the server. This guide explains those choices, shows how to measure your own pages, and is plain about what has and has not been measured.
+Perk makes a few structural choices that should keep pages fast: HTML that reads correctly without JavaScript, no JavaScript at all on pages that do not need it, server data loaded concurrently and once, and a native render function instead of a JavaScript engine on the server. This guide explains those choices, shows how to measure your own pages, and is plain about what has and has not been measured.
 
 ## Honest status
 
@@ -24,7 +24,7 @@ A page gets a browser module only if it has a `$state` block, an event handler, 
 All `load="server"` sources on a page start together in one `try_join!`:
 
 ```rust partial
-let (src_account, src_plan,) = ::rustkit::__private::try_join!(
+let (src_account, src_plan,) = ::perk::__private::try_join!(
     crate::sources::account(ctx), crate::sources::plan(ctx))?;
 ```
 
@@ -62,7 +62,7 @@ Both are in milliseconds with three decimals. They do not include session lookup
 Browser developer tools show `Server-Timing` in the timing panel of a request. From the command line:
 
 ```bash
-curl -s -o /dev/null -D - -H "Cookie: rk_session=…" http://127.0.0.1:3000/account | grep -i server-timing
+curl -s -o /dev/null -D - -H "Cookie: perk_session=…" http://127.0.0.1:3000/account | grep -i server-timing
 ```
 
 The header above is real: three consecutive requests to the demo's account page, debug build, on one development machine, returned `sources` of 30.2, 27.2 and 27.0 ms and `render` of 0.228, 0.032 and 0.033 ms. The demo adds an imitated 25 ms upstream round trip, which accounts for nearly all of the `sources` time. These are single observations, not a benchmark. Measure release builds for anything you report.
@@ -94,7 +94,7 @@ route        mode       JS bytes  CSS bytes
 To get the gzipped sizes, compress the built files yourself:
 
 ```bash
-for f in dist/_rk/assets/*.js; do echo "$f $(gzip -9c "$f" | wc -c)"; done
+for f in dist/_perk/assets/*.js; do echo "$f $(gzip -9c "$f" | wc -c)"; done
 ```
 
 For the demo that gives 662 bytes for the account module and 2,719 bytes for the runtime, matching the README. The runtime is shared and cached across every interactive route, so the per-page cost after the first visit is the page module.
@@ -110,7 +110,7 @@ When you evaluate a page, check these, in roughly this order:
 2. **Does the page need JavaScript?** A static page should report 0 JS bytes. Assert it in a test.
 3. **How many upstream calls does a view make?** Count them with a stand-in service, as the demo does.
 4. **`sources` and `render` from `Server-Timing`**, under release builds and realistic data.
-5. **Payload size.** Look at the `rk-payload` script in the HTML. It should hold only the fields browser-rendered regions read.
+5. **Payload size.** Look at the `perk-payload` script in the HTML. It should hold only the fields browser-rendered regions read.
 6. **Client source requests.** Each `load="client"` source is one `GET {page}/__data.json?__only={name}` request, made the first time its block appears, and again for each new set of `$state` arguments.
 
 ## Known costs

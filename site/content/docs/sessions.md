@@ -1,11 +1,11 @@
 ---
 title: Sessions
-description: The opaque rk_session cookie, the session store, signing users in and out, and how reading the session changes caching.
+description: The opaque perk_session cookie, the session store, signing users in and out, and how reading the session changes caching.
 section: Server
 order: 2
 ---
 
-Rust-kit keeps session state on the server. The browser holds only a random identifier in a cookie called `rk_session`. Everything else, the signed-in user and the CSRF token, lives in a session store inside your process.
+Perk keeps session state on the server. The browser holds only a random identifier in a cookie called `perk_session`. Everything else, the signed-in user and the CSRF token, lives in a session store inside your process.
 
 You interact with sessions through the `RequestContext` your resolvers, pages and actions receive. There is no session object to pass around and no way for a page template to read the session directly.
 
@@ -14,7 +14,7 @@ You interact with sessions through the `RequestContext` your resolvers, pages an
 When the framework creates a session, it sets:
 
 ```http
-set-cookie: rk_session=5f0c…e91a; Path=/; HttpOnly; SameSite=Lax; Secure
+set-cookie: perk_session=5f0c…e91a; Path=/; HttpOnly; SameSite=Lax; Secure
 ```
 
 | Part | Why |
@@ -35,7 +35,7 @@ There is no `Max-Age` or `Expires`, so it is a browser-session cookie. How long 
 - **Expiry is lazy.** An expired session is removed when someone presents its id, not on a timer.
 - **One process.** Two server processes do not share sessions. There is no lock and no shared store.
 
-`App::new` uses an in-memory store with the 12-hour timeout, so a restart of that process signs everyone out. To keep sessions, set a file store in [`rustkit.toml`](/docs/configuration/), which `App::configure` applies:
+`App::new` uses an in-memory store with the 12-hour timeout, so a restart of that process signs everyone out. To keep sessions, set a file store in [`perk.toml`](/docs/configuration/), which `App::configure` applies:
 
 ```toml
 [sessions]
@@ -46,17 +46,17 @@ path = "/var/lib/members/sessions.json"
 or install one in code, which wins over the file:
 
 ```rust
-let app = rustkit::App::new(generated::manifest(), state)
-    .session_store(rustkit::SessionStore::persistent("/var/lib/members/sessions.json"));
+let app = perk::App::new(generated::manifest(), state)
+    .session_store(perk::SessionStore::persistent("/var/lib/members/sessions.json"));
 ```
 
 `SessionStore::persistent` loads the file at startup and rewrites it when a session is created, used, or destroyed. The write goes to a temporary file in the same directory, is flushed, and then replaces the real file. On Unix the file mode is `0600`. A missing file starts empty.
 
 The JSON is a map from session id to `user_id` (a string, or `null` for an anonymous session), `csrf`, and `last_seen_ms` (Unix time in milliseconds). A restart does not move the idle clock. Presenting an id that has already been idle for 12 hours fails, and that id is then removed from the file. A file written before `last_seen_ms` existed is treated as used at startup.
 
-The account demo's `serve` command stores sessions in `sessions.json` in the working directory. `rustkit dev` uses `target/rustkit-dev/<package>/sessions.json` instead, and ignores `session_store` and `[sessions]`, so a rebuild keeps the dev session.
+The account demo's `serve` command stores sessions in `sessions.json` in the working directory. `perk dev` uses `target/perk-dev/<package>/sessions.json` instead, and ignores `session_store` and `[sessions]`, so a rebuild keeps the dev session.
 
-`SessionStore::new(idle_timeout)` builds an in-memory store with a different timeout. `persistent` always uses 12 hours. The cookie name stays `rk_session`.
+`SessionStore::new(idle_timeout)` builds an in-memory store with a different timeout. `persistent` always uses 12 hours. The cookie name stays `perk_session`.
 
 > [!IMPORTANT]
 > Point one process at the file. A second process writing the same path can overwrite the first process's sessions. Run a single instance. A store that several instances share is on the [roadmap](/docs/roadmap/).
@@ -99,7 +99,7 @@ pub async fn login(ctx: Ctx, form: Form) -> Result<Redirect, Error> {
 
 1. destroys the visitor's current session, if they had one;
 2. creates a new session with a new random id, the given user id and a new CSRF token;
-3. sets the new `rk_session` cookie on the response.
+3. sets the new `perk_session` cookie on the response.
 
 Step 1 and 2 together are **session rotation**. An attacker who planted a session id in a victim's browser before sign-in (session fixation) is left holding an id that no longer exists. The acceptance tests check that the cookie after sign-in differs from the anonymous one the sign-in page issued.
 
@@ -108,12 +108,12 @@ Step 1 and 2 together are **session rotation**. An attacker who planted a sessio
 `ctx.logout()` destroys the session on the server and clears the cookie:
 
 ```http
-set-cookie: rk_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+set-cookie: perk_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
 ```
 
 Even if the browser kept the old cookie, the id no longer matches anything in the store. Sign-out should be a POST form so that another site cannot sign your visitors out with a link or an image:
 
-```rk title=nav.rk
+```perk title=nav.perk
 <title>Home</title>
 
 <nav>
@@ -134,7 +134,7 @@ GET /login HTTP/1.1
 HTTP/1.1 200 OK
 cache-control: private, no-store
 vary: Cookie
-set-cookie: rk_session=…; Path=/; HttpOnly; SameSite=Lax; Secure
+set-cookie: perk_session=…; Path=/; HttpOnly; SameSite=Lax; Secure
 ```
 
 Each anonymous session takes a small amount of memory, and a record in the session file when you use one, until it idles out. See [Security](/docs/security/#what-is-not-covered) for what that means for abuse.
@@ -145,7 +145,7 @@ Each anonymous session takes a small amount of memory, and a record in the sessi
 
 ```rust
 let local = addr.starts_with("127.0.0.1");
-let app = rustkit::App::new(generated::manifest(), state)
+let app = perk::App::new(generated::manifest(), state)
     .secure_cookies(!local);
 ```
 

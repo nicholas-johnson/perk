@@ -6,10 +6,10 @@
 //! `MessageView` keeps `#[serde(rename_all = "camelCase")]` to show that
 //! views written that way still work.
 
-use rustkit::Error;
+use perk::Error;
 use serde::{Deserialize, Serialize};
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct SamplesView {
@@ -112,12 +112,12 @@ fn items_view() -> ItemsView {
     }
 }
 
-/// Loaded on the server by `list-server.rk`.
+/// Loaded on the server by `list-server.perk`.
 pub async fn items(_ctx: &Ctx) -> Result<ItemsView, Error> {
     Ok(items_view())
 }
 
-/// The same data, loaded in the browser by `list-client.rk`.
+/// The same data, loaded in the browser by `list-client.perk`.
 pub async fn items_live(_ctx: &Ctx) -> Result<ItemsView, Error> {
     Ok(items_view())
 }
@@ -168,13 +168,13 @@ pub struct PostArgs {
     pub slug: String,
 }
 
-/// Loaded on the server by `blog/[slug]/index.rk`. The route parameter
+/// Loaded on the server by `blog/[slug]/index.perk`. The route parameter
 /// arrives as an argument.
 pub async fn post(_ctx: &Ctx, args: PostArgs) -> Result<PostView, Error> {
     Ok(post_view(&args.slug))
 }
 
-/// The same post, loaded in the browser by `blog/[slug]/live.rk`.
+/// The same post, loaded in the browser by `blog/[slug]/live.perk`.
 pub async fn post_live(ctx: &Ctx, args: PostArgs) -> Result<PostView, Error> {
     post(ctx, args).await
 }
@@ -219,7 +219,7 @@ pub struct Comment {
 }
 
 /// Five comments per post, `per` to a page. Loaded on the server by
-/// `blog/[slug]/comments.rk`.
+/// `blog/[slug]/comments.perk`.
 pub async fn comments(_ctx: &Ctx, args: CommentsArgs) -> Result<CommentsView, Error> {
     if args.per == 0 || args.page == 0 {
         return Err(Error::BadRequest("`page` and `per` start at 1.".into()));
@@ -251,7 +251,7 @@ pub struct NumbersView {
     pub numbers: Vec<u32>,
 }
 
-/// Three numbers per page. Loaded in the browser by `pager.rk`, again each
+/// Three numbers per page. Loaded in the browser by `pager.perk`, again each
 /// time its `page` state changes.
 pub async fn numbers(_ctx: &Ctx, args: NumbersArgs) -> Result<NumbersView, Error> {
     let first = args.page.saturating_sub(1) * 3;

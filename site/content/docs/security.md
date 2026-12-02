@@ -1,11 +1,11 @@
 ---
 title: Security
-description: The protections Rust-kit applies by default, how each one works, and what you still have to handle yourself.
+description: The protections Perk applies by default, how each one works, and what you still have to handle yourself.
 section: Server
 order: 3
 ---
 
-Rust-kit's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.1 leaves for you to fill.
+Perk's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.1 leaves for you to fill.
 
 ## At a glance
 
@@ -21,13 +21,13 @@ Rust-kit's security defaults are designed so that the obvious way to write a pag
 
 ## CSRF protection
 
-A cross-site request forgery tricks a signed-in visitor's browser into submitting a form to your site from another one. Rust-kit applies three independent checks to every POST to a registered [form action](/docs/form-actions/), before the action runs.
+A cross-site request forgery tricks a signed-in visitor's browser into submitting a form to your site from another one. Perk applies three independent checks to every POST to a registered [form action](/docs/form-actions/), before the action runs.
 
 ### The token
 
 Each session has a CSRF token: 256 random bits, created with the session. The compiler adds `<input type="hidden" name="_csrf" value="…">` to every `<form method="post">` in your templates, whether the server or the browser renders it. The action handler compares the submitted `_csrf` with the session's token.
 
-The comparison is constant-time: `rustkit::constant_time_eq` checks the lengths, then XORs every byte pair and only looks at the accumulated result. It takes the same time no matter where the first difference is, so an attacker cannot learn the token one character at a time by measuring response times.
+The comparison is constant-time: `perk::constant_time_eq` checks the lengths, then XORs every byte pair and only looks at the accumulated result. It takes the same time no matter where the first difference is, so an attacker cannot learn the token one character at a time by measuring response times.
 
 A missing token, a missing session or a mismatch all give the same response:
 
@@ -88,7 +88,7 @@ Event handlers are JavaScript you write, compiled into the page module. They are
 
 ## The payload
 
-Server data that browser code needs travels in `<script type="application/json" id="rk-payload">`. It is serialized with `rustkit::js::html_safe_json`, which escapes `<`, `>`, `&`, U+2028 and U+2029 as JSON `\u` sequences, so a value can never close the script element. The test `user_text_is_escaped_in_html_and_payload` saves a display name of `</script><img src=x onerror=alert(1)>` and checks that it appears only escaped. Details are in [Handoff payload](/docs/handoff-payload/#escaping).
+Server data that browser code needs travels in `<script type="application/json" id="perk-payload">`. It is serialized with `perk::js::html_safe_json`, which escapes `<`, `>`, `&`, U+2028 and U+2029 as JSON `\u` sequences, so a value can never close the script element. The test `user_text_is_escaped_in_html_and_payload` saves a display name of `</script><img src=x onerror=alert(1)>` and checks that it appears only escaped. Details are in [Handoff payload](/docs/handoff-payload/#escaping).
 
 ## Only declared fields leave the server
 
@@ -115,7 +115,7 @@ Error pages and JSON errors show only `Error::public_message()`. For `Upstream` 
 
 These are your responsibility in v0.1, or not available yet:
 
-- **Authentication.** Rust-kit stores who is signed in, but checking passwords or talking to an identity provider is up to your action. The demo signs in without a password.
+- **Authentication.** Perk stores who is signed in, but checking passwords or talking to an identity provider is up to your action. The demo signs in without a password.
 - **Authorization beyond "signed in".** `require_user` only says someone is signed in. Whether that user may see a record is your resolver's job. A resolver may receive the route's one parameter, which is caller-controlled, so do not treat it as proof of access. Upstream calls must still be scoped to `user.id`.
 - **Rate limiting and brute-force protection.** There is none. Add it in front of the app or around your actions.
 - **Session store limits.** Each visit to a page with a form creates an anonymous session, and expired sessions are only removed when presented again. A flood of requests can grow the map and, with a file store, the file. Put the app behind something that limits request rates. On Unix the file is mode `0600`. It holds session ids, user ids and CSRF tokens.

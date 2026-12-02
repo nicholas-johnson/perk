@@ -5,7 +5,7 @@ section: Project
 order: 2
 ---
 
-Rust-kit 0.1 is the first milestone of the [design proposal](/docs/design/). Its job was to prove the core model on two real pages: a static article that ships no JavaScript, and a personalised account page rendered by Rust with a small browser module. The four acceptance properties from the proposal are automated tests in `examples/account-demo/tests/acceptance.rs`.
+Perk 0.1 is the first milestone of the [design proposal](/docs/design/). Its job was to prove the core model on two real pages: a static article that ships no JavaScript, and a personalised account page rendered by Rust with a small browser module. The four acceptance properties from the proposal are automated tests in `examples/account-demo/tests/acceptance.rs`.
 
 This page lists what exists, what does not exist yet, and the rough edges in what does. It is the page other docs link to when they say "not available yet". It describes the code as it is; it is not a schedule.
 
@@ -13,8 +13,8 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 
 | Area | Available in 0.1 |
 | --- | --- |
-| Pages | `.rk` files under `src/routes`, file-path routing, `index.rk`, nested directories, `layout.rk`, one `[param]` segment |
-| Components | `import Name from "$lib/….rk"` (or a relative `.rk` path), inlined into the page or layout, with required props and one `<slot />` |
+| Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, one `[param]` segment |
+| Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props and one `<slot />` |
 | Template | Text, `{expr}`, static/bound/mixed attributes, `{#if}`/`{:else if}`/`{:else}`, `{#each list as item, i}`, comments |
 | Expressions | Field reads, `.length`, literals, `!`, `&&`, `\|\|`, `===`, `!==`, `<`, `<=`, `>`, `>=`, evaluated with JavaScript semantics in Rust |
 | Interactivity | `$state` with primitive literals, `on<event>` handlers with any JavaScript, page script code, delegated events |
@@ -24,7 +24,7 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 | Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing` |
 | Security | Server-side sessions with opaque cookies, session rotation at sign-in, a file store that survives a restart, automatic CSRF tokens, origin checks, cache headers for personalised pages |
 | Static output | `prerender = true`, `App::build(dir)` |
-| Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `rustkit.toml` `[build] css_scope = false` opt out |
+| Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Diagnostics | Compile errors with file, line, column and a help line |
 
 ## Not built yet
@@ -56,16 +56,16 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 ### Server and operations
 
 - **A shared session store.** A file keeps one process's sessions across a restart. Two processes must not write the same file, and there is no store that several instances share.
-- **Session configuration.** The idle timeout (12 hours) and cookie name (`rk_session`) are fixed for `SessionStore::persistent`. `App` has no method that changes them.
+- **Session configuration.** The idle timeout (12 hours) and cookie name (`perk_session`) are fixed for `SessionStore::persistent`. `App` has no method that changes them.
 - **Custom error pages.** Error responses use a fixed minimal template.
 - **Static file serving.** There is no `public/` directory; add your own axum route.
 - **A real upstream client in the demo.** The demo's accounts service is an in-memory stand-in with latency and call counters. A real HTTP client would replace `examples/account-demo/src/upstream.rs` and nothing else.
 
 ### Tooling
 
-- **More project templates.** `rustkit new` writes one starter app; there are no templates for, say, a blog or a signed-in dashboard. See [CLI](/docs/cli/).
+- **More project templates.** `perk new` writes one starter app; there are no templates for, say, a blog or a signed-in dashboard. See [CLI](/docs/cli/).
 - **crates.io releases.** Depend on the Git repository.
-- **Editor support.** No syntax highlighting or language server for `.rk` files.
+- **Editor support.** No syntax highlighting or language server for `.perk` files.
 
 ## Known limits in what exists
 
@@ -79,7 +79,7 @@ These work, with constraints worth knowing:
 - **Forms on prerendered pages.** A `<form method="post">` on a prerendered page gets a build-time CSRF token that will not validate.
 - **One `<style>` per page.** A second one silently replaces the first.
 - **No trailing-slash handling.** `/about/` does not match the `/about` route.
-- **Delegated `stopPropagation`.** Stopping propagation in a Rust-kit handler does not stop Rust-kit handlers on ancestor elements.
+- **Delegated `stopPropagation`.** Stopping propagation in a Perk handler does not stop Perk handlers on ancestor elements.
 
 ## How this list changes
 

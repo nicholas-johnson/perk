@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use rustkit::Error;
+use perk::Error;
 
 #[derive(Clone, Debug)]
 pub struct AccountRecord {

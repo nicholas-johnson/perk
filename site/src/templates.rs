@@ -14,7 +14,7 @@ pub const MARK_SVG: &str = r##"<svg class="mark" viewBox="0 0 64 64" aria-hidden
 const GITHUB_SVG: &str = r#"<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>"#;
 
 pub fn head(ctx: &Ctx, title: &str, description: &str, path: &str) -> String {
-    let full = if title.is_empty() { "Rust-kit".to_owned() } else { format!("{title} · Rust-kit") };
+    let full = if title.is_empty() { "Perk".to_owned() } else { format!("{title} · Perk") };
     format!(
         r##"<!doctype html>
 <html lang="en">
@@ -25,7 +25,7 @@ pub fn head(ctx: &Ctx, title: &str, description: &str, path: &str) -> String {
 <meta name="description" content="{d}">
 <link rel="canonical" href="{SITE_URL}{path}">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Rust-kit">
+<meta property="og:site_name" content="Perk">
 <meta property="og:title" content="{t}">
 <meta property="og:description" content="{d}">
 <meta property="og:url" content="{SITE_URL}{path}">
@@ -33,7 +33,7 @@ pub fn head(ctx: &Ctx, title: &str, description: &str, path: &str) -> String {
 <meta name="theme-color" content="#14110f">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{css}">
-<script>document.documentElement.dataset.theme=localStorage.getItem("rk-theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark")</script>
+<script>document.documentElement.dataset.theme=localStorage.getItem("perk-theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark")</script>
 <script src="{js}" defer></script>
 </head>
 "##,
@@ -54,12 +54,12 @@ pub fn header(active: &str) -> String {
 <header class="topbar">
   <div class="topbar-inner">
     <label class="nav-toggle" for="nav-open" aria-label="Open navigation"><span></span><span></span><span></span></label>
-    <a class="brand" href="/" aria-label="Rust-kit home">{MARK_SVG}<span class="wordmark">rust<span>-kit</span></span></a>
+    <a class="brand" href="/" aria-label="Perk home">{MARK_SVG}<span class="wordmark">rust<span>-kit</span></span></a>
     <nav class="primary" aria-label="Primary">{}{}{}</nav>
     <div class="actions">
       <button class="search-trigger" type="button" data-search-open aria-label="Search"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 13 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Search</span><kbd>⌘K</kbd></button>
       <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle colour theme"><svg class="sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></svg><svg class="moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg></button>
-      <a class="gh" href="{REPO_URL}" aria-label="Rust-kit on GitHub">{GITHUB_SVG}</a>
+      <a class="gh" href="{REPO_URL}" aria-label="Perk on GitHub">{GITHUB_SVG}</a>
     </div>
   </div>
 </header>
@@ -82,7 +82,7 @@ pub fn footer() -> String {
       <div><h2>Project</h2><a href="{REPO_URL}">GitHub</a><a href="/docs/roadmap/">Roadmap</a><a href="/docs/design/">Design proposal</a></div>
     </div>
   </div>
-  <p class="fineprint">Rust-kit is an independent open-source project. It is not affiliated with or endorsed by the Rust Foundation. Licensed MIT OR Apache-2.0.</p>
+  <p class="fineprint">Perk is an independent open-source project. It is not affiliated with or endorsed by the Rust Foundation. Licensed MIT OR Apache-2.0.</p>
 </footer>
 <dialog class="search" id="search" aria-label="Search the docs">
   <form method="dialog" class="search-box">
@@ -209,10 +209,10 @@ fn card(p: &Page, idx: Option<usize>) -> String {
 }
 
 pub fn docs_index(ctx: &Ctx) -> String {
-    let mut s = head(ctx, "Documentation", "Everything about Rust-kit: concepts, data sources, actions, sessions, the compiler and the runtime.", "/docs/");
+    let mut s = head(ctx, "Documentation", "Everything about Perk: concepts, data sources, actions, sessions, the compiler and the runtime.", "/docs/");
     s.push_str("<body class=\"page-index\">\n<input type=\"checkbox\" id=\"nav-open\" class=\"nav-open\" hidden>\n");
     s.push_str(&header("docs"));
-    s.push_str("<main id=\"main\" class=\"index\"><div class=\"index-hero\"><p class=\"eyebrow\">Documentation</p><h1>Learn how Rust-kit thinks</h1><p class=\"lead\">One page file. A native renderer on the server, just enough JavaScript in the browser. Start with the basics or jump to the reference.</p></div>");
+    s.push_str("<main id=\"main\" class=\"index\"><div class=\"index-hero\"><p class=\"eyebrow\">Documentation</p><h1>Learn how Perk thinks</h1><p class=\"lead\">One page file. A native renderer on the server, just enough JavaScript in the browser. Start with the basics or jump to the reference.</p></div>");
     for sec in DOC_SECTIONS {
         let items: Vec<&Page> = ctx.docs.iter().filter(|p| p.section == *sec).collect();
         if items.is_empty() {
@@ -231,10 +231,10 @@ pub fn docs_index(ctx: &Ctx) -> String {
 }
 
 pub fn tutorials_index(ctx: &Ctx) -> String {
-    let mut s = head(ctx, "Tutorials", "Step-by-step tutorials: build pages, load data, handle forms, sign users in, test and deploy a Rust-kit app.", "/tutorials/");
+    let mut s = head(ctx, "Tutorials", "Step-by-step tutorials: build pages, load data, handle forms, sign users in, test and deploy a Perk app.", "/tutorials/");
     s.push_str("<body class=\"page-index\">\n<input type=\"checkbox\" id=\"nav-open\" class=\"nav-open\" hidden>\n");
     s.push_str(&header("tutorials"));
-    s.push_str("<main id=\"main\" class=\"index\"><div class=\"index-hero\"><p class=\"eyebrow\">Tutorials</p><h1>Build it, one step at a time</h1><p class=\"lead\">Each tutorial is a complete, working exercise. Every page sample on these pages is compiled by the real Rust-kit compiler when the site is built.</p></div><section class=\"index-section\"><div class=\"cards tutorials\">");
+    s.push_str("<main id=\"main\" class=\"index\"><div class=\"index-hero\"><p class=\"eyebrow\">Tutorials</p><h1>Build it, one step at a time</h1><p class=\"lead\">Each tutorial is a complete, working exercise. Every page sample on these pages is compiled by the real Perk compiler when the site is built.</p></div><section class=\"index-section\"><div class=\"cards tutorials\">");
     for (i, p) in ctx.tutorials.iter().enumerate() {
         s.push_str(&card(p, Some(i)));
     }

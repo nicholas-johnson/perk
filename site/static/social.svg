@@ -10,5 +10,5 @@
   <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#2dd4bf" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/></g>
   <text x="340" y="275" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, Roboto, sans-serif" font-size="112" font-weight="800" letter-spacing="-4" fill="#f5efe9">rust<tspan fill="#ff7a2f">-kit</tspan></text>
   <text x="346" y="350" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, Roboto, sans-serif" font-size="40" font-weight="500" fill="#d6cfc7">Rust renders. The browser responds.</text>
-  <text x="96" y="530" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="26" fill="#a8a29e">page.rk  →  <tspan fill="#ff7a2f">native Rust renderer</tspan>  +  <tspan fill="#2dd4bf">just enough JavaScript</tspan></text>
+  <text x="96" y="530" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="26" fill="#a8a29e">page.perk  →  <tspan fill="#ff7a2f">native Rust renderer</tspan>  +  <tspan fill="#2dd4bf">just enough JavaScript</tspan></text>
 </svg>

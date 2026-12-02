@@ -5,7 +5,7 @@ section: Core concepts
 order: 5
 ---
 
-A **block** is the unit of update in Rust-kit. The compiler finds the smallest template nodes that can change after the page loads, Rust renders their initial HTML between comment markers, and the browser gets a function that re-renders each one. Everything outside a block is static HTML that the browser never touches.
+A **block** is the unit of update in Perk. The compiler finds the smallest template nodes that can change after the page loads, Rust renders their initial HTML between comment markers, and the browser gets a function that re-renders each one. Everything outside a block is static HTML that the browser never touches.
 
 Knowing what becomes a block helps you predict what re-renders, what the browser downloads, and where focus can be lost.
 
@@ -24,7 +24,7 @@ A node becomes a block if **its own expressions** read `$state`, or if it loads 
 
 "Its own expressions" matters. In `<p>Clicked {count} times</p>`, the `<p>` has no state-reading attributes, so it is not a block. Only the `{count}` text is.
 
-```rk title=blocks.rk
+```perk title=blocks.perk
 <script>
   let open = $state(false);
   let count = $state(0);
@@ -53,12 +53,12 @@ The heading, the second button, and both `<p>` elements outside the `{#if}` are 
 Rust writes each block's initial HTML between a pair of comments:
 
 ```html
-<p>Clicked <!--rk:b3-->0<!--/rk:b3--> times</p>
+<p>Clicked <!--perk:b3-->0<!--/perk:b3--> times</p>
 ```
 
 The `b3` key identifies the block's render function in the page module. When the page module starts, the runtime walks the document for these markers and *adopts* the existing HTML. There is no hydration pass: nothing is re-rendered on load, and the DOM Rust produced is the DOM the visitor keeps until something changes.
 
-Blocks that the browser creates later (for example, the nested `{count}` after `{#if open}` first turns true) get runtime ids like `<!--rk:i7-->`.
+Blocks that the browser creates later (for example, the nested `{count}` after `{#if open}` first turns true) get runtime ids like `<!--perk:i7-->`.
 
 > [!WARNING]
 > Do not move, remove or insert nodes between markers from your own scripts. The runtime replaces everything between a block's markers when it re-renders, and it relies on the markers being where it left them.
@@ -84,7 +84,7 @@ An update replaces a block's DOM nodes wholesale. There are no per-attribute pat
 
 The practical rule: **keep form controls the visitor is typing into outside blocks that change while they type.** In particular, do not bind an input's `value` to the state its own `oninput` sets:
 
-```rk title=search-bad.rk
+```perk title=search-bad.perk
 <script>
   let query = $state("");
 </script>
@@ -94,7 +94,7 @@ The practical rule: **keep form controls the visitor is typing into outside bloc
 
 Here the `<input>` is a block, because `value` reads `query`. Every keystroke re-renders it, and the visitor loses focus after one character. Leave the input uncontrolled and render the state elsewhere:
 
-```rk title=search-good.rk
+```perk title=search-good.perk
 <script>
   let query = $state("");
 </script>
@@ -113,10 +113,10 @@ Finer-grained updates and keyed lists are on the [roadmap](/docs/roadmap/).
 
 A `<DataSource load="client">` is always a block, with no state dependencies. It re-renders when its data arrives.
 
-- **If it is visible in the server HTML**, Rust renders a `<p class="rk-loading" aria-busy="true">Loading…</p>` placeholder, and the runtime starts fetching as soon as the page module starts.
+- **If it is visible in the server HTML**, Rust renders a `<p class="perk-loading" aria-busy="true">Loading…</p>` placeholder, and the runtime starts fetching as soon as the page module starts.
 - **If it is inside a state-dependent block**, nothing is fetched until that block first renders it. In the account demo, the activity feed is not requested until the visitor clicks "Show recent activity".
 - Each source is fetched **once per page load**. If a block is hidden and shown again, it reuses the data it already has.
-- If the request fails, the block shows a `.rk-error` message with a Retry button, and keeps showing any data it had before.
+- If the request fails, the block shows a `.perk-error` message with a Retry button, and keeps showing any data it had before.
 
 See [Loading in the browser](/docs/client-loading/) and [Styling](/docs/styling/) for the placeholder classes.
 
@@ -126,7 +126,7 @@ A block re-rendered by the browser cannot call a server-only resolver. So when a
 
 For the same reason, a `load="server"` source may not appear *inside* a block. The block might first render long after the response was sent:
 
-```rk title=late.rk fail
+```perk title=late.perk fail
 <script>
   import { account } from "$sources";
   let open = $state(false);

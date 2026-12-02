@@ -1,6 +1,6 @@
 ---
 title: An activity feed
-description: Load a slow source in the browser behind a button, inspect the endpoint Rust-kit generates for it, and watch the loading and Retry states.
+description: Load a slow source in the browser behind a button, inspect the endpoint Perk generates for it, and watch the loading and Retry states.
 order: 4
 level: Intermediate
 duration: 25 min
@@ -14,14 +14,14 @@ You'll write no fetch code. Changing `load="server"` to `load="client"` is enoug
 
 ## Prerequisites
 
-- The `hello-rk` project as you left it at the end of [Loading data on the server](/tutorials/server-data/).
+- The `hello-perk` project as you left it at the end of [Loading data on the server](/tutorials/server-data/).
 - Some comfort with `$state` and `{#if}` from [A counter](/tutorials/counter/).
 
 ## When to load on the client
 
 `load="server"` makes the response wait for the source. That's right for data the page is about: a visitor should see their task list in the first response. It's the wrong choice for data that is slow, optional, or below the fold. Loading it on the server would hold up every response for something many visitors never look at.
 
-`load="client"` sends the page first and fetches the source from the browser. Rust-kit runs the same resolver either way, with the same request context and session. Only the timing and the transport change.
+`load="client"` sends the page first and fetches the source from the browser. Perk runs the same resolver either way, with the same request context and session. Only the timing and the transport change.
 
 ## Step 1: A slow, sometimes failing service
 
@@ -36,7 +36,7 @@ Create `src/feed.rs`:
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use rustkit::Error;
+use perk::Error;
 
 #[derive(Clone, Debug)]
 pub struct Event {
@@ -84,10 +84,10 @@ Replace `src/sources.rs` with the version below. The `tasks` source is unchanged
 //! The generated render code calls these functions by name. Templates read
 //! the views' fields in camelCase (`data.summary`, `item.when`).
 
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct TaskListView {
@@ -144,7 +144,7 @@ The resolver formats `minutes_ago` into text (`"3 min ago"`), for the same reaso
 Replace `src/lib.rs`:
 
 ```rust title=src/lib.rs
-//! hello-rk: a Rust-kit app.
+//! hello-perk: a Perk app.
 
 pub mod feed;
 pub mod sources;
@@ -152,9 +152,9 @@ pub mod tasks;
 
 use std::time::Duration;
 
-/// The routes `build.rs` compiled from `src/routes/**/*.rk`.
+/// The routes `build.rs` compiled from `src/routes/**/*.perk`.
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rustkit_generated.rs"));
+    include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 
 /// Shared application state. Resolvers reach it through `ctx`.
@@ -163,14 +163,14 @@ pub struct AppState {
     pub feed: feed::FeedService,
 }
 
-pub fn app() -> rustkit::App<AppState> {
+pub fn app() -> perk::App<AppState> {
     // Set FLAKY_FEED=1 to make every other feed read fail.
     let flaky = std::env::var_os("FLAKY_FEED").is_some();
     let state = AppState {
         tasks: tasks::TaskService::demo(),
         feed: feed::FeedService::new(Duration::from_millis(800), flaky),
     };
-    rustkit::App::new(generated::manifest(), state)
+    perk::App::new(generated::manifest(), state)
         // Plain http on localhost: don't mark the session cookie `Secure`.
         .secure_cookies(false)
 }
@@ -180,9 +180,9 @@ An 800 ms delay is long enough to see "Loading…" with your own eyes.
 
 ## Step 4: Write the page
 
-Create `src/routes/activity.rk`:
+Create `src/routes/activity.perk`:
 
-```rk title=activity.rk
+```perk title=activity.perk
 <script>
   import { activity } from "$sources";
   let open = $state(false);
@@ -213,14 +213,14 @@ Create `src/routes/activity.rk`:
   body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
   button { font: inherit; padding: 0.4rem 0.9rem; }
   small { color: #777; margin-left: 0.5rem; }
-  :global(.rk-loading) { opacity: 0.6; }
-  :global(.rk-error) { color: #b00020; }
+  :global(.perk-loading) { opacity: 0.6; }
+  :global(.perk-error) { color: #b00020; }
 </style>
 ```
 
 The only difference from a server source is `load="client"`. Putting the `<DataSource>` inside `{#if open}` means nothing is fetched until the first click. If you placed it at the top level instead, the server would render a "Loading…" placeholder and the browser would fetch the feed as soon as the module started.
 
-The `.rk-loading` and `.rk-error` classes belong to elements the runtime inserts. They are not in your template, so the selectors are written with `:global`. Style them however you like.
+The `.perk-loading` and `.perk-error` classes belong to elements the runtime inserts. They are not in your template, so the selectors are written with `:global`. Style them however you like.
 
 Expand **Generated JavaScript** under the sample. The block for the `<DataSource>` has `source: "activity"` and `bind: "data"` instead of a list of state `deps`. That's how the runtime knows to fetch the source and re-render the block when the data arrives.
 
@@ -290,7 +290,7 @@ cache-control: no-store
 {"error":"A service this page depends on is unavailable. Please try again."}
 ```
 
-Run it a second time and you'll get the `200` again. The detailed message, `feed read 0 timed out (simulated)`, never reaches the browser. Rust-kit prints it to the server's standard error instead (look for a line starting `rustkit: upstream error:`) and sends a generic message, because upstream error text can contain internal details.
+Run it a second time and you'll get the `200` again. The detailed message, `feed read 0 timed out (simulated)`, never reaches the browser. Perk prints it to the server's standard error instead (look for a line starting `perk: upstream error:`) and sends a generic message, because upstream error text can contain internal details.
 
 ## What just happened
 
@@ -300,7 +300,7 @@ The compiler split the work for `load="client"` across three places:
 2. **The generated Rust** gave the page a `data` function next to `render`. `into_router()` mounts it at `GET /activity/__data.json`, which builds a request context from the cookie, calls the same `crate::sources::activity` a server render would call, and keeps only the fields the page's templates read.
 3. **The browser module** gave the block a `source` instead of state dependencies. When the block first renders, the runtime starts a `fetch` (same origin, with cookies), shows the loading state, and re-renders the block when the response arrives: with the data on success, or with the error and **Retry** on failure. Retrying keeps any rows it already had, so a failed refresh never blanks a list you could already see.
 
-You wrote one attribute. Rust-kit wrote the endpoint, the fetch, the loading state and the error handling, and sent only the fields the page reads.
+You wrote one attribute. Perk wrote the endpoint, the fetch, the loading state and the error handling, and sent only the fields the page reads.
 
 > [!TIP]
 > Choose per `<DataSource>`, not per page. A page can load its main content with `load="server"` and its sidebar with `load="client"`. Keep in mind that every source a page loads is reachable at that page's `__data.json` by anyone who can send the request, so a resolver must check access itself.
@@ -309,5 +309,5 @@ You wrote one attribute. Rust-kit wrote the endpoint, the fetch, the loading sta
 
 - [Editing a profile](/tutorials/profile-form/) mixes server data with browser state and posts a form back.
 - [Client loading](/docs/client-loading/) is the reference for `load="client"` and the runtime's states; [Data sources](/docs/data-sources/#the-data-endpoint) describes the endpoint.
-- [Errors](/docs/errors/) lists every `rustkit::Error` variant and the response it produces.
+- [Errors](/docs/errors/) lists every `perk::Error` variant and the response it produces.
 - [Security](/docs/security/) explains why data endpoints refuse cross-site requests.

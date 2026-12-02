@@ -15,7 +15,7 @@ A template is rendered in two places. Rust renders it for the first response; th
 
 So every template expression has to mean the same thing in Rust and in JavaScript. That is easy for reading a field or comparing two numbers. It is impossible in general for calling a function: `formatDate(x)` in the browser depends on the visitor's locale, time zone and JavaScript engine, and Rust cannot run it at all.
 
-Rust-kit draws the line at the operations it can guarantee. In Rust they are evaluated through `rustkit::js::Val`, which implements JavaScript's rules for truthiness, strict equality, relational comparison, `.length`, and number-to-string conversion. The browser evaluates the same expression natively. See [JS value semantics](/docs/js-value-semantics/) for the details.
+Perk draws the line at the operations it can guarantee. In Rust they are evaluated through `perk::js::Val`, which implements JavaScript's rules for truthiness, strict equality, relational comparison, `.length`, and number-to-string conversion. The browser evaluates the same expression natively. See [JS value semantics](/docs/js-value-semantics/) for the details.
 
 ## What you can write
 
@@ -37,7 +37,7 @@ Operator precedence, from tightest to loosest: `!`, then `<` `<=` `>` `>=`, then
 
 The names available are `$state` variables declared in the page script, a component's props (the names its template reads), the `let:` binding of an enclosing `<DataSource>` (default `data`), and the item and index of an enclosing `{#each}`. An inner binding shadows an outer one with the same name. A prop has no fields.
 
-```rk title=expressions.rk
+```perk title=expressions.perk
 <script>
   import { cart } from "$sources";
   let showDetails = $state(false);
@@ -72,7 +72,7 @@ The names available are `$state` variables declared in the page script, a compon
 
 Each of these is a compile error that points at the offending token. Here is the most common one:
 
-```rk title=account.rk fail
+```perk title=account.perk fail
 <script>
   import { account } from "$sources";
 </script>
@@ -84,7 +84,7 @@ Each of these is a compile error that points at the offending token. Here is the
 
 And loose equality, which has its own hint:
 
-```rk title=status.rk fail
+```perk title=status.perk fail
 <script>
   let status = $state("idle");
 </script>
@@ -114,7 +114,7 @@ pub async fn account(ctx: &Ctx) -> Result<AccountView, Error> {
 }
 ```
 
-```rk title=account.rk
+```perk title=account.perk
 <script>
   import { account } from "$sources";
 </script>
@@ -130,9 +130,9 @@ This is better than it might first appear. The formatting runs once per request,
 
 ### `&&` and `||` return booleans
 
-In JavaScript, `a || b` returns one of its operands. In a Rust-kit template, `&&` and `||` always produce `true` or `false`, in both renderers. So this does **not** do what it would in JavaScript:
+In JavaScript, `a || b` returns one of its operands. In a Perk template, `&&` and `||` always produce `true` or `false`, in both renderers. So this does **not** do what it would in JavaScript:
 
-```rk title=fallback.rk
+```perk title=fallback.perk
 <script>
   let name = $state("");
 </script>
@@ -142,7 +142,7 @@ In JavaScript, `a || b` returns one of its operands. In a Rust-kit template, `&&
 
 It renders `true`. Write the fallback as a branch instead:
 
-```rk title=fallback-fixed.rk
+```perk title=fallback-fixed.perk
 <script>
   let name = $state("");
 </script>

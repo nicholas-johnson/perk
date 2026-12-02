@@ -33,19 +33,19 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rustkit = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk = { git = "https://github.com/nicholas-johnson/rust-kit" }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [build-dependencies]
-rustkit-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
 ```
 
 ```rust title=build.rs
 fn main() {
-    rustkit_compiler::build_script();
+    perk_compiler::build_script();
 }
 ```
 
@@ -56,9 +56,9 @@ fn main() {
 
 pub mod sources;
 
-/// The routes `build.rs` compiled from `src/routes/**/*.rk`.
+/// The routes `build.rs` compiled from `src/routes/**/*.perk`.
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rustkit_generated.rs"));
+    include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 
 pub struct Post {
@@ -72,7 +72,7 @@ pub struct AppState {
     pub posts: Vec<Post>,
 }
 
-pub fn app() -> rustkit::App<AppState> {
+pub fn app() -> perk::App<AppState> {
     let state = AppState {
         posts: vec![
             Post {
@@ -89,7 +89,7 @@ pub fn app() -> rustkit::App<AppState> {
             },
         ],
     };
-    rustkit::App::new(generated::manifest(), state).secure_cookies(false)
+    perk::App::new(generated::manifest(), state).secure_cookies(false)
 }
 ```
 
@@ -101,10 +101,10 @@ The list is the blog's index: titles, dates and summaries, newest first. The pos
 //! Data sources. These run at build time for prerendered pages, so they read
 //! only application state, never the session.
 
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct PostListView {
@@ -139,9 +139,9 @@ The resolver builds each post's URL (`href`), since the template can't join stri
 
 ## Step 4: Write the pages
 
-A page opts into prerendering with a *module script*, a second `<script>` element with `context="module"`. Create `src/routes/index.rk`:
+A page opts into prerendering with a *module script*, a second `<script>` element with `context="module"`. Create `src/routes/index.perk`:
 
-```rk title=index.rk
+```perk title=index.perk
 <script context="module">
   export const prerender = true;
 </script>
@@ -175,9 +175,9 @@ A page opts into prerendering with a *module script*, a second `<script>` elemen
 
 Write the line exactly as `export const prerender = true;`. The compiler looks for that text, so a variation such as `prerender = !false` won't count.
 
-This tutorial gives each post its own file. The folder becomes part of the URL: `src/routes/posts/hello-world.rk` is served at `/posts/hello-world`. One `[slug]` segment is also available; see [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment).
+This tutorial gives each post its own file. The folder becomes part of the URL: `src/routes/posts/hello-world.perk` is served at `/posts/hello-world`. One `[slug]` segment is also available; see [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment).
 
-```rk title=posts/hello-world.rk
+```perk title=posts/hello-world.perk
 <script context="module">
   export const prerender = true;
 </script>
@@ -200,7 +200,7 @@ This tutorial gives each post its own file. The folder becomes part of the URL: 
 </style>
 ```
 
-```rk title=posts/second-post.rk
+```perk title=posts/second-post.perk
 <script context="module">
   export const prerender = true;
 </script>
@@ -223,11 +223,11 @@ This tutorial gives each post its own file. The folder becomes part of the URL: 
 </style>
 ```
 
-This tutorial repeats the header in every page. A `layout.rk` can wrap the folder instead; see [Pages and routes](/docs/pages-and-routes/#layouts). Components are on the [roadmap](/docs/roadmap/).
+This tutorial repeats the header in every page. A `layout.perk` can wrap the folder instead; see [Pages and routes](/docs/pages-and-routes/#layouts). Components are on the [roadmap](/docs/roadmap/).
 
-Finally, `src/routes/about.rk` shows that prerendered doesn't mean static behaviour. This page has a toggle:
+Finally, `src/routes/about.perk` shows that prerendered doesn't mean static behaviour. This page has a toggle:
 
-```rk title=about.rk
+```perk title=about.perk
 <script context="module">
   export const prerender = true;
 </script>
@@ -242,7 +242,7 @@ Finally, `src/routes/about.rk` shows that prerendered doesn't mean static behavi
 
 <main>
   <h1>About</h1>
-  <p>A small blog built with Rust-kit.</p>
+  <p>A small blog built with Perk.</p>
   <button onclick={() => showMore = !showMore}>
     {#if showMore}Less{:else}More{/if}
   </button>
@@ -309,18 +309,18 @@ You should see:
   posts/hello-world/index.html
   posts/second-post/index.html
   __data.json
-  _rk/assets/about.933fa345.js
-  _rk/assets/about.3b33ceed.css
-  _rk/assets/index.c4e93a66.css
-  _rk/assets/posts_hello_world.c4e93a66.css
-  _rk/assets/posts_second_post.c4e93a66.css
-  _rk/assets/runtime.70c435b7.js
+  _perk/assets/about.933fa345.js
+  _perk/assets/about.3b33ceed.css
+  _perk/assets/index.c4e93a66.css
+  _perk/assets/posts_hello_world.c4e93a66.css
+  _perk/assets/posts_second_post.c4e93a66.css
+  _perk/assets/runtime.70c435b7.js
 wrote 11 files to dist
 ```
 
-The hashes come from the file contents, so yours may differ. Each route `/x/y` becomes `x/y/index.html`, so any static host can serve it at a clean URL. Assets keep the `/_rk/assets/` paths the pages already link to. The three pages with identical CSS each get their own copy; that costs a few bytes, not correctness. The home page loads the `posts` source, so the build also writes `__data.json` next to its `index.html`: the same data the page was rendered from, as JSON, limited to the fields the template reads.
+The hashes come from the file contents, so yours may differ. Each route `/x/y` becomes `x/y/index.html`, so any static host can serve it at a clean URL. Assets keep the `/_perk/assets/` paths the pages already link to. The three pages with identical CSS each get their own copy; that costs a few bytes, not correctness. The home page loads the `posts` source, so the build also writes `__data.json` next to its `index.html`: the same data the page was rendered from, as JSON, limited to the fields the template reads.
 
-Open `dist/posts/hello-world/index.html` in an editor. It's the finished page: no `<script>` tag, a stylesheet link, and your text. `dist/about/index.html` has a `<script type="module">` for the toggle, and the module and shared runtime are in `_rk/assets/`.
+Open `dist/posts/hello-world/index.html` in an editor. It's the finished page: no `<script>` tag, a stylesheet link, and your text. `dist/about/index.html` has a `<script type="module">` for the toggle, and the module and shared runtime are in `_perk/assets/`.
 
 ## Step 7: Serve the output
 
@@ -336,7 +336,7 @@ You can also run the Rust server, with `cargo run` (or `cargo run -- serve`), an
 
 ## Step 8: Know what can't be prerendered
 
-A prerendered page is rendered once, for nobody in particular. Anything that depends on the visitor won't work. Rust-kit enforces part of that for you. Make the `posts` resolver call `ctx.require_user()?;` and run `cargo run -- build dist`. The build stops with:
+A prerendered page is rendered once, for nobody in particular. Anything that depends on the visitor won't work. Perk enforces part of that for you. Make the `posts` resolver call `ctx.require_user()?;` and run `cargo run -- build dist`. The build stops with:
 
 ```text
 build failed: Custom { kind: Other, error: Internal("a prerendered route read the session; remove `prerender` or load this source on the client") }
@@ -345,7 +345,7 @@ build failed: Custom { kind: Other, error: Internal("a prerendered route read th
 That's the `expect` in your `build` command printing the error. `cargo run` without arguments fails the same way at startup, because `into_router()` prerenders too. Remove the `require_user` line before you continue.
 
 > [!WARNING]
-> Don't put a `<form method="post">` on a prerendered page. Rust-kit still inserts a CSRF field, but its token is generated at build time and isn't tied to any visitor's session, so every submission is rejected with "This form has expired". The compiler doesn't catch this yet. Keep forms on pages rendered per request.
+> Don't put a `<form method="post">` on a prerendered page. Perk still inserts a CSRF field, but its token is generated at build time and isn't tied to any visitor's session, so every submission is rejected with "This form has expired". The compiler doesn't catch this yet. Keep forms on pages rendered per request.
 
 Some other good rules of thumb:
 

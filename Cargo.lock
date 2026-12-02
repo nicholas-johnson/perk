@@ -8,8 +8,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "rustkit",
- "rustkit-compiler",
+ "perk",
+ "perk-compiler",
  "serde",
  "serde_json",
  "tokio",
@@ -557,6 +557,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "perk"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-core",
+ "getrandom",
+ "perk-config",
+ "redis",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "tokio",
+]
+
+[[package]]
+name = "perk-cli"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "perk-compiler",
+ "serde_json",
+]
+
+[[package]]
+name = "perk-compiler"
+version = "0.1.0"
+dependencies = [
+ "perk-config",
+]
+
+[[package]]
+name = "perk-config"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -646,45 +685,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
 dependencies = [
  "bitflags",
-]
-
-[[package]]
-name = "rustkit"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures-core",
- "getrandom",
- "redis",
- "rustkit-config",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "tokio",
-]
-
-[[package]]
-name = "rustkit-cli"
-version = "0.1.0"
-dependencies = [
- "libc",
- "rustkit-compiler",
- "serde_json",
-]
-
-[[package]]
-name = "rustkit-compiler"
-version = "0.1.0"
-dependencies = [
- "rustkit-config",
-]
-
-[[package]]
-name = "rustkit-config"
-version = "0.1.0"
-dependencies = [
- "serde",
- "toml",
 ]
 
 [[package]]
@@ -794,8 +794,8 @@ dependencies = [
 name = "site"
 version = "0.1.0"
 dependencies = [
+ "perk-compiler",
  "pulldown-cmark",
- "rustkit-compiler",
 ]
 
 [[package]]
@@ -860,8 +860,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "rustkit",
- "rustkit-compiler",
+ "perk",
+ "perk-compiler",
  "serde",
  "serde_json",
  "tokio",

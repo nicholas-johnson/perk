@@ -33,7 +33,7 @@ impl Res {
 
     /// The JSON handoff payload, if the page has one.
     pub fn payload(&self) -> Option<serde_json::Value> {
-        let p = self.body.split("id=\"rk-payload\">").nth(1)?.split("</script>").next()?;
+        let p = self.body.split("id=\"perk-payload\">").nth(1)?.split("</script>").next()?;
         Some(serde_json::from_str(p).unwrap())
     }
 
@@ -57,22 +57,22 @@ impl Res {
     }
 }
 
-/// Removes ` data-rk="…"` so a test about a tag can ignore scoping.
+/// Removes ` data-perk="…"` so a test about a tag can ignore scoping.
 pub fn strip_scope(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
-    let needle = " data-rk=\"";
+    let needle = " data-perk=\"";
     while let Some(at) = rest.find(needle) {
         out.push_str(&rest[..at]);
         let value = at + needle.len();
-        let end = value + rest[value..].find('"').expect("unclosed data-rk") + 1;
+        let end = value + rest[value..].find('"').expect("unclosed data-perk") + 1;
         rest = &rest[end..];
     }
     out.push_str(rest);
     out
 }
 
-/// Removes `<!--rk:…-->` block markers, leaving what a reader sees.
+/// Removes `<!--perk:…-->` block markers, leaving what a reader sees.
 pub fn strip_markers(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -80,7 +80,7 @@ pub fn strip_markers(html: &str) -> String {
         let end = at + rest[at..].find("-->").unwrap() + 3;
         out.push_str(&rest[..at]);
         let c = &rest[at + 4..end - 3];
-        if !(c.starts_with("rk:") || c.starts_with("/rk:")) {
+        if !(c.starts_with("perk:") || c.starts_with("/perk:")) {
             out.push_str(&rest[at..end]);
         }
         rest = &rest[end..];

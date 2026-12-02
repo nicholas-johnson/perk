@@ -217,7 +217,7 @@ fn css(src: &str, out: &mut String) {
     }
 }
 
-/// HTML and Rust-kit page files: tags, attributes, `{…}` expressions, and
+/// HTML and Perk page files: tags, attributes, `{…}` expressions, and
 /// embedded `<script>` / `<style>`.
 fn markup(src: &str, out: &mut String) {
     let mut i = 0;
@@ -359,7 +359,7 @@ pub fn highlight(lang: &str, src: &str) -> String {
         "toml" => code(src, &TOML, &mut out),
         "json" => code(src, &TOML, &mut out),
         "css" => css(src, &mut out),
-        "rk" | "html" | "svelte" => markup(src, &mut out),
+        "perk" | "html" | "svelte" => markup(src, &mut out),
         _ => out.push_str(&esc(src)),
     }
     out

@@ -1,0 +1,10 @@
+[package]
+name = "perk-config"
+description = "The `perk.toml` schema, shared by the Perk compiler, runtime and CLI"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"

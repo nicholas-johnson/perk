@@ -14,13 +14,13 @@ The page is still rendered by Rust on the server, so it reads correctly before a
 
 ## Prerequisites
 
-- The `hello-rk` project from [Your first page](/tutorials/your-first-page/). You'll add one file to it and change no Rust.
+- The `hello-perk` project from [Your first page](/tutorials/your-first-page/). You'll add one file to it and change no Rust.
 
 ## Step 1: Declare some state
 
-Create `src/routes/counter.rk` and start with the script:
+Create `src/routes/counter.perk` and start with the script:
 
-```rk partial title=counter.rk
+```perk partial title=counter.perk
 <script>
   let count = $state(0);
 </script>
@@ -37,7 +37,7 @@ The second rule exists because the server renders the first version of the page.
 
 Here's the whole page. Replace the file with it:
 
-```rk title=counter.rk
+```perk title=counter.perk
 <script>
   let count = $state(0);
 
@@ -96,20 +96,20 @@ View the page source, or run `curl -s http://127.0.0.1:3000/counter`. The body l
 ```html
 <main>
   <h1>Counter</h1>
-  <p>You have clicked <strong><!--rk:b3-->0<!--/rk:b3--></strong> times.</p>
+  <p>You have clicked <strong><!--perk:b3-->0<!--/perk:b3--></strong> times.</p>
 
-  <button data-rk-on="click:h0">Add one</button>
-  <button data-rk-on="click:h1">Add five</button>
-  <!--rk:b8--><button disabled data-rk-on="click:h2">Reset</button><!--/rk:b8-->
+  <button data-perk-on="click:h0">Add one</button>
+  <button data-perk-on="click:h1">Add five</button>
+  <!--perk:b8--><button disabled data-perk-on="click:h2">Reset</button><!--/perk:b8-->
 
-  <!--rk:b9--><!--/rk:b9-->
+  <!--perk:b9--><!--/perk:b9-->
 </main>
 ```
 
 Rust rendered the page with `count` set to its initial value, `0`. Three details are worth noticing:
 
-- **Block markers.** Every part of the template that reads state became a *block*, wrapped in `<!--rk:bN-->` and `<!--/rk:bN-->` comments. `b3` is the number. `b8` is the **Reset** button, because its `disabled` attribute reads `count`. `b9` is the `{#if}`, which is empty because neither branch is true at `0`. The numbers come from the position of each node in the template, so yours may differ if your page differs.
-- **Handlers are names, not code.** Each button has a `data-rk-on` attribute such as `click:h0`. The handler code lives in the module. The HTML only says which one to call.
+- **Block markers.** Every part of the template that reads state became a *block*, wrapped in `<!--perk:bN-->` and `<!--/perk:bN-->` comments. `b3` is the number. `b8` is the **Reset** button, because its `disabled` attribute reads `count`. `b9` is the `{#if}`, which is empty because neither branch is true at `0`. The numbers come from the position of each node in the template, so yours may differ if your page differs.
+- **Handlers are names, not code.** Each button has a `data-perk-on` attribute such as `click:h0`. The handler code lives in the module. The HTML only says which one to call.
 - **Static parts stay static.** The heading, the "Add one" and "Add five" buttons, and the text around the number aren't blocks. Nothing in them reads state, so the browser never touches them.
 
 The response now ends with a `<script type="module">` tag, and the `<head>` has a `modulepreload` link for the same file.
@@ -119,7 +119,7 @@ The response now ends with a `<script type="module">` tag, and the `<head>` has 
 The compiled sample in Step 2 has a **Generated JavaScript** section. Expand it, or fetch the real file. Its name is in the page's `<script type="module" src="…">`:
 
 ```bash
-curl -s http://127.0.0.1:3000/counter | grep -o '/_rk/assets/counter[^"]*\.js'
+curl -s http://127.0.0.1:3000/counter | grep -o '/_perk/assets/counter[^"]*\.js'
 ```
 
 The module starts like this:
@@ -157,7 +157,7 @@ Event handlers can be any JavaScript, because they only run in the browser. Temp
 
 Try showing the next value:
 
-```rk fail title=counter.rk
+```perk fail title=counter.perk
 <script>
   let count = $state(0);
 </script>
@@ -174,7 +174,7 @@ The build fails, pointing at the `+`. Arithmetic is easy to do in a handler (`co
 
 The compiler walked your template twice from the same tree:
 
-1. **The Rust walk** produced the `render` function. It evaluates `{count}` and `count === 0` using the initial values from your `$state` declarations, through `rustkit::js::Val`. That type follows JavaScript's rules for truthiness, equality and number formatting, which is why `0` prints as `0` and not `0.0`.
+1. **The Rust walk** produced the `render` function. It evaluates `{count}` and `count === 0` using the initial values from your `$state` declarations, through `perk::js::Val`. That type follows JavaScript's rules for truthiness, equality and number formatting, which is why `0` prints as `0` and not `0.0`.
 2. **The JavaScript walk** produced a render function for each block, plus the handlers. Because both walks start from the same template, the browser's re-render of a block matches what the server would have produced for the same state.
 
 When the module loads, the runtime *adopts* the server's HTML. It doesn't re-render the page or replace anything. It finds the markers, records where each block starts and ends, and waits. Only a state change causes DOM work, and only inside the affected blocks.

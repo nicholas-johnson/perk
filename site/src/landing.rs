@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rustkit_compiler::{Options, compile_page, runtime_js};
+use perk_compiler::{Options, compile_page, runtime_js};
 
 use crate::markdown::indent;
 use crate::templates::{Ctx, MARK_SVG, footer, head, header};
@@ -56,7 +56,7 @@ fn code(lang: &str, label: &str, src: &str) -> String {
 
 fn flow_svg() -> &'static str {
     r##"<svg viewBox="0 0 1000 330" role="img" aria-labelledby="flow-title flow-desc">
-<title id="flow-title">One request through Rust-kit</title>
+<title id="flow-title">One request through Perk</title>
 <desc id="flow-desc">The browser requests the account page. Rust checks the session, runs the account resolver and renders HTML, which the browser can read immediately. The page module then attaches handlers. Clicking Show recent activity makes one request to the generated activity endpoint, which runs the resolver and returns JSON that updates only that region.</desc>
 <defs>
 <marker id="ah-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#ff7a2f"/></marker>
@@ -68,7 +68,7 @@ fn flow_svg() -> &'static str {
 <text x="20" y="228" class="lane-label" fill="#2dd4bf">Browser · JavaScript</text>
 
 <g class="pulse"><rect x="40" y="240" width="130" height="50" rx="10" fill="var(--panel-2)" stroke="#2dd4bf"/></g>
-<text x="105" y="262" text-anchor="middle" class="lbl">GET /account</text><text x="105" y="280" text-anchor="middle" class="sub">cookie: rk_session</text>
+<text x="105" y="262" text-anchor="middle" class="lbl">GET /account</text><text x="105" y="280" text-anchor="middle" class="sub">cookie: perk_session</text>
 
 <rect x="200" y="62" width="140" height="50" rx="10" fill="var(--panel-2)" stroke="#ff7a2f"/>
 <text x="270" y="84" text-anchor="middle" class="lbl">Session + context</text><text x="270" y="102" text-anchor="middle" class="sub">require_user()</text>
@@ -116,12 +116,12 @@ pub fn render(ctx: &Ctx, _root: &Path) -> String {
     let rust = indent(&page.rust);
     let fields = page.rust.matches("m.insert(").count();
     let runtime = runtime_js(false).len();
-    let diag = compile_page(BROKEN, &opts).err().expect("broken sample fails").render("src/routes/account.rk", BROKEN);
+    let diag = compile_page(BROKEN, &opts).err().expect("broken sample fails").render("src/routes/account.perk", BROKEN);
 
     let mut s = head(
         ctx,
         "",
-        "Rust-kit compiles a page into a native Rust renderer and just enough browser JavaScript. Visitors read real HTML before a single script runs.",
+        "Perk compiles a page into a native Rust renderer and just enough browser JavaScript. Visitors read real HTML before a single script runs.",
         "/",
     );
     s.push_str("<body class=\"landing\">\n<input type=\"checkbox\" id=\"nav-open\" class=\"nav-open\" hidden>\n");
@@ -134,7 +134,7 @@ pub fn render(ctx: &Ctx, _root: &Path) -> String {
 <div>
   <a class="badge" href="/docs/roadmap/"><b>v0.1</b> First milestone of the design proposal →</a>
   <h1><span class="r">Rust renders.</span><br><span class="b">The browser responds.</span></h1>
-  <p class="sub">Write a page as a template, a script and a stylesheet. Rust-kit compiles it into a native Rust renderer for the first response and just enough JavaScript for the parts that move.</p>
+  <p class="sub">Write a page as a template, a script and a stylesheet. Perk compiles it into a native Rust renderer for the first response and just enough JavaScript for the parts that move.</p>
   <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="/tutorials/">Take the tutorials</a></div>
   <div class="install"><span>$</span> cargo run -p account-demo -- serve</div>
 </div>
@@ -157,7 +157,7 @@ pub fn render(ctx: &Ctx, _root: &Path) -> String {
 
     // Showcase
     s.push_str(r#"<section class="band reveal" id="one-file"><div class="band-head"><p class="eyebrow">One file, two targets</p><h2>Write the page once. Get a server and a browser out of it.</h2><p>This is the account page from the design proposal. On the right is exactly what the compiler produced for it when this site was built.</p></div><div class="showcase">"#);
-    s.push_str(&code("rk", "src/routes/account.rk", SHOWCASE));
+    s.push_str(&code("perk", "src/routes/account.perk", SHOWCASE));
     s.push_str(&format!(
         r#"<div><div class="tabs"><input type="radio" name="out" id="tab-rs" checked><input type="radio" name="out" id="tab-js">
 <div class="tab-labels"><label for="tab-rs">Rust renderer<small>{} lines</small></label><label for="tab-js">Browser module<small>{} B</small></label></div>
@@ -184,7 +184,7 @@ pub fn render(ctx: &Ctx, _root: &Path) -> String {
         (" b", "A boundary you can trust", "Template expressions mean the same thing in Rust and JavaScript. Anything that can't is a build error that tells you what to do instead.", "/docs/expressions/"),
         (" b", "Measured, not claimed", "Every server-rendered page carries Server-Timing that separates upstream latency from render time, and builds report JavaScript bytes per route.", "/docs/performance/"),
     ];
-    s.push_str(r#"<section class="band reveal" id="features"><div class="band-head"><p class="eyebrow">Why Rust-kit</p><h2>Small surface. Strong defaults.</h2></div><div class="features">"#);
+    s.push_str(r#"<section class="band reveal" id="features"><div class="band-head"><p class="eyebrow">Why Perk</p><h2>Small surface. Strong defaults.</h2></div><div class="features">"#);
     for (i, (class, title, body, href)) in features.iter().enumerate() {
         s.push_str(&format!(
             r#"<div class="feature{class}"><div class="ico">{}</div><h3>{title}</h3><p>{body}</p><a href="{href}">Learn more →</a></div>"#,

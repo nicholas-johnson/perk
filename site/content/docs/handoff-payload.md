@@ -13,7 +13,7 @@ The compiler decides what goes into it, field by field, at build time.
 
 This is the account page from the reference app, reduced to the part that matters:
 
-```rk title=account.rk
+```perk title=account.perk
 <script>
   import { account } from "$sources";
   let editing = $state(false);
@@ -37,8 +37,8 @@ This is the account page from the reference app, reduced to the part that matter
 The `<h1>` is rendered only by the server, so it needs nothing from the payload. The `{#if editing}` block is different: when the visitor clicks "Edit profile", the browser renders the form, and the form's `value` reads `data.displayName`. So the server adds that one field to the page, just before the module script:
 
 ```html
-<script type="application/json" id="rk-payload">{"csrf":"3f9c…","s":{"account":{"displayName":"Alice Liddell"}}}</script>
-<script type="module" src="/_rk/assets/account.1a2b3c4d.js"></script>
+<script type="application/json" id="perk-payload">{"csrf":"3f9c…","s":{"account":{"displayName":"Alice Liddell"}}}</script>
+<script type="module" src="/_perk/assets/account.1a2b3c4d.js"></script>
 ```
 
 When the browser module starts, it parses this once. The editor's block is rebuilt from `P.s["account"]`, and no request is made for `account`. The acceptance test checks both: the payload equals `{"displayName":"Alice Liddell"}`, and the upstream account service is read exactly once.
@@ -69,13 +69,13 @@ Projections from every block and handler on the page are merged per source. If a
 
 ### How the projection is built
 
-For each source the compiler emits a `rustkit::Shape` describing what is read, and the generated Rust serializes the view and keeps only those parts:
+For each source the compiler emits a `perk::Shape` describing what is read, and the generated Rust serializes the view and keeps only those parts:
 
 ```rust
-static BROWSER_account: ::rustkit::Shape =
-    ::rustkit::Shape::Fields(&[("displayName", "display_name", ::rustkit::Shape::Whole)]);
+static BROWSER_account: ::perk::Shape =
+    ::perk::Shape::Fields(&[("displayName", "display_name", ::perk::Shape::Whole)]);
 
-s.insert("account".into(), ::rustkit::project(&to_value(&src_account)?, &BROWSER_account));
+s.insert("account".into(), ::perk::project(&to_value(&src_account)?, &BROWSER_account));
 ```
 
 Each entry is the template's name, then the snake_case name to try if serde did not write the first. The payload uses the template's names, so views need no `#[serde(rename_all = "camelCase")]`. A value sent whole has its object keys converted to camelCase.
@@ -87,7 +87,7 @@ Prefer reading specific fields in handlers and browser blocks. A handler that pa
 
 ## When there is no payload
 
-The `#rk-payload` tag is only written when the page has a browser module and something needs handing off. A page with no state and no handlers has no module and no payload. A page with handlers that only touch `$state` has a module but no payload.
+The `#perk-payload` tag is only written when the page has a browser module and something needs handing off. A page with no state and no handlers has no module and no payload. A page with handlers that only touch `$state` has a module but no payload.
 
 ## The CSRF token
 
@@ -99,7 +99,7 @@ Forms the server renders get their token written directly into the HTML. Both pa
 
 The payload is JSON inside an HTML `<script>` element. The HTML parser ends a script at the first `</script>`, whatever the JSON means, so a display name like `</script><img src=x onerror=alert(1)>` could otherwise break out of the tag.
 
-`rustkit::js::html_safe_json` serializes the payload and then replaces five characters with JSON escapes:
+`perk::js::html_safe_json` serializes the payload and then replaces five characters with JSON escapes:
 
 | Character | Written as |
 | --- | --- |
@@ -115,7 +115,7 @@ The result is still valid JSON that decodes to exactly the same strings, and it 
 
 The payload carries sources, not template variables. An item of a server-rendered `{#each}` exists only while the Rust renderer runs the loop. If a handler or a browser block inside that loop reads the item, the browser has no way to reconstruct it, so the compiler rejects the page:
 
-```rk fail title=activity.rk
+```perk fail title=activity.perk
 <script>
   import { activity } from "$sources";
 </script>

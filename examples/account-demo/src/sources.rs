@@ -6,10 +6,10 @@
 //! templates read. Templates read fields in camelCase (`data.displayName`);
 //! the views keep their Rust names.
 
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct AccountView {

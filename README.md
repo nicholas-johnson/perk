@@ -1,19 +1,19 @@
-<p align="center"><img src="site/static/logo.svg" alt="Rust-kit" width="360"></p>
+<p align="center"><img src="site/static/logo.svg" alt="Perk" width="360"></p>
 
-# Rust-kit
+# Perk
 
 **Incredibly light SSR with flawless DX. The browser sees clean HTML, CSS, and JavaScript. The server sees only Rust.** Docs and tutorials: [rust-kit.com](https://rust-kit.com).
 
-A working first milestone of the Rust-kit design proposal (November 2026).
+A working first milestone of the Perk design proposal (November 2026).
 You write a page as a template, a script, and a stylesheet. At build time,
-`rustkit-compiler` turns it into a native Rust render function plus a small
+`perk-compiler` turns it into a native Rust render function plus a small
 browser module for the interactive parts. The server sends HTML that reads
 correctly before any JavaScript runs.
 
 ```
-crates/rustkit-compiler   .rk parser, expression checker, Rust + JS codegen, browser runtime
-crates/rustkit            request context, sessions, CSRF, router, JS value semantics
-crates/rustkit-cli        the `rustkit` command: new, add, dev, check, routes, build, serve
+crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
+crates/perk            request context, sessions, CSRF, router, JS value semantics
+crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve
 examples/account-demo     the proposal's static article and account page
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for rust-kit.com (docs, tutorials, landing page)
@@ -22,18 +22,18 @@ site                      generator for rust-kit.com (docs, tutorials, landing p
 ## Start a new app
 
 ```bash
-cargo install --git https://github.com/nicholas-johnson/rust-kit rustkit-cli
+cargo install --git https://github.com/nicholas-johnson/rust-kit perk-cli
 ```
 
 ```bash
-rustkit new my-app
+perk new my-app
 ```
 
 ```bash
-cd my-app && rustkit dev
+cd my-app && perk dev
 ```
 
-`rustkit new` writes a working app: a prerendered home page, a counter with
+`perk new` writes a working app: a prerendered home page, a counter with
 browser state, a page that loads data from a Rust resolver, a layout, a
 component, and tests. `--tailwind` turns on Tailwind, and inside a Cargo
 workspace the app is added to `members` (inside this repository it depends on
@@ -41,14 +41,14 @@ the crates by path). The other commands:
 
 | Command | What it does |
 |---|---|
-| `rustkit add page blog/[slug]` | Adds a page; also `add layout <dir>` and `add component <Name>` |
-| `rustkit dev` | Runs the app; rebuilds, restarts and updates open pages on save |
-| `rustkit check` | Compiles every page and reports errors, without running Cargo |
-| `rustkit routes` | Lists routes, static or per-request, with JS and CSS bytes |
-| `rustkit build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
-| `rustkit serve [addr]` | Release build, then the app's own `serve` |
+| `perk add page blog/[slug]` | Adds a page; also `add layout <dir>` and `add component <Name>` |
+| `perk dev` | Runs the app; rebuilds, restarts and updates open pages on save |
+| `perk check` | Compiles every page and reports errors, without running Cargo |
+| `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
+| `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
+| `perk serve [addr]` | Release build, then the app's own `serve` |
 
-From a checkout, `cargo run -p rustkit-cli -- <command>` runs it without
+From a checkout, `cargo run -p perk-cli -- <command>` runs it without
 installing. See [CLI](https://rust-kit.com/docs/cli/) for every option.
 
 ## Test pages
@@ -79,7 +79,7 @@ payload is JSON. Rust now renders non-finite floats as `null` too, and the
 ## The website
 
 `site/` turns `site/content/{docs,tutorials}/*.md` into rust-kit.com. Every
-`rk` code block is compiled by the real compiler during the build; the
+`perk` code block is compiled by the real compiler during the build; the
 generated Rust and JavaScript appear under the sample, and a sample that stops
 compiling fails the build. Internal links and anchors are checked too.
 
@@ -108,13 +108,13 @@ cargo run -p account-demo -- serve 127.0.0.1:3000
 cargo run -p account-demo -- build dist
 ```
 
-For development, run it under `rustkit dev` instead:
+For development, run it under `perk dev` instead:
 
 ```bash
-cargo run -p rustkit-cli -- dev -p account-demo --addr 127.0.0.1:3000
+cargo run -p perk-cli -- dev -p account-demo --addr 127.0.0.1:3000
 ```
 
-Then save a `.rk` page or any Rust file in the workspace. `rustkit dev`
+Then save a `.perk` page or any Rust file in the workspace. `perk dev`
 rebuilds the app and restarts it, and open pages update in place:
 
 - **Stylesheet-only changes** swap the `<link>`. Nothing else on the page is
@@ -131,8 +131,8 @@ rebuilds the app and restarts it, and open pages update in place:
 
 - **No dropped requests.** The dev process owns the listening socket and hands
   it to each new copy of the app, so requests made during a restart wait
-  instead of failing. Apps adopt the socket with `rustkit::dev::listener(addr)`.
-- **You stay signed in.** Sessions are saved under `target/rustkit-dev/`, so a
+  instead of failing. Apps adopt the socket with `perk::dev::listener(addr)`.
+- **You stay signed in.** Sessions are saved under `target/perk-dev/`, so a
   restart doesn't sign you out.
 - **Errors show in the browser.** If a build fails, the last good build keeps
   running and open pages show the compiler's diagnostic over the content. If
@@ -140,15 +140,15 @@ rebuilds the app and restarts it, and open pages update in place:
   itself. Either way, the page updates once the build succeeds.
 - Saving a file that doesn't change the binary doesn't restart anything.
 
-Dev mode adds `/_rk/dev.js` and `/_rk/dev/events`, and it serves prerendered
-pages with `no-cache`. It is on only when `rustkit dev` starts the app
-(`RUSTKIT_DEV=1`); `serve` and `build` are unchanged.
-`rustkit dev` also builds with `RUSTKIT_DEV=1`, which adds the hooks the dev
+Dev mode adds `/_perk/dev.js` and `/_perk/dev/events`, and it serves prerendered
+pages with `no-cache`. It is on only when `perk dev` starts the app
+(`PERK_DEV=1`); `serve` and `build` are unchanged.
+`perk dev` also builds with `PERK_DEV=1`, which adds the hooks the dev
 client needs to the page runtime. A plain `cargo build` leaves them out, and a
 page whose runtime lacks them falls back to a full reload.
 
 `serve` imitates a 25 ms round trip to the accounts service. Sign in at
-`/login` as Alice or Bob (demo accounts with no password). Its `rustkit.toml`
+`/login` as Alice or Bob (demo accounts with no password). Its `perk.toml`
 sets `[sessions] store = "file"`, so sessions are written
 to `sessions.json` in the working directory, and stopping the process and
 starting it again keeps the sign-in. `build` writes the prerendered routes and
@@ -157,14 +157,14 @@ touch the session file.
 
 ## How a page compiles
 
-`examples/account-demo/src/routes/account.rk` uses the proposal's account page
+`examples/account-demo/src/routes/account.perk` uses the proposal's account page
 exactly as written. For that page the compiler emits:
 
 - **Rust**: `render(ctx, param)` loads every `load="server"` source at once with
   `try_join!` (each source once per request), escapes every bound value, and
   writes the HTML.
 - **Blocks**: anything that reads `$state` or loads on the client becomes a
-  block. Rust renders its initial state between `<!--rk:bN-->` markers. The
+  block. Rust renders its initial state between `<!--perk:bN-->` markers. The
   browser module gets a render function for it, plus its dependencies.
 - **Handoff payload**: if a browser-rendered block reads server data, the
   compiler serializes only the fields it reads. Here that is
@@ -228,7 +228,7 @@ pub struct CommentsArgs {
 pub async fn comments(ctx: &Ctx, args: CommentsArgs) -> Result<CommentsView, Error> { … }
 ```
 
-```rk
+```perk
 <DataSource source={comments} load="server" args={{ per: 2 }} let:data>
 ```
 
@@ -256,23 +256,23 @@ its object keys in camelCase.
 ### Tailwind CSS
 
 Tailwind is off by default. To turn it on, set it in the crate's
-`rustkit.toml` (`rustkit new --tailwind` does this):
+`perk.toml` (`perk new --tailwind` does this):
 
 ```toml
 [build]
 tailwind = true
 ```
 
-`rustkit_compiler::Build::new().tailwind().run()` in `build.rs` still works
+`perk_compiler::Build::new().tailwind().run()` in `build.rs` still works
 and does the same.
 
-Then use utility classes in any `.rk` template. The build runs the Tailwind v4
+Then use utility classes in any `.perk` template. The build runs the Tailwind v4
 CLI once and writes one minified, content-hashed stylesheet. Every page links
 that stylesheet before its own `<style>` block, so page styles still win.
 `build` reports the stylesheet in each route's CSS bytes.
 
 - **CLI**: the build uses the first of these that it finds:
-  `$RUSTKIT_TAILWIND`, the crate's `node_modules/.bin/tailwindcss` (from
+  `$PERK_TAILWIND`, the crate's `node_modules/.bin/tailwindcss` (from
   `npm install -D @tailwindcss/cli`), or the
   [standalone `tailwindcss`](https://tailwindcss.com/blog/standalone-cli) on
   `PATH`. If none is found, the build fails and says how to install one.
@@ -291,14 +291,14 @@ that stylesheet before its own `<style>` block, so page styles still win.
 
 Expressions in templates are limited to field reads, `.length`, literals,
 `!`, `&&`, `||`, `===`, `!==`, `<`, `<=`, `>`, and `>=`. In Rust they are
-evaluated through `rustkit::js::Val`, which follows JavaScript's rules for
+evaluated through `perk::js::Val`, which follows JavaScript's rules for
 truthiness, strict equality, comparing UTF-16 strings, `.length`, and number
 formatting. Both targets therefore produce the same text. A call is rejected at
 build time:
 
 ```
 error: `formatDate(…)` cannot be rendered by the Rust server renderer
- --> src/routes/account.rk:3:15
+ --> src/routes/account.perk:3:15
   |
 3 |   <h1>Joined {formatDate(data.joined)}</h1>
   |               ^
@@ -362,7 +362,7 @@ The browser half was checked by hand in Chromium:
 The cookie stays an opaque id. The user id and the CSRF token stay on the
 server. `App::new` keeps that map in memory, so a restart of a process that
 never opted in still signs everyone out. To keep the map, name a file in
-`rustkit.toml`:
+`perk.toml`:
 
 ```toml
 [sessions]
@@ -374,7 +374,7 @@ or pass one in code, which wins over the file:
 
 ```rust
 let app = account_demo::app(Duration::from_millis(25), secure)
-    .session_store(rustkit::SessionStore::persistent("sessions.json"));
+    .session_store(perk::SessionStore::persistent("sessions.json"));
 ```
 
 The file is rewritten when a session is created, used, or destroyed. A new
@@ -384,7 +384,7 @@ matches. The idle clock is stored in the file, so a restart does not extend
 it. On Unix the file mode is `0600`.
 
 The account demo's `serve` command uses `sessions.json` in the working
-directory. `rustkit dev` keeps using `target/rustkit-dev/<package>/sessions.json`
+directory. `perk dev` keeps using `target/perk-dev/<package>/sessions.json`
 and ignores `session_store` and `[sessions]`, so a rebuild does not sign you
 out either.
 
@@ -393,21 +393,21 @@ instances, use a shared store.
 
 ### Shared sessions
 
-Build `rustkit` with the `redis` feature and every instance pointed at the same
+Build `perk` with the `redis` feature and every instance pointed at the same
 Redis server shares one set of sessions. A visitor who signs in on one
 instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-rustkit = { version = "0.1", features = ["redis"] }
+perk = { version = "0.1", features = ["redis"] }
 ```
 
 ```rust
 let app = account_demo::app(Duration::from_millis(25), secure)
-    .session_store(rustkit::SessionStore::redis("redis://sessions.internal:6379")?);
+    .session_store(perk::SessionStore::redis("redis://sessions.internal:6379")?);
 ```
 
-Each session is one key, `rk_session:<id>`, holding the user id and the CSRF
+Each session is one key, `perk_session:<id>`, holding the user id and the CSRF
 token as JSON. Every read or write resets the key's expiry, so Redis drops
 abandoned sessions by itself. Sign-in deletes the old key and writes the new
 one in one `MULTI`. Anything that speaks the Redis protocol at version 6.2 or
@@ -415,15 +415,15 @@ later works, Valkey included. To keep two applications on one database apart,
 change the prefix:
 
 ```rust
-let sessions = rustkit::RedisSessions::new(&url)?.with_prefix("shop_session:");
-let app = app.session_store(rustkit::SessionStore::custom(sessions));
+let sessions = perk::RedisSessions::new(&url)?.with_prefix("shop_session:");
+let app = app.session_store(perk::SessionStore::custom(sessions));
 ```
 
 Nothing connects until the first request needs a session. Each Redis call
 times out after two seconds. If Redis is down, visitors appear signed out
 and posts fail their CSRF check; the store never falls back to trusting the
 cookie. Only `redis://` URLs work today; `rediss://` (TLS) needs one of the
-redis crate's TLS features, which Rust-kit does not turn on.
+redis crate's TLS features, which Perk does not turn on.
 
 Redis fits because it is what most deployments already run for this. Expiry
 is built in, so no sweeper process is needed. A session costs one round trip
@@ -431,12 +431,12 @@ per request, and `GETEX` reads the session and resets its clock in one call.
 
 ### Your own session backend
 
-Implement `rustkit::SessionBackend` to keep sessions anywhere else, such as a
+Implement `perk::SessionBackend` to keep sessions anywhere else, such as a
 Postgres table, then pass it to `SessionStore::custom`:
 
 ```rust
 use std::time::Duration;
-use rustkit::{BackendError, BoxFut, SessionBackend, SessionData};
+use perk::{BackendError, BoxFut, SessionBackend, SessionData};
 
 struct PgSessions { /* a pool, created lazily */ }
 
@@ -453,7 +453,7 @@ impl SessionBackend for PgSessions {
     // delete-then-put; override it to do both in one transaction.
 }
 
-let app = app.session_store(rustkit::SessionStore::custom(PgSessions::new(url)));
+let app = app.session_store(perk::SessionStore::custom(PgSessions::new(url)));
 ```
 
 The store keeps the policy, so every backend gets it. It generates the
@@ -475,13 +475,13 @@ on any store.
 
 ### Layouts and one route parameter
 
-`layout.rk` in a folder wraps the pages in that folder and is not itself a
+`layout.perk` in a folder wraps the pages in that folder and is not itself a
 URL. Nested folders nest layouts, outermost first. The layout marks where the
 page goes with `<slot />`. Its `<style>` is concatenated ahead of the page's
 and scoped to the layout. The document title is the page's, or the nearest
 layout's when the page has none.
 
-`blog/[slug].rk` is `/blog/{slug}`. The parameter is part of the page: the
+`blog/[slug].perk` is `/blog/{slug}`. The parameter is part of the page: the
 generated module has `struct Params { slug: String }`, `{slug}` is in scope,
 and every source the page loads gets `slug` as an argument (a resolver reads
 it with an args struct, as in [Arguments](#arguments)). One `[param]` per
@@ -489,12 +489,12 @@ route. A dynamic page cannot be prerendered.
 
 ### Components
 
-A page or a layout imports a shared `.rk` file and renders it by name:
+A page or a layout imports a shared `.perk` file and renders it by name:
 
-```rk
+```perk
 <script>
-  import Header from "$lib/Header.rk";
-  import Card from "$lib/Card.rk";
+  import Header from "$lib/Header.perk";
+  import Card from "$lib/Card.perk";
 </script>
 
 <Header label="Notes" />
@@ -504,7 +504,7 @@ A page or a layout imports a shared `.rk` file and renders it by name:
 ```
 
 `$lib` is `src/lib`, the directory next to `src/routes`. A relative path ending
-in `.rk` works from the importing file, which is how one component imports
+in `.perk` works from the importing file, which is how one component imports
 another. The import is one line. The name starts with an uppercase letter, and
 that name is the tag.
 
@@ -525,9 +525,9 @@ component follows the pages that use it, under the same one-parameter rule.
 ### CSS scoping
 
 Scoping is on for every page, layout, and component `<style>`. The compiler
-adds `data-rk="…"` to the elements that file owns and rewrites each selector
-onto the last compound (`h1` becomes `h1[data-rk="…"]`, and `a::before` becomes
-`a[data-rk="…"]::before`). The value is a hash of that file's style text, so
+adds `data-perk="…"` to the elements that file owns and rewrites each selector
+onto the last compound (`h1` becomes `h1[data-perk="…"]`, and `a::before` becomes
+`a[data-perk="…"]::before`). The value is a hash of that file's style text, so
 identical CSS shares a marker and different CSS does not. A declaration
 block is copied as written. A file with no
 `<style>` is left unmarked, and a parent's selectors do not reach into it.
@@ -537,10 +537,10 @@ template, so a scope attribute there would never match.
 
 `:global(selector)` and a `:global { … }` block emit those rules unscoped.
 `<style global>` leaves the whole block unscoped and does not mark the file.
-The runtime inserts `.rk-loading` and `.rk-error` itself, so style them with
+The runtime inserts `.perk-loading` and `.perk-error` itself, so style them with
 `:global`.
 
-Turn scoping off for an app in `rustkit.toml` (see
+Turn scoping off for an app in `perk.toml` (see
 [Configuration](#configuration)):
 
 ```toml
@@ -553,8 +553,8 @@ top-level `css_scope = false`, from before the file had sections, still works.
 
 ### Configuration
 
-`rustkit.toml`, next to `Cargo.toml`, is an app's one configuration file. The
-compiler reads `[build]` from `build.rs`, the `rustkit` command reads it to find
+`perk.toml`, next to `Cargo.toml`, is an app's one configuration file. The
+compiler reads `[build]` from `build.rs`, the `perk` command reads it to find
 the address and output directory, and the app reads `[server]` and `[sessions]`
 when it starts. Every key is optional; a missing file means the defaults below.
 
@@ -563,10 +563,10 @@ when it starts. Every key is optional; a missing file means the defaults below.
 css_scope = true                     # scope <style> blocks to their file
 tailwind = false                     # one app-wide Tailwind stylesheet
 tailwind_input = "src/tailwind.css"  # default: this file if it exists, else all of Tailwind
-dist = "dist"                        # where `rustkit build` writes
+dist = "dist"                        # where `perk build` writes
 
 [server]
-addr = "127.0.0.1:3000"              # where `serve` and `rustkit dev` listen
+addr = "127.0.0.1:3000"              # where `serve` and `perk dev` listen
 secure_cookies = true                # default: unset, and the app decides
 login_path = "/login"                # where pages that need a user redirect
 
@@ -580,37 +580,37 @@ path = "sessions.json"               # the file for store = "file"
 An unknown key or section is an error that names the file, line and key:
 
 ```text
-error: rustkit.toml:3:1: unknown key `port` in [server], expected one of `addr`, `secure_cookies`, `login_path`
+error: perk.toml:3:1: unknown key `port` in [server], expected one of `addr`, `secure_cookies`, `login_path`
 ```
 
 A section's key written at the top level is told where it belongs.
 
-The app picks the settings up with `rustkit::config!()`, which returns the
-`rustkit.toml` the app was built with (the build script copies it into
+The app picks the settings up with `perk::config!()`, which returns the
+`perk.toml` the app was built with (the build script copies it into
 `OUT_DIR`, so a deployed binary needs no file beside it), and
 `App::configure`:
 
 ```rust
-let config = rustkit::config!()?;
-let app = rustkit::App::new(generated::manifest(), state).configure(&config);
-let listener = rustkit::dev::listener(&config.server.addr).await?;
+let config = perk::config!()?;
+let app = perk::App::new(generated::manifest(), state).configure(&config);
+let listener = perk::dev::listener(&config.server.addr).await?;
 ```
 
 Builder calls such as `.secure_cookies(..)`, `.login_path(..)` and
 `.session_store(..)` win over the file, before or after `configure`. Apps
-made by `rustkit new` already do all of this.
+made by `perk new` already do all of this.
 
-At start-up, environment variables named `RUSTKIT_<SECTION>_<KEY>` override
+At start-up, environment variables named `PERK_<SECTION>_<KEY>` override
 `[server]` and `[sessions]`, so a deploy need not edit the file:
-`RUSTKIT_SERVER_ADDR=0.0.0.0:8080`, `RUSTKIT_SERVER_SECURE_COOKIES=true`,
-`RUSTKIT_SERVER_LOGIN_PATH=/sign-in`, `RUSTKIT_SESSIONS_STORE=file`,
-`RUSTKIT_SESSIONS_PATH=/var/lib/app/sessions.json`. Booleans take
-`true`/`false`/`1`/`0`. `RUSTKIT_CONFIG=/etc/app/rustkit.toml` reads a whole
+`PERK_SERVER_ADDR=0.0.0.0:8080`, `PERK_SERVER_SECURE_COOKIES=true`,
+`PERK_SERVER_LOGIN_PATH=/sign-in`, `PERK_SESSIONS_STORE=file`,
+`PERK_SESSIONS_PATH=/var/lib/app/sessions.json`. Booleans take
+`true`/`false`/`1`/`0`. `PERK_CONFIG=/etc/app/perk.toml` reads a whole
 file instead of the built-in one. `[build]` keys have no overrides; change the
 file and rebuild.
 
-The schema lives in the `rustkit-config` crate, which the compiler, runtime
-and CLI share; `rustkit::Config` and `rustkit_compiler::FileConfig` are its
+The schema lives in the `perk-config` crate, which the compiler, runtime
+and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
 `Config`.
 
 ## Not in this milestone

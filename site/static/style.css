@@ -188,7 +188,7 @@ h2:hover .anchor, h3:hover .anchor { opacity: 1; text-decoration: none; }
 figure.code { margin: 1.4em 0; border-radius: var(--radius); overflow: hidden; background: var(--code-bg); border: 1px solid var(--code-line); box-shadow: var(--shadow); }
 figure.code figcaption { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px 7px 16px; border-bottom: 1px solid var(--code-line); background: #17130f; }
 .lang { font: 12px var(--mono); color: #a89f97; }
-.rk-sample .lang::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; background: linear-gradient(135deg, #ff8a3d, #2dd4bf); vertical-align: 0; }
+.perk-sample .lang::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; background: linear-gradient(135deg, #ff8a3d, #2dd4bf); vertical-align: 0; }
 .partial .lang::after { content: " · fragment"; color: #7a7068; }
 .copy { font: 12px var(--font); color: #a89f97; background: none; border: 1px solid #3a3029; border-radius: 6px; padding: 2px 9px; cursor: pointer; }
 .copy:hover { color: #fff; border-color: #6b5a4c; }

@@ -1,6 +1,6 @@
 ---
 title: Design proposal
-description: The November 2026 proposal Rust-kit was built from, unchanged apart from formatting.
+description: The November 2026 proposal Perk was built from, unchanged apart from formatting.
 section: Project
 order: 1
 ---
@@ -8,7 +8,7 @@ order: 1
 > [!NOTE]
 > This is the original design proposal, kept as written. The first release implements its first milestone; the four acceptance properties below are automated tests in `examples/account-demo/tests/acceptance.rs`. See the [roadmap](/docs/roadmap/) for what exists today. The account page sample below is compiled by the real compiler every time this site is built.
 
-Rust-kit is a proposed web framework for writing a page as a template, a script, and a stylesheet. At build time, it compiles the template into a native Rust renderer and generates browser JavaScript for the interactive parts. The server sends ordinary HTML and CSS. A visitor can read a server-rendered account page before the first line of JavaScript runs.
+Perk is a proposed web framework for writing a page as a template, a script, and a stylesheet. At build time, it compiles the template into a native Rust renderer and generates browser JavaScript for the interactive parts. The server sends ordinary HTML and CSS. A visitor can read a server-rendered account page before the first line of JavaScript runs.
 
 The authoring model is SvelteKit-inspired. The distinguishing feature is where each language executes. Rust handles requests, sessions, service calls, and initial rendering. Author-written JavaScript runs in the browser. Production deployment needs neither a server-side JavaScript engine nor a browser Wasm runtime.
 
@@ -18,7 +18,7 @@ Imagine an account page with a greeting, a profile editor, and a recent-activity
 
 The syntax below is illustrative. A source import names a registered data contract. The compiler resolves it separately for the server and the browser.
 
-```rk title=account.rk
+```perk title=account.perk
 <script>
   import { account, activity } from "$sources";
   let editing = $state(false);

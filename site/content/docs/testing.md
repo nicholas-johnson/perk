@@ -5,7 +5,7 @@ section: Guides
 order: 1
 ---
 
-A Rust-kit app is an axum `Router`, so you can test it the way you test any axum service: build the router, send it requests with `tower::ServiceExt::oneshot`, and inspect the responses. Nothing listens on a port and no browser is involved. The account demo's acceptance tests in `examples/account-demo/tests/acceptance.rs` work this way, and this guide follows them.
+A Perk app is an axum `Router`, so you can test it the way you test any axum service: build the router, send it requests with `tower::ServiceExt::oneshot`, and inspect the responses. Nothing listens on a port and no browser is involved. The account demo's acceptance tests in `examples/account-demo/tests/acceptance.rs` work this way, and this guide follows them.
 
 There are two kinds of test worth writing:
 
@@ -25,12 +25,12 @@ http-body-util = "0.1"
 serde_json = "1"
 ```
 
-Your crate already depends on `axum`, `tokio` and `rustkit`. Integration tests in `tests/` can only see your library's public items, so expose a function that builds the app, as the demo's `lib.rs` does. Take anything a test needs to vary as a parameter:
+Your crate already depends on `axum`, `tokio` and `perk`. Integration tests in `tests/` can only see your library's public items, so expose a function that builds the app, as the demo's `lib.rs` does. Take anything a test needs to vary as a parameter:
 
 ```rust title=src/lib.rs
-pub fn app(upstream_latency: Duration, secure_cookies: bool) -> rustkit::App<AppState> {
+pub fn app(upstream_latency: Duration, secure_cookies: bool) -> perk::App<AppState> {
     let state = AppState { accounts_service: upstream::AccountsService::demo(upstream_latency) };
-    rustkit::App::new(generated::manifest(), state)
+    perk::App::new(generated::manifest(), state)
         .secure_cookies(secure_cookies)
         .action("/account/profile", actions::update_profile)
         .action("/login", actions::login)
@@ -91,7 +91,7 @@ fn post(path: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
 
 ### Cookies and CSRF tokens
 
-The session cookie is `rk_session=<64 hex characters>`. Keep the `name=value` part of `Set-Cookie` and send it back in `Cookie`. Every `<form method="post">` contains a hidden `_csrf` field whose value is 64 hex characters, so you can read it from the HTML:
+The session cookie is `perk_session=<64 hex characters>`. Keep the `name=value` part of `Set-Cookie` and send it back in `Cookie`. Every `<form method="post">` contains a hidden `_csrf` field whose value is 64 hex characters, so you can read it from the HTML:
 
 ```rust
 impl Res {
@@ -152,7 +152,7 @@ To check what the browser receives, parse the [handoff payload](/docs/handoff-pa
 
 ```rust
 let payload = res.body
-    .split("id=\"rk-payload\">").nth(1).unwrap()
+    .split("id=\"perk-payload\">").nth(1).unwrap()
     .split("</script>").next().unwrap();
 let json: serde_json::Value = serde_json::from_str(payload).unwrap();
 assert_eq!(json["s"]["account"], serde_json::json!({ "displayName": "Alice Liddell" }));
@@ -245,24 +245,24 @@ The compiler's [`compile_page`](/docs/compiler-api/#compile-page) compiles one p
 
 ```toml
 [dev-dependencies]
-rustkit-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
 ```
 
-Then assert on the output, as the compiler's own tests in `crates/rustkit-compiler/src/tests.rs` do:
+Then assert on the output, as the compiler's own tests in `crates/perk-compiler/src/tests.rs` do:
 
 ```rust
-use rustkit_compiler::{Options, compile_page};
+use perk_compiler::{Options, compile_page};
 
 const OPTS: Options = Options { state_type: "crate::AppState", sources_module: "crate::sources" };
 
 #[test]
 fn account_page_sends_only_the_display_name() {
-    let src = include_str!("../src/routes/account.rk");
+    let src = include_str!("../src/routes/account.perk");
     let page = compile_page(src, &OPTS)
-        .unwrap_or_else(|d| panic!("{}", d.render("account.rk", src)));
+        .unwrap_or_else(|d| panic!("{}", d.render("account.perk", src)));
     assert_eq!(page.server_sources, ["account"]);
     assert_eq!(page.client_sources, ["activity"]);
-    assert!(page.rust.contains("static BROWSER_account: ::rustkit::Shape = ::rustkit::Shape::Fields(&[(\"displayName\""));
+    assert!(page.rust.contains("static BROWSER_account: ::perk::Shape = ::perk::Shape::Fields(&[(\"displayName\""));
     assert!(!page.js.unwrap().contains("source: \"account\""));
 }
 

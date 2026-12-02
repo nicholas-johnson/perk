@@ -1,42 +1,42 @@
 ---
 title: Pages and routes
-description: How .rk files map to URLs, how the page title and document shell are produced, and how to prerender a page.
+description: How .perk files map to URLs, how the page title and document shell are produced, and how to prerender a page.
 section: Core concepts
 order: 1
 ---
 
-Every `.rk` file under `src/routes` is a page, and every page is a route. There is no router configuration: the file's path *is* the URL. This page covers that mapping, the HTML document Rust-kit wraps around your markup, and the `prerender` flag.
+Every `.perk` file under `src/routes` is a page, and every page is a route. There is no router configuration: the file's path *is* the URL. This page covers that mapping, the HTML document Perk wraps around your markup, and the `prerender` flag.
 
 ## File paths become URLs
 
-The compiler takes the path relative to `src/routes`, drops the `.rk` extension, and drops a final `index` segment.
+The compiler takes the path relative to `src/routes`, drops the `.perk` extension, and drops a final `index` segment.
 
 | File | URL |
 | --- | --- |
-| `src/routes/index.rk` | `/` |
-| `src/routes/login.rk` | `/login` |
-| `src/routes/article.rk` | `/article` |
-| `src/routes/account/index.rk` | `/account` |
-| `src/routes/blog/first-post.rk` | `/blog/first-post` |
-| `src/routes/docs/guides/index.rk` | `/docs/guides` |
-| `src/routes/layout.rk` | not a route; wraps every page |
-| `src/routes/blog/[slug].rk` | `/blog/{slug}` |
-| `src/lib/Header.rk` | not a route; a component imported from `$lib` |
+| `src/routes/index.perk` | `/` |
+| `src/routes/login.perk` | `/login` |
+| `src/routes/article.perk` | `/article` |
+| `src/routes/account/index.perk` | `/account` |
+| `src/routes/blog/first-post.perk` | `/blog/first-post` |
+| `src/routes/docs/guides/index.perk` | `/docs/guides` |
+| `src/routes/layout.perk` | not a route; wraps every page |
+| `src/routes/blog/[slug].perk` | `/blog/{slug}` |
+| `src/lib/Header.perk` | not a route; a component imported from `$lib` |
 
-Directories nest as deeply as you like. Files are discovered in sorted order, and anything without the `.rk` extension is ignored.
+Directories nest as deeply as you like. Files are discovered in sorted order, and anything without the `.perk` extension is ignored.
 
 A few details worth knowing:
 
 - **No trailing slash.** Routes are registered exactly as shown. `/blog/first-post` matches; `/blog/first-post/` falls through to the 404 page. Link to the slash-less form.
-- **`account.rk` and `account/index.rk` both mean `/account`.** Do not create both: axum panics when `into_router()` registers the same path twice.
-- **Keep file names to letters, digits, `-` and `_`, plus one `[param]` segment.** The compiler turns each page's path into a Rust module name by replacing every other character with `_`. That means `blog/first-post.rk` and `blog/first_post.rk` would produce the same module name and fail to compile, and so would `blog/[slug].rk` and `blog/_slug_.rk`.
-- **The URL keeps the file name as written**, hyphens included, so `first-post.rk` serves `/first-post`. A `[slug]` segment serves `{slug}`.
+- **`account.perk` and `account/index.perk` both mean `/account`.** Do not create both: axum panics when `into_router()` registers the same path twice.
+- **Keep file names to letters, digits, `-` and `_`, plus one `[param]` segment.** The compiler turns each page's path into a Rust module name by replacing every other character with `_`. That means `blog/first-post.perk` and `blog/first_post.perk` would produce the same module name and fail to compile, and so would `blog/[slug].perk` and `blog/_slug_.perk`.
+- **The URL keeps the file name as written**, hyphens included, so `first-post.perk` serves `/first-post`. A `[slug]` segment serves `{slug}`.
 
 ## Layouts
 
-`layout.rk` in a folder is not a route. It wraps every page in that folder. Nested folders nest layouts, outermost first: a root `layout.rk` wraps `blog/layout.rk`, which wraps `blog/index.rk`.
+`layout.perk` in a folder is not a route. It wraps every page in that folder. Nested folders nest layouts, outermost first: a root `layout.perk` wraps `blog/layout.perk`, which wraps `blog/index.perk`.
 
-```rk partial title=src/routes/layout.rk
+```perk partial title=src/routes/layout.perk
 <header><a href="/">Home</a></header>
 <slot />
 
@@ -53,12 +53,12 @@ The document `<title>` is the page's when it has one, otherwise the nearest layo
 
 ## Components
 
-A page or a layout can import a shared `.rk` file and render it by its import name.
+A page or a layout can import a shared `.perk` file and render it by its import name.
 
-```rk partial title=src/routes/index.rk
+```perk partial title=src/routes/index.perk
 <script>
-  import Header from "$lib/Header.rk";
-  import Card from "$lib/Card.rk";
+  import Header from "$lib/Header.perk";
+  import Card from "$lib/Card.perk";
 </script>
 
 <Header label="Notes" />
@@ -67,11 +67,11 @@ A page or a layout can import a shared `.rk` file and render it by its import na
 </Card>
 ```
 
-`$lib` is the `lib` directory next to `src/routes`, so `src/lib` when routes live in `src/routes`. A relative path that ends in `.rk` resolves from the importing file: `./Badge.rk` or `../ui/Card.rk`. That is how one component imports another. Keep component files out of `src/routes`, or the compiler will also publish them as pages.
+`$lib` is the `lib` directory next to `src/routes`, so `src/lib` when routes live in `src/routes`. A relative path that ends in `.perk` resolves from the importing file: `./Badge.perk` or `../ui/Card.perk`. That is how one component imports another. Keep component files out of `src/routes`, or the compiler will also publish them as pages.
 
 The import is one line. The name starts with an uppercase letter, and that name is the tag.
 
-```rk partial title=src/lib/Card.rk
+```perk partial title=src/lib/Card.perk
 <section class="card">
   <h2>{title}</h2>
   <slot />
@@ -99,9 +99,9 @@ A component cannot contain `<title>`, and `export const prerender = true` belong
 
 ## One dynamic segment
 
-A directory or file named `[param]` is one URL segment. `blog/[slug].rk` and `blog/[slug]/index.rk` are both `/blog/{slug}`; do not create both. The name must be a Rust identifier, and not `self`, `super`, `crate` or `Self`.
+A directory or file named `[param]` is one URL segment. `blog/[slug].perk` and `blog/[slug]/index.perk` are both `/blog/{slug}`; do not create both. The name must be a Rust identifier, and not `self`, `super`, `crate` or `Self`.
 
-```rk partial title=src/routes/blog/[slug].rk
+```perk partial title=src/routes/blog/[slug].perk
 <script>
   import { post } from "$sources";
 </script>
@@ -112,7 +112,7 @@ A directory or file named `[param]` is one URL segment. `blog/[slug].rk` and `bl
 <p>Slug: {slug}</p>
 ```
 
-`{slug}` is in scope in that page and in a `layout.rk` that sits inside the `[slug]` directory. The generated page module has `struct Params { pub slug: String }`.
+`{slug}` is in scope in that page and in a `layout.perk` that sits inside the `[slug]` directory. The generated page module has `struct Params { pub slug: String }`.
 
 The parameter is also an argument to every source the page loads. A resolver that needs it takes an args struct with a field of the same name:
 
@@ -129,7 +129,7 @@ The value comes from the path, percent-decoded, and the query string cannot over
 
 A client-loaded source on this page is fetched from `/blog/notes/__data.json?__only=post`; the parameter is in the path. When the browser module reads `{slug}`, the handoff payload also carries `params.slug`.
 
-A route may contain one `[param]`, anywhere in the path: `blog/[slug]/open.rk` is `/blog/{slug}/open`. A second dynamic segment, a rest parameter (`[...slug]`), and an optional segment (`[[slug]]`) are compile errors. A dynamic page cannot be prerendered, because there is no content collection to enumerate the values.
+A route may contain one `[param]`, anywhere in the path: `blog/[slug]/open.perk` is `/blog/{slug}/open`. A second dynamic segment, a rest parameter (`[...slug]`), and an optional segment (`[[slug]]`) are compile errors. A dynamic page cannot be prerendered, because there is no content collection to enumerate the values.
 
 If rendering a dynamic page returns `Error::Unauthorized`, `next` is the path that was requested, with the captured segment percent-encoded (`/blog/a%20b`), not the pattern `/blog/{slug}`.
 
@@ -137,7 +137,7 @@ If rendering a dynamic page returns `Error::Unauthorized`, `next` is the path th
 
 A page file has up to four top-level parts: a `<script>`, a `<script context="module">`, a `<style>`, and the template, which is everything else. Order does not matter, but `<script>` and `<style>` must be at the top level, not inside an element, and a page can have at most one script of each kind.
 
-```rk title=about.rk
+```perk title=about.perk
 <title>About us</title>
 
 <nav><a href="/">Home</a> <a href="/about">About</a></nav>
@@ -149,11 +149,11 @@ A page file has up to four top-level parts: a `<script>`, a `<script context="mo
 </style>
 ```
 
-The template is the contents of `<body>`. You do not write `<html>`, `<head>` or `<body>` yourself. Rust-kit supplies them.
+The template is the contents of `<body>`. You do not write `<html>`, `<head>` or `<body>` yourself. Perk supplies them.
 
 ### The document shell
 
-Every page, prerendered or not, is wrapped by `rustkit::document()` into this shape:
+Every page, prerendered or not, is wrapped by `perk::document()` into this shape:
 
 ```html
 <!doctype html>
@@ -162,13 +162,13 @@ Every page, prerendered or not, is wrapped by `rustkit::document()` into this sh
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>About us</title>
-<link rel="stylesheet" href="/_rk/assets/about.1a2b3c4d.css">
-<link rel="modulepreload" href="/_rk/assets/about.5e6f7a8b.js">
+<link rel="stylesheet" href="/_perk/assets/about.1a2b3c4d.css">
+<link rel="modulepreload" href="/_perk/assets/about.5e6f7a8b.js">
 </head>
 <body>
 …your template…
-<script type="application/json" id="rk-payload">…</script>
-<script type="module" src="/_rk/assets/about.5e6f7a8b.js"></script>
+<script type="application/json" id="perk-payload">…</script>
+<script type="module" src="/_perk/assets/about.5e6f7a8b.js"></script>
 </body>
 </html>
 ```
@@ -205,7 +205,7 @@ If a resolver returns `Error::Unauthorized`, the visitor is redirected with `303
 
 A page that is the same for every visitor can be rendered once instead. A dynamic page cannot: `[slug]` has no single page to prerender, and content collections are not in this release. Add a module script:
 
-```rk title=article.rk
+```perk title=article.perk
 <script context="module">
   export const prerender = true;
 </script>
@@ -239,7 +239,7 @@ Any path that is not a page, an action, an asset, or a page's `__data.json` gets
 
 ## Summary
 
-- One `.rk` file per route; the path is the URL; `index.rk` means the directory.
-- Rust-kit writes the document shell; you write the body.
+- One `.perk` file per route; the path is the URL; `index.perk` means the directory.
+- Perk writes the document shell; you write the body.
 - A top-level `<title>` with literal text becomes the page title.
 - `export const prerender = true` in `<script context="module">` renders a page once.

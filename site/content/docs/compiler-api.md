@@ -1,15 +1,15 @@
 ---
 title: Compiler API
-description: The rustkit-compiler crate's public functions and types, and the files it writes into OUT_DIR.
+description: The perk-compiler crate's public functions and types, and the files it writes into OUT_DIR.
 section: Reference
 order: 3
 ---
 
-`rustkit-compiler` reads `.rk` page files and writes Rust and browser code. You call it from your crate's `build.rs`. It has no dependencies of its own, and it is not on crates.io yet, so depend on it from git:
+`perk-compiler` reads `.perk` page files and writes Rust and browser code. You call it from your crate's `build.rs`. It has no dependencies of its own, and it is not on crates.io yet, so depend on it from git:
 
 ```toml
 [build-dependencies]
-rustkit-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
+perk-compiler = { git = "https://github.com/nicholas-johnson/rust-kit" }
 ```
 
 The crate exposes three functions for builds (`build_script`, `compile`, `runtime_js`), one for compiling a single page in isolation (`compile_page`), and the types they use.
@@ -24,7 +24,7 @@ The one-line entry point for `build.rs`, and the one the [account demo](/docs/pr
 
 ```rust title=build.rs
 fn main() {
-    rustkit_compiler::build_script();
+    perk_compiler::build_script();
 }
 ```
 
@@ -32,7 +32,7 @@ It fixes every setting by convention:
 
 | Setting | Value |
 |---|---|
-| Pages | `$CARGO_MANIFEST_DIR/src/routes`, searched recursively for `*.rk` |
+| Pages | `$CARGO_MANIFEST_DIR/src/routes`, searched recursively for `*.perk` |
 | Output | `$OUT_DIR` |
 | State type | `crate::AppState` |
 | Sources module | `crate::sources` |
@@ -49,15 +49,15 @@ pub struct Config {
     pub state_type: String,
     /// Module holding the source resolvers, e.g. `crate::sources`.
     pub sources_module: String,
-    /// Include the runtime hooks `rustkit dev` uses to update pages in place.
+    /// Include the runtime hooks `perk dev` uses to update pages in place.
     pub dev: bool,
     /// The crate's root directory. Tailwind runs here, and `build_script`
-    /// reads `rustkit.toml` from here.
+    /// reads `perk.toml` from here.
     pub crate_dir: PathBuf,
     /// Generate an app-wide Tailwind stylesheet. Off when `None`.
     pub tailwind: Option<Tailwind>,
     /// Scope each `<style>` to the file that wrote it. `build_script` sets
-    /// this from `rustkit.toml` `[build] css_scope`; it is on when that file is missing.
+    /// this from `perk.toml` `[build] css_scope`; it is on when that file is missing.
     pub css_scope: bool,
 }
 
@@ -71,7 +71,7 @@ use std::path::PathBuf;
 
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let cfg = rustkit_compiler::Config {
+    let cfg = perk_compiler::Config {
         routes_dir: root.join("src/routes"),
         out_dir: PathBuf::from(std::env::var("OUT_DIR").unwrap()),
         state_type: "crate::state::AppState".into(),
@@ -83,7 +83,7 @@ fn main() {
     };
     println!("cargo:rerun-if-changed=src/routes");
     println!("cargo:rerun-if-changed=src/lib");
-    if let Err(diagnostics) = rustkit_compiler::compile(&cfg) {
+    if let Err(diagnostics) = perk_compiler::compile(&cfg) {
         eprintln!("{diagnostics}");
         std::process::exit(1);
     }
@@ -112,12 +112,12 @@ One per page, in the same order as the routes in the manifest. `js_bytes` is the
 
 | File under `routes_dir` | Route path | Module and asset stem |
 |---|---|---|
-| `index.rk` | `/` | `index` |
-| `article.rk` | `/article` | `article` |
-| `docs/index.rk` | `/docs` | `docs_index` |
-| `docs/getting-started.rk` | `/docs/getting-started` | `docs_getting_started` |
+| `index.perk` | `/` | `index` |
+| `article.perk` | `/article` | `article` |
+| `docs/index.perk` | `/docs` | `docs_index` |
+| `docs/getting-started.perk` | `/docs/getting-started` | `docs_getting_started` |
 
-The stem replaces every character that is not an ASCII letter or digit with `_`, and is used for the generated module name (`page_<stem>`) and asset names. Dynamic segments such as `[id].rk` are not supported yet; a file with that name becomes a literal path. See the [roadmap](/docs/roadmap/).
+The stem replaces every character that is not an ASCII letter or digit with `_`, and is used for the generated module name (`page_<stem>`) and asset names. Dynamic segments such as `[id].perk` are not supported yet; a file with that name becomes a literal path. See the [roadmap](/docs/roadmap/).
 
 ## Output files
 
@@ -125,22 +125,22 @@ The stem replaces every character that is not an ASCII letter or digit with `_`,
 
 | File | Contents |
 |---|---|
-| `rustkit_generated.rs` | One `pub mod page_<stem>` per page with `render` and `render_boxed` (plus `data` and `data_boxed` when the page loads sources), then `manifest()`. |
-| `rk_assets/<stem>.<hash>.js` | The page's browser module, for pages that need one. |
-| `rk_assets/<stem>.<hash>.css` | The page's `<style>` contents, for pages that have a non-empty one. |
-| `rk_assets/runtime.<hash>.js` | The shared browser runtime, written only if at least one page has a module. |
+| `perk_generated.rs` | One `pub mod page_<stem>` per page with `render` and `render_boxed` (plus `data` and `data_boxed` when the page loads sources), then `manifest()`. |
+| `perk_assets/<stem>.<hash>.js` | The page's browser module, for pages that need one. |
+| `perk_assets/<stem>.<hash>.css` | The page's `<style>` contents, for pages that have a non-empty one. |
+| `perk_assets/runtime.<hash>.js` | The shared browser runtime, written only if at least one page has a module. |
 
-`<hash>` is 8 hex digits taken from a 64-bit FNV-1a hash of the file's final contents, so a file name changes exactly when its contents do. That is what makes the long `immutable` cache lifetime on `/_rk/assets/` safe. Pages with identical styles still get separate files, because the stem differs.
+`<hash>` is 8 hex digits taken from a 64-bit FNV-1a hash of the file's final contents, so a file name changes exactly when its contents do. That is what makes the long `immutable` cache lifetime on `/_perk/assets/` safe. Pages with identical styles still get separate files, because the stem differs.
 
 Include the Rust file once in your crate:
 
 ```rust title=src/lib.rs
 pub mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rustkit_generated.rs"));
+    include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 ```
 
-The generated code names the runtime as `::rustkit::…` and the assets with `include_str!`, so the binary is self-contained: assets are served from memory and nothing in `OUT_DIR` is needed at run time. [Generated code](/docs/generated-code/) walks through a real example.
+The generated code names the runtime as `::perk::…` and the assets with `include_str!`, so the binary is self-contained: assets are served from memory and nothing in `OUT_DIR` is needed at run time. [Generated code](/docs/generated-code/) walks through a real example.
 
 ## compile_page
 
@@ -167,7 +167,7 @@ pub struct CompiledPage {
 }
 ```
 
-Compiles one page from a string, with no file system access. It is what the compiler's own tests and this documentation site use; every `rk` sample on this site goes through it. Use it to unit test what a page compiles to. See [Testing](/docs/testing/#testing-what-a-page-compiles-to).
+Compiles one page from a string, with no file system access. It is what the compiler's own tests and this documentation site use; every `perk` sample on this site goes through it. Use it to unit test what a page compiles to. See [Testing](/docs/testing/#testing-what-a-page-compiles-to).
 
 There are two differences from `compile`. The Rust code lacks the `CSS` and `JS` constants that `compile` adds around it, so it does not build on its own. The browser module still imports from the placeholder `./__RUNTIME__`, which `compile` replaces with the hashed runtime file name.
 
@@ -194,14 +194,14 @@ A compile error. `render` formats it rustc style, with `file` used as the label 
 ```rust
 let src = "<p>{nope}</p>";
 let diag = compile_page(src, &opts).err().unwrap();
-eprintln!("{}", diag.render("src/routes/demo.rk", src));
+eprintln!("{}", diag.render("src/routes/demo.perk", src));
 ```
 
 prints:
 
 ```text
 error: `nope` is not defined here
- --> src/routes/demo.rk:1:5
+ --> src/routes/demo.perk:1:5
   |
 1 | <p>{nope}</p>
   |     ^
@@ -220,4 +220,4 @@ The browser runtime source, exactly as shipped in `runtime.<hash>.js`. It is 6,6
 
 ## Not available
 
-There is no command-line compiler, no watch mode, and no option for minification or source maps. CSS scoping is on by default; `rustkit.toml` sets `[build] css_scope = false` (and `tailwind = true`) for `build_script`, and `Config.css_scope` does the same for `compile`. The `cli` page lists the [commands that do exist](/docs/cli/).
+There is no command-line compiler, no watch mode, and no option for minification or source maps. CSS scoping is on by default; `perk.toml` sets `[build] css_scope = false` (and `tailwind = true`) for `build_script`, and `Config.css_scope` does the same for `compile`. The `cli` page lists the [commands that do exist](/docs/cli/).

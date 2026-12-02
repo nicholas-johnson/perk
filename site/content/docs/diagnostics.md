@@ -1,6 +1,6 @@
 ---
 title: Compiler diagnostics
-description: Every error the Rust-kit compiler can report, what causes it, and how to fix it.
+description: Every error the Perk compiler can report, what causes it, and how to fix it.
 section: Reference
 order: 1
 ---
@@ -9,7 +9,7 @@ The compiler stops at the first problem in a page and reports it in rustc style:
 
 ```text
 error: loose equality is not supported
- --> src/routes/counter.rk:4:12
+ --> src/routes/counter.perk:4:12
   |
 4 | {#if count == 0}<p>Nothing yet.</p>{/if}
   |            ^
@@ -27,7 +27,7 @@ Template expressions run in Rust on the server and in JavaScript in the browser,
 
 ### Calls
 
-```rk fail title=joined.rk
+```perk fail title=joined.perk
 <script>
   import { account } from "$sources";
 </script>
@@ -40,7 +40,7 @@ Any call, including a method call such as `data.name.toUpperCase()`, is rejected
 
 ### Loose equality
 
-```rk fail title=counter.rk
+```perk fail title=counter.perk
 <script>
   let count = $state(0);
 </script>
@@ -100,15 +100,15 @@ A page with two `<style>` blocks is not an error: the last one wins. With scopin
 
 ## Components and data sources
 
-```rk fail title=card.rk
+```perk fail title=card.perk
 <Card title="Hello" />
 ```
 
-A tag that starts with an uppercase letter is a component. `<DataSource>` is built in. Any other name comes from an import, `import Header from "$lib/Header.rk"`. See [Components](/docs/pages-and-routes/#components).
+A tag that starts with an uppercase letter is a component. `<DataSource>` is built in. Any other name comes from an import, `import Header from "$lib/Header.perk"`. See [Components](/docs/pages-and-routes/#components).
 
 | Message | Cause | Fix |
 |---|---|---|
-| `` unknown component `<X>` `` | A capitalised tag with no matching import. | Add `import X from "$lib/X.rk"`, or use a lowercase tag. |
+| `` unknown component `<X>` `` | A capitalised tag with no matching import. | Add `import X from "$lib/X.perk"`, or use a lowercase tag. |
 | `` `<X>` needs a `prop` prop `` | The component template reads `prop` and the tag does not pass it. | Write `prop="…"` or `prop={expr}`. |
 | `` `<X>` has no prop `name` `` | The tag sets a name the template does not read. | Remove it, or read `{name}` in the component. |
 | `` prop `name` must be a string or one `{expression}` `` | A bare attribute, or text mixed with an expression. | Write `name="…"` or `name={expr}`. |
@@ -133,7 +133,7 @@ A tag that starts with an uppercase letter is a component. `<DataSource>` is bui
 | `` invalid `let:` name `` | `let:1x` or similar. | Use an identifier. Without `let:`, the binding is `data`. |
 | `` `X` is not imported from "$sources" `` | The page uses a source it never imported. | Add `import { X } from "$sources";` to the script. |
 
-```rk fail title=account.rk
+```perk fail title=account.perk
 <DataSource source={account} load="server" let:data>
   <h1>Hello, {data.displayName}</h1>
 </DataSource>
@@ -141,9 +141,9 @@ A tag that starts with an uppercase letter is a component. `<DataSource>` is bui
 
 ## The page script
 
-The script is tokenized as JavaScript, so comments, strings, template literals and regular expressions are skipped, and statements can span lines, share a line, and leave out semicolons. The compiler reads the top-level `import … from "$sources"` statements, the component imports `import Name from "$lib/….rk"` (or a relative path ending in `.rk`), and each `let x = $state(…)`. Everything else is passed to the browser untouched. See [State and events](/docs/state-and-events/).
+The script is tokenized as JavaScript, so comments, strings, template literals and regular expressions are skipped, and statements can span lines, share a line, and leave out semicolons. The compiler reads the top-level `import … from "$sources"` statements, the component imports `import Name from "$lib/….perk"` (or a relative path ending in `.perk`), and each `let x = $state(…)`. Everything else is passed to the browser untouched. See [State and events](/docs/state-and-events/).
 
-```rk fail title=nested-state.rk
+```perk fail title=nested-state.perk
 <script>
   function reset() {
     let count = $state(0);
@@ -159,9 +159,9 @@ The script is tokenized as JavaScript, so comments, strings, template literals a
 | `import sources by name` | A default or `* as` import from `"$sources"`. | Use named imports: `import { account } from "$sources"`. |
 | `` `X` is already imported as source `Y` `` | Two `$sources` imports give different sources the same local name. | Rename one with `as`. |
 | `` `Name` is already imported `` | Two component imports use the same name. | Import it once. |
-| `a component import names one component` | `import { Header } from "$lib/Header.rk"`. | Use a default import: `import Header from "$lib/Header.rk"`. |
+| `a component import names one component` | `import { Header } from "$lib/Header.perk"`. | Use a default import: `import Header from "$lib/Header.perk"`. |
 | `` `name` cannot be a component tag `` | The component import name does not start with an uppercase letter. | Use `Header`, then write `<Header>`. |
-| `` `spec` is not a component path `` | The spec is not `$lib/….rk` or a relative path ending in `.rk`. | Fix the path. `$lib` is `src/lib`, next to `src/routes`. |
+| `` `spec` is not a component path `` | The spec is not `$lib/….perk` or a relative path ending in `.perk`. | Fix the path. `$lib` is `src/lib`, next to `src/routes`. |
 | `` cannot read component `spec` `` | The file is not there. | Check the path. |
 | `` expected `from "…"` ``, `` expected `,` or `}` in the import list `` | A malformed import. | Fix the import syntax. |
 | `` expected `;` or a new line after … `` | Two statements on one line with nothing between them. | Add a `;`. |
@@ -188,7 +188,7 @@ These come from the code generator, which knows where each name comes from and w
 | `` a `load="server"` source cannot appear inside a region the browser renders `` | A server source inside `{#if}` or `{#each}` that depends on state, or inside a client source. | Load it with `load="client"`, or move it outside the region. |
 | `` `X` comes from a server-rendered `{#each}`, so the browser cannot see it here `` | A handler or state-dependent region inside a server-rendered loop reads the loop item. | See below. |
 
-```rk fail title=feed.rk
+```perk fail title=feed.perk
 <script>
   import { activity } from "$sources";
 </script>
@@ -201,7 +201,7 @@ These come from the code generator, which knows where each name comes from and w
 
 The browser rebuilds a server-rendered region from the handoff payload, which carries source fields but not individual loop items. **Fix:** load the source with `load="client"` so the browser renders the loop, or move the interaction outside the loop.
 
-```rk fail title=late.rk
+```perk fail title=late.perk
 <script>
   import { account } from "$sources";
   let open = $state(false);
@@ -225,7 +225,7 @@ Any attribute longer than two characters that starts with `on` is an event handl
 
 ## Errors from rustc
 
-The compiler does not see your Rust types, so some mistakes surface when Cargo compiles the generated module. The error points into `rustkit_generated.rs` in `OUT_DIR`; see [Generated code](/docs/generated-code/) to read it.
+The compiler does not see your Rust types, so some mistakes surface when Cargo compiles the generated module. The error points into `perk_generated.rs` in `OUT_DIR`; see [Generated code](/docs/generated-code/) to read it.
 
 | rustc error | Usually means |
 |---|---|
@@ -233,7 +233,7 @@ The compiler does not see your Rust types, so some mistakes surface when Cargo c
 | ``the trait bound `Vec<…>: ToJs` is not satisfied`` | You interpolated a list or struct. Only strings, numbers, booleans and `Option` of those can be shown. See [JS value semantics](/docs/js-value-semantics/). |
 | ``the trait bound `…: JsLength` is not satisfied`` | `.length` on something that is not a `String`, `str`, `Vec` or slice, such as an `Option<String>`. |
 | ``cannot find function `x` in module `crate::sources` `` | A page imports a source with no resolver of that name. |
-| ``… is not a Rust-kit resolver`` | The resolver's signature is neither `async fn(&Ctx) -> Result<View, Error>` nor `async fn(&Ctx, Args)`, or the args type does not derive `Deserialize` or borrows (`&str` instead of `String`). See [Data sources](/docs/data-sources/#the-resolver-signature). |
+| ``… is not a Perk resolver`` | The resolver's signature is neither `async fn(&Ctx) -> Result<View, Error>` nor `async fn(&Ctx, Args)`, or the args type does not derive `Deserialize` or borrows (`&str` instead of `String`). See [Data sources](/docs/data-sources/#the-resolver-signature). |
 | ``cannot find type `AppState` in the crate root`` | `build_script()` assumes `crate::AppState` and `crate::sources`. Use [`compile`](/docs/compiler-api/) to choose other paths. |
 
 If the generated code compiles but the browser shows empty text where the server showed a value, the view probably serialises with snake_case names. See [Troubleshooting](/docs/troubleshooting/#text-disappears-after-an-update).

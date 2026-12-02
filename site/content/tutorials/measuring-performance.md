@@ -13,7 +13,7 @@ You'll extend the `members` app from [Signing in](/tutorials/sign-in/) with the 
 1. **Where does request time go?** Waiting for data, or producing HTML?
 2. **What does the browser have to download?** How much JavaScript does each route load?
 
-You'll add a latency knob to the fake accounts service, add a second data source to the notes page, and watch Rust-kit's `Server-Timing` header show the two reads overlapping. Then you'll add a `report` command that prints JavaScript and CSS bytes for every route, straight from the compiled manifest.
+You'll add a latency knob to the fake accounts service, add a second data source to the notes page, and watch Perk's `Server-Timing` header show the two reads overlapping. Then you'll add a `report` command that prints JavaScript and CSS bytes for every route, straight from the compiled manifest.
 
 This tutorial doesn't hand you numbers to expect. Timing depends on your machine, so you'll measure your own. Where a value comes from the code rather than the clock, such as the latency you configure, the text says what to look for.
 
@@ -127,7 +127,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use rustkit::Error;
+use perk::Error;
 
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -191,10 +191,10 @@ Add the source to `src/sources.rs`:
 ```rust title=src/sources.rs
 //! Data sources. Each resolver decides for itself whether it needs a user.
 
-use rustkit::Error;
+use perk::Error;
 use serde::Serialize;
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 #[derive(Serialize)]
 pub struct MeView {
@@ -234,9 +234,9 @@ pub async fn notices(ctx: &Ctx) -> Result<NoticesView, Error> {
 }
 ```
 
-Then use both sources on `src/routes/notes.rk`. The notices list sits behind a toggle, so this page now has some JavaScript to measure as well:
+Then use both sources on `src/routes/notes.perk`. The notices list sits behind a toggle, so this page now has some JavaScript to measure as well:
 
-```rk title=notes.rk
+```perk title=notes.perk
 <script>
   import { me, notices } from "$sources";
   let showNotices = $state(false);
@@ -284,7 +284,7 @@ Then use both sources on `src/routes/notes.rk`. The notices list sits behind a t
 Expand **Generated Rust** under the sample and find the first line of `render`:
 
 ```rust
-let (src_me, src_notices,) = ::rustkit::__private::try_join!(crate::sources::me(ctx), crate::sources::notices(ctx))?;
+let (src_me, src_notices,) = ::perk::__private::try_join!(crate::sources::me(ctx), crate::sources::notices(ctx))?;
 ```
 
 Both resolvers start together, and rendering waits for both.
@@ -341,12 +341,12 @@ How to read it:
 To see what crosses the network after compression, fetch the files and compress them yourself:
 
 ```bash
-JS=$(curl -s -b jar.txt http://127.0.0.1:3000/notes | grep -o '/_rk/assets/notes[^"]*\.js')
+JS=$(curl -s -b jar.txt http://127.0.0.1:3000/notes | grep -o '/_perk/assets/notes[^"]*\.js')
 curl -s "http://127.0.0.1:3000$JS" | wc -c
 curl -s "http://127.0.0.1:3000$JS" | gzip -9 | wc -c
 ```
 
-Rust-kit doesn't compress responses itself. In production, let your reverse proxy do it; [Deploying](/tutorials/deploying/) shows a configuration that does.
+Perk doesn't compress responses itself. In production, let your reverse proxy do it; [Deploying](/tutorials/deploying/) shows a configuration that does.
 
 > [!TIP]
 > Turn the report into a budget. In your test suite, assert `js_bytes == 0` for every route that should stay script-free, as [Testing your app](/tutorials/testing-your-app/) does for `/`. A refactor that accidentally adds a handler to a static page then fails CI instead of shipping.
@@ -356,11 +356,11 @@ Rust-kit doesn't compress responses itself. In production, let your reverse prox
 The handoff payload is part of the page weight too. Look at it:
 
 ```bash
-curl -s -b jar.txt http://127.0.0.1:3000/notes | grep rk-payload
+curl -s -b jar.txt http://127.0.0.1:3000/notes | grep perk-payload
 ```
 
 ```html
-<script type="application/json" id="rk-payload">{"s":{"notices":{"items":[{"text":"Welcome back, Alice."},{"text":"Maintenance is planned for Sunday."}]}}}</script>
+<script type="application/json" id="perk-payload">{"s":{"notices":{"items":[{"text":"Welcome back, Alice."},{"text":"Maintenance is planned for Sunday."}]}}}</script>
 ```
 
 Only `notices.items` is there. `count` is used only in the server-rendered button label, and the `me` source isn't read by anything the browser renders, so neither crosses into the page. Before you move a large list into a `$state`-controlled block, remember that every field the block reads will be embedded in the HTML.
@@ -374,6 +374,6 @@ Only `notices.items` is there. `count` is used only in the server-rendered butto
 ## Next steps
 
 - [Deploying](/tutorials/deploying/) builds a release binary and runs it behind a TLS proxy.
-- [Performance](/docs/performance/) covers the rest of Rust-kit's performance model.
+- [Performance](/docs/performance/) covers the rest of Perk's performance model.
 - [Server loading](/docs/server-loading/) and [Client loading](/docs/client-loading/) help you decide where each source belongs.
 - [The handoff payload](/docs/handoff-payload/) explains the projection rules in detail.

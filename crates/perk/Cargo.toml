@@ -1,0 +1,21 @@
+[package]
+name = "perk"
+description = "Runtime for Perk: request context, sessions, CSRF, routing and the shared JS value semantics"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = { version = "0.8", features = ["form", "json"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+getrandom = "0.4"
+futures-core = "0.3"
+perk-config = { path = "../perk-config" }
+redis = { version = "1.8", optional = true, default-features = false, features = ["tokio-comp", "connection-manager"] }
+
+[features]
+# A session store several server processes can share. See `SessionStore::redis`.
+redis = ["dep:redis"]

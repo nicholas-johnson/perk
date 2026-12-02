@@ -8,4 +8,4 @@ publish = false
 
 [dependencies]
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-rustkit-compiler = { path = "../crates/rustkit-compiler" }
+perk-compiler = { path = "../crates/perk-compiler" }

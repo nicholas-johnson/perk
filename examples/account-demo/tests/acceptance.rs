@@ -86,7 +86,7 @@ async fn article_builds_to_static_html_without_javascript() {
     assert!(article.prerender);
     assert_eq!(article.js_bytes, 0);
 
-    let dir = std::env::temp_dir().join(format!("rk-build-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("perk-build-{}", std::process::id()));
     let report = app.build(&dir).await.unwrap();
     assert!(report.files.contains(&"article/index.html".to_owned()));
     let html = std::fs::read_to_string(dir.join("article/index.html")).unwrap();
@@ -117,7 +117,7 @@ async fn account_greeting_is_in_raw_html_and_read_once() {
     assert_eq!(svc.account_reads.load(Ordering::SeqCst) - before, 1, "one upstream read per page");
 
     // The editor's initial value travels in the page; only the field it needs.
-    let payload = res.body.split("id=\"rk-payload\">").nth(1).unwrap().split("</script>").next().unwrap();
+    let payload = res.body.split("id=\"perk-payload\">").nth(1).unwrap().split("</script>").next().unwrap();
     let json: serde_json::Value = serde_json::from_str(payload).unwrap();
     assert_eq!(json["s"]["account"], serde_json::json!({ "displayName": "Alice Liddell" }));
     assert!(!res.body.contains("alice@example.com"), "upstream-only fields stay on the server");
@@ -129,8 +129,8 @@ async fn account_greeting_is_in_raw_html_and_read_once() {
     assert!(!js.contains("source: \"account\""), "the module never loads the account");
     assert!(js.contains("source: \"activity\""));
     assert_eq!(svc.account_reads.load(Ordering::SeqCst) - before, 1);
-    // `/_rk/source/{name}` is gone; page data lives under the page.
-    let old = send(&router, get("/_rk/source/account", Some(&cookie))).await;
+    // `/_perk/source/{name}` is gone; page data lives under the page.
+    let old = send(&router, get("/_perk/source/account", Some(&cookie))).await;
     assert_eq!(old.status, StatusCode::NOT_FOUND);
 
     // `__data.json` returns what the HTML was rendered from, projected the same way.
@@ -254,13 +254,13 @@ async fn profile_action_rejects_forged_and_invalid_posts() {
 /// token.
 #[tokio::test]
 async fn signed_in_session_survives_a_restart() {
-    let dir = std::env::temp_dir().join(format!("rk-sessions-{}", rustkit::random_token()));
+    let dir = std::env::temp_dir().join(format!("perk-sessions-{}", perk::random_token()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("sessions.json");
 
     let (cookie, token) = {
         let app = account_demo::app(Duration::ZERO, false)
-            .session_store(rustkit::SessionStore::persistent(&path));
+            .session_store(perk::SessionStore::persistent(&path));
         let router = app.into_router().await.unwrap();
         let cookie = sign_in(&router, "alice").await;
         let page = send(&router, get("/account", Some(&cookie))).await;
@@ -269,7 +269,7 @@ async fn signed_in_session_survives_a_restart() {
         (cookie, page.csrf())
     };
 
-    let app = account_demo::app(Duration::ZERO, false).session_store(rustkit::SessionStore::persistent(&path));
+    let app = account_demo::app(Duration::ZERO, false).session_store(perk::SessionStore::persistent(&path));
     let router = app.into_router().await.unwrap();
     let again = send(&router, get("/account", Some(&cookie))).await;
     assert_eq!(again.status, StatusCode::OK);
@@ -300,11 +300,11 @@ async fn user_text_is_escaped_in_html_and_payload() {
     assert_eq!(body.matches("</script>").count(), 2, "only the payload and module tags close");
 }
 
-/// Drops ` data-rk="…"` so an assertion about a tag can ignore scoping.
+/// Drops ` data-perk="…"` so an assertion about a tag can ignore scoping.
 fn strip_scope(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
-    let needle = " data-rk=\"";
+    let needle = " data-perk=\"";
     while let Some(at) = rest.find(needle) {
         out.push_str(&rest[..at]);
         let value = at + needle.len();

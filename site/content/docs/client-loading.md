@@ -13,7 +13,7 @@ Use it for data that appears after an interaction, data from a slow service that
 
 This is the activity feed from the reference app, trimmed down:
 
-```rk title=activity.rk
+```perk title=activity.perk
 <script>
   import { activity } from "$sources";
   let showActivity = $state(false);
@@ -51,7 +51,7 @@ The runtime fetches from the page's own [data endpoint](/docs/data-sources/#the-
 
 ```http
 GET /account/__data.json?__only=activity HTTP/1.1
-Cookie: rk_session=…
+Cookie: perk_session=…
 Accept: application/json
 ```
 
@@ -79,7 +79,7 @@ Only the sources a page loads can be fetched through that page's endpoint. `GET 
 
 A client source's `args` may read `$state`. The browser sends the current value, and loads the source again whenever it changes:
 
-```rk title=pager.rk
+```perk title=pager.perk
 <script>
   import { numbers } from "$sources";
   let page = $state(1);
@@ -102,7 +102,7 @@ The client region goes through three states. The browser runtime renders them; y
 **Loading.** Before data arrives, the region contains:
 
 ```html
-<p class="rk-loading" aria-busy="true">Loading…</p>
+<p class="perk-loading" aria-busy="true">Loading…</p>
 ```
 
 If the `<DataSource>` is in the server-rendered part of the page (not inside a state-dependent block), the Rust renderer writes this placeholder into the HTML, and the runtime starts the fetch as soon as the module runs.
@@ -112,17 +112,17 @@ If the `<DataSource>` is in the server-rendered part of the page (not inside a s
 **Failed.** If the request fails or returns a non-2xx status, the region shows:
 
 ```html
-<p class="rk-error" role="alert">Couldn't load this. <button type="button" data-rk-retry="__only=activity">Retry</button></p>
+<p class="perk-error" role="alert">Couldn't load this. <button type="button" data-perk-retry="__only=activity">Retry</button></p>
 ```
 
 Clicking Retry fetches the source again and shows the loading placeholder until it settles. If it fails again, the error and the Retry button come back.
 
 During a retry, data that had already loaded stays on screen until the new response settles.
 
-You can style these with the `rk-loading` and `rk-error` classes in your page's `<style>`. The runtime inserts those elements, so they have no `data-rk` and the selector needs [`:global`](/docs/styling/#a-rule-that-should-apply-everywhere). The demo dims the placeholder:
+You can style these with the `perk-loading` and `perk-error` classes in your page's `<style>`. The runtime inserts those elements, so they have no `data-perk` and the selector needs [`:global`](/docs/styling/#a-rule-that-should-apply-everywhere). The demo dims the placeholder:
 
 ```css
-:global(.rk-loading) { opacity: 0.6; }
+:global(.perk-loading) { opacity: 0.6; }
 ```
 
 ## One fetch per source per page

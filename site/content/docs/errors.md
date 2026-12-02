@@ -1,11 +1,11 @@
 ---
 title: Errors
-description: The rustkit::Error type, the status code and page each variant produces, how sign-in redirects work, and what is logged.
+description: The perk::Error type, the status code and page each variant produces, how sign-in redirects work, and what is logged.
 section: Server
 order: 6
 ---
 
-Resolvers, page renders and actions all return `Result<_, rustkit::Error>`. You do not build error responses yourself. You return the variant that describes what went wrong, and the framework turns it into the right response for where it happened: an HTML page, a JSON body, or a redirect to sign-in.
+Resolvers, page renders and actions all return `Result<_, perk::Error>`. You do not build error responses yourself. You return the variant that describes what went wrong, and the framework turns it into the right response for where it happened: an HTML page, a JSON body, or a redirect to sign-in.
 
 ## The `Error` type
 
@@ -60,7 +60,7 @@ let res = client.get(url).send().await
     .map_err(|e| Error::Upstream(format!("accounts: {e}")))?;
 ```
 
-(`client` here stands for whatever HTTP client your app uses; Rust-kit does not ship one.)
+(`client` here stands for whatever HTTP client your app uses; Perk does not ship one.)
 
 ## Errors while rendering a page
 
@@ -97,11 +97,11 @@ The acceptance test `signed_out_visitors_are_sent_to_sign_in` checks exactly thi
 The sign-in path defaults to `/login`. Change it with `App::login_path`:
 
 ```rust
-rustkit::App::new(generated::manifest(), state)
+perk::App::new(generated::manifest(), state)
     .login_path("/sign-in")
 ```
 
-Rust-kit does not read `next` for you. If you want visitors to return to the page they asked for, your sign-in page has to carry `next` through to the action, and the action has to redirect to it. `next` is a query parameter, and pages and sources cannot read the query string, so there is no built-in way to read it in a template. A route parameter is available; see [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment).
+Perk does not read `next` for you. If you want visitors to return to the page they asked for, your sign-in page has to carry `next` through to the action, and the action has to redirect to it. `next` is a query parameter, and pages and sources cannot read the query string, so there is no built-in way to read it in a template. A route parameter is available; see [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment).
 
 > [!WARNING]
 > If you do redirect to `next`, check that it is a local path (starts with `/` and not `//`). Otherwise your sign-in page becomes an open redirect.
@@ -147,15 +147,15 @@ In the browser, any non-2xx response puts the region into its error state, with 
 | A prerendered page's resolver calls `require_user` | `Error::Internal` from `into_router` or `build`; the app does not start |
 | No matching route | `404` page |
 
-Some request problems are rejected by axum, the router underneath, before Rust-kit sees them: for example a POST body that is not URL-encoded form data, or a `GET` to a path that only has an action. Those responses come from axum and are not Rust-kit error pages.
+Some request problems are rejected by axum, the router underneath, before Perk sees them: for example a POST body that is not URL-encoded form data, or a `GET` to a path that only has an action. Those responses come from axum and are not Perk error pages.
 
 ## What gets logged
 
 For `Upstream` and `Internal` errors, the framework writes one line to standard error with the full detail:
 
 ```text
-rustkit: upstream error: accounts: connection refused
-rustkit: internal error: missing field `displayName` at line 1 column 2
+perk: upstream error: accounts: connection refused
+perk: internal error: missing field `displayName` at line 1 column 2
 ```
 
 This happens when the error becomes a response: an error page or a JSON error. Errors returned from `App::into_router` or `App::build`, such as a failing prerender, are handed back to your code instead, and it is up to you to print them.

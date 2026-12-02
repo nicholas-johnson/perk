@@ -1,8 +1,8 @@
 //! Form actions. The framework has already checked origin and CSRF token.
 
-use rustkit::{Error, Form, Redirect};
+use perk::{Error, Form, Redirect};
 
-type Ctx = rustkit::RequestContext<crate::AppState>;
+type Ctx = perk::RequestContext<crate::AppState>;
 
 pub async fn update_profile(ctx: Ctx, form: Form) -> Result<Redirect, Error> {
     let user = ctx.require_user()?;

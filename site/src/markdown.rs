@@ -1,12 +1,12 @@
 //! Markdown to HTML, with heading anchors, callouts, highlighted code, and
-//! compiled `rk` samples.
+//! compiled `perk` samples.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
-use rustkit_compiler::{Options as CompileOptions, compile_page};
+use perk_compiler::{Options as CompileOptions, compile_page};
 
 use crate::highlight::highlight;
 use crate::{SearchEntry, esc};
@@ -102,15 +102,15 @@ fn code_block(info: &str, src: &str, file: &Path, errors: &mut Vec<String>) -> S
             other => errors.push(format!("{}: unknown code block flag `{other}`", file.display())),
         }
     }
-    if lang != "rk" || partial {
+    if lang != "perk" || partial {
         let label_class = if partial { "partial" } else { "" };
         return figure(lang, title, src, label_class);
     }
 
     SAMPLES.fetch_add(1, Ordering::Relaxed);
     let opts = CompileOptions { state_type: "crate::AppState", sources_module: "crate::sources" };
-    let name = title.unwrap_or("page.rk");
-    let mut html = figure("rk", Some(name), src, "rk-sample");
+    let name = title.unwrap_or("page.perk");
+    let mut html = figure("perk", Some(name), src, "perk-sample");
     match (compile_page(src, &opts), fail) {
         (Ok(page), false) => {
             html.push_str("<div class=\"compiled\">");
@@ -138,9 +138,9 @@ fn code_block(info: &str, src: &str, file: &Path, errors: &mut Vec<String>) -> S
                 esc(&d.render(&format!("src/routes/{name}"), src))
             ));
         }
-        (Ok(_), true) => errors.push(format!("{}: an `rk fail` sample compiled successfully:\n{src}", file.display())),
+        (Ok(_), true) => errors.push(format!("{}: a `perk fail` sample compiled successfully:\n{src}", file.display())),
         (Err(d), false) => errors.push(format!(
-            "{}: an rk sample does not compile:\n{}",
+            "{}: a perk sample does not compile:\n{}",
             file.display(),
             d.render(&format!("{} ({name})", file.display()), src)
         )),
