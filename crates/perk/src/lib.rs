@@ -10,12 +10,14 @@ mod context;
 mod data;
 pub mod dev;
 mod error;
+mod head;
 pub mod js;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 mod session;
 
-pub use app::{App, Asset, BoxFut, BuildReport, DataFn, Form, Manifest, Page, Redirect, RenderFn, Route, data_path, document};
+pub use app::{App, Asset, BoxFut, BuildReport, DataFn, Form, Manifest, Page, Redirect, RenderFn, Route, data_path, document, document_with};
+pub use head::Head;
 pub use data::{Args, Data, ONLY, Resolver, RouteInput, Shape, arg_value, defaults as data_defaults, project, resolve};
 pub use context::{RequestContext, User};
 pub use error::Error;

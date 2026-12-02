@@ -234,7 +234,9 @@ fn layouts_wrap_pages_and_are_not_routes() {
     let nav = blog.find("Blog").unwrap();
     let posts = blog.find("Posts").unwrap();
     assert!(site < nav && nav < posts, "outer layout, then inner, then the page");
-    assert!(blog.contains("document(\"Blog\""));
+    // Both titles reach the head; the page's has the higher layer and wins at run time.
+    assert!(blog.contains("out.push_str(\"From layout\");\n__head.title(1, None, out);"), "{blog}");
+    assert!(blog.contains("out.push_str(\"Blog\");\n__head.title(2, None, out);"), "{blog}");
     // The pages have no <style> of their own; the root layout's sheet is linked.
     assert!(generated.contains("const CSS: &[&str] = &[\"/_perk/assets/blog_index."));
     assert!(generated.contains("const CSS: &[&str] = &[\"/_perk/assets/index."));
@@ -595,4 +597,79 @@ fn html_block_rejects_what_the_server_does_not_own() {
 fn html_block_rejects_a_route_parameter() {
     let err = compile_tree("raw-param", &[("blog/[slug].perk", "<p>{@html slug}</p>\n")]).err().expect("must fail");
     assert!(err.contains("cannot write the route parameter `slug`"), "{err}");
+}
+
+#[test]
+fn title_reads_data_inside_a_data_source() {
+    let src = "<script>import { post } from \"$sources\";</script>\n<title>Fallback</title>\n<DataSource source={post} load=\"server\" let:data>\n<title>Post: {data.title}</title>\n<h1>{data.title}</h1>\n</DataSource>";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("post.perk", src)));
+    // Neither title lands in the body, and the expression is kept.
+    assert!(!p.rust.contains("<title"), "{}", p.rust);
+    assert!(p.rust.contains("out.push_str(\"Post: \");\n::perk::js::text(&mut out, &::perk::js::ToJs::to_js(&v_data.title));\n__head.title(0, None, out);"), "{}", p.rust);
+    assert!(p.rust.contains("document_with(&__head"), "{}", p.rust);
+}
+
+#[test]
+fn head_blocks_are_keyed_and_unscoped() {
+    let src = "<head>\n  <meta name=\"description\" content={data.summary}>\n  <link rel=\"canonical\" href=\"/x\">\n  <link rel=\"preconnect\" href=\"https://a\">\n  <meta key=\"og\" property=\"og:title\" content=\"X\">\n  <script>window.x = {a: 1}</script>\n</head>\n<html lang=\"fr\" />\n<body class=\"docs\" />\n<p>Hi</p>\n";
+    let src = format!("<script>import {{ post }} from \"$sources\";</script>\n<DataSource source={{post}} load=\"server\" let:data>{src}</DataSource>\n<style>p {{ color: red; }}</style>");
+    let p = compile_page(&src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("p.perk", &src)));
+    let r = &p.rust;
+    assert!(r.contains("__head.push(0, Some(\"meta:name:description\"), out);"), "{r}");
+    assert!(r.contains("__head.push(0, Some(\"link:canonical\"), out);"), "{r}");
+    assert!(r.contains("__head.push(0, None, out);"), "{r}");
+    assert!(r.contains("__head.push(0, Some(\"key:og\"), out);"), "{r}");
+    // The script is passed through: braces are text, not an expression.
+    assert!(r.contains("window.x = {a: 1}"), "{r}");
+    assert!(r.contains("__head.html_attr(0, \"lang\", out);"), "{r}");
+    assert!(r.contains("__head.body_attr(0, \"class\", out);"), "{r}");
+    // Head elements get no scope attribute; the paragraph does.
+    let head_part = &r[..r.find("<p").unwrap()];
+    assert!(!head_part.contains("data-perk"), "{r}");
+    assert!(!r.contains("key=\\\"og\\\""), "the key attribute is not written: {r}");
+}
+
+#[test]
+fn svg_title_stays_in_the_drawing() {
+    let src = "<svg viewBox=\"0 0 1 1\"><title>Logo</title></svg>";
+    let p = compile_page(src, &OPTS).unwrap();
+    assert!(p.rust.contains("<title>Logo</title>"), "{}", p.rust);
+    assert!(!p.rust.contains("__head.title"), "{}", p.rust);
+}
+
+#[test]
+fn head_mistakes_are_diagnosed() {
+    let cases = [
+        ("<title><b>Bold</b></title>", "`<title>` holds text and `{…}` only"),
+        ("<head><div>x</div></head>", "`<div>` cannot go in `<head>`"),
+        ("<head>text</head>", "holds elements, not text"),
+        ("<head><style>p{}</style></head>", "`<style>` cannot go in `<head>`"),
+        ("<head><head></head></head>", "cannot go inside another `<head>`"),
+        ("<html lang=\"en\"><p>x</p></html>", "takes attributes only"),
+        ("<script>let open = $state(false);</script>\n{#if open}<title>Open</title>{/if}", "cannot appear inside a region the browser renders"),
+        ("<script>let t = $state(\"a\");</script>\n<title>{t}</title>", "written once, by the server"),
+        ("<title template=\"Site\">Home</title>", "holds `%s`"),
+    ];
+    for (src, want) in cases {
+        let d = compile_page(src, &OPTS).err().unwrap_or_else(|| panic!("must fail: {src}"));
+        let msg = d.render("p.perk", src);
+        assert!(msg.contains(want), "{src}\n{msg}");
+    }
+}
+
+#[test]
+fn a_component_can_add_head_tags() {
+    let generated = compile_tree(
+        "head-component",
+        &[
+            ("layout.perk", "<script>\nimport Seo from \"$lib/Seo.perk\";\n</script>\n<title template=\"%s · Site\">Site</title>\n<slot />\n<Seo text=\"layout\" />\n"),
+            ("index.perk", "<title>Home</title>\n<p>Home</p>\n"),
+            ("lib/Seo.perk", "<head><meta name=\"description\" content={text}></head>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let home = generated.rust.split("pub mod page_index").nth(1).unwrap();
+    assert!(home.contains("__head.title(0, Some(\"%s · Site\"), out);"), "{home}");
+    assert!(home.contains("__head.title(1, None, out);"), "{home}");
+    assert!(home.contains("__head.push(0, Some(\"meta:name:description\"), out);"), "{home}");
 }

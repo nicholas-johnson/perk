@@ -416,8 +416,10 @@ fn layout_chain(files: &[Parsed], page: &Path) -> Vec<usize> {
 
 fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut String, spans: &mut Vec<Span>) -> PageFile {
     let mut nodes = page.page.nodes.clone();
-    for layout in layouts.iter().rev() {
+    stamp_layer(&mut nodes, layouts.len());
+    for (depth, layout) in layouts.iter().enumerate().rev() {
         let mut tree = layout.page.nodes.clone();
+        stamp_layer(&mut tree, depth);
         let mut child = Some(std::mem::take(&mut nodes));
         fill_slot(&mut tree, &mut child);
         nodes = tree;
@@ -498,15 +500,41 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
         Some((merged, base))
     };
 
-    let title = page.page.title.clone().or_else(|| layouts.iter().rev().find_map(|l| l.page.title.clone()));
     PageFile {
         script,
         module_script: page.page.module_script.clone(),
         style: if css.trim().is_empty() { None } else { Some(css) },
         style_global: false,
         style_at: None,
-        title,
         nodes,
+    }
+}
+
+/// The attribute that records which file a `<head>`, `<html />` or `<body />`
+/// came from: 0 for the outermost layout, up to the page itself. The inner
+/// file wins when two set the same tag or attribute.
+pub const LAYER_ATTR: &str = "__perk_layer";
+
+fn stamp_layer(nodes: &mut [Node], layer: usize) {
+    for n in nodes {
+        match n {
+            Node::Element(e) if matches!(e.tag.as_str(), "head" | "html" | "body") => {
+                if !e.attrs.iter().any(|a| a.name == LAYER_ATTR) {
+                    e.attrs.push(parse::Attr { name: LAYER_ATTR.into(), value: AttrValue::Static(layer.to_string()) });
+                }
+            }
+            Node::Element(e) => stamp_layer(&mut e.children, layer),
+            Node::If { branches, els, .. } => {
+                for (_, body) in branches {
+                    stamp_layer(body, layer);
+                }
+                if let Some(body) = els {
+                    stamp_layer(body, layer);
+                }
+            }
+            Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => stamp_layer(body, layer),
+            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+        }
     }
 }
 

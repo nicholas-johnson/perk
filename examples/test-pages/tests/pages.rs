@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 31, "{paths:?}");
+    assert_eq!(paths.len(), 32, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -25,7 +25,7 @@ async fn every_route_renders() {
 async fn pages_without_state_ship_no_javascript() {
     let app = test_pages::app(false);
     for r in app.routes() {
-        let interactive = !matches!(r.path, "/" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/blog/{slug}/comments" | "/components" | "/snapshot");
+        let interactive = !matches!(r.path, "/" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/blog/{slug}/comments" | "/components" | "/snapshot" | "/head/{slug}");
         assert_eq!(r.js_bytes > 0, interactive, "{}: js_bytes = {}", r.path, r.js_bytes);
     }
     let router = app.into_router().await.unwrap();
@@ -44,6 +44,29 @@ async fn title_is_hoisted_into_the_head() {
     let res = send(&router().await, get("/title", None)).await;
     assert!(res.body.contains("<title>Hoisted title</title>"));
     assert_eq!(res.body.matches("<title>").count(), 1);
+}
+
+#[tokio::test]
+async fn head_blocks_merge_layout_and_page() {
+    let res = send(&router().await, get("/head/notes", None)).await;
+    let head = &res.body[..res.body.find("</head>").unwrap()];
+    // The page's title, wrapped in the layout's template, escaped once.
+    assert!(head.contains("<title>Notes &amp; drafts · Head test</title>"), "{head}");
+    assert_eq!(res.body.matches("<title>").count(), 1);
+    // The page's description replaces the layout's.
+    assert!(head.contains("<meta name=\"description\" content=\"A &lt;tag&gt; &amp; more\">"), "{head}");
+    assert!(!head.contains("From the layout"), "{head}");
+    assert!(head.contains("<link rel=\"canonical\" href=\"https://example.com/head/notes\">"), "{head}");
+    assert!(head.contains("<link rel=\"icon\" href=\"/favicon.svg\">"), "{head}");
+    // The inline script runs before the stylesheets.
+    let script = head.find("dataset.theme").unwrap();
+    assert!(head.find("rel=\"stylesheet\"").is_none_or(|css| script < css), "{head}");
+    // The page sets `lang`; the layout's body class stays.
+    assert!(res.body.contains("<html lang=\"fr\">"), "{}", &res.body[..200]);
+    assert!(res.body.contains("<body class=\"head-test\">"));
+    // `{@html}` writes the body unescaped; `{…}` escapes it.
+    assert_eq!(res.inner("raw"), "A <tag> & more");
+    assert_eq!(res.inner("head-title"), "Notes &amp; drafts");
 }
 
 #[tokio::test]

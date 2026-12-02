@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use crate::Diag;
 use crate::expr::{Expr, Op};
 use crate::parse::{AttrValue, Element, Load, Node, PageFile, Part, ScopeMark};
+use crate::route::LAYER_ATTR;
 use crate::script::{self, Script};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -267,6 +268,10 @@ struct Gen<'a> {
     param_in_js: bool,
     /// Component imports that were not inlined (snippet compilation).
     components: Vec<script::ComponentImport>,
+    /// Inside a `<head>` block: the layer of the file it came from.
+    head_layer: Option<usize>,
+    /// Rendering one head element: nothing in it may depend on browser state.
+    in_head_element: bool,
 }
 
 pub fn generate(page: &PageFile, opts: &Options) -> Result<PageOutput, Diag> {
@@ -313,6 +318,8 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         params,
         param_in_js: false,
         components: script.components.clone(),
+        head_layer: None,
+        in_head_element: false,
     };
 
     let mut scope = Vec::new();
@@ -331,8 +338,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     let user_js = script::rewrite_state(&script.rest, &state_names);
     let needs_js = !g.blocks.is_empty() || !g.handlers.is_empty() || !user_js.trim().is_empty();
 
-    let title = page.title.clone().unwrap_or_default();
-    let rust = g.rust_module(&body, needs_js, &title, &data_shapes)?;
+    let rust = g.rust_module(&body, needs_js, &data_shapes)?;
     let js = needs_js.then(|| g.js_module(&user_js));
     let has_data = !g.uses.is_empty();
     Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data })
@@ -445,6 +451,43 @@ fn rs_str(s: &str) -> String {
 
 fn is_post_form(e: &Element) -> bool {
     e.tag == "form" && e.attrs.iter().any(|a| a.name == "method" && matches!(&a.value, AttrValue::Static(v) if v.eq_ignore_ascii_case("post")))
+}
+
+/// The layer a `<head>`, `<html />` or `<body />` was stamped with when its
+/// file was composed into the page; 0 for a page compiled on its own.
+fn layer_of(e: &Element) -> usize {
+    e.attrs.iter().find(|a| a.name == LAYER_ATTR).and_then(|a| if let AttrValue::Static(v) = &a.value { v.parse().ok() } else { None }).unwrap_or(0)
+}
+
+/// A position to report an element's error at: its first expression or
+/// handler, else 0.
+fn attr_pos(e: &Element) -> usize {
+    for a in &e.attrs {
+        match &a.value {
+            AttrValue::Handler { pos, .. } => return *pos,
+            AttrValue::Parts(parts) => {
+                if let Some(Part::Expr(Expr::Path { pos, .. })) = parts.iter().find(|p| matches!(p, Part::Expr(Expr::Path { .. }))) {
+                    return *pos;
+                }
+            }
+            _ => {}
+        }
+    }
+    e.children.iter().map(node_pos).find(|p| *p > 0).unwrap_or(0)
+}
+
+fn head_is_static(node: &Node) -> Diag {
+    Diag::new(node_pos(node), "`<head>` content is written once, by the server").help("it cannot depend on `$state` or on a `load=\"client\"` source")
+}
+
+fn node_pos(n: &Node) -> usize {
+    match n {
+        Node::Expr { expr: Expr::Path { pos, .. }, .. } => *pos,
+        Node::Each { pos, .. } | Node::Source { pos, .. } | Node::Use { pos, .. } | Node::Slot { pos } => *pos,
+        Node::If { branches, .. } => branches.first().and_then(|(c, _)| if let Expr::Path { pos, .. } = c { Some(*pos) } else { None }).unwrap_or(0),
+        Node::Element(e) => attr_pos(e),
+        _ => 0,
+    }
 }
 
 fn static_attr(name: &str, raw: &str) -> String {
@@ -664,6 +707,12 @@ impl Gen<'_> {
     }
 
     fn rs_node(&mut self, node: &Node, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        if let Some(layer) = self.head_layer {
+            return self.rs_head_node(node, layer, scope, out);
+        }
+        if self.in_head_element && !matches!(node, Node::Text(_)) && self.is_dynamic(node, scope) {
+            return Err(head_is_static(node));
+        }
         if let Node::Text(t) = node {
             let _ = writeln!(out, "out.push_str({});", rs_str(t));
             return Ok(());
@@ -755,6 +804,24 @@ impl Gen<'_> {
     }
 
     fn rs_element(&mut self, e: &Element, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        match e.tag.as_str() {
+            "head" => {
+                let saved = self.head_layer.replace(layer_of(e));
+                let r = self.rs_nodes(&e.children, scope, out);
+                self.head_layer = saved;
+                return r;
+            }
+            "html" | "body" => {
+                let layer = layer_of(e);
+                for a in e.attrs.iter().filter(|a| a.name != LAYER_ATTR) {
+                    out.push_str("{ let mut out = ::std::string::String::new();\n");
+                    self.rs_attr(&a.name, &a.value, scope, out)?;
+                    let _ = writeln!(out, "__head.{}_attr({layer}, {}, out); }}", e.tag, rs_str(&a.name));
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
         let _ = writeln!(out, "out.push_str(\"<{}\");", e.tag);
         if let ScopeMark::Scoped(id) = &e.scope {
             let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" data-perk=\"{id}\"")));
@@ -762,36 +829,12 @@ impl Gen<'_> {
         let mut handlers = Vec::new();
         for (ai, a) in e.attrs.iter().enumerate() {
             match &a.value {
-                AttrValue::Bare => {
-                    let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {}", a.name)));
-                }
-                AttrValue::Static(v) => {
-                    let _ = writeln!(out, "out.push_str({});", rs_str(&static_attr(&a.name, v)));
-                }
-                AttrValue::Parts(parts) => {
-                    if let [Part::Expr(x)] = parts.as_slice() {
-                        let _ = writeln!(out, "::perk::js::attr(&mut out, {}, &{});", rs_str(&a.name), self.rs_val(x, scope)?);
-                    } else {
-                        let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {}=\"", a.name)));
-                        for p in parts {
-                            match p {
-                                Part::Text(t) => {
-                                    let _ = writeln!(out, "out.push_str({});", rs_str(&t.replace('"', "&quot;")));
-                                }
-                                Part::Expr(x) => {
-                                    let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(x, scope)?);
-                                }
-                            }
-                        }
-                        out.push_str("out.push_str(\"\\\"\");\n");
-                    }
-                }
                 AttrValue::Handler { js, pos } => {
                     let key = self.handler(e.id, ai, &a.name, js, *pos, scope)?;
                     self.ssr_scope_handler(&key, js, *pos, scope)?;
                     handlers.push(format!("{}:{key}", &a.name[2..]));
                 }
-                AttrValue::Object { .. } => unreachable!("rejected by the parser"),
+                v => self.rs_attr(&a.name, v, scope, out)?,
             }
         }
         if !handlers.is_empty() {
@@ -807,6 +850,106 @@ impl Gen<'_> {
             self.rs_nodes(&e.children, scope, out)?;
             let _ = writeln!(out, "out.push_str(\"</{}>\");", e.tag);
         }
+        Ok(())
+    }
+
+    /// Writes one attribute that is not an event handler.
+    fn rs_attr(&self, name: &str, value: &AttrValue, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        match value {
+            AttrValue::Bare => {
+                let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {name}")));
+            }
+            AttrValue::Static(v) => {
+                let _ = writeln!(out, "out.push_str({});", rs_str(&static_attr(name, v)));
+            }
+            AttrValue::Parts(parts) => {
+                if let [Part::Expr(x)] = parts.as_slice() {
+                    let _ = writeln!(out, "::perk::js::attr(&mut out, {}, &{});", rs_str(name), self.rs_val(x, scope)?);
+                } else {
+                    let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {name}=\"")));
+                    for p in parts {
+                        match p {
+                            Part::Text(t) => {
+                                let _ = writeln!(out, "out.push_str({});", rs_str(&t.replace('"', "&quot;")));
+                            }
+                            Part::Expr(x) => {
+                                let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(x, scope)?);
+                            }
+                        }
+                    }
+                    out.push_str("out.push_str(\"\\\"\");\n");
+                }
+            }
+            AttrValue::Handler { pos, .. } => return Err(Diag::new(*pos, format!("`{name}` cannot go here"))),
+            AttrValue::Object { .. } => unreachable!("rejected by the parser"),
+        }
+        Ok(())
+    }
+
+    /// A node inside `<head>`: each element is rendered on its own and handed
+    /// to the page's `Head`, which keeps one per key.
+    fn rs_head_node(&mut self, node: &Node, layer: usize, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        if matches!(node, Node::Text(_)) {
+            return Ok(());
+        }
+        if self.is_dynamic(node, scope) {
+            return Err(head_is_static(node));
+        }
+        let Node::Element(e) = node else {
+            return self.rs_inner(node, scope, out);
+        };
+        if let Some(a) = e.attrs.iter().find(|a| matches!(a.value, AttrValue::Handler { .. })) {
+            let AttrValue::Handler { pos, .. } = &a.value else { unreachable!() };
+            return Err(Diag::new(*pos, format!("`<{}>` in `<head>` cannot take an event handler", e.tag)));
+        }
+        let saved = self.head_layer.take();
+        self.in_head_element = true;
+        let r = self.rs_head_element(e, layer, scope, out);
+        self.in_head_element = false;
+        self.head_layer = saved;
+        r
+    }
+
+    fn rs_head_element(&mut self, e: &Element, layer: usize, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        let static_value = |name: &str| {
+            e.attrs.iter().find(|a| a.name == name).and_then(|a| match &a.value {
+                AttrValue::Static(v) => Some(v.as_str()),
+                _ => None,
+            })
+        };
+        out.push_str("{ let mut out = ::std::string::String::new();\n");
+        if e.tag == "title" {
+            let template = match e.attrs.iter().find(|a| a.name == "template") {
+                None => None,
+                Some(a) => match &a.value {
+                    AttrValue::Static(v) if v.contains("%s") => Some(v.clone()),
+                    _ => return Err(Diag::new(attr_pos(e), "`template` is written out and holds `%s`, such as `template=\"%s · My site\"`")),
+                },
+            };
+            if let Some(a) = e.attrs.iter().find(|a| a.name != "template") {
+                return Err(Diag::new(attr_pos(e), format!("`<title>` takes no `{}` attribute", a.name)));
+            }
+            self.rs_nodes(&e.children, scope, out)?;
+            let template = template.map_or("None".to_owned(), |t| format!("Some({})", rs_str(&t)));
+            let _ = writeln!(out, "__head.title({layer}, {template}, out); }}");
+            return Ok(());
+        }
+        let key = static_value("key").map(|k| format!("key:{k}")).or_else(|| match e.tag.as_str() {
+            "base" => Some("base".into()),
+            "meta" if e.attrs.iter().any(|a| a.name == "charset") => Some("charset".into()),
+            "meta" => ["name", "property", "http-equiv"].iter().find_map(|n| static_value(n).map(|v| format!("meta:{n}:{v}"))),
+            "link" if !e.attrs.iter().any(|a| a.name == "sizes") => match static_value("rel") {
+                Some(rel @ ("canonical" | "icon" | "manifest")) => Some(format!("link:{rel}")),
+                _ => None,
+            },
+            _ => None,
+        });
+        let mut el = e.clone();
+        el.attrs.retain(|a| a.name != "key");
+        el.scope = ScopeMark::Plain;
+        self.rs_element(&el, scope, out)?;
+        let key = key.map_or("None".to_owned(), |k| format!("Some({})", rs_str(&k)));
+        let _ = writeln!(out, "__head.push({layer}, {key}, out); }}");
         Ok(())
     }
 
@@ -1164,6 +1307,10 @@ impl Gen<'_> {
     }
 
     fn js_element(&mut self, e: &Element, scope: &Scope, cvar: &str, out: &mut String) -> Result<(), Diag> {
+        if matches!(e.tag.as_str(), "head" | "html" | "body") {
+            return Err(Diag::new(attr_pos(e), format!("`<{}>` cannot appear inside a region the browser renders", e.tag))
+                .help("the document head is written once, by the server; move it outside any `{#if}` or `{#each}` that reads `$state`, and outside `load=\"client\"`"));
+        }
         let _ = writeln!(out, "h += \"<{}\";", e.tag);
         if let ScopeMark::Scoped(id) = &e.scope {
             let _ = writeln!(out, "h += {};", js_str(&format!(" data-perk=\"{id}\"")));
@@ -1219,7 +1366,7 @@ impl Gen<'_> {
 
     // -------------------------------------------------------------- output
 
-    fn rust_module(&self, body: &str, needs_js: bool, title: &str, data_shapes: &BTreeMap<String, Shape>) -> Result<String, Diag> {
+    fn rust_module(&self, body: &str, needs_js: bool, data_shapes: &BTreeMap<String, Shape>) -> Result<String, Diag> {
         let st = self.opts.state_type;
         let ctx_ty = format!("::perk::RequestContext<{st}>");
         let mut out = String::new();
@@ -1248,7 +1395,7 @@ impl Gen<'_> {
             let _ = writeln!(out, "let ({},) = ::perk::__private::try_join!({})?;", names.join(", "), calls.join(", "));
         }
         out.push_str("let __sources_time = __t0.elapsed();\nlet __t1 = ::std::time::Instant::now();\n");
-        out.push_str("let mut out = ::std::string::String::with_capacity(4096);\n");
+        out.push_str("let mut out = ::std::string::String::with_capacity(4096);\nlet mut __head = ::perk::Head::new();\n");
         out.push_str(&coalesce(body, "out.push_str(\"", "\");"));
 
         let param_payload = !self.params.is_empty() && self.param_in_js;
@@ -1273,7 +1420,7 @@ impl Gen<'_> {
         } else {
             out.push_str("let __payload: Option<String> = None;\n");
         }
-        let _ = writeln!(out, "let html = ::perk::document({}, CSS, &out, __payload.as_deref(), JS);", rs_str(title));
+        out.push_str("let html = ::perk::document_with(&__head, CSS, &out, __payload.as_deref(), JS);\n");
         out.push_str("Ok(::perk::Page { html, sources_time: __sources_time, render_time: __t1.elapsed() })\n}\n");
         let _ = writeln!(
             out,

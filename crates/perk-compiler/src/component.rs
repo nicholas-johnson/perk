@@ -142,10 +142,6 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         Ok(p) => p,
         Err(d) => return Err(d.render(&display, &src)),
     };
-    if let Some(title_at) = page.title.as_ref().map(|_| src.find("<title>").unwrap_or(0)) {
-        let d = Diag::new(title_at, "a component cannot set `<title>`").help("put the title on the page, or on a layout");
-        return Err(d.render(&display, &src));
-    }
     if let Some((body, pos)) = &page.module_script {
         if let Some(i) = body.find("export const prerender = true") {
             let d = Diag::new(pos + i, "`prerender` belongs on the page, not on a component");

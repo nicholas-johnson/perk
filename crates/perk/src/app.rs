@@ -585,16 +585,24 @@ fn json_error(e: &Error) -> Response<Body> {
         .unwrap()
 }
 
-/// The HTML document around a page body. Called by generated code.
+/// The HTML document around a page body, with only a title in its head.
 ///
 /// `css` lists stylesheet URLs in cascade order: app-wide sheets (such as
 /// Tailwind) first, then the page's own `<style>` block.
 pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String {
-    let mut out = String::with_capacity(body.len() + 512);
-    out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
-    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
-    crate::js::escape_into(&mut out, title);
-    out.push_str("</title>\n");
+    let mut head = crate::Head::new();
+    head.title(0, None, escape(title));
+    document_with(&head, css, body, payload, js)
+}
+
+/// The HTML document around a page body, with the head the page built.
+/// Called by generated code.
+pub fn document_with(head: &crate::Head, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String {
+    let mut out = String::with_capacity(body.len() + 1024);
+    out.push_str("<!doctype html>\n");
+    out.push_str(&head.html_open());
+    out.push_str("\n<head>\n");
+    head.write(&mut out);
     out.push_str(&crate::dev::script_tag());
     for css in css {
         out.push_str(&format!("<link rel=\"stylesheet\" href=\"{css}\">\n"));
@@ -602,7 +610,9 @@ pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js
     if let Some(js) = js {
         out.push_str(&format!("<link rel=\"modulepreload\" href=\"{js}\">\n"));
     }
-    out.push_str("</head>\n<body>\n");
+    out.push_str("</head>\n");
+    out.push_str(&head.body_open());
+    out.push('\n');
     out.push_str(body);
     if let Some(p) = payload {
         out.push_str("\n<script type=\"application/json\" id=\"perk-payload\">");
