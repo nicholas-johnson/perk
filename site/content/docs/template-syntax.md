@@ -195,18 +195,44 @@ How handlers find state, page functions and server data is covered in [State and
 
 HTML comments (`<!-- … -->`) are removed at compile time and never reach the browser. Use them freely for notes.
 
+## Raw HTML: `{@html …}`
+
+`{@html field}` writes a value without escaping it. Use it for HTML the server produced, such as rendered Markdown:
+
+```perk title=post.perk
+<script>
+  import { post } from "$sources";
+</script>
+
+<DataSource source={post} load="server" let:data>
+  <article>{@html data.body}</article>
+</DataSource>
+```
+
+It takes one field of a server-loaded source, or of an `{#each}` item from one. Everything else is a compile error: `$state`, a route parameter (the visitor chooses the URL), a `load="client"` source, a literal, and any `{@html}` inside a region the browser re-renders. `null` and `undefined` write nothing.
+
+Perk does not sanitise the HTML. Build it in a resolver from text you trust, such as files in your repository, and clean anything a user wrote. With the `markdown` feature, `perk::markdown::render(&text)` turns GitHub-flavoured Markdown into HTML with an `id` on every heading:
+
+```toml
+perk = { version = "0.1", features = ["markdown"] }
+```
+
+## The document head
+
+A `<head>` block, or a bare `<title>`, adds to the document's head from anywhere in a page, layout or component; `<html lang="…" />` and `<body class="…" />` set those elements' attributes. See [The document head](/docs/pages-and-routes/#the-document-head).
+
 ## Not supported
 
 These are compile errors or are not recognised in this release:
 
 | Construct | Status |
 | --- | --- |
-| `{@html …}`, `{#await}`, `{#key}`, other `{#…}` blocks | Compile error: unknown block |
+| `{#await}`, `{#key}`, other `{#…}` and `{@…}` blocks besides `{@html}` | Compile error: unknown block |
 | Default props, event handlers on a component tag, per-instance `$state` | Not available. Two uses of a component share its `$state`. See [Components](/docs/pages-and-routes/#components) |
 | Function and method calls in `{…}` | Compile error; see [Expressions](/docs/expressions/) |
 | `{#each}` over `$state` | Compile error |
 | `class:`, `bind:`, `use:` directives, spread attributes | Not recognised |
-| `<slot />` in a page, `<svelte:head>`-style head content | `<slot />` belongs in [`layout.perk`](/docs/pages-and-routes/#layouts) or a component. Extra head content is not available |
+| `<slot />` in a page | `<slot />` belongs in [`layout.perk`](/docs/pages-and-routes/#layouts) or a component |
 
 A capitalised tag with no matching import fails:
 

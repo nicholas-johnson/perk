@@ -156,7 +156,7 @@ An interpolation such as `<p>{data.name}</p>` writes `to_text()` of the value, e
 - Numbers render as above.
 - The five characters `&`, `<`, `>`, `"` and `'` become `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`.
 
-There is no way to insert raw HTML from an expression; `{@html}` does not exist.
+`{@html field}` writes a server-loaded value without escaping; see [Raw HTML](/docs/template-syntax/#raw-html-html).
 
 ## Rendering attributes
 

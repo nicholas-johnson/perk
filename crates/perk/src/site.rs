@@ -118,8 +118,8 @@ pub(crate) fn page_file(url: &str) -> String {
 /// dropped; protocol-relative and external links are skipped.
 pub(crate) fn links(html: &str) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
-    for part in html.split("href=\"").skip(1) {
-        let href = part.split('"').next().unwrap_or("").replace("&amp;", "&");
+    for href in attr_values(html, "href") {
+        let href = href.replace("&amp;", "&");
         let (rest, frag) = match href.split_once('#') {
             Some((p, f)) => (p.to_owned(), Some(f.to_owned())),
             None => (href.clone(), None),
@@ -142,7 +142,58 @@ pub(crate) fn links(html: &str) -> Vec<(String, Option<String>)> {
 
 /// Every `id="…"` in `html`.
 pub(crate) fn ids(html: &str) -> BTreeSet<String> {
-    html.split(" id=\"").skip(1).map(|p| p.split('"').next().unwrap_or("").to_owned()).collect()
+    attr_values(html, "id").into_iter().map(str::to_owned).collect()
+}
+
+/// The double-quoted values of attribute `name` on tags in `html`. Text
+/// that merely looks like an attribute, such as `href="/x"` in a code
+/// sample, is outside any tag and is skipped. `<script>`, `<style>` and
+/// comment bodies are skipped too.
+pub(crate) fn attr_values<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
+    let b = html.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(lt) = html[i..].find('<').map(|p| p + i) {
+        let rest = &html[lt..];
+        if rest.starts_with("<!--") {
+            i = rest.find("-->").map_or(html.len(), |e| lt + e + 3);
+            continue;
+        }
+        // The tag runs to the first `>` outside a quoted value.
+        let mut j = lt + 1;
+        let mut quote = None;
+        while j < b.len() {
+            match (quote, b[j]) {
+                (Some(q), c) if c == q => quote = None,
+                (None, b'"' | b'\'') => quote = Some(b[j]),
+                (None, b'>') => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        let tag = &html[lt..j.min(html.len())];
+        let mut k = 0;
+        while let Some(at) = tag[k..].find(name).map(|p| p + k) {
+            let before = tag.as_bytes()[at.saturating_sub(1)];
+            let after = &tag[at + name.len()..];
+            if at > 0 && before.is_ascii_whitespace() && after.starts_with("=\"") {
+                let v = &after[2..];
+                out.push(&v[..v.find('"').unwrap_or(v.len())]);
+            }
+            k = at + name.len();
+        }
+        i = j + 1;
+        for raw in ["script", "style"] {
+            if tag.len() > raw.len() && tag[1..].starts_with(raw) && !tag[1 + raw.len()..].starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                let close = format!("</{raw}");
+                i = html[i.min(html.len())..].find(&close).map_or(html.len(), |e| i + e);
+            }
+        }
+        if i >= html.len() {
+            break;
+        }
+    }
+    out
 }
 
 /// One prerendered page.
@@ -306,6 +357,13 @@ mod tests {
         assert!(c.errors.iter().any(|e| e == "/docs/missing: listed as an entry, but its page is not found"), "{:?}", c.errors);
         assert!(c.errors.iter().any(|e| e.starts_with("/tags/{tag}: prerendered, but no entries")), "{:?}", c.errors);
         assert_eq!(c.errors.len(), 2, "{:?}", c.errors);
+    }
+
+    #[test]
+    fn attributes_are_read_from_tags_only() {
+        let html = r#"<p>Write <code>href="/nope"</code>.</p><a class="x" href="/yes" id="a">y</a><!-- <a href="/c"> --><script>let s = '<a href="/s">';</script><div data-id="q" id="b"></div>"#;
+        assert_eq!(attr_values(html, "href"), ["/yes"]);
+        assert_eq!(ids(html), ["a".to_owned(), "b".to_owned()].into());
     }
 
     #[test]

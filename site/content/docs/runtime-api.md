@@ -27,10 +27,13 @@ Everything below is exported from the crate root unless it says `perk::js`.
 | `action` | `fn action<F, Fut>(self, path: &str, f: F) -> Self` | Registers a `POST` form action. `F: Fn(RequestContext<S>, Form) -> Fut`, `Fut: Future<Output = Result<Redirect, Error>> + Send`. |
 | `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled routes, for reporting or tests. |
 | `state` | `fn state(&self) -> Arc<S>` | A handle on the shared state, for example to read counters in tests. |
-| `prerender` | `async fn prerender(&self) -> Result<Vec<(&'static str, String)>, Error>` | Renders every route marked `prerender` with a request-free context. |
-| `prerender_data` | `async fn prerender_data(&self) -> Result<Vec<(&'static str, String)>, Error>` | The `__data.json` body of every prerendered route that loads sources, keyed by route path. |
-| `build` | `async fn build(&self, dir: &Path) -> std::io::Result<BuildReport>` | Writes prerendered pages as `index.html` files, their `__data.json` files, and every asset into `dir`. |
-| `into_router` | `async fn into_router(self) -> Result<axum::Router, Error>` | Prerenders, then builds the router. Fails if any prerender fails. |
+| `entries` | `fn entries<P: RouteParams, F, Fut>(self, f: F) -> Self` | Lists a prerendered dynamic route's pages. `P` is the route's generated `Params`; `F: Fn(Arc<S>) -> Fut`, `Fut: Future<Output = Result<Vec<P>, Error>>`. See [Dynamic routes](/docs/prerendering/#dynamic-routes). |
+| `file` | `fn file<F, Fut, B>(self, path: &str, content_type: &str, f: F) -> Self` | A `GET` route that returns bytes, rendered per request. `F: Fn(FileContext<S>) -> Fut`, `Fut: Future<Output = Result<B, Error>>`, `B: Into<Vec<u8>>`. |
+| `prerendered_file` | same as `file` | A file route rendered once, after the pages, and written by `build`. For sitemaps, feeds and search indexes. See [Files that are not pages](/docs/prerendering/#files-that-are-not-pages). |
+| `allow_broken_links` | `fn allow_broken_links(self, on: bool) -> Self` | Lets `build` finish when prerendered pages have [broken links](/docs/prerendering/#links-are-checked). They are still reported. |
+| `prerender` | `async fn prerender(&self) -> Result<Prerendered, Error>` | Renders every prerendered page (crawling dynamic routes from their entries and links), their `__data.json`, prerendered file routes and `404.perk`, with a request-free context. Fails on a render error, a missing entry, or a prerendered dynamic route with no pages; broken links are returned in `Prerendered::broken_links`. |
+| `build` | `async fn build(&self, dir: &Path) -> std::io::Result<BuildReport>` | Writes prerendered pages as `index.html` files, their `__data.json` files (not for a static site), prerendered file routes, `404.html`, `public/` and every asset into `dir`. Fails on broken links unless allowed, and on anything a [static site](/docs/prerendering/#a-static-site) cannot have. |
+| `into_router` | `async fn into_router(self) -> Result<axum::Router, Error>` | Prerenders, then builds the router. Fails if prerendering fails; prints broken links as warnings. |
 
 ```rust
 pub fn app() -> perk::App<AppState> {
@@ -45,12 +48,15 @@ pub fn app() -> perk::App<AppState> {
 
 | Path | Method | Behaviour |
 |---|---|---|
-| A prerendered route | `GET` | HTML rendered once at startup. `Cache-Control: public, max-age=300`. |
+| A prerendered route | `GET` | HTML rendered once at startup. `Cache-Control: public, max-age=300`. On a dynamic route, values that were not prerendered render per request. |
 | Any other route | `GET` | Renders per request. Adds `Server-Timing: sources;dur=…, render;dur=…`. `Cache-Control: private, no-store` plus `Vary: Cookie` if the render read the session, otherwise `no-cache`. `Error::Unauthorized` becomes a 303 to `{login_path}?next={route}`. |
 | `{route}/__data.json` | `GET` | For each route that loads a source. Runs the page's server sources, or those named by `?__only=a,b`, and returns `{"s": {…}}` projected to the fields the page's templates read. Always `private, no-store` with `Vary: Cookie` and `Server-Timing`, except a prerendered route's static file without `__only` (`public, max-age=300`). Requests with `Sec-Fetch-Site: cross-site` get 403. Errors are JSON `{"error": "…"}` with the error's status. See [The data endpoint](/docs/data-sources/#the-data-endpoint). |
 | Each action path | `POST` | Checks origin (403), then the `_csrf` field (400, "This form has expired. Reload the page and try again."), then runs the action. `Ok(Redirect)` becomes a 303; `Error::Unauthorized` redirects to `login_path`. |
 | `/_perk/assets/…` | `GET` | Content-hashed JS and CSS. `Cache-Control: public, max-age=31536000, immutable`. |
-| Anything else | | 404 error page. |
+| Each file in `public/` | `GET` | The file as it is. `Cache-Control: public, max-age=3600`, an `ETag`, and `304` for a matching `If-None-Match`. |
+| Each file route | `GET` | A prerendered one: the stored bytes, `public, max-age=300`. Otherwise rendered per request, cached like a page. |
+| A path ending in `/` | `GET` | `308` to the same path without it, keeping the query string. |
+| Anything else | | `404.perk` with status 404, or a minimal 404 page. |
 
 Error pages are small HTML documents showing the status code and [`public_message`](#error). `Upstream` and `Internal` errors are also printed to stderr with their details. See [Errors](/docs/errors/), [Caching](/docs/caching/) and [Security](/docs/security/).
 
@@ -142,6 +148,12 @@ The generated `manifest()` function builds these. You normally only pass a `Mani
 pub struct Manifest<S> {
     pub routes: Vec<Route<S>>,
     pub assets: Vec<Asset>,
+    /// Files from `public/`.
+    pub public: Vec<PublicFile>,
+    /// `src/routes/404.perk`, if the app has one.
+    pub not_found: Option<RenderFn<S>>,
+    /// `[build] output = "static"`.
+    pub static_output: bool,
 }
 
 pub struct Route<S> {
@@ -219,7 +231,25 @@ Generated code uses these to load sources and to shape what leaves the server. Y
 pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String
 ```
 
-Wraps a rendered body in the HTML document: doctype, `lang="en"`, charset and viewport meta tags, the escaped `<title>`, a stylesheet link and a `modulepreload` link when present, then the body, the [handoff payload](/docs/handoff-payload/) in `<script type="application/json" id="perk-payload">`, and the module `<script>`. Generated code calls it; you rarely need to. There is no way to customise the document shell yet. A layout wraps the body; see [Pages and routes](/docs/pages-and-routes/#layouts).
+Wraps a rendered body in the HTML document with only a title in its head. Generated code calls `document_with` instead:
+
+```rust
+pub fn document_with(head: &Head, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String
+```
+
+It writes the doctype, `<html>` with the attributes the page set (`lang="en"` by default), charset and viewport meta tags, the title, every tag the page's [`<head>` blocks](/docs/pages-and-routes/#the-document-head) kept, the stylesheet links and a `modulepreload` link, then `<body>` with its attributes, the body, the [handoff payload](/docs/handoff-payload/) in `<script type="application/json" id="perk-payload">`, and the module `<script>`.
+
+`Head` collects head tags while a page renders. Each tag comes with the layer of the file that wrote it (0 for the outermost layout), and tags with the same key keep the innermost one. Generated code calls `Head::push`, `Head::title`, `Head::html_attr` and `Head::body_attr`; `Head::title_html` returns the resolved title.
+
+## Static output types
+
+| Item | What it is |
+|---|---|
+| `RouteParams` | Implemented by each page's generated `Params`: `const PATTERN: &str` (such as `/blog/{slug}`) and `fn pairs(&self)`. |
+| `FileContext<S>` | What a file route's function gets: `ctx` (the request context, or a request-free one at build time), `pages()` (every prerendered page's URL, sorted) and `state()`. |
+| `Prerendered` | What `App::prerender` returns: `pages` and `data` as `(url, body)`, `files` as `(path, content type, bytes)`, `not_found`, and `broken_links`. |
+| `BuildReport` | What `App::build` returns: `files` written (relative paths) and `broken_links` it allowed. |
+| `PublicFile` | One file from `public/` in the manifest: `path`, `content_type`, `body` and `etag`. |
 
 ## Sessions and secrets
 

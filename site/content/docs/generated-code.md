@@ -138,7 +138,7 @@ let html = ::perk::document("Profile", CSS, &out, __payload.as_deref(), JS);
 Ok(::perk::Page { html, sources_time: __sources_time, render_time: __t1.elapsed() })
 ```
 
-The `<title>` was lifted out of the template and passed to [`document`](/docs/runtime-api/#document). The two durations become the `Server-Timing` header; see [Performance](/docs/performance/).
+The `<title>` was rendered into the page's `Head` rather than the body, and [`document_with`](/docs/runtime-api/#document) writes it into `<head>`. The two durations become the `Server-Timing` header; see [Performance](/docs/performance/).
 
 ## The browser module
 

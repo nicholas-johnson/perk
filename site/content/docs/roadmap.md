@@ -23,7 +23,9 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 | Handoff | A minimal, HTML-safe JSON payload with only the fields browser code reads |
 | Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing` |
 | Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages |
-| Static output | `prerender = true`, `App::build(dir)` |
+| Static output | `prerender = true` on a page or layout, dynamic routes with `App::entries`, a link-checking crawl, `[build] output = "static"`, `App::build(dir)` |
+| Document head | `<head>` blocks and `<title>` anywhere, keyed and merged innermost-first, title templates, `<html />` and `<body />` attributes |
+| Files | `public/`, file routes (`App::file`, `App::prerendered_file`), `404.perk` |
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Diagnostics | Compile errors with file, line, column and a help line |
 
@@ -33,11 +35,8 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 
 ### Authoring
 
-- **Custom `<head>` content.** The document shell is fixed: no extra `<meta>`, `<link>` or favicon tags, and `lang="en"` always.
-- **Dynamic titles.** `<title>` takes literal text only.
-- **A separate shared stylesheet.** A layout's `<style>` is prepended to each wrapped page's sheet. There is no one CSS file shared by URL.
 - **Directives.** No `bind:`, `class:`, `use:` or spread attributes.
-- **More block types.** No `{@html}`, `{#await}`, `{#key}`, or `{:else}` for empty `{#each}`.
+- **More block types.** No `{#await}`, `{#key}`, or `{:else}` for empty `{#each}`. `{@html}` writes server-loaded data only.
 
 ### State and updates
 
@@ -47,7 +46,7 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 
 ### Routing and data
 
-- **More than one dynamic segment.** A route has at most one `[param]`. Rest parameters (`[...slug]`) and optional segments (`[[slug]]`) are rejected, and a dynamic page cannot be prerendered. There are no content collections.
+- **More than one dynamic segment.** A route has at most one `[param]`. Rest parameters (`[...slug]`) and optional segments (`[[slug]]`) are rejected. There are no content collections; a dynamic page is prerendered for the values `App::entries` lists.
 - **Structured source arguments.** Args are flat text values, as in a query string, and a page loads each source with one set of `args`.
 - **Client refresh.** A client-loaded source loads again only when its `$state` arguments change, or with the Retry button after a failure. Page code cannot force a refetch.
 - **JSON mutations and generated types.** Changes go through form actions; there are no JSON commands, and no TypeScript types for `__data.json`.
@@ -56,8 +55,7 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 ### Server and operations
 
 - **Cookie configuration.** The cookie name (`perk_session`), domain and lifetime are fixed. The idle timeout is configurable, and the Redis store (the `redis` feature) shares sessions between processes.
-- **Custom error pages.** Error responses use a fixed minimal template.
-- **Static file serving.** There is no `public/` directory; add your own axum route.
+- **Custom error pages beyond 404.** `404.perk` replaces the not-found page; other errors use a fixed minimal template.
 - **A real upstream client in the demo.** The demo's accounts service is an in-memory stand-in with latency and call counters. A real HTTP client would replace `examples/account-demo/src/upstream.rs` and nothing else.
 
 ### Tooling
@@ -73,10 +71,10 @@ These work, with constraints worth knowing:
 - **Shared component state.** A component's `$state` is merged into the page once, so two uses share it. Props have no defaults and no fields. The component tag does not take event handlers. See [Components](/docs/pages-and-routes/#components).
 - **The state rewrite is not scope-aware.** A local variable or parameter with the same name as a state variable is rewritten too.
 - **`&&` and `||` produce booleans** in templates, not operand values. See [Expressions](/docs/expressions/#and-return-booleans).
-- **Prerender detection is textual.** The module script must contain exactly `export const prerender = true`.
+- **The module script is read, not run.** The compiler reads only `export const prerender = true | false` from it.
+- **A layout and its page cannot import the same component.** The second import is an error; import it in one of them.
 - **Forms on prerendered pages.** A `<form method="post">` on a prerendered page gets a build-time CSRF token that will not validate.
 - **One `<style>` per page.** A second one silently replaces the first.
-- **No trailing-slash handling.** `/about/` does not match the `/about` route.
 - **Delegated `stopPropagation`.** Stopping propagation in a Perk handler does not stop Perk handlers on ancestor elements.
 
 ## How this list changes

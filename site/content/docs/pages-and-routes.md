@@ -27,7 +27,7 @@ Directories nest as deeply as you like. Files are discovered in sorted order, an
 
 A few details worth knowing:
 
-- **No trailing slash.** Routes are registered exactly as shown. `/blog/first-post` matches; `/blog/first-post/` falls through to the 404 page. Link to the slash-less form.
+- **A trailing slash redirects.** Routes are registered without one. `/blog/first-post/` answers `308 Permanent Redirect` to `/blog/first-post`, keeping the query string. A static host serves `blog/first-post/index.html` at the slash form, so links in either form work in both places.
 - **`account.perk` and `account/index.perk` both mean `/account`.** Do not create both: axum panics when `into_router()` registers the same path twice.
 - **Keep file names to letters, digits, `-` and `_`, plus one `[param]` segment.** The compiler turns each page's path into a Rust module name by replacing every other character with `_`. That means `blog/first-post.perk` and `blog/first_post.perk` would produce the same module name and fail to compile, and so would `blog/[slug].perk` and `blog/_slug_.perk`.
 - **The URL keeps the file name as written**, hyphens included, so `first-post.perk` serves `/first-post`. A `[slug]` segment serves `{slug}`.
@@ -47,9 +47,11 @@ A few details worth knowing:
 
 `<slot />` (or an empty `<slot></slot>`) is where the page is rendered. A layout needs exactly one. It takes no attributes and no fallback content. A `<slot>` in a page is a compile error. A component may have one `<slot />` for the tag's children; see [Components](#components).
 
-A layout may use the same template constructs as a page. Its `<style>` is concatenated ahead of the page's stylesheet and [scoped to the layout](/docs/styling/#styles-are-scoped-to-the-file). The page's rules win where both match the same element. A `$state` name declared in a layout cannot be declared again in a nested layout or the page. `export const prerender = true` belongs on the page, not the layout.
+A layout may use the same template constructs as a page. Its `<style>` becomes [its own stylesheet](/docs/styling/#one-stylesheet-per-layout), shared by every page under it, linked ahead of the page's and [scoped to the layout](/docs/styling/#styles-are-scoped-to-the-file). The page's rules win where both match the same element. A `$state` name declared in a layout cannot be declared again in a nested layout or the page.
 
-The document `<title>` is the page's when it has one, otherwise the nearest layout's. Layouts wrap the body. They do not add `<meta>` tags or change `lang`.
+A layout's module script can set `export const prerender = true` (or `false`) for every page under it; a page's own setting wins. See [Prerendered pages](#prerendered-pages).
+
+A layout can write a [`<head>` block](#the-document-head) like a page. Where both set the same tag, the page's wins.
 
 ## Components
 
@@ -95,7 +97,10 @@ A prop is a name the component's template reads. Every such name is required. Pa
 
 One `<slot />` receives the tag's children. Those children stay in the parent's scope, so they can read the page's state and they cannot read the component's props. A component with no slot cannot have children. Whitespace between the tags is not children.
 
-A component cannot contain `<title>`, and `export const prerender = true` belongs on the page.
+A component can add to the [document head](#the-document-head), with tags that read its props. `export const prerender` belongs on a page or a layout, not a component.
+
+> [!NOTE]
+> A layout and a page under it cannot both import the same component; the second import is reported as `already imported`. Import it in only one of them, or wrap it in a second component.
 
 ## One dynamic segment
 
@@ -129,7 +134,7 @@ The value comes from the path, percent-decoded, and the query string cannot over
 
 A client-loaded source on this page is fetched from `/blog/notes/__data.json?__only=post`; the parameter is in the path. When the browser module reads `{slug}`, the handoff payload also carries `params.slug`.
 
-A route may contain one `[param]`, anywhere in the path: `blog/[slug]/open.perk` is `/blog/{slug}/open`. A second dynamic segment, a rest parameter (`[...slug]`), and an optional segment (`[[slug]]`) are compile errors. A dynamic page cannot be prerendered, because there is no content collection to enumerate the values.
+A route may contain one `[param]`, anywhere in the path: `blog/[slug]/open.perk` is `/blog/{slug}/open`. A second dynamic segment, a rest parameter (`[...slug]`), and an optional segment (`[[slug]]`) are compile errors. A dynamic page can be prerendered for the values you list; see [Prerendering dynamic routes](/docs/prerendering/#dynamic-routes).
 
 If rendering a dynamic page returns `Error::Unauthorized`, `next` is the path that was requested, with the captured segment percent-encoded (`/blog/a%20b`), not the pattern `/blog/{slug}`.
 
@@ -149,7 +154,7 @@ A page file has up to four top-level parts: a `<script>`, a `<script context="mo
 </style>
 ```
 
-The template is the contents of `<body>`. You do not write `<html>`, `<head>` or `<body>` yourself. Perk supplies them.
+The template is the contents of `<body>`. Perk writes the document around it. A [`<head>` block](#the-document-head) adds to the document's head, and `<html />` and `<body />` set their attributes.
 
 ### The document shell
 
@@ -162,6 +167,7 @@ Every page, prerendered or not, is wrapped by `perk::document()` into this shape
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>About us</title>
+…tags from <head> blocks…
 <link rel="stylesheet" href="/_perk/assets/about.1a2b3c4d.css">
 <link rel="modulepreload" href="/_perk/assets/about.5e6f7a8b.js">
 </head>
@@ -175,18 +181,47 @@ Every page, prerendered or not, is wrapped by `perk::document()` into this shape
 
 The stylesheet link appears only if the page has a non-empty `<style>`. The `modulepreload` hint and module script appear only if the page needs JavaScript. The payload appears only if a browser-rendered part of the page reads server data or contains a post form (see [The handoff payload](/docs/handoff-payload/)).
 
-The shell is fixed in this release. You cannot change `lang`, add `<meta>` tags, link a favicon, or add anything else to `<head>`. A [layout](#layouts) wraps the body and can contribute a `<title>` and a stylesheet; it does not change the shell. Custom head content is on the [roadmap](/docs/roadmap/).
+Stylesheets come in cascade order: `src/app.css` and Tailwind, then one per layout, then the page's own; see [Styling](/docs/styling/).
 
-### Title hoisting
+### The document head
 
-A `<title>` element **at the top level of the page** is removed from the body and its text becomes the document title. Its text is HTML-escaped when written into `<head>`, so write characters literally: `<title>Q&A</title>` is correct, while `<title>Q&amp;A</title>` would show `Q&amp;A` in the browser tab.
+A `<head>` block adds tags to the document's head. It can go in a page, a layout or a component, anywhere in the template, including inside `{#if}`, `{#each}` and a server-loaded `<DataSource>`, so it can read the data in scope:
 
-Two limits apply:
+```perk title=src/routes/blog/[slug].perk
+<script>
+  import { post } from "$sources";
+</script>
 
-- **Only literal text counts.** Expressions inside `<title>` are dropped, so `<title>Hello {name}</title>` produces the title `Hello `. A title that depends on data is not possible yet.
-- **Only a top-level `<title>` is hoisted.** One nested inside another element stays where it is in the body, which is almost never what you want.
+<DataSource source={post} load="server" let:data>
+  <head>
+    <title>{data.title}</title>
+    <meta name="description" content={data.summary}>
+    <link rel="canonical" href={data.url}>
+  </head>
+  <h1>{data.title}</h1>
+</DataSource>
+```
 
-A page's `<title>` wins over a layout's. When the page has none, the nearest layout title is used. When nobody has one, the document title is empty.
+A `<head>` block holds `<title>`, `<meta>`, `<link>`, `<script>`, `<noscript>` and `<base>`. A `<script>` in it is written as it is: it is not the page script, and `{…}` in it is text. Anything else, including text, is a compile error. Head content is written once, by the server, so it cannot read `$state` or sit inside a `load="client"` source.
+
+**One tag per key.** A page, its layouts and its components can all write head tags. Tags with the same key are kept once, from the innermost file: the page beats its layout, which beats the root layout, whatever order they render in. The keys are:
+
+| Tag | Key |
+| --- | --- |
+| `<title>` | one per page |
+| `<meta name="…">`, `<meta property="…">`, `<meta http-equiv="…">` | the attribute's value |
+| `<meta charset>` | one per page (Perk always writes `utf-8`) |
+| `<link rel="canonical">`, `<link rel="icon">` (without `sizes`), `<link rel="manifest">` | the `rel` |
+| `<base>` | one per page |
+| any tag with `key="…"` | that value (the `key` attribute is not written) |
+
+Tags without a key, such as `<link rel="preconnect">` or a `<script>`, are all kept. A `<meta name="viewport">` replaces Perk's default.
+
+**Title templates.** A layout's `<title template="%s · My site">My site</title>` wraps the title of every page under it: a page with `<title>About</title>` gets `About · My site`, and a page without a title gets `My site`. The template is written out and must contain `%s`.
+
+**A bare `<title>`** anywhere in a template is shorthand for `<head><title>…</title></head>`. A `<title>` inside an `<svg>` stays in the drawing. A title holds text and `{…}` only; its text is escaped once when written, so write `<title>Q&A</title>`, not `Q&amp;A`.
+
+**Document attributes.** `<html lang="fr" />` and `<body class="docs" />` set attributes on the document's elements. They take attributes only, follow the same innermost-wins rule per attribute, and `lang` is `en` unless a file sets it.
 
 ## Request-rendered pages
 
@@ -203,7 +238,7 @@ If a resolver returns `Error::Unauthorized`, the visitor is redirected with `303
 
 ## Prerendered pages
 
-A page that is the same for every visitor can be rendered once instead. A dynamic page cannot: `[slug]` has no single page to prerender, and content collections are not in this release. Add a module script:
+A page that is the same for every visitor can be rendered once instead. Add a module script, to the page or to a layout that wraps it:
 
 ```perk title=article.perk
 <script context="module">
@@ -225,8 +260,7 @@ A prerendered page is rendered:
 
 Prerendered pages use a context with no request and no session. A resolver that calls `ctx.require_user()` fails with an internal error that tells you to remove `prerender` or load that source in the browser. Server-loaded sources that do not depend on the visitor work fine.
 
-> [!WARNING]
-> The compiler looks for the exact text `export const prerender = true` in the module script. A different spelling, such as `prerender=true` without spaces, is silently ignored and the page is rendered per request. Nothing else in the module script is used.
+The compiler reads `export const prerender = true` or `false` from the module script; any other value is a compile error. A page's own setting wins over its layouts', and the nearest layout wins over outer ones. A dynamic page is prerendered for the values you list with [`App::entries`](/docs/prerendering/#dynamic-routes) and those other prerendered pages link to.
 
 > [!WARNING]
 > Avoid `<form method="post">` on a prerendered page. The CSRF token is rendered once at build time from a session no visitor has, so the form will be rejected when submitted. Put forms on request-rendered pages.
@@ -235,11 +269,12 @@ See [Prerendering](/docs/prerendering/) for building a static site and deploying
 
 ## Not found and other errors
 
-Any path that is not a page, an action, an asset, or a page's `__data.json` gets a minimal 404 HTML page. Custom error pages are not supported yet. See [Errors](/docs/errors/).
+Any path that is not a page, an action, an asset, a public file, a file route or a page's `__data.json` gets the 404 page. Write your own as `src/routes/404.perk`: it is wrapped in the root layout, prerendered, served with status 404, and written as `404.html` by `App::build`. Without one, Perk sends a minimal page. See [Errors](/docs/errors/#not-found).
 
 ## Summary
 
 - One `.perk` file per route; the path is the URL; `index.perk` means the directory.
 - Perk writes the document shell; you write the body.
-- A top-level `<title>` with literal text becomes the page title.
-- `export const prerender = true` in `<script context="module">` renders a page once.
+- A `<title>`, or a `<head>` block, sets the document head; the innermost file wins.
+- `export const prerender = true` in `<script context="module">` renders a page, or every page under a layout, once.
+- `src/routes/404.perk` is the not-found page.

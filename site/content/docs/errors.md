@@ -76,9 +76,20 @@ cache-control: no-store
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>404</title></head><body><h1>404</h1><p>Not found.</p><p><a href="javascript:history.back()">Go back</a></p></body></html>
 ```
 
-The page is deliberately minimal and has no styling. The message is HTML-escaped. Custom error pages are not available yet; see the [roadmap](/docs/roadmap/).
+The page is deliberately minimal and has no styling. The message is HTML-escaped. Every error other than `NotFound` uses it.
 
-Any URL that matches no route gets the same `404` page.
+## Not found
+
+`Error::NotFound` from a resolver, and any URL that matches no route, get the 404 page. Write your own as `src/routes/404.perk`:
+
+```perk title=src/routes/404.perk
+<title>Not found</title>
+
+<h1>Nothing here</h1>
+<p><a href="/">Back to the home page</a></p>
+```
+
+It is not a route: `/404` is not served. It is wrapped in the root layout, always prerendered (so it cannot read the session), and served with status `404` and `Cache-Control: no-cache`. `App::build` writes it as `404.html`, which GitHub Pages, Netlify, Cloudflare Pages and Vercel serve for missing paths. It must be directly in `src/routes`. Without one, Perk sends the minimal page above.
 
 ## Unauthorized becomes a sign-in redirect
 
@@ -178,7 +189,7 @@ Err(Error::BadRequest(format!("validation failed in update_profile: {e:?}")))
 
 ## Not available yet
 
-- Custom error pages or templates.
+- A custom page for errors other than `NotFound`.
 - Rendering the original page again with an inline error (for example, form validation messages next to fields).
 - Structured logging.
 

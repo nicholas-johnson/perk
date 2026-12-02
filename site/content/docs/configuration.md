@@ -20,7 +20,8 @@ Every key is optional. A missing file, or a missing key, means the default.
 css_scope = true                     # scope <style> blocks to their file
 tailwind = false                     # one app-wide Tailwind stylesheet
 tailwind_input = "src/tailwind.css"  # default: this file if it exists, else all of Tailwind
-dist = "dist"                        # where `perk build` writes
+dist = "dist"
+output = "server"                        # where `perk build` writes
 
 [server]
 addr = "127.0.0.1:3000"              # where `serve` and `perk dev` listen
@@ -42,6 +43,7 @@ path = "sessions.json"               # the file for store = "file"
 | `tailwind` | `false` | Generate one app-wide [Tailwind](/docs/styling/) stylesheet. `Build::new().tailwind()` in `build.rs` turns it on too. |
 | `tailwind_input` | `src/tailwind.css` if it exists | Tailwind's input stylesheet, relative to the crate root. Without one, the build imports all of Tailwind and scans `src/routes` and `src/lib`. |
 | `dist` | `dist` | Where `perk build` (and the app's own `build`) writes prerendered pages and assets. |
+| `output` | `"server"` | `"static"` prerenders every page and makes anything that needs a server an error. See [A static site](/docs/prerendering/#a-static-site). |
 
 `build.rs` reruns when the file changes. Options set in code with `perk_compiler::Build` win over the file.
 

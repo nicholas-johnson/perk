@@ -1,4 +1,4 @@
-<p align="center"><img src="site/static/logo.svg" alt="Perk" width="360"></p>
+<p align="center"><img src="site/public/logo.svg" alt="Perk" width="360"></p>
 
 # Perk
 

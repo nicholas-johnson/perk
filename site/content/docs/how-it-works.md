@@ -48,7 +48,7 @@ We will use this page as the running example:
 - the **page script**: `import { … } from "$sources"` lines, `import Name from "$lib/….perk"` lines, `let x = $state(literal)` lines, and whatever JavaScript is left over;
 - the **module script** (`<script context="module">`), which is only checked for `export const prerender = true`;
 - the **stylesheet** from `<style>`;
-- the **title**, hoisted out of a top-level `<title>`;
+- the **head**: each `<title>` and `<head>` block is rendered where it stands, into the page's `Head` rather than the body;
 - the **template**: a tree of text, elements, `{expr}`, `{#if}`, `{#each}`, `<DataSource>` and imported component tags.
 
 A component import is inlined before the compiler looks for blocks, the same way a layout is inlined. See [Components](/docs/pages-and-routes/#components).
@@ -97,7 +97,7 @@ Your `main` calls `App::new(manifest(), state)` and then `into_router()`. That:
 
 1. renders every route marked `prerender` once, with a context that has no request and no session;
 2. registers the endpoints below on an `axum::Router`;
-3. adds a fallback that returns a plain 404 page.
+3. adds a fallback that redirects a trailing slash and otherwise returns `404.perk`, or a plain 404 page.
 
 | Endpoint | Method | Registered when | Caching |
 | --- | --- | --- | --- |
@@ -115,7 +115,7 @@ For `GET /account`:
 1. **Context.** The router reads the `perk_session` cookie and builds a `RequestContext` that holds your `AppState`, the session (if any), and a flag that records whether anything read the session.
 2. **Sources.** `render` calls `crate::sources::account(&ctx)`. The resolver calls `ctx.require_user()`. If nobody is signed in, that returns `Error::Unauthorized` and the page responds with a `303` redirect to `/login?next=/account`. Other errors render a small error page with the right status; see [Errors](/docs/errors/).
 3. **HTML.** With the data in hand, the renderer writes the page. The `<h1>` contains `Hello, Alice Liddell` as plain text. Because the `{#if editing}` block contains a `<form method="post">`, the browser may need to render that form itself, so the CSRF token is included in the payload as well as in any server-rendered form.
-4. **Document.** `perk::document()` wraps the body: doctype, charset and viewport meta, the hoisted `<title>`, the stylesheet link, a `modulepreload` hint, the payload in `<script type="application/json" id="perk-payload">`, and the module `<script>`.
+4. **Document.** `perk::document_with()` wraps the body: doctype, charset and viewport meta, the title and head tags the page kept, the stylesheet link, a `modulepreload` hint, the payload in `<script type="application/json" id="perk-payload">`, and the module `<script>`.
 5. **Headers.** The response gets `Server-Timing: sources;dur=…, render;dur=…`, separating the time spent waiting on resolvers from the time spent producing HTML, plus the cache headers from the table above.
 
 ## In the browser
