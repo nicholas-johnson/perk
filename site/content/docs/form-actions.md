@@ -124,6 +124,16 @@ For every POST to a registered action path, in this order:
 
 Details and reasoning are in [Security](/docs/security/#csrf-protection).
 
+## A phone client
+
+A phone screen posts the same URL-encoded body to the same action. It sets `Perk-Client: native` and does not send `_csrf`. The framework then skips the origin check and the CSRF check, runs the action, and answers `200` with JSON instead of a `303`:
+
+```json
+{"redirect":"/account","token":"5f0c…e91a"}
+```
+
+`token` is `ctx.session_id()` after the action returns, so a sign-in action's `ctx.login(id)` is the id the phone stores. The response still sets the session cookie. Errors from this post are JSON, including `401` for `Error::Unauthorized`, with no redirect to the login path. A browser form that omits the header is unchanged. See [Native screens](/docs/native-screens/#the-same-session).
+
 ## Validation errors
 
 To reject input, return `Error::BadRequest` with a message written for the visitor:

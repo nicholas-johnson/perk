@@ -13,7 +13,7 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 
 | Area | Available in 0.1 |
 | --- | --- |
-| Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, one `[param]` segment |
+| Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, one `[param]` segment. A `.native.perk` file is the phone screen for the same path: checked, projected, and emitted as a widget document. No phone shell draws it yet |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props and one `<slot />` |
 | Template | Text, `{expr}`, static/bound/mixed attributes, `{#if}`/`{:else if}`/`{:else}`, `{#each list as item, i}`, comments |
 | Expressions | Field reads, `.length`, literals, `!`, `&&`, `\|\|`, `===`, `!==`, `<`, `<=`, `>`, `>=`, evaluated with JavaScript semantics in Rust |
@@ -22,7 +22,7 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 | Data | `<DataSource>` with `load="server"` (concurrent, once per request) and `load="client"` (fetched once per page load, with Retry) |
 | Handoff | A minimal, HTML-safe JSON payload with only the fields browser code reads |
 | Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing` |
-| Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages |
+| Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages. A `Perk-Client: native` post receives the same session id as a bearer token |
 | Static output | `prerender = true` on a page or layout, dynamic routes with `App::entries`, a link-checking crawl, `[build] output = "static"`, `App::build(dir)` |
 | Document head | `<head>` blocks and `<title>` anywhere, keyed and merged innermost-first, title templates, `<html />` and `<body />` attributes |
 | Files | `public/`, file routes (`App::file`, `App::prerendered_file`), `404.perk` |
@@ -32,6 +32,13 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 ## Not built yet
 
 These are absent from the code. Where a page in the docs mentions one, it links here.
+
+### Phone screens
+
+The authoring model and the data plane exist. See [Native screens](/docs/native-screens/). What does not exist yet:
+
+- **A widget runtime.** The compiler emits a JSON document and a `State` struct. Nothing draws those widgets.
+- **Android and iOS shells.** One `.native.perk` file is the screen for both. There is no SwiftUI target and no Compose target.
 
 ### Authoring
 

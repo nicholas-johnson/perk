@@ -55,13 +55,17 @@ Requests with no `Origin` header pass this step and rely on the token. Modern br
 
 The session cookie is `SameSite=Lax`, so browsers do not attach it to cross-site POSTs at all. That is a third layer: even without the other two checks, a forged POST would arrive without a session.
 
+### Phone clients
+
+A post with `Perk-Client: native` skips the origin check and the CSRF token. The phone authenticates with `Authorization: Bearer <session id>`, which a browser does not attach to a cross-site form the way it attaches a cookie. Treat that header as a credential: send it only to your own host, and do not log it. The session id is the same secret as the cookie value. A browser form that does not send the header still gets all three checks. See [Native screens](/docs/native-screens/#the-same-session).
+
 ## Data endpoints
 
 `GET {page}/__data.json` returns personal data as JSON, so it gets its own protections:
 
 - It refuses any request whose `Sec-Fetch-Site` is `cross-site` with `403`, even when it carries a valid cookie.
 - It runs the same resolvers as server rendering, so the same `require_user` check applies. An anonymous request gets `401` as JSON, not a redirect.
-- It runs only the sources that page loads, and serializes only the fields the page's templates read. A view field no template reads never leaves the server.
+- It runs only the sources that view loads, and serializes only the fields that view's templates read. `?__client=native` is the phone screen's fields; the default is the web page's. A field no view reads never leaves the server. A field only the screen reads is still available to anyone who can call the endpoint with `__client=native`. Projection is a payload boundary, not a secrecy boundary. A value that must not leave the process stays out of every view, or the resolver refuses it.
 - Arguments from the query string are untrusted. Route parameters and the page's own `args` override them, and a value that does not deserialize is a `400`. Take identity from the session, never from an argument.
 - Responses are `private, no-store` with `Vary: Cookie`.
 
