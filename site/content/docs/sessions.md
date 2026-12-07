@@ -115,6 +115,10 @@ pub async fn login(ctx: Ctx, form: Form) -> Result<Redirect, Error> {
 
 Step 1 and 2 together are **session rotation**. An attacker who planted a session id in a victim's browser before sign-in (session fixation) is left holding an id that no longer exists. The acceptance tests check that the cookie after sign-in differs from the anonymous one the sign-in page issued.
 
+## The phone
+
+A `.native.perk` screen uses the same store. It does not send the cookie. After `ctx.login`, `ctx.session_id()` is the new id, and a post with the header `Perk-Client: native` returns that id as `token` in a JSON body. Later requests send `Authorization: Bearer <token>`. When both a bearer token and the cookie are present, the bearer token is the session that loads. The idle timeout, rotation and the file or Redis store are the same. See [Native screens](/docs/native-screens/#the-same-session).
+
 ## Signing out
 
 `ctx.logout()` destroys the session on the server and clears the cookie:

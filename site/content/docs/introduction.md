@@ -81,6 +81,7 @@ What works today:
 - Server-loaded and client-loaded data sources, with a minimal handoff payload.
 - Server-side sessions, with a file store that keeps a sign-in across a restart, CSRF-checked form actions, and sensible cache headers.
 - Prerendering of public pages to static HTML.
+- A `.native.perk` phone screen beside a web page: the same route and the same resolvers, a separate projection, and a session token for the phone. Nothing draws that screen on a device yet. See [Native screens](/docs/native-screens/).
 
 What does not exist yet includes more than one dynamic segment per route, per-instance component state, array or object state, keyed lists, query-string inputs, and a session store shared by several processes. See [Pages and routes](/docs/pages-and-routes/) for layouts, the single `[param]` segment, and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. Each remaining gap is listed on the [roadmap](/docs/roadmap/).
 

@@ -22,10 +22,11 @@ my-app/
 │   ├── actions.rs      form action handlers (any module name)
 │   ├── lib/            shared components, imported as $lib/….perk
 │   │   └── Header.perk
-│   └── routes/         one .perk file per page
+│   └── routes/         one .perk file per web page
 │       ├── 404.perk          optional: the not-found page
 │       ├── index.perk        → /
 │       ├── login.perk        → /login
+│       ├── login.native.perk optional: the phone sign-in screen, same URL
 │       └── account/
 │           └── index.perk    → /account
 └── tests/
@@ -66,7 +67,7 @@ Optional. The app's settings, in three sections: `[build]` (CSS scoping, Tailwin
 
 ## `src/routes/`
 
-Every `.perk` file under this directory, at any depth, becomes one route. Files with any other extension are ignored, so you can keep notes or fixtures next to pages without affecting the build. The mapping from file path to URL is covered in [Pages and routes](/docs/pages-and-routes/).
+Every `.perk` file under this directory, at any depth, becomes one route. A `name.native.perk` file is the phone screen for that same route, not a second URL; see [Native screens](/docs/native-screens/). Files with any other extension are ignored, so you can keep notes or fixtures next to pages without affecting the build. The mapping from file path to URL is covered in [Pages and routes](/docs/pages-and-routes/).
 
 Each page is a single file with up to four parts, in any order at the top level:
 

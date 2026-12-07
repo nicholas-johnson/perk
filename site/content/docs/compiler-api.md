@@ -101,12 +101,16 @@ fn main() {
 pub struct RouteSummary {
     pub path: String,
     pub prerender: bool,
+    /// The path has a web view.
+    pub web: bool,
+    /// The path has a `.native.perk` screen.
+    pub native: bool,
     pub js_bytes: usize,
     pub css_bytes: usize,
 }
 ```
 
-One per page, in the same order as the routes in the manifest. `js_bytes` is the page module plus the shared runtime, uncompressed; it is 0 when the page needs no module. The same numbers appear on each [`Route`](/docs/runtime-api/#compiled-output-types) at run time.
+One per path `perk routes` prints. A path with both views is one summary. A phone-only screen is its own summary, with `prerender: false` and zero JS and CSS bytes, and it is not an HTML route. `js_bytes` is the page module plus the shared runtime, uncompressed; it is 0 when the page needs no module. The same byte counts appear on each web [`Route`](/docs/runtime-api/#compiled-output-types) at run time. See [Native screens](/docs/native-screens/).
 
 ### How file paths become routes
 

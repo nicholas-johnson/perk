@@ -25,7 +25,7 @@ Everything below is exported from the crate root unless it says `perk::js`.
 | `login_path` | `fn login_path(self, path: impl Into<String>) -> Self` | Where to send a visitor when something returns `Error::Unauthorized`. Default `/login`. |
 | `session_store` | `fn session_store(self, store: SessionStore) -> Self` | Replaces the in-memory store. Under `perk dev`, the dev session file is left in place. |
 | `action` | `fn action<F, Fut>(self, path: &str, f: F) -> Self` | Registers a `POST` form action. `F: Fn(RequestContext<S>, Form) -> Fut`, `Fut: Future<Output = Result<Redirect, Error>> + Send`. |
-| `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled routes, for reporting or tests. |
+| `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled HTML routes, for reporting or tests. Phone screens live on the manifest, not in this list. |
 | `state` | `fn state(&self) -> Arc<S>` | A handle on the shared state, for example to read counters in tests. |
 | `entries` | `fn entries<P: RouteParams, F, Fut>(self, f: F) -> Self` | Lists a prerendered dynamic route's pages. `P` is the route's generated `Params`; `F: Fn(Arc<S>) -> Fut`, `Fut: Future<Output = Result<Vec<P>, Error>>`. See [Dynamic routes](/docs/prerendering/#dynamic-routes). |
 | `file` | `fn file<F, Fut, B>(self, path: &str, content_type: &str, f: F) -> Self` | A `GET` route that returns bytes, rendered per request. `F: Fn(FileContext<S>) -> Fut`, `Fut: Future<Output = Result<B, Error>>`, `B: Into<Vec<u8>>`. |
@@ -50,8 +50,8 @@ pub fn app() -> perk::App<AppState> {
 |---|---|---|
 | A prerendered route | `GET` | HTML rendered once at startup. `Cache-Control: public, max-age=300`. On a dynamic route, values that were not prerendered render per request. |
 | Any other route | `GET` | Renders per request. Adds `Server-Timing: sources;dur=…, render;dur=…`. `Cache-Control: private, no-store` plus `Vary: Cookie` if the render read the session, otherwise `no-cache`. `Error::Unauthorized` becomes a 303 to `{login_path}?next={route}`. |
-| `{route}/__data.json` | `GET` | For each route that loads a source. Runs the page's server sources, or those named by `?__only=a,b`, and returns `{"s": {…}}` projected to the fields the page's templates read. Always `private, no-store` with `Vary: Cookie` and `Server-Timing`, except a prerendered route's static file without `__only` (`public, max-age=300`). Requests with `Sec-Fetch-Site: cross-site` get 403. Errors are JSON `{"error": "…"}` with the error's status. See [The data endpoint](/docs/data-sources/#the-data-endpoint). |
-| Each action path | `POST` | Checks origin (403), then the `_csrf` field (400, "This form has expired. Reload the page and try again."), then runs the action. `Ok(Redirect)` becomes a 303; `Error::Unauthorized` redirects to `login_path`. |
+| `{route}/__data.json` | `GET` | For each web route that loads a source, and for each phone-only screen that loads one. `?__client=web` (the default) uses the web view's projection. `?__client=native` uses the screen's. An unknown client, or a client the route has no view for, is `400`. Runs that view's server sources, or those named by `?__only=a,b`. Always `private, no-store` with `Vary: Cookie` and `Server-Timing`, except a prerendered web route's static file without `__only` (`public, max-age=300`). The static file is the web shape. Requests with `Sec-Fetch-Site: cross-site` get 403. Errors are JSON `{"error": "…"}` with the error's status. See [The data endpoint](/docs/data-sources/#the-data-endpoint). |
+| Each action path | `POST` | For a browser form: checks origin (403), then the `_csrf` field (400, "This form has expired. Reload the page and try again."), then runs the action. `Ok(Redirect)` becomes a 303; `Error::Unauthorized` redirects to `login_path`. A post with `Perk-Client: native` skips the origin and CSRF checks and returns `200` JSON `{"redirect","token"}`. Its errors are JSON, including `401`. See [Native screens](/docs/native-screens/#the-same-session). |
 | `/_perk/assets/…` | `GET` | Content-hashed JS and CSS. `Cache-Control: public, max-age=31536000, immutable`. |
 | Each file in `public/` | `GET` | The file as it is. `Cache-Control: public, max-age=3600`, an `ETag`, and `304` for a matching `If-None-Match`. |
 | Each file route | `GET` | A prerendered one: the stored bytes, `public, max-age=300`. Otherwise rendered per request, cached like a page. |
@@ -70,6 +70,7 @@ Error pages are small HTML documents showing the status code and [`public_messag
 | `require_user` | `fn require_user(&self) -> Result<User, Error>` | The user, or `Error::Unauthorized`. During a prerender it returns `Error::Internal` instead, explaining that a prerendered route read the session. |
 | `csrf_token` | `fn csrf_token(&self) -> String` | The session's CSRF token. Creates an anonymous session (and sets its cookie) if there is none. Marks the response as personalised. Generated code calls this for every `<form method="post">`. |
 | `login` | `fn login(&self, user_id: impl Into<String>)` | Signs a user in. Destroys the old session and issues a new id, so a planted session id is useless. |
+| `session_id` | `fn session_id(&self) -> Option<String>` | The current session id, after `login` has rotated it. A phone client stores this and sends `Authorization: Bearer`. |
 | `logout` | `fn logout(&self)` | Destroys the session and expires the cookie. |
 | `is_personalised` | `fn is_personalised(&self) -> bool` | True once anything has read the session. Decides the cache headers. |
 
@@ -150,8 +151,14 @@ pub struct Manifest<S> {
     pub assets: Vec<Asset>,
     /// Files from `public/`.
     pub public: Vec<PublicFile>,
+    /// Every `.native.perk` screen, including those that share a path with a web page.
+    pub screens: Vec<Screen>,
+    /// `__data.json` for a screen that has no web page.
+    pub native_data: Vec<NativeData<S>>,
     /// `src/routes/404.perk`, if the app has one.
     pub not_found: Option<RenderFn<S>>,
+    /// `src/routes/404.native.perk`, the phone's not-found screen, as JSON.
+    pub native_not_found: Option<&'static str>,
     /// `[build] output = "static"`.
     pub static_output: bool,
 }
@@ -162,11 +169,26 @@ pub struct Route<S> {
     pub params: &'static [&'static str],
     pub prerender: bool,
     pub render: RenderFn<S>,
-    /// The page's `__data.json`, when it loads any source.
+    /// The web page's `__data.json`, when it loads any source. `?__client=web` uses this.
     pub data: Option<DataFn<S>>,
+    /// The phone screen's `__data.json`, when this path also has a `.native.perk` that loads a source.
+    pub native_data: Option<DataFn<S>>,
     /// Runtime plus page module, uncompressed bytes. 0 for a page with no module.
     pub js_bytes: usize,
     pub css_bytes: usize,
+}
+
+pub struct Screen {
+    pub path: &'static str,
+    pub params: &'static [&'static str],
+    /// Widget tree, initial state and style, as JSON. Not HTML.
+    pub document: &'static str,
+}
+
+pub struct NativeData<S> {
+    pub path: &'static str,
+    pub params: &'static [&'static str],
+    pub data: DataFn<S>,
 }
 
 pub struct Asset {
@@ -215,6 +237,7 @@ Generated code uses these to load sources and to shape what leaves the server. Y
 |---|---|
 | `RouteInput::param(name)` | A route parameter's value, or `""`. |
 | `RouteInput::only()` | The source names in `?__only=a,b`, if present. |
+| `RouteInput::client()` | `Ok(Client::Web)` when `__client` is absent or `web`, `Ok(Client::Native)` for `native`, or `Error::BadRequest` for any other value. |
 | `RouteInput::args()` | The starting `Args`: the query string minus `__` keys, with route parameters laid over it. |
 | `Args::set(name, value)` | Sets an argument, replacing the request's; `None` removes it. Used for the page's fixed `args`. |
 | `Args::set_default(name, value)` | Sets an argument only if the request did not send it. Used for `$state` args. |

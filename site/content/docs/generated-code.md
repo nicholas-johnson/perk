@@ -193,6 +193,12 @@ pub async fn data(ctx: &::perk::RequestContext<crate::AppState>, __input: &::per
 
 See [The data endpoint](/docs/data-sources/#the-data-endpoint) for the HTTP contract.
 
+## A native screen
+
+`account.native.perk` becomes `pub mod native_account`, beside `page_account`. It has no `render`, no `BROWSER_` shapes and no JavaScript. It has `DOCUMENT` (the widget tree, initial `$state` and style, as one JSON string), `struct State` of `perk::js::Val<'static>` fields, `initial_state()`, and, when the screen loads a source, `data` projected through that screen's own `DATA_` constants. A field the web template reads and the screen does not is absent from those constants.
+
+On the manifest, a path with both views keeps one `Route`. Its `data` is the web endpoint and its `native_data` is the screen's. `screens` lists every phone screen, and `native_data` lists endpoints for screens that have no web page. See [Native screens](/docs/native-screens/#what-the-compiler-emits).
+
 ## The rest of perk_generated.rs
 
 After the page modules comes `manifest()`. This is the account demo's, from `examples/account-demo`:
@@ -201,8 +207,8 @@ After the page modules comes `manifest()`. This is the account demo's, from `exa
 pub fn manifest() -> ::perk::Manifest<crate::AppState> {
     ::perk::Manifest {
         routes: vec![
-            ::perk::Route { path: "/account", params: &[], prerender: false, render: page_account::render_boxed, data: Some(page_account::data_boxed), js_bytes: 8938, css_bytes: 849 },
-            ::perk::Route { path: "/article", params: &[], prerender: true, render: page_article::render_boxed, data: None, js_bytes: 0, css_bytes: 666 },
+            ::perk::Route { path: "/account", params: &[], prerender: false, render: page_account::render_boxed, data: Some(page_account::data_boxed), native_data: None, js_bytes: 8938, css_bytes: 849 },
+            ::perk::Route { path: "/article", params: &[], prerender: true, render: page_article::render_boxed, data: None, native_data: None, js_bytes: 0, css_bytes: 666 },
             // …
         ],
         assets: vec![
@@ -214,7 +220,7 @@ pub fn manifest() -> ::perk::Manifest<crate::AppState> {
 }
 ```
 
-- **`params`** lists the route's `[param]` names in path order; **`data`** is `None` for a page that loads no sources, so it has no `__data.json`.
+- **`params`** lists the route's `[param]` names in path order; **`data`** is `None` for a page that loads no sources, so it has no web `__data.json`. **`native_data`** is the phone screen's endpoint when the same path has a `.native.perk` that loads a source. The manifest also has `screens`, `native_data` for phone-only screens, and `native_not_found`.
 - **`manifest()`** is what you pass to [`App::new`](/docs/runtime-api/#app). `js_bytes` counts the page module plus the runtime, uncompressed.
 - **Assets** are embedded with `include_str!`, so the binary carries them and serves them from memory.
 

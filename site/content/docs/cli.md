@@ -27,7 +27,7 @@ Inside a checkout of the repository you can also run it without installing, as `
 | `perk add <kind> <name>` | Adds a page, layout or component to an app. |
 | `perk dev` | Runs the app, and on every save rebuilds it, restarts it and updates open pages. |
 | `perk check` | Compiles every page, layout and component and reports errors, without running Cargo. |
-| `perk routes` | Lists every route, how it is served, and the JavaScript and CSS it ships. |
+| `perk routes` | Lists every route, which clients it has, how it is served, and the JavaScript and CSS it ships. |
 | `perk build [dir]` | Runs the app's own `build` command from a release build. |
 | `perk serve [addr]` | Runs the app's own `serve` command from a release build. |
 
@@ -109,13 +109,14 @@ Runs the page compiler directly on `src/routes` and `src/lib`, with the app's `p
 
 ```text
 $ perk routes
-route     mode      JS bytes CSS bytes
-/counter  request       8178       541
-/hello    request          0       432
-/         static           0       573
+route     clients  mode      JS bytes CSS bytes
+/counter  web      request       8178       541
+/hello    web      request          0       432
+/         web      static           0       573
+/reader   native   screen           0         0
 ```
 
-`static` routes are prerendered once; `request` routes render per request. JS bytes are the page module plus the shared runtime, uncompressed. CSS bytes leave out the Tailwind stylesheet. See [Performance](/docs/performance/#javascript-per-route).
+`web`, `native`, or `web, native` says which view files exist. `static` routes are prerendered once; `request` routes render per request. A phone-only screen is `screen`: it is not an HTML route. JS bytes are the page module plus the shared runtime, uncompressed, and are 0 for a screen. CSS bytes leave out the Tailwind stylesheet. See [Performance](/docs/performance/#javascript-per-route) and [Native screens](/docs/native-screens/).
 
 ### perk build and perk serve
 

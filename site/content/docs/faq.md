@@ -42,6 +42,10 @@ The authoring model is inspired by Svelte: a template, a script and a style in o
 | Template expressions | Any JavaScript | A small, portable subset |
 | Maturity | Mature ecosystem | First milestone |
 
+## Can one route have a phone screen?
+
+Yes. `account.native.perk` is the phone screen for the same URL as `account.perk`. The web page stays one template compiled to HTML and a browser module. The screen is a separate file, checked against the portable subset, with its own field projection. Android and iOS share that file. This release emits the screen as data; it does not draw it. See [Native screens](/docs/native-screens/).
+
 ## How is this different from htmx or Leptos?
 
 Briefly: htmx keeps all rendering on the server and swaps HTML fragments over the network; Perk renders updates in the browser from state, without a round trip. Leptos and similar Rust frameworks compile Rust components to WebAssembly for the browser; Perk keeps Rust on the server and writes the browser half in JavaScript. Pick whichever matches where you want your logic to live.
@@ -56,7 +60,7 @@ A page with no state, handlers or page script ships none: not even a `<script>` 
 
 ## What does the browser learn about my data?
 
-Only what browser code reads. If a block or handler the browser runs reads `data.displayName`, the payload contains `{"displayName": …}` for that source and nothing else. Fields the page renders only on the server stay out of the payload. The page's `__data.json` returns the fields any of its templates read, which the HTML shows anyway, and a field no template reads is never serialized. See [The handoff payload](/docs/handoff-payload/) and [The data endpoint](/docs/data-sources/#the-data-endpoint).
+Only what browser code reads. If a block or handler the browser runs reads `data.displayName`, the payload contains `{"displayName": …}` for that source and nothing else. Fields the page renders only on the server stay out of the payload. The page's `__data.json` returns the fields any of its templates read, which the HTML shows anyway, and a field no template reads is never serialized. A phone screen has its own projection, selected with `__client=native`. That split keeps the phone's fields out of the HTML. It does not hide them from a caller who asks for that shape. See [The handoff payload](/docs/handoff-payload/) and [Native screens](/docs/native-screens/#one-resolver-one-projection-per-view).
 
 ## Can I use TypeScript?
 

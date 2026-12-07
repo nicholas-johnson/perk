@@ -144,6 +144,10 @@ When the visitor clicks **Show recent activity**, the `{#if showActivity}` block
 
 The form posts to `/account/profile`. Before your action runs, the framework checks the `Origin` header against `Host`, refuses cross-site requests, and compares the `_csrf` field with the session's token in constant time. Your action updates the upstream service and returns `Redirect::to("/account")`, which becomes a `303 See Other`. The browser loads `/account` again and Rust renders the new name. See [Form actions](/docs/form-actions/) and [Security](/docs/security/).
 
+## A second view of the same route
+
+`account.native.perk`, if you add one, is not fed through the two walks above. The compiler type-checks it against the portable subset, rejects free JavaScript and HTML tags, and emits a widget document and a `State` struct. Its sources are the same resolvers, reached over `__data.json?__client=native`, with a projection of the fields that screen reads. The web page's HTML and payload stay the web template's reads. See [Native screens](/docs/native-screens/).
+
 ## Where to read more
 
 - [Blocks and updates](/docs/blocks-and-updates/) for what exactly re-renders, and its limits.
