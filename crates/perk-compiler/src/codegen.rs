@@ -348,6 +348,60 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data, post_form: g.post_form })
 }
 
+/// The phone screen: a state struct, a widget document, and the data
+/// endpoint projected to what that screen reads. No HTML and no JavaScript.
+pub struct NativeOutput {
+    pub rust: String,
+    pub has_data: bool,
+}
+
+pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]) -> Result<NativeOutput, Diag> {
+    crate::native::check_view(page, params)?;
+    let script = match &page.script {
+        Some((src, pos)) => script::parse(src, *pos)?,
+        None => Script::default(),
+    };
+    let mut nodes = page.nodes.clone();
+    resolve_sources(&mut nodes, &script.source_imports)?;
+
+    let mut g = Gen {
+        opts,
+        state: script.state.clone(),
+        imported: script.source_imports.clone(),
+        blocks: BTreeMap::new(),
+        handlers: BTreeMap::new(),
+        handler_keys: BTreeMap::new(),
+        ssr_scopes: BTreeMap::new(),
+        events: BTreeSet::new(),
+        server_sources: Vec::new(),
+        client_sources: BTreeSet::new(),
+        browser_shapes: BTreeMap::new(),
+        uses: BTreeMap::new(),
+        csrf_in_js: false,
+        tmp: 0,
+        params,
+        param_in_js: false,
+        components: script.components.clone(),
+        head_layer: None,
+        in_head_element: false,
+        post_form: false,
+    };
+    let mut scope = Vec::new();
+    for name in params {
+        scope.push((name.clone(), Binding::Param));
+    }
+    // The HTML walk is how sources, arguments and unknown names are checked.
+    // Its text is thrown away: a phone screen is not an HTML document.
+    let mut discarded = String::new();
+    g.rs_nodes(&nodes, &scope, &mut discarded)?;
+
+    let mut data_shapes = BTreeMap::new();
+    reads(&nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
+    let document = crate::native::document(&nodes, &script.state, page.style.as_deref())?;
+    let rust = g.native_module(&script.state, &document, &data_shapes)?;
+    Ok(NativeOutput { rust, has_data: !g.uses.is_empty() })
+}
+
 fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Result<(), Diag> {
     for node in nodes {
         match node {
@@ -451,6 +505,17 @@ fn coalesce(code: &str, prefix: &str, suffix: &str) -> String {
 
 fn rs_str(s: &str) -> String {
     format!("{s:?}")
+}
+
+/// The initial value of a `$state` binding, as a `'static` [`perk::js::Val`].
+fn state_val(expr: &Expr) -> String {
+    match expr {
+        Expr::Str(s) => format!("::perk::js::Val::str({})", rs_str(s)),
+        Expr::Num(n) => format!("::perk::js::Val::Num({n:?})"),
+        Expr::Bool(b) => format!("::perk::js::Val::Bool({b})"),
+        Expr::Null => "::perk::js::Val::Null".into(),
+        _ => "::perk::js::Val::Null".into(),
+    }
 }
 
 fn is_post_form(e: &Element) -> bool {
@@ -1385,10 +1450,6 @@ impl Gen<'_> {
         for (name, shape) in &self.browser_shapes {
             let _ = writeln!(out, "static BROWSER_{name}: ::perk::Shape = {};", shape.rust());
         }
-        for name in self.uses.keys() {
-            let shape = data_shapes.get(name).cloned().unwrap_or_default();
-            let _ = writeln!(out, "static DATA_{name}: ::perk::Shape = {};", shape.rust());
-        }
 
         let _ = writeln!(out, "pub async fn render(ctx: &{ctx_ty}, __input: &::perk::RouteInput) -> ::std::result::Result<::perk::Page, ::perk::Error> {{");
         out.push_str(&params_init);
@@ -1432,32 +1493,67 @@ impl Gen<'_> {
             "pub fn render_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::perk::RouteInput) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Page, ::perk::Error>> {{ Box::pin(render(ctx, __input)) }}"
         );
 
-        if !self.uses.is_empty() {
-            // `{route}/__data.json`: the page's sources, projected to what its templates read.
-            let all: Vec<&String> = self.uses.keys().collect();
-            let _ = writeln!(out, "const SOURCES: &[&str] = &{all:?};\nconst SERVER_SOURCES: &[&str] = &{:?};", self.server_sources);
-            let _ = writeln!(out, "pub async fn data(ctx: &{ctx_ty}, __input: &::perk::RouteInput) -> ::std::result::Result<::perk::Data, ::perk::Error> {{");
-            out.push_str("use ::perk::__private::serde_json::{Map, Value, to_value};\n");
-            out.push_str("let __only = __input.only();\nif let Some(o) = &__only { if let Some(n) = o.iter().find(|n| !SOURCES.contains(n)) { return Err(::perk::Error::BadRequest(format!(\"this page has no source `{n}`\"))); } }\n");
-            out.push_str("let __want = |n: &str| match &__only { Some(o) => o.contains(&n), None => SERVER_SOURCES.contains(&n) };\n");
-            out.push_str(&params_init);
-            out.push_str("let __t0 = ::std::time::Instant::now();\n");
-            let names: Vec<String> = all.iter().map(|s| format!("d_{s}")).collect();
-            let calls: Vec<String> = all
-                .iter()
-                .map(|s| format!("async {{ if __want({}) {{ let v = {}.await?; Ok::<_, ::perk::Error>(Some(::perk::project(&to_value(&v)?, &DATA_{s}))) }} else {{ Ok(None) }} }}", rs_str(s), self.source_call(s)))
-                .collect();
-            let _ = writeln!(out, "let ({},) = ::perk::__private::try_join!({})?;", names.join(", "), calls.join(", "));
-            out.push_str("let sources_time = __t0.elapsed();\nlet mut s = Map::new();\n");
-            for n in &all {
-                let _ = writeln!(out, "if let Some(v) = d_{n} {{ s.insert({}.into(), v); }}", rs_str(n));
-            }
-            out.push_str("let mut p = Map::new();\np.insert(\"s\".into(), Value::Object(s));\nOk(::perk::Data { value: Value::Object(p), sources_time })\n}\n");
-            let _ = writeln!(
-                out,
-                "pub fn data_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::perk::RouteInput) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Data, ::perk::Error>> {{ Box::pin(data(ctx, __input)) }}"
-            );
+        self.write_data(&mut out, &ctx_ty, &params_init, data_shapes);
+        Ok(out)
+    }
+
+    /// `{route}/__data.json`, projected through `data_shapes`. Shared by the
+    /// web view and the native screen; each module has its own shapes.
+    fn write_data(&self, out: &mut String, ctx_ty: &str, params_init: &str, data_shapes: &BTreeMap<String, Shape>) {
+        if self.uses.is_empty() {
+            return;
         }
+        for name in self.uses.keys() {
+            let shape = data_shapes.get(name).cloned().unwrap_or_default();
+            let _ = writeln!(out, "static DATA_{name}: ::perk::Shape = {};", shape.rust());
+        }
+        let all: Vec<&String> = self.uses.keys().collect();
+        let _ = writeln!(out, "const SOURCES: &[&str] = &{all:?};\nconst SERVER_SOURCES: &[&str] = &{:?};", self.server_sources);
+        let _ = writeln!(out, "pub async fn data(ctx: &{ctx_ty}, __input: &::perk::RouteInput) -> ::std::result::Result<::perk::Data, ::perk::Error> {{");
+        out.push_str("use ::perk::__private::serde_json::{Map, Value, to_value};\n");
+        out.push_str("let __only = __input.only();\nif let Some(o) = &__only { if let Some(n) = o.iter().find(|n| !SOURCES.contains(n)) { return Err(::perk::Error::BadRequest(format!(\"this page has no source `{n}`\"))); } }\n");
+        out.push_str("let __want = |n: &str| match &__only { Some(o) => o.contains(&n), None => SERVER_SOURCES.contains(&n) };\n");
+        out.push_str(params_init);
+        out.push_str("let __t0 = ::std::time::Instant::now();\n");
+        let names: Vec<String> = all.iter().map(|s| format!("d_{s}")).collect();
+        let calls: Vec<String> = all
+            .iter()
+            .map(|s| format!("async {{ if __want({}) {{ let v = {}.await?; Ok::<_, ::perk::Error>(Some(::perk::project(&to_value(&v)?, &DATA_{s}))) }} else {{ Ok(None) }} }}", rs_str(s), self.source_call(s)))
+            .collect();
+        let _ = writeln!(out, "let ({},) = ::perk::__private::try_join!({})?;", names.join(", "), calls.join(", "));
+        out.push_str("let sources_time = __t0.elapsed();\nlet mut s = Map::new();\n");
+        for n in &all {
+            let _ = writeln!(out, "if let Some(v) = d_{n} {{ s.insert({}.into(), v); }}", rs_str(n));
+        }
+        out.push_str("let mut p = Map::new();\np.insert(\"s\".into(), Value::Object(s));\nOk(::perk::Data { value: Value::Object(p), sources_time })\n}\n");
+        let _ = writeln!(
+            out,
+            "pub fn data_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::perk::RouteInput) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Data, ::perk::Error>> {{ Box::pin(data(ctx, __input)) }}"
+        );
+    }
+
+    fn native_module(&self, state: &[(String, Expr)], document: &str, data_shapes: &BTreeMap<String, Shape>) -> Result<String, Diag> {
+        let st = self.opts.state_type;
+        let ctx_ty = format!("::perk::RequestContext<{st}>");
+        let mut out = String::new();
+        let fields: Vec<String> = self.params.iter().map(|p| format!("    pub {}: ::std::string::String,\n", raw_ident(p))).collect();
+        let _ = writeln!(out, "pub struct Params {{\n{}}}\n", fields.concat());
+        let init: Vec<String> = self.params.iter().map(|p| format!("{}: __input.param({}).to_owned()", raw_ident(p), rs_str(p))).collect();
+        let params_init = format!("let params = Params {{ {} }};\n", init.join(", "));
+        for name in self.uses.keys() {
+            out.push_str(&self.args_fn(name)?);
+        }
+        let _ = writeln!(out, "pub const DOCUMENT: &str = {};", rs_str(document));
+        out.push_str("pub struct State {\n");
+        for (name, _) in state {
+            let _ = writeln!(out, "    pub {}: ::perk::js::Val<'static>,", raw_ident(name));
+        }
+        out.push_str("}\npub fn initial_state() -> State {\n    State {\n");
+        for (name, expr) in state {
+            let _ = writeln!(out, "        {}: {},", raw_ident(name), state_val(expr));
+        }
+        out.push_str("    }\n}\n");
+        self.write_data(&mut out, &ctx_ty, &params_init, data_shapes);
         Ok(out)
     }
 

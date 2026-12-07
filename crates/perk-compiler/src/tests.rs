@@ -791,3 +791,78 @@ fn stylesheets_link_app_then_layouts_then_page() {
     // app.css is not scoped.
     assert!(tree.css.contains("body { margin: 0; }"), "{}", tree.css);
 }
+
+#[test]
+fn a_route_can_have_a_web_view_and_a_native_screen() {
+    let tree = compile_tree(
+        "clients",
+        &[
+            (
+                "work.perk",
+                "<script>\nimport { work } from \"$sources\";\n</script>\n<DataSource source={work} load=\"server\" let:data>\n<h1>{data.title}</h1><p>{data.critique}</p>\n</DataSource>\n<a href=\"/queue\">queue</a>\n",
+            ),
+            (
+                "work.native.perk",
+                "<script>\nimport { work } from \"$sources\";\nlet sort = $state(\"new\");\n</script>\n<Screen>\n<DataSource source={work} load=\"server\" let:data><Text>{data.title}</Text></DataSource>\n<Button onclick={() => sort = \"title\"}>Sort</Button>\n</Screen>\n<style>\nScreen { padding: 16; }\n</style>\n",
+            ),
+            ("queue.perk", "<p>Queue</p>\n<a href=\"/work\">work</a>\n"),
+            ("reader.native.perk", "<Screen><Text>Reader</Text></Screen>\n"),
+            (
+                "shelf.native.perk",
+                "<script>\nimport { chapters } from \"$sources\";\nlet sort = $state(\"new\");\n</script>\n<Screen>\n<DataSource source={chapters} load=\"client\" args={{ sort }} let:data>\n{#each data.items as chapter}<Text>{chapter.title}</Text>{/each}\n</DataSource>\n</Screen>\n",
+            ),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let rust = &tree.rust;
+    let web = rust.split("pub mod page_work").nth(1).expect("web module");
+    let native = rust.split("pub mod native_work").nth(1).unwrap().split("pub mod").next().unwrap();
+    assert!(web.contains("(\"title\", \"title\", ::perk::Shape::Whole)"), "{web}");
+    assert!(web.contains("(\"critique\", \"critique\", ::perk::Shape::Whole)"), "{web}");
+    assert!(native.contains("(\"title\", \"title\", ::perk::Shape::Whole)"), "{native}");
+    assert!(!native.contains("critique"), "the phone projection is the fields that screen reads:\n{native}");
+    assert!(native.contains("pub const DOCUMENT: &str"), "{native}");
+    assert!(native.contains("pub struct State"), "{native}");
+    assert!(native.contains("::perk::js::Val::str(\"new\")"), "{native}");
+    assert!(native.contains(r#"\"widget\":\"Screen\""#), "{native}");
+    assert!(rust.contains("path: \"/work\"") && rust.contains("native_data: Some(native_work::data_boxed)"), "{rust}");
+    assert!(rust.contains("path: \"/queue\"") && rust.contains("native_data: None"), "{rust}");
+    assert!(!rust.contains("::perk::Route { path: \"/reader\""), "a native-only screen is not an HTML route:\n{rust}");
+    assert!(!rust.contains("pub mod page_reader"), "{rust}");
+    assert!(rust.contains("::perk::Screen { path: \"/reader\""));
+    assert!(rust.contains("::perk::Screen { path: \"/work\""));
+    assert!(rust.contains("::perk::NativeData { path: \"/shelf\""));
+    assert!(!rust.contains("::perk::NativeData { path: \"/work\""));
+    let shelf = rust.split("pub mod native_shelf").nth(1).unwrap().split("pub mod").next().unwrap();
+    assert!(shelf.contains("const SOURCES: &[&str] = &[\"chapters\"]"), "{shelf}");
+    assert!(shelf.contains("const SERVER_SOURCES: &[&str] = &[]"), "{shelf}");
+    // The web module still ships HTML. The native module does not.
+    assert!(web.contains("pub async fn render"));
+    assert!(!native.contains("fn render"));
+}
+
+#[test]
+fn native_views_reject_what_the_phone_cannot_run() {
+    let cases = [
+        ("<script>\nlet n = $state(1);\nfunction go() { n = 2; }\n</script>\n<Screen><Text>{n}</Text></Screen>\n", "can only import sources"),
+        ("<Screen><h1>No</h1></Screen>\n", "not a native widget"),
+        ("<script>\nlet sort = $state(\"new\");\n</script>\n<Button onclick={() => formatDate(sort)}>x</Button>\n", "can only assign `$state`"),
+    ];
+    for (i, (src, want)) in cases.iter().enumerate() {
+        let err = compile_tree(&format!("native-bad-{i}"), &[("index.native.perk", *src)]).unwrap_err();
+        assert!(err.contains(want), "{src}\n{err}");
+    }
+    let web_widget = compile_tree("web-widget", &[("index.perk", "<Screen>Hi</Screen>\n")]).unwrap_err();
+    assert!(web_widget.contains("native widget"), "{web_widget}");
+    let web_import = compile_tree("web-import", &[("index.perk", "<script>\nimport Row from \"$lib/Row.native.perk\";\n</script>\n<p>Hi</p>\n"), ("lib/Row.native.perk", "<Row><slot /></Row>\n")]).unwrap_err();
+    assert!(web_import.contains("native component"), "{web_import}");
+    let native_import = compile_tree("native-import", &[("index.native.perk", "<script>\nimport Header from \"$lib/Header.perk\";\n</script>\n<Header />\n"), ("lib/Header.perk", "<p>Hi</p>\n")]).unwrap_err();
+    assert!(native_import.contains("web component"), "{native_import}");
+
+    let web_only = compile_tree("link-to-web", &[("queue.perk", "<p>Queue</p>\n"), ("reader.native.perk", "<Screen><Row href=\"/queue\"><Text>Queue</Text></Row></Screen>\n")]).unwrap_err();
+    assert!(web_only.contains("web page and has no native screen"), "{web_only}");
+    let native_only = compile_tree("link-to-native", &[("work.perk", "<a href=\"/reader\">Reader</a>\n"), ("reader.native.perk", "<Screen><Text>Reader</Text></Screen>\n")]).unwrap_err();
+    assert!(native_only.contains("native screen and has no web page"), "{native_only}");
+    // A route that exists on both clients can be linked from either.
+    compile_tree("link-both", &[("work.perk", "<a href=\"/work\">Work</a>\n"), ("work.native.perk", "<Screen><Row href=\"/work\"><Text>Work</Text></Row></Screen>\n")]).unwrap();
+}

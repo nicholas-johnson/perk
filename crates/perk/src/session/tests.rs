@@ -307,13 +307,13 @@ fn two_instances_share_a_sign_in(a: SessionStore, b: SessionStore) {
     let app = Arc::new(());
 
     // An anonymous visit to instance A gets a CSRF token.
-    let visit = RequestContext::new(app.clone(), a.clone(), None, true);
+    let visit = RequestContext::new(app.clone(), a.clone(), None, None, true);
     let csrf = visit.csrf_token();
     let anon = cookie_id(&visit.take_set_cookie().unwrap());
 
     // The sign-in post lands on instance B, which checks A's token.
     let cookie = format!("{COOKIE_NAME}={anon}");
-    let post = RequestContext::new(app.clone(), b.clone(), Some(&cookie), true);
+    let post = RequestContext::new(app.clone(), b.clone(), Some(&cookie), None, true);
     assert!(post.check_csrf(Some(&csrf)), "B accepts A's CSRF token");
     assert!(!post.check_csrf(Some(&random_token())));
     post.login("alice");
@@ -325,15 +325,15 @@ fn two_instances_share_a_sign_in(a: SessionStore, b: SessionStore) {
 
     // The next page lands on A again.
     let cookie = format!("{COOKIE_NAME}={signed_in}");
-    let page = RequestContext::new(app.clone(), a.clone(), Some(&cookie), true);
+    let page = RequestContext::new(app.clone(), a.clone(), Some(&cookie), None, true);
     assert_eq!(page.user().unwrap().id, "alice");
     let old = format!("{COOKIE_NAME}={anon}");
-    let replay = RequestContext::new(app.clone(), a.clone(), Some(&old), true);
+    let replay = RequestContext::new(app.clone(), a.clone(), Some(&old), None, true);
     assert!(replay.user().is_none(), "the pre-sign-in id is dead everywhere");
 
     // Signing out on A signs out on B.
     page.logout();
-    let after = RequestContext::new(app, b, Some(&cookie), true);
+    let after = RequestContext::new(app, b, Some(&cookie), None, true);
     assert!(after.user().is_none());
 }
 

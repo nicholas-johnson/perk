@@ -325,7 +325,7 @@ mod tests {
     }
 
     fn route(path: &'static str, params: &'static [&'static str], prerender: bool) -> Route<()> {
-        Route { path, params, prerender, render: never, data: None, js_bytes: 0, css_bytes: 0 }
+        Route { path, params, prerender, render: never, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
     }
 
     #[tokio::test]

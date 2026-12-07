@@ -77,6 +77,8 @@ pub struct Element {
     pub children: Vec<Node>,
     pub void: bool,
     pub scope: ScopeMark,
+    /// Byte offset of the opening `<`.
+    pub pos: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -422,7 +424,7 @@ impl<'a> Parser<'a> {
             }
             let id = self.id();
             // Passed through as written: not the page script, and `{…}` is text.
-            return Ok(Some(Node::Element(Element { id, tag, attrs, children: vec![Node::Text(body)], void: false, scope: ScopeMark::Plain })));
+            return Ok(Some(Node::Element(Element { id, tag, attrs, children: vec![Node::Text(body)], void: false, scope: ScopeMark::Plain, pos })));
         }
         if tag == "style" && self.in_head {
             return Err(Diag::new(pos, "`<style>` cannot go in `<head>`").help("write it as the file's own `<style>` block"));
@@ -524,7 +526,7 @@ impl<'a> Parser<'a> {
             check_title(&children, pos)?;
         }
         let id = self.id();
-        let el = Node::Element(Element { id, tag, attrs, children, void, scope: ScopeMark::Open });
+        let el = Node::Element(Element { id, tag, attrs, children, void, scope: ScopeMark::Open, pos });
         // A `<title>` outside `<head>` is shorthand for `<head><title>…</title></head>`.
         if let Node::Element(e) = &el
             && e.tag == "title"
@@ -532,12 +534,18 @@ impl<'a> Parser<'a> {
             && !self.in_head
         {
             let id = self.id();
-            return Ok(Some(Node::Element(Element { id, tag: "head".into(), attrs: Vec::new(), children: vec![el], void: false, scope: ScopeMark::Open })));
+            return Ok(Some(Node::Element(Element { id, tag: "head".into(), attrs: Vec::new(), children: vec![el], void: false, scope: ScopeMark::Open, pos })));
         }
         Ok(Some(el))
     }
 
     fn component(&mut self, tag: String, attrs: Vec<Attr>, body: Vec<Node>, pos: usize) -> Result<Node, Diag> {
+        if crate::native::is_widget(&tag) {
+            // Reserved names, on every client: a phone screen and a web page
+            // share one parser, and these tags are elements, not components.
+            let id = self.id();
+            return Ok(Node::Element(Element { id, tag, attrs, children: body, void: false, scope: ScopeMark::Open, pos }));
+        }
         if tag != "DataSource" {
             let id = self.id();
             return Ok(Node::Use { id, name: tag, attrs, children: body, pos });

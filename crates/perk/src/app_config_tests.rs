@@ -4,7 +4,7 @@ use super::*;
 use crate::Config;
 
 fn app() -> App<()> {
-    App::new(Manifest { routes: Vec::new(), assets: Vec::new(), public: Vec::new(), not_found: None, static_output: false }, ())
+    App::new(Manifest { routes: Vec::new(), assets: Vec::new(), public: Vec::new(), screens: Vec::new(), native_data: Vec::new(), not_found: None, native_not_found: None, static_output: false }, ())
 }
 
 fn config(text: &str) -> Config {

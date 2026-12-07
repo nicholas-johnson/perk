@@ -48,11 +48,17 @@ impl<S> RequestContext<S> {
         app: Arc<S>,
         store: SessionStore,
         cookie_header: Option<&str>,
+        bearer: Option<&str>,
         secure_cookies: bool,
     ) -> Self {
-        let session = cookie_header
-            .and_then(|h| cookie_value(h, COOKIE_NAME))
-            .and_then(|id| store.load(id).map(|data| (id.to_owned(), data)));
+        // A bearer token is the phone's session. It wins over the cookie when
+        // both are sent, because the client named it on purpose.
+        let session = bearer
+            .filter(|id| !id.is_empty())
+            .and_then(|id| store.load(id).map(|data| (id.to_owned(), data)))
+            .or_else(|| {
+                cookie_header.and_then(|h| cookie_value(h, COOKIE_NAME)).and_then(|id| store.load(id).map(|data| (id.to_owned(), data)))
+            });
         Self {
             inner: Arc::new(Inner {
                 app,
@@ -126,6 +132,12 @@ impl<S> RequestContext<S> {
             (Some((_, d)), Some(t)) => crate::session::constant_time_eq(&d.csrf, t),
             _ => false,
         }
+    }
+
+    /// The session id, when this request has one. A native client stores this
+    /// and sends it back as `Authorization: Bearer`.
+    pub fn session_id(&self) -> Option<String> {
+        self.inner.session.lock().unwrap().as_ref().map(|(id, _)| id.clone())
     }
 
     /// Signs a user in. The session id is replaced to prevent fixation.
