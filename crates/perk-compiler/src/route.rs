@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::Diag;
 use crate::component::{self, CompImport, Set};
 use crate::expr::Expr;
+use crate::native::{self, Client};
 use crate::parse::{self, AttrValue, Node, PageFile, Part};
 use crate::script;
 
@@ -30,6 +31,9 @@ pub struct PreparedPage {
     /// The dynamic segments' names, in path order.
     pub params: Vec<String>,
     pub page: PageFile,
+    /// Web pages stay the HTML route. Native screens share the path and are
+    /// not served as documents.
+    pub client: Client,
     /// One stylesheet per layout that has CSS, outermost first: the
     /// layout's own `<style>` plus those of the components it imports.
     /// `(name, css)`; every page under the layout links the same file.
@@ -53,6 +57,9 @@ struct Parsed {
     /// Axum path for a page. Empty when the path failed to classify.
     pattern: String,
     param: Option<String>,
+    client: Client,
+    /// `account.perk` for both `account.perk` and `account.native.perk`.
+    route_rel: PathBuf,
     layout: bool,
     classified: bool,
     source_names: Vec<String>,
@@ -82,14 +89,16 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
                 continue;
             }
         };
-        let (pattern, param, classified) = match route_pattern(&rel) {
+        let client = if native::is_native_file(&rel) { Client::Native } else { Client::Web };
+        let route_rel = native::route_rel(&rel);
+        let (pattern, param, classified) = match route_pattern(&route_rel) {
             Ok((pattern, param)) => (pattern, param, true),
             Err(d) => {
                 errors.push_str(&d.render(&format!("src/routes/{display}"), &src));
                 (String::new(), None, false)
             }
         };
-        parsed.push(Parsed { rel, display, src, page, pattern, param, layout: false, classified, source_names: Vec::new(), state_names: Vec::new(), component_imports: Vec::new() });
+        parsed.push(Parsed { rel, display, src, page, pattern, param, client, route_rel, layout: false, classified, source_names: Vec::new(), state_names: Vec::new(), component_imports: Vec::new() });
     }
     for f in &mut parsed {
         let Some((src, pos)) = &f.page.script else {
@@ -102,7 +111,13 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
                 let from = routes_dir.join(&f.rel);
                 for c in s.components {
                     match component::resolve(&from, &c.spec, &component::lib_dir(routes_dir), c.pos) {
-                        Ok(path) => f.component_imports.push(CompImport { name: c.name, path, spec: c.spec, pos: c.pos }),
+                        Ok(path) => {
+                            if let Some(d) = native::client_mismatch(&from, &path, &c.spec, c.pos) {
+                                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+                            } else {
+                                f.component_imports.push(CompImport { name: c.name, path, spec: c.spec, pos: c.pos });
+                            }
+                        }
                         Err(d) => errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src)),
                     }
                 }
@@ -119,7 +134,7 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
     }
     let mut components = component::load(routes_dir, &roots, &mut errors);
     for f in &mut parsed {
-        f.layout = f.rel.file_name().is_some_and(|n| n == "layout.perk");
+        f.layout = f.route_rel.file_name().is_some_and(|n| n == "layout.perk");
     }
 
     for f in &parsed {
@@ -130,11 +145,11 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
         } else if let Some(pos) = first_slot(&f.page.nodes) {
             let d = Diag::new(pos, "`<slot>` belongs in `layout.perk` or a component").help("a page passes children by nesting them in the component tag");
             errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
-        } else if f.rel.file_name().is_some_and(|n| n == "404.perk") {
-            if f.rel != Path::new("404.perk") {
+        } else if f.route_rel.file_name().is_some_and(|n| n == "404.perk") {
+            if f.route_rel != Path::new("404.perk") {
                 let d = Diag::new(0, "`404.perk` goes directly in `src/routes`").help("one page answers every path that matches nothing");
                 errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
-            } else if f.page.prerender == Some(false) {
+            } else if f.client == Client::Web && f.page.prerender == Some(false) {
                 let d = Diag::new(0, "`404.perk` is always prerendered").help("remove `export const prerender = false`");
                 errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
             }
@@ -146,15 +161,17 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
         if f.layout || !f.classified || f.rel == Path::new("404.perk") {
             continue;
         }
-        patterns.entry(f.pattern.clone()).or_default().push(i);
+        let key = format!("{}:{}", f.client.as_str(), f.pattern);
+        patterns.entry(key).or_default().push(i);
     }
     for (pattern, idxs) in &patterns {
         if idxs.len() > 1 {
             let names: Vec<&str> = idxs.iter().map(|i| parsed[*i].display.as_str()).collect();
             let f = &parsed[idxs[1]];
-            let d = Diag::new(0, format!("`{}` and `{}` both serve `{pattern}`", names[0], names[1])).help("an `index.perk` and a file of the same name are the same route; keep one");
+            let shown = pattern.split_once(':').map(|(_, p)| p).unwrap_or(pattern);
+            let d = Diag::new(0, format!("`{}` and `{}` both serve `{shown}`", names[0], names[1])).help("an `index.perk` and a file of the same name are the same route; keep one. A `.native.perk` file is the phone screen for that path, not a second page");
             if names.len() > 2 {
-                errors.push_str(&format!("`{}` also serves `{pattern}`\n", names[2..].join("`, `")));
+                errors.push_str(&format!("`{}` also serves `{shown}`\n", names[2..].join("`, `")));
             }
             errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
         }
@@ -208,8 +225,18 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
     if !errors.is_empty() {
         return Err(errors);
     }
-    if css_scope {
-        for f in &mut parsed {
+    for f in &mut parsed {
+        if f.client == Client::Native {
+            // Phone styles are not CSS, and they are not scoped onto HTML.
+            if f.page.style_global {
+                let d = Diag::new(f.page.style_at.unwrap_or(0), "a native screen has no `<style global>`").help("write `Screen { padding: 16; }`. Selectors are a widget, or a widget and a class");
+                errors.push_str(&render_diag(&spans, &d));
+            } else if let Some(style) = &f.page.style {
+                if let Err(d) = native::check_style(style, f.page.style_at.unwrap_or(0)) {
+                    errors.push_str(&render_diag(&spans, &d));
+                }
+            }
+        } else if css_scope {
             if let Err(err) = crate::css::apply(&mut f.page.style, f.page.style_global, &mut f.page.nodes) {
                 let pos = f.page.style_at.unwrap_or(0) + err.pos;
                 let d = Diag::new(pos, err.msg).help("selectors are scoped to this file. Wrap one in `:global(...)`, or mark the block `<style global>`");
@@ -227,15 +254,31 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
             continue;
         }
         let pattern = f.pattern.clone();
-        let chain = layout_chain(&parsed, &f.rel);
+        let chain = layout_chain(&parsed, &f.route_rel, f.client);
         let layouts: Vec<&Parsed> = chain.iter().map(|n| &parsed[*n]).collect();
         if let Err(msg) = check_state(&layouts, f, &components) {
             errors.push_str(&msg);
             continue;
         }
-        let (page, layout_css) = compose(&layouts, f, &components, &mut buf, &mut spans);
-        let not_found = f.rel == Path::new("404.perk");
-        pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, layout_css, not_found });
+        let (page, layout_css) = compose(&layouts, f, &components, f.client, &mut buf, &mut spans);
+        let not_found = f.route_rel == Path::new("404.perk");
+        if f.client == Client::Native {
+            let params: Vec<String> = f.param.iter().cloned().collect();
+            if let Err(d) = native::check_view(&page, &params) {
+                errors.push_str(&render_diag(&spans, &d));
+                continue;
+            }
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params, page, client: f.client, layout_css, not_found });
+        } else {
+            if let Err(d) = native::reject_web_widgets(&page.nodes) {
+                errors.push_str(&render_diag(&spans, &d));
+                continue;
+            }
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, client: f.client, layout_css, not_found });
+        }
+    }
+    if errors.is_empty() {
+        errors.push_str(&check_links(&pages, &spans));
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -386,8 +429,9 @@ fn check_state(layouts: &[&Parsed], page: &Parsed, components: &Set) -> Result<(
     Ok(())
 }
 
-/// Layouts that wrap `page`, outermost first.
-fn layout_chain(files: &[Parsed], page: &Path) -> Vec<usize> {
+/// Layouts that wrap `page`, outermost first. A web layout never wraps a
+/// phone screen, and `layout.native.perk` never wraps a web page.
+fn layout_chain(files: &[Parsed], page: &Path, client: Client) -> Vec<usize> {
     let mut dirs = Vec::new();
     let mut dir = page.parent().unwrap_or(Path::new("")).to_path_buf();
     loop {
@@ -401,17 +445,42 @@ fn layout_chain(files: &[Parsed], page: &Path) -> Vec<usize> {
         }
     }
     dirs.reverse();
+    let name = match client {
+        Client::Web => "layout.perk",
+        Client::Native => "layout.native.perk",
+    };
     let mut out = Vec::new();
     for d in dirs {
-        let candidate = if d.as_os_str().is_empty() { PathBuf::from("layout.perk") } else { d.join("layout.perk") };
-        if let Some(i) = files.iter().position(|f| f.layout && f.rel == candidate) {
+        let candidate = if d.as_os_str().is_empty() { PathBuf::from(name) } else { d.join(name) };
+        if let Some(i) = files.iter().position(|f| f.layout && f.client == client && f.rel == candidate) {
             out.push(i);
         }
     }
     out
 }
 
-fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut String, spans: &mut Vec<Span>) -> (PageFile, Vec<(String, String)>) {
+/// A static link to a route the other client has and this one does not.
+fn check_links(pages: &[PreparedPage], spans: &[Span]) -> String {
+    let routes: Vec<&PreparedPage> = pages.iter().filter(|p| !p.not_found).collect();
+    let mut errors = String::new();
+    for page in &routes {
+        for (href, pos) in native::static_hrefs(&page.page.nodes) {
+            let here = routes.iter().any(|p| p.client == page.client && native::matches_route(&p.pattern, &href));
+            let other = routes.iter().any(|p| p.client != page.client && native::matches_route(&p.pattern, &href));
+            if here || !other {
+                continue;
+            }
+            let (msg, help) = match page.client {
+                Client::Native => (format!("`{href}` is a web page and has no native screen"), "add a `.native.perk` file for that route, or remove the link"),
+                Client::Web => (format!("`{href}` is a native screen and has no web page"), "add a `.perk` file for that route, or remove the link"),
+            };
+            errors.push_str(&render_diag(spans, &Diag::new(pos, msg).help(help)));
+        }
+    }
+    errors
+}
+
+fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client, buf: &mut String, spans: &mut Vec<Span>) -> (PageFile, Vec<(String, String)>) {
     let mut nodes = page.page.nodes.clone();
     stamp_layer(&mut nodes, layouts.len());
     for (depth, layout) in layouts.iter().enumerate().rev() {
@@ -459,11 +528,14 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, buf: &mut Strin
         if let Some(style) = &f.page.style {
             push_style(&mut sheet, style);
         }
-        if f.layout {
+        if client == Client::Web && f.layout {
             if !sheet.trim().is_empty() {
                 let name: String = f.rel.with_extension("").to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
                 layout_css.push((name, sheet));
             }
+        } else if client == Client::Native {
+            // One style document for the screen. Nothing is linked as CSS.
+            push_style(&mut css, &sheet);
         } else {
             css = sheet;
         }
@@ -682,6 +754,7 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
             }
             Node::Expr { expr, .. } => shift_expr(expr, delta),
             Node::Element(e) => {
+                e.pos += delta;
                 for a in &mut e.attrs {
                     match &mut a.value {
                         AttrValue::Handler { pos, .. } => *pos += delta,

@@ -300,6 +300,47 @@ async fn user_text_is_escaped_in_html_and_payload() {
     assert_eq!(body.matches("</script>").count(), 2, "only the payload and module tags close");
 }
 
+#[tokio::test]
+async fn a_native_client_signs_in_with_a_bearer_token() {
+    let (router, _) = setup().await;
+    let req = Request::post("/login")
+        .header(header::HOST, "localhost")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("perk-client", "native")
+        .body(Body::from("user=alice"))
+        .unwrap();
+    let res = send(&router, req).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    assert_eq!(res.header("content-type"), "application/json");
+    let json: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+    assert_eq!(json["redirect"], "/account");
+    let token = json["token"].as_str().expect("the session id comes back in the body");
+    assert!(!token.is_empty());
+
+    let page = send(
+        &router,
+        Request::get("/account").header(header::HOST, "localhost").header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("Alice Liddell"), "{}", page.body);
+
+    let missing = send(&router, get("/account/__data.json?__client=native", None)).await;
+    assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+    assert!(missing.body.contains("no native view"), "{}", missing.body);
+    let unknown = send(&router, get("/account/__data.json?__client=phone", None)).await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+    assert!(unknown.body.contains("unknown client"), "{}", unknown.body);
+
+    // A browser form still needs a same-origin request and the CSRF token.
+    let mut cross_site = post("/login", None, "user=alice");
+    cross_site.headers_mut().insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+    assert_eq!(send(&router, cross_site).await.status, StatusCode::FORBIDDEN);
+    let expired = send(&router, post("/login", None, "user=alice")).await;
+    assert_eq!(expired.status, StatusCode::BAD_REQUEST);
+    assert!(!expired.body.contains("\"token\""));
+}
+
 /// Drops ` data-perk="…"` so an assertion about a tag can ignore scoping.
 fn strip_scope(html: &str) -> String {
     let mut out = String::with_capacity(html.len());

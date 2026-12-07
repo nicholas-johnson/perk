@@ -19,8 +19,9 @@ reports any errors. Rust code is not compiled; use `cargo check` for that.
 pub const ROUTES_USAGE: &str = "\
 usage: perk routes [-p <package>]
 
-Lists every route, whether it is prerendered or rendered per request, and the
-JavaScript and CSS it ships (before compression, without Tailwind).
+Lists every route, which clients it has, whether it is prerendered or rendered
+per request, and the JavaScript and CSS it ships (before compression, without
+Tailwind). A native-only screen is listed as `screen`.
 
   -p, --package   the application (default: the one in this directory)
 ";
@@ -84,12 +85,27 @@ pub fn routes(args: Vec<String>) -> Result<(), CliError> {
     Ok(())
 }
 
+fn clients_of(r: &RouteSummary) -> &'static str {
+    match (r.web, r.native) {
+        (true, true) => "web, native",
+        (false, true) => "native",
+        _ => "web",
+    }
+}
+
 fn route_table(routes: &[RouteSummary]) -> String {
     let width = routes.iter().map(|r| r.path.len()).max().unwrap_or(0).max("route".len());
-    let mut out = format!("{:<width$}  {:<8} {:>9} {:>9}\n", "route", "mode", "JS bytes", "CSS bytes");
+    let clients = routes.iter().map(|r| clients_of(r).len()).max().unwrap_or(0).max("clients".len());
+    let mut out = format!("{:<width$}  {:<clients$}  {:<8} {:>9} {:>9}\n", "route", "clients", "mode", "JS bytes", "CSS bytes");
     for r in routes {
-        let mode = if r.prerender { "static" } else { "request" };
-        out.push_str(&format!("{:<width$}  {:<8} {:>9} {:>9}\n", r.path, mode, r.js_bytes, r.css_bytes));
+        let mode = if r.native && !r.web {
+            "screen"
+        } else if r.prerender {
+            "static"
+        } else {
+            "request"
+        };
+        out.push_str(&format!("{:<width$}  {:<clients$}  {:<8} {:>9} {:>9}\n", r.path, clients_of(r), mode, r.js_bytes, r.css_bytes));
     }
     out
 }
@@ -101,14 +117,16 @@ mod tests {
     #[test]
     fn route_table_aligns_columns() {
         let routes = vec![
-            RouteSummary { path: "/".into(), prerender: true, js_bytes: 0, css_bytes: 120 },
-            RouteSummary { path: "/blog/{slug}".into(), prerender: false, js_bytes: 3100, css_bytes: 0 },
+            RouteSummary { path: "/".into(), prerender: true, web: true, native: false, js_bytes: 0, css_bytes: 120 },
+            RouteSummary { path: "/blog/{slug}".into(), prerender: false, web: true, native: true, js_bytes: 3100, css_bytes: 0 },
+            RouteSummary { path: "/reader".into(), prerender: false, web: false, native: true, js_bytes: 0, css_bytes: 0 },
         ];
         assert_eq!(
             route_table(&routes),
-            "route         mode      JS bytes CSS bytes\n\
-             /             static           0       120\n\
-             /blog/{slug}  request       3100         0\n"
+            "route         clients      mode      JS bytes CSS bytes\n\
+             /             web          static           0       120\n\
+             /blog/{slug}  web, native  request       3100         0\n\
+             /reader       native       screen           0         0\n"
         );
     }
 }

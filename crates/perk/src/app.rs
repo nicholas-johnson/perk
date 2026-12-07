@@ -14,7 +14,7 @@ use axum::http::{HeaderMap, HeaderValue, Response, StatusCode, header};
 use axum::routing::{get, post};
 
 use crate::context::RequestContext;
-use crate::data::{Data, RouteInput};
+use crate::data::{Client, Data, RouteInput};
 use crate::error::Error;
 use crate::js::escape;
 use crate::session::SessionStore;
@@ -44,9 +44,28 @@ pub struct Route<S> {
     pub render: RenderFn<S>,
     /// The page's data endpoint, when it loads any source.
     pub data: Option<DataFn<S>>,
+    /// The phone screen's data endpoint, when this path also has a
+    /// `.native.perk` view that loads a source. `?__client=native` selects it.
+    /// The default, and `?__client=web`, stay on [`Self::data`].
+    pub native_data: Option<DataFn<S>>,
     /// Browser JavaScript this route loads (runtime plus page module), in bytes.
     pub js_bytes: usize,
     pub css_bytes: usize,
+}
+
+/// A phone screen compiled from `.native.perk`. The document is the widget
+/// tree, initial state and style as JSON. It is not HTML.
+pub struct Screen {
+    pub path: &'static str,
+    pub params: &'static [&'static str],
+    pub document: &'static str,
+}
+
+/// `__data.json` for a route that has a native screen and no web page.
+pub struct NativeData<S> {
+    pub path: &'static str,
+    pub params: &'static [&'static str],
+    pub data: DataFn<S>,
 }
 
 pub struct Asset {
@@ -70,8 +89,15 @@ pub struct Manifest<S> {
     pub assets: Vec<Asset>,
     /// Files from `public/`.
     pub public: Vec<PublicFile>,
+    /// Phone screens, including those that share a path with a web page.
+    /// HTML routes stay in [`Self::routes`].
+    pub screens: Vec<Screen>,
+    /// Data endpoints for screens that have no web page.
+    pub native_data: Vec<NativeData<S>>,
     /// `src/routes/404.perk`, rendered once and served for every page not found.
     pub not_found: Option<RenderFn<S>>,
+    /// `src/routes/404.native.perk`, the phone's not-found screen, as JSON.
+    pub native_not_found: Option<&'static str>,
     /// `[build] output = "static"`: every page is prerendered, and
     /// [`App::build`] refuses anything that needs a server.
     pub static_output: bool,
@@ -189,7 +215,8 @@ impl<S> Shared<S> {
 impl<S> Shared<S> {
     fn context(&self, headers: &HeaderMap) -> RequestContext<S> {
         let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
-        RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, self.secure_cookies)
+        let bearer = bearer_token(headers);
+        RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, bearer.as_deref(), self.secure_cookies)
     }
 }
 
@@ -599,20 +626,16 @@ impl<S: Send + Sync + 'static> App<S> {
             let path = route.path;
             let dynamic = !route.params.is_empty();
             let prerendered = route.prerender;
-            if let Some(data) = route.data {
+            if route.data.is_some() || route.native_data.is_some() {
+                let web = route.data;
+                let native = route.native_data;
                 let shared = shared.clone();
                 let page_data = page_data.clone();
                 router = router.route(
                     &data_path(path),
                     get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
                         let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                        // A prerendered page's data is fixed at build time,
-                        // except for sources the browser asks for by name.
-                        let fixed = if prerendered && input.only().is_none() { page_data.get(&data_path(&request_path(path, &input.params))) } else { None };
-                        match fixed {
-                            Some(json) => static_json(json.clone()),
-                            None => data_endpoint(&shared, data, &input, &headers).await,
-                        }
+                        serve_data(&shared, path, prerendered, web, native, &page_data, &input, &headers).await
                     }),
                 );
             }
@@ -642,6 +665,20 @@ impl<S: Send + Sync + 'static> App<S> {
             );
         }
 
+        for native in self.manifest.native_data {
+            let path = native.path;
+            let data = native.data;
+            let shared = shared.clone();
+            let page_data = page_data.clone();
+            router = router.route(
+                &data_path(path),
+                get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                    let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
+                    serve_data(&shared, path, false, None, Some(data), &page_data, &input, &headers).await
+                }),
+            );
+        }
+
         for (path, action) in self.actions {
             let shared = shared.clone();
             router = router.route(
@@ -649,15 +686,23 @@ impl<S: Send + Sync + 'static> App<S> {
                 post(move |headers: HeaderMap, axum::extract::Form(fields): axum::extract::Form<HashMap<String, String>>| {
                     let action = action.clone();
                     async move {
-                        if !same_origin(&headers) {
+                        // The phone names itself with `Perk-Client: native` and
+                        // authenticates with a bearer token. The token is not
+                        // attached to cross-site requests the way a cookie is,
+                        // so the form's origin check and CSRF token do not apply.
+                        // A browser form is unchanged: 303, cookie, CSRF.
+                        let native = is_native_client(&headers);
+                        if !native && !same_origin(&headers) {
                             return error_page(&Error::Forbidden);
                         }
                         let ctx = shared.context(&headers);
-                        if !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
+                        if !native && !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
                             return error_page(&Error::BadRequest("This form has expired. Reload the page and try again.".into()));
                         }
                         match action(ctx.clone(), Form(fields)).await {
+                            Ok(Redirect(to)) if native => native_result(&to, ctx.session_id(), ctx.take_set_cookie()),
                             Ok(Redirect(to)) => redirect(&to, ctx.take_set_cookie()),
+                            Err(e) if native => json_error(&e),
                             Err(Error::Unauthorized) => redirect(&shared.login_path, ctx.take_set_cookie()),
                             Err(e) => shared.error(&e),
                         }
@@ -765,6 +810,44 @@ fn static_html(html: String) -> Response<Body> {
         .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=300" })
         .body(Body::from(html))
         .unwrap()
+}
+
+/// `GET {route}/__data.json`. `?__client=web` (the default) uses the web
+/// view's projection. `?__client=native` uses the phone screen's. A static
+/// file is only the web view's data.
+async fn serve_data<S>(
+    shared: &Shared<S>,
+    path: &str,
+    prerendered: bool,
+    web: Option<DataFn<S>>,
+    native: Option<DataFn<S>>,
+    page_data: &HashMap<String, String>,
+    input: &RouteInput,
+    headers: &HeaderMap,
+) -> Response<Body> {
+    let client = match input.client() {
+        Ok(client) => client,
+        Err(e) => return json_error(&e),
+    };
+    let data = match client {
+        Client::Web => web,
+        Client::Native => native,
+    };
+    let Some(data) = data else {
+        let msg = match client {
+            Client::Web => "this route has no web view",
+            Client::Native => "this route has no native view",
+        };
+        return json_error(&Error::BadRequest(msg.into()));
+    };
+    // A prerendered page's web data is fixed at build time, except for
+    // sources the browser asks for by name. The phone screen is never that file.
+    if client == Client::Web && prerendered && input.only().is_none() {
+        if let Some(json) = page_data.get(&data_path(&request_path(path, &input.params))) {
+            return static_json(json.clone());
+        }
+    }
+    data_endpoint(shared, data, input, headers).await
 }
 
 /// `GET {route}/__data.json`: the page's sources as JSON, projected to the
@@ -902,6 +985,27 @@ fn same_origin(headers: &HeaderMap) -> bool {
     };
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
     origin == format!("http://{host}") || origin == format!("https://{host}")
+}
+
+/// `Perk-Client: native`. The phone posts the same form body as the browser
+/// and gets `{redirect, token}` instead of a 303.
+fn is_native_client(headers: &HeaderMap) -> bool {
+    headers.get("perk-client").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("native"))
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let id = value.strip_prefix("Bearer ").or_else(|| value.strip_prefix("bearer "))?.trim();
+    if id.is_empty() { None } else { Some(id.to_owned()) }
+}
+
+fn native_result(to: &str, token: Option<String>, cookie: Option<String>) -> Response<Body> {
+    let body = serde_json::json!({ "redirect": to, "token": token }).to_string();
+    let mut res = Response::builder().status(StatusCode::OK).header(header::CONTENT_TYPE, "application/json").header(header::CACHE_CONTROL, "no-store");
+    if let Some(c) = cookie {
+        res = res.header(header::SET_COOKIE, c);
+    }
+    res.body(Body::from(body)).unwrap()
 }
 
 fn redirect(to: &str, cookie: Option<String>) -> Response<Body> {

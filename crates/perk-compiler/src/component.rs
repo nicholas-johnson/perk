@@ -120,6 +120,10 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
             d.render(&display, &src)
         })?,
     };
+    if let Some(d) = crate::native::client_mismatch(from, &path, &import.spec, import.pos) {
+        let src = fs::read_to_string(from).unwrap_or_default();
+        return Err(d.render(&display_path(routes_dir, from), &src));
+    }
     if stack.iter().any(|p| p == &path) {
         let cycle = stack_display(routes_dir, stack, &path);
         let src = fs::read_to_string(from).unwrap_or_default();
@@ -265,7 +269,15 @@ impl Set {
             c.nodes = nodes;
             c.chain = chain;
             c.protected = protected;
-            if css_scope {
+            if crate::native::is_native_file(path) {
+                if c.style_global {
+                    diags.push(Diag::new(c.style_at.unwrap_or(0), "a native screen has no `<style global>`").help("write `Screen { padding: 16; }`. Selectors are a widget, or a widget and a class"));
+                } else if let Some(style) = &c.style {
+                    if let Err(d) = crate::native::check_style(style, c.style_at.unwrap_or(0)) {
+                        diags.push(d);
+                    }
+                }
+            } else if css_scope {
                 if let Err(err) = crate::css::apply(&mut c.style, c.style_global, &mut c.nodes) {
                     let pos = c.style_at.unwrap_or(0) + err.pos;
                     diags.push(Diag::new(pos, err.msg).help("selectors are scoped to this file. Wrap one in `:global(...)`, or mark the block `<style global>`"));

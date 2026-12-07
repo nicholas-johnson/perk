@@ -1,8 +1,9 @@
 //! Perk compiler.
 //!
 //! Reads `.perk` page files from a routes directory and writes:
-//! - one Rust file with a native `render` function per route and a manifest,
-//! - one browser module per interactive route plus the shared runtime,
+//! - one Rust file with a `render` function per web route, a screen for each
+//!   `.native.perk` view, and a manifest,
+//! - one browser module per interactive web route plus the shared runtime,
 //! - one stylesheet per route that has a `<style>` block, and one per layout
 //!   that has one, shared by every page under it,
 //! - `src/app.css`, when the crate has one, as an unscoped app-wide sheet,
@@ -21,6 +22,7 @@ mod codegen;
 mod component;
 mod css;
 mod expr;
+mod native;
 mod parse;
 mod route;
 mod script;
@@ -138,8 +140,17 @@ pub struct Config {
 pub struct RouteSummary {
     pub path: String,
     pub prerender: bool,
+    /// The path has a web view, compiled to HTML.
+    pub web: bool,
+    /// The path has a native screen (`.native.perk`).
+    pub native: bool,
     pub js_bytes: usize,
     pub css_bytes: usize,
+}
+
+/// `blog/[slug].perk` and `blog/[slug].native.perk` share one module stem.
+fn module_stem(rel: &std::path::Path) -> String {
+    native::route_rel(rel).with_extension("").to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
 /// 64-bit FNV-1a, used for content-addressed asset names and CSS scope ids.
@@ -276,8 +287,51 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     }
     let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut not_found = "None".to_owned();
+    let mut native_not_found = "None".to_owned();
+    let mut screens = String::new();
+    let mut native_only = String::new();
+    // Native files sort before the web file of the same route (`n` < `p`).
+    struct PendingNative {
+        stem: String,
+        pattern: String,
+        params: Vec<String>,
+        has_data: bool,
+        paired: bool,
+    }
+    let mut pending: Vec<PendingNative> = Vec::new();
 
     for file in &prepared.pages {
+        let stem = module_stem(&file.rel);
+        let display = &file.display;
+        if file.client == native::Client::Native {
+            let page = match codegen::generate_native(&file.page, &opts, &file.params) {
+                Ok(p) => p,
+                Err(d) => {
+                    errors.push_str(&route::render_diag(&prepared.spans, &d));
+                    continue;
+                }
+            };
+            if cfg.static_output && !file.not_found && page.has_data {
+                let _ = writeln!(errors, "error: src/routes/{display}: a native screen that loads a source needs a server; perk.toml sets `[build] output = \"static\"`\n");
+            }
+            let pairs: Vec<String> = file.params.iter().map(|p| format!("({p:?}.into(), self.{}.clone())", codegen::raw_ident(p))).collect();
+            let params_impl = if file.not_found {
+                String::new()
+            } else {
+                format!("impl ::perk::RouteParams for Params {{\n    const PATTERN: &'static str = {:?};\n    fn pairs(&self) -> ::std::vec::Vec<(::std::string::String, ::std::string::String)> {{ vec![{}] }}\n}}\n", file.pattern, pairs.join(", "))
+            };
+            let _ = writeln!(
+                modules,
+                "/// Compiled from `src/routes/{display}`.\n#[allow(unused, unused_mut, non_snake_case, non_upper_case_globals, clippy::all)]\npub mod native_{stem} {{\n{}{params_impl}}}\n",
+                page.rust
+            );
+            if file.not_found {
+                native_not_found = format!("Some(native_{stem}::DOCUMENT)");
+                continue;
+            }
+            pending.push(PendingNative { stem, pattern: file.pattern.clone(), params: file.params.clone(), has_data: page.has_data, paired: false });
+            continue;
+        }
         let page = match codegen::generate_routed(&file.page, &opts, &file.params) {
             Ok(p) => p,
             Err(d) => {
@@ -286,7 +340,6 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             }
         };
         let path = file.pattern.clone();
-        let display = &file.display;
         let prerender = file.not_found || file.page.prerender.unwrap_or(cfg.static_output);
         if cfg.static_output && !file.not_found {
             let at = format!("src/routes/{display}");
@@ -300,7 +353,6 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
                 let _ = writeln!(errors, "error: {at}: a `<form method=\"post\">` needs a server; perk.toml sets `[build] output = \"static\"`\n");
             }
         }
-        let stem: String = file.rel.with_extension("").to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
 
         let mut js_bytes = 0;
         let js_url = page.js.as_ref().map(|js| {
@@ -344,8 +396,26 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         }
         let params = &file.params;
         let data = if page.has_data { format!("Some(page_{stem}::data_boxed)") } else { "None".into() };
-        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, js_bytes: {js_bytes}, css_bytes: {css_bytes} }},");
-        summaries.push(RouteSummary { path, prerender, js_bytes, css_bytes });
+        let native_data = match pending.iter_mut().find(|n| n.pattern == path) {
+            Some(n) => {
+                n.paired = true;
+                if n.has_data { format!("Some(native_{}::data_boxed)", n.stem) } else { "None".into() }
+            }
+            None => "None".into(),
+        };
+        let has_native = native_data != "None" || pending.iter().any(|n| n.pattern == path && n.paired);
+        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, native_data: {native_data}, js_bytes: {js_bytes}, css_bytes: {css_bytes} }},");
+        summaries.push(RouteSummary { path, prerender, web: true, native: has_native, js_bytes, css_bytes });
+    }
+    for n in &pending {
+        let params = &n.params;
+        let _ = writeln!(screens, "            ::perk::Screen {{ path: {:?}, params: &{params:?}, document: native_{}::DOCUMENT }},", n.pattern, n.stem);
+        if !n.paired {
+            if n.has_data {
+                let _ = writeln!(native_only, "            ::perk::NativeData {{ path: {:?}, params: &{params:?}, data: native_{}::data_boxed }},", n.pattern, n.stem);
+            }
+            summaries.push(RouteSummary { path: n.pattern.clone(), prerender: false, web: false, native: true, js_bytes: 0, css_bytes: 0 });
+        }
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -395,7 +465,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         fs::write(asset_dir.join(name), body).map_err(|e| e.to_string())?;
         let _ = writeln!(out, "            ::perk::Asset {{ path: \"/_perk/assets/{name}\", content_type: {ct:?}, body: include_str!(concat!(env!(\"OUT_DIR\"), \"/perk_assets/{name}\")) }},");
     }
-    let _ = writeln!(out, "        ],\n        public: vec![\n{public_out}        ],\n        not_found: {not_found},\n        static_output: {},\n    }}\n}}", cfg.static_output);
+    let _ = writeln!(out, "        ],\n        public: vec![\n{public_out}        ],\n        screens: vec![\n{screens}        ],\n        native_data: vec![\n{native_only}        ],\n        not_found: {not_found},\n        native_not_found: {native_not_found},\n        static_output: {},\n    }}\n}}", cfg.static_output);
     fs::write(cfg.out_dir.join("perk_generated.rs"), out).map_err(|e| e.to_string())?;
     Ok(summaries)
 }

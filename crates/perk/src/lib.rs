@@ -17,9 +17,9 @@ pub mod markdown;
 mod session;
 mod site;
 
-pub use app::{App, Asset, BoxFut, BuildReport, DataFn, FileContext, Form, Manifest, Page, Prerendered, PublicFile, Redirect, RenderFn, Route, RouteParams, data_path, document, document_with};
+pub use app::{App, Asset, BoxFut, BuildReport, DataFn, FileContext, Form, Manifest, NativeData, Page, Prerendered, PublicFile, Redirect, RenderFn, Route, RouteParams, Screen, data_path, document, document_with};
 pub use head::Head;
-pub use data::{Args, Data, ONLY, Resolver, RouteInput, Shape, arg_value, defaults as data_defaults, project, resolve};
+pub use data::{Args, Client, Data, ONLY, Resolver, RouteInput, Shape, arg_value, defaults as data_defaults, project, resolve};
 pub use context::{RequestContext, User};
 pub use error::Error;
 pub use session::{BackendError, DEFAULT_IDLE_TIMEOUT, SessionBackend, SessionData, SessionStore, constant_time_eq, random_token};
