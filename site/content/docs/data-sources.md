@@ -227,8 +227,9 @@ Every route that loads at least one source answers `GET {route}/__data.json`, in
 | --- | --- |
 | Path | The route's `[param]`s, exactly as for the page. |
 | Query string | Args for the page's sources, layered as in [Arguments](#arguments). The browser sends the page's own query string plus any `$state` args. |
-| `__only=a,b` | Run only these sources. Any source the page loads, server or client, may be named. Without it, the endpoint runs the page's `load="server"` sources: the data the HTML was rendered from. |
-| Cookie | The session, exactly as for the page. |
+| `__only=a,b` | Run only these sources. Any source the selected view loads, server or client, may be named. Without it, the endpoint runs that view's `load="server"` sources. |
+| `__client` | `web` (the default) uses the web page's projection. `native` uses the phone screen's. Any other value is `400`. A client the route has no view for is `400`. See [Native screens](/docs/native-screens/#one-resolver-one-projection-per-view). |
+| Cookie or `Authorization: Bearer` | The session, exactly as for the page. A bearer token is how a phone screen authenticates. |
 
 The page's own `args={{ … }}` values are added on the server, so the query string cannot change them. The page's sources run concurrently.
 
@@ -253,7 +254,7 @@ Each `ActivityItem` also has an `account_id`. No template reads it, so it is not
 
 | Status | When |
 | --- | --- |
-| `400` | An arg does not deserialize (``invalid arguments for `comments`: …``), `__only` names a source the page does not load (``this page has no source `x` ``), or a resolver returned `Error::BadRequest`. |
+| `400` | An arg does not deserialize (``invalid arguments for `comments`: …``), `__only` names a source the view does not load (``this page has no source `x` ``), `__client` is not `web` or `native`, the route has no view for that client, or a resolver returned `Error::BadRequest`. |
 | `401` | A resolver returned `Error::Unauthorized`, usually from `require_user`. |
 | `403` | The request carries `Sec-Fetch-Site: cross-site`, or a resolver returned `Error::Forbidden`. |
 | `404` | The route has no sources, or a resolver returned `Error::NotFound`. |
@@ -261,7 +262,7 @@ Each `ActivityItem` also has an `account_id`. No template reads it, so it is not
 
 **Headers.** A dynamic response is always `Cache-Control: private, no-store` with `Vary: Cookie`, whether or not the resolvers read the session, and carries `Server-Timing` with `sources` and `render` durations.
 
-**Prerendered routes.** `app.build(dir)` writes `{route}/__data.json` next to `index.html` for each prerendered route that loads sources, and the router serves that file with `Cache-Control: public, max-age=300`. A request with `__only` still runs live, so a prerendered page's client sources keep working when the app is running.
+**Prerendered routes.** `app.build(dir)` writes `{route}/__data.json` next to `index.html` for each prerendered route that loads sources, and the router serves that file with `Cache-Control: public, max-age=300`. That file is the web view's shape. A request with `__only`, or with `__client=native`, still runs live, so a prerendered page's client sources keep working when the app is running.
 
 ## Limitations in v0.1
 

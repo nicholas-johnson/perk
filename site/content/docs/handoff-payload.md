@@ -7,7 +7,7 @@ order: 4
 
 The server renders the whole page, including the initial state of every interactive block. When one of those blocks later re-renders in the browser, it may need data the server loaded. The browser cannot call the resolver, and fetching the source again would cost a round trip and an extra upstream read. Instead, the server writes the data the browser will need into the page, in a JSON script tag called the **handoff payload**.
 
-The compiler decides what goes into it, field by field, at build time.
+The compiler decides what goes into it, field by field, at build time. The payload is the web view's reads. A `.native.perk` screen has its own projection on `__data.json?__client=native`, and a field added for the phone does not enter this payload. See [Native screens](/docs/native-screens/#one-resolver-one-projection-per-view).
 
 ## An example
 

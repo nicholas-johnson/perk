@@ -173,6 +173,10 @@ Attribute rules apply to `class` and `style` like any other attribute:
 - `hidden={…}` is a bound boolean: present when true, omitted when false.
 - There is no `class:name={…}` directive. Use a mixed attribute as above, or an `{#if}`.
 
+## Phone screens
+
+A `.native.perk` file's `<style>` is not this CSS. A selector is a widget, or a widget and a class, and the declarations are layout and type roles. Web CSS is not converted into it, and it is not asked to express an arbitrary selector. See [Native screens](/docs/native-screens/#what-a-screen-may-contain).
+
 ## Summary
 
 - One `<style>` per page becomes one hashed, immutable CSS file linked in `<head>`.

@@ -7,6 +7,8 @@ order: 1
 
 Every `.perk` file under `src/routes` is a page, and every page is a route. There is no router configuration: the file's path *is* the URL. This page covers that mapping, the HTML document Perk wraps around your markup, and the `prerender` flag.
 
+A file named `account.native.perk` is not a second web page. It is the phone screen for the same URL. See [Native screens](/docs/native-screens/).
+
 ## File paths become URLs
 
 The compiler takes the path relative to `src/routes`, drops the `.perk` extension, and drops a final `index` segment.
@@ -28,7 +30,7 @@ Directories nest as deeply as you like. Files are discovered in sorted order, an
 A few details worth knowing:
 
 - **A trailing slash redirects.** Routes are registered without one. `/blog/first-post/` answers `308 Permanent Redirect` to `/blog/first-post`, keeping the query string. A static host serves `blog/first-post/index.html` at the slash form, so links in either form work in both places.
-- **`account.perk` and `account/index.perk` both mean `/account`.** Do not create both: axum panics when `into_router()` registers the same path twice.
+- **`account.perk` and `account/index.perk` both mean `/account`.** Do not create both: axum panics when `into_router()` registers the same path twice. `account.native.perk` is allowed beside either of them: it is the phone screen, not a second HTML route.
 - **Keep file names to letters, digits, `-` and `_`, plus one `[param]` segment.** The compiler turns each page's path into a Rust module name by replacing every other character with `_`. That means `blog/first-post.perk` and `blog/first_post.perk` would produce the same module name and fail to compile, and so would `blog/[slug].perk` and `blog/_slug_.perk`.
 - **The URL keeps the file name as written**, hyphens included, so `first-post.perk` serves `/first-post`. A `[slug]` segment serves `{slug}`.
 

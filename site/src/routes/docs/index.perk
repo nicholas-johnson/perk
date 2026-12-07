@@ -9,7 +9,7 @@
 <body class="page-index" />
 <Header active="docs" />
 <main id="main" class="index">
-  <div class="index-hero"><p class="eyebrow">Documentation</p><h1>Learn how Perk thinks</h1><p class="lead">One page file. A native renderer on the server, just enough JavaScript in the browser. Start with the basics or jump to the reference.</p></div>
+  <div class="index-hero"><p class="eyebrow">Documentation</p><h1>Learn how Perk thinks</h1><p class="lead">One web page, compiled to Rust and just enough JavaScript. A phone screen, when you add one, is a second file on the same route. Start with the basics or jump to the reference.</p></div>
   <DataSource source={docs_index} load="server" let:data>
     {#each data.sections as sec}
       <section class="index-section"><h2 id={sec.id}>{sec.name}</h2><div class="cards">
