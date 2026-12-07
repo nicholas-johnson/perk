@@ -142,7 +142,7 @@ To reject input, return `Error::BadRequest` with a message written for the visit
 return Err(Error::BadRequest("Display name must be 1 to 60 characters.".into()));
 ```
 
-The visitor sees a `400` page that shows your message (HTML-escaped) and a "Go back" link. In v0.1 there is no way to re-render the original page with the error next to the field and the visitor's input preserved. Keep messages specific so going back and fixing the field is easy. Inline validation errors are on the [roadmap](/docs/roadmap/).
+The visitor sees a `400` page that shows your message (HTML-escaped) and a "Go back" link. In v0.2 there is no way to re-render the original page with the error next to the field and the visitor's input preserved. Keep messages specific so going back and fixing the field is easy. Inline validation errors are on the [roadmap](/docs/roadmap/).
 
 Other errors map as usual. An `Error::Unauthorized` from an action, typically from `ctx.require_user()?`, redirects with `303` to the login path. Unlike page renders, the action redirect does not add `?next=`. See [Errors](/docs/errors/).
 

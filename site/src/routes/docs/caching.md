@@ -31,7 +31,7 @@ cache-control: public, max-age=300
 
 A [prerendered](/docs/prerendering/) page is rendered once, without a session, so every visitor receives identical bytes. Any cache may store it for five minutes. After that, a browser or CDN asks again and gets the same HTML until the server restarts.
 
-Five minutes is a compromise: long enough to take load off the server and let a CDN absorb traffic, short enough that a deploy shows up quickly. It is fixed in v0.1.
+Five minutes is a compromise: long enough to take load off the server and let a CDN absorb traffic, short enough that a deploy shows up quickly. It is fixed in v0.2.
 
 ## Pages that read the session
 

@@ -35,13 +35,13 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-perk = "0.1"
+perk = "0.2"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 
 [build-dependencies]
-perk-compiler = "0.1"
+perk-compiler = "0.2"
 ```
 
 Why each one:
@@ -55,7 +55,7 @@ Why each one:
 | `serde` | Your data source views derive `Serialize`. |
 
 > [!TIP]
-> `"0.1"` accepts any 0.1.x release, and Cargo records the exact version in `Cargo.lock`. To try unreleased changes, use `{ git = "https://github.com/nicholas-johnson/perk" }` for both crates instead.
+> `"0.2"` accepts any 0.2.x release, and Cargo records the exact version in `Cargo.lock`. To try unreleased changes, use `{ git = "https://github.com/nicholas-johnson/perk" }` for both crates instead.
 
 ## 3. Add the build script
 

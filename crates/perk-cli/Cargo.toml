@@ -15,6 +15,6 @@ name = "perk"
 path = "src/main.rs"
 
 [dependencies]
-perk-compiler = { path = "../perk-compiler", version = "0.1.0" }
+perk-compiler = { path = "../perk-compiler", version = "0.2.0" }
 serde_json = "1"
 libc = "0.2"

@@ -5,11 +5,11 @@ section: Reference
 order: 603
 ---
 
-`perk-compiler` reads `.perk` page files and writes Rust and browser code. You call it from your crate's `build.rs`. Its only dependency is `perk-config`, which reads `perk.toml`. Add it as a build dependency:
+`perk-compiler` reads `.perk` page files and writes Rust and browser code. You call it from your crate's `build.rs`. It depends on `perk-config`, which reads `perk.toml`, and on `perk-markdown`, which renders `.md` routes. Add it as a build dependency:
 
 ```toml
 [build-dependencies]
-perk-compiler = "0.1"
+perk-compiler = "0.2"
 ```
 
 The crate exposes three functions for builds (`build_script`, `compile`, `runtime_js`), one for compiling a single page in isolation (`compile_page`), and the types they use.

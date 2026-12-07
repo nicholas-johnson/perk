@@ -5,7 +5,7 @@ section: Server
 order: 403
 ---
 
-Perk's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.1 leaves for you to fill.
+Perk's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.2 leaves for you to fill.
 
 ## At a glance
 
@@ -83,7 +83,7 @@ Every value a template binds is escaped, in both renderers, with the same five r
 | `"` | `&quot;` |
 | `'` | `&#39;` |
 
-This applies to text (`{data.name}`) and attribute values (`value={data.name}`). There is no "raw HTML" binding in v0.1, so there is no way to opt out by accident. Static text you write in the template is written as-is, because you wrote it.
+This applies to text (`{data.name}`) and attribute values (`value={data.name}`). `{@html ...}` is the opt-in that writes HTML as-is, and it accepts only trusted server-loaded data. Static text you write in the template is written as-is, because you wrote it.
 
 Event handlers are JavaScript you write, compiled into the page module. They are never built from data, so data cannot become code through them.
 
@@ -117,7 +117,7 @@ Error pages and JSON errors show only `Error::public_message()`. For `Upstream` 
 
 ## What is not covered
 
-These are your responsibility in v0.1, or not available yet:
+These are your responsibility in v0.2, or not available yet:
 
 - **Authentication.** Perk stores who is signed in, but checking passwords or talking to an identity provider is up to your action. The demo signs in without a password.
 - **Authorization beyond "signed in".** `require_user` only says someone is signed in. Whether that user may see a record is your resolver's job. A resolver may receive the route's one parameter, which is caller-controlled, so do not treat it as proof of access. Upstream calls must still be scoped to `user.id`.

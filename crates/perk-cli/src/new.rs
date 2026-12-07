@@ -43,13 +43,13 @@ const PACKAGE_JSON: &str = "{\n  \"private\": true,\n  \"devDependencies\": {\n 
 enum Dep {
     Path(PathBuf),
     Git(String),
-    /// The crates.io release matching this command, such as `"0.1"`.
+    /// The crates.io release matching this command, such as `"0.2"`.
     Registry,
 }
 
 /// The version requirement new apps put on the crates.io releases: the
-/// command's own major and minor version, so `perk new` from 0.1.x writes
-/// `"0.1"` and the app gets the compatible patch releases.
+/// command's own major and minor version, so `perk new` from 0.2.x writes
+/// `"0.2"` and the app gets the compatible patch releases.
 fn registry_requirement() -> String {
     let mut parts = env!("CARGO_PKG_VERSION").split('.');
     let major = parts.next().unwrap_or("0");

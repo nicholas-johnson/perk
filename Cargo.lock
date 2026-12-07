@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "account-demo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -558,7 +558,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "futures-core",
@@ -574,7 +574,7 @@ dependencies = [
 
 [[package]]
 name = "perk-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "perk-compiler",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "perk-compiler"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "perk-config",
  "perk-markdown",
@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "perk-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "toml",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "perk-markdown"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pulldown-cmark",
 ]
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "site"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -871,7 +871,7 @@ dependencies = [
 
 [[package]]
 name = "test-pages"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "http-body-util",

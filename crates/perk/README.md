@@ -22,17 +22,17 @@ Or add it by hand, with the compiler as a build dependency:
 
 ```toml
 [dependencies]
-perk = "0.1"
+perk = "0.2"
 
 [build-dependencies]
-perk-compiler = "0.1"
+perk-compiler = "0.2"
 ```
 
 - Docs and tutorials: <https://perk-rs.com>
 - Runtime API: <https://perk-rs.com/docs/runtime-api/>
 - Source: <https://github.com/nicholas-johnson/perk>
 
-Perk is at its first milestone (0.1). The [roadmap](https://perk-rs.com/docs/roadmap/)
+Perk is at 0.2. The [roadmap](https://perk-rs.com/docs/roadmap/)
 lists what is not built yet, and 0.x releases may change the API.
 
 Licensed under either of MIT or Apache-2.0, at your option.

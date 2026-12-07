@@ -129,7 +129,7 @@ The payload carries sources, not template variables. An item of a server-rendere
 </DataSource>
 ```
 
-In v0.1 you have two options:
+In v0.2 you have two options:
 
 1. **Load the source on the client.** Inside a `load="client"` region, the browser renders the loop, and every handler and block in it can read `item`.
 2. **Move the interaction out of the loop.** For example, one button outside the list that acts on the whole view.
