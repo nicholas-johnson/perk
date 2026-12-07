@@ -22,6 +22,8 @@ enum Binding {
     Loop,
     /// A route `[param]`, a string in scope for the whole composed page.
     Param,
+    /// `page` or `pages` from a Markdown directory. Server-rendered only.
+    Markdown,
 }
 
 type Scope = Vec<(String, Binding)>;
@@ -129,7 +131,7 @@ fn alias<'s>(aliases: &'s Aliases, name: &str) -> Option<&'s Option<(String, Vec
 fn reads(nodes: &[Node], aliases: &mut Aliases, out: &mut BTreeMap<String, Shape>) {
     for node in nodes {
         match node {
-            Node::Text(_) | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Expr { expr, .. } => expr_reads(expr, aliases, out),
             Node::Element(e) => {
                 attr_reads(&e.attrs, aliases, out);
@@ -275,14 +277,16 @@ struct Gen<'a> {
     /// Rendering one head element: nothing in it may depend on browser state.
     in_head_element: bool,
     post_form: bool,
+    /// `page` and `pages` for a directory that contains Markdown.
+    markdown: Option<crate::markdown::Scope>,
 }
 
 pub fn generate(page: &PageFile, opts: &Options) -> Result<PageOutput, Diag> {
-    generate_routed(page, opts, &[])
+    generate_routed(page, opts, &[], None)
 }
 
 /// `params` are the route's `[name]` segments, in path order.
-pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]) -> Result<PageOutput, Diag> {
+pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String], markdown: Option<&crate::markdown::Scope>) -> Result<PageOutput, Diag> {
     let script = match &page.script {
         Some((src, pos)) => script::parse(src, *pos)?,
         None => Script::default(),
@@ -324,11 +328,16 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         head_layer: None,
         in_head_element: false,
         post_form: false,
+        markdown: markdown.cloned(),
     };
 
     let mut scope = Vec::new();
     for name in params {
         scope.push((name.clone(), Binding::Param));
+    }
+    if markdown.is_some() {
+        scope.push(("page".into(), Binding::Markdown));
+        scope.push(("pages".into(), Binding::Markdown));
     }
     let mut body = String::new();
     g.rs_nodes(&nodes, &scope, &mut body)?;
@@ -385,6 +394,7 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
         head_layer: None,
         in_head_element: false,
         post_form: false,
+        markdown: None,
     };
     let mut scope = Vec::new();
     for name in params {
@@ -405,7 +415,7 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
 fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Result<(), Diag> {
     for node in nodes {
         match node {
-            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
             Node::Element(e) => resolve_sources(&mut e.children, imports)?,
             Node::Use { children, .. } => resolve_sources(children, imports)?,
             Node::If { branches, els, .. } => {
@@ -507,6 +517,37 @@ fn rs_str(s: &str) -> String {
     format!("{s:?}")
 }
 
+fn markdown_consts(scope: &crate::markdown::Scope) -> String {
+    let mut out = String::from("struct MdHeading { level: u8, id: &'static str, text: &'static str }\n");
+    out.push_str("struct MdPage {\n");
+    for f in &scope.page.fields {
+        let _ = writeln!(out, "    {}: &'static str,", snake(&f.name));
+    }
+    out.push_str("    headings: &'static [MdHeading],\n}\n");
+    let item_fields = &scope.pages[0].fields;
+    out.push_str("struct MdItem {\n");
+    for f in item_fields {
+        let _ = writeln!(out, "    {}: &'static str,", snake(&f.name));
+    }
+    out.push_str("}\n");
+    out.push_str("const PAGE: MdPage = MdPage { ");
+    for f in &scope.page.fields {
+        let _ = write!(out, "{}: {}, ", snake(&f.name), rs_str(&f.value));
+    }
+    let heads: Vec<String> = scope.headings.iter().map(|h| format!("MdHeading {{ level: {}, id: {}, text: {} }}", h.level, rs_str(&h.id), rs_str(&h.text))).collect();
+    let _ = writeln!(out, "headings: &[{}] }};", heads.join(", "));
+    out.push_str("const PAGES: &[MdItem] = &[\n");
+    for item in &scope.pages {
+        out.push_str("    MdItem { ");
+        for f in &item.fields {
+            let _ = write!(out, "{}: {}, ", snake(&f.name), rs_str(&f.value));
+        }
+        out.push_str("},\n");
+    }
+    out.push_str("];\n");
+    out
+}
+
 /// The initial value of a `$state` binding, as a `'static` [`perk::js::Val`].
 fn state_val(expr: &Expr) -> String {
     match expr {
@@ -600,7 +641,7 @@ impl Gen<'_> {
     fn is_dynamic(&self, node: &Node, scope: &Scope) -> bool {
         match node {
             Node::Source { load: Load::Client, .. } => true,
-            Node::Slot { .. } | Node::Source { .. } | Node::Text(_) | Node::Use { .. } => false,
+            Node::Slot { .. } | Node::Source { .. } | Node::Text(_) | Node::Use { .. } | Node::Html(_) => false,
             n => Self::own_exprs(n).iter().any(|e| self.uses_state(e, scope)),
         }
     }
@@ -610,7 +651,7 @@ impl Gen<'_> {
             Node::Expr { id, .. } | Node::If { id, .. } | Node::Each { id, .. } | Node::Source { id, .. } => *id,
             Node::Element(e) => e.id,
             Node::Use { id, .. } => *id,
-            Node::Text(_) | Node::Slot { .. } => unreachable!(),
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => unreachable!(),
         }
     }
 
@@ -626,6 +667,7 @@ impl Gen<'_> {
             Some(Binding::ServerSource(_) | Binding::Loop) => Ok(()),
             Some(Binding::ClientSource(_)) => Err(Diag::new(pos, "`{@html}` cannot appear inside a region the browser renders").help("raw HTML is written by the server only; load this source with `load=\"server\"`")),
             Some(Binding::Param) => Err(Diag::new(pos, format!("`{{@html}}` cannot write the route parameter `{root}`")).help("the visitor chooses the URL, so writing it unescaped would let anyone inject HTML. Use `{…}` instead")),
+            Some(Binding::Markdown) => Err(Diag::new(pos, format!("`{{@html}}` cannot write `{root}`")).help("the markdown body is the page in the layout's `<slot />`. Use `{{…}}` for a field")),
             None if self.is_state(root, scope) => Err(Diag::new(pos, "`{@html}` cannot write `$state`").help("raw HTML is written by the server only; build it in a resolver")),
             None => Err(self.unknown(root, pos)),
         }
@@ -786,6 +828,10 @@ impl Gen<'_> {
             let _ = writeln!(out, "out.push_str({});", rs_str(t));
             return Ok(());
         }
+        if let Node::Html(html) = node {
+            let _ = writeln!(out, "out.push_str({});", rs_str(html));
+            return Ok(());
+        }
         if let Node::Slot { pos } = node {
             return Err(Diag::new(*pos, "`<slot>` belongs in `layout.perk` or a component"));
         }
@@ -809,7 +855,7 @@ impl Gen<'_> {
     /// Renders a node's initial HTML, ignoring whether the node itself is a block.
     fn rs_inner(&mut self, node: &Node, scope: &Scope, out: &mut String) -> Result<(), Diag> {
         match node {
-            Node::Text(_) | Node::Slot { .. } | Node::Use { .. } => unreachable!(),
+            Node::Text(_) | Node::Slot { .. } | Node::Use { .. } | Node::Html(_) => unreachable!(),
             Node::Expr { expr, raw, .. } => {
                 let f = if *raw { "raw" } else { "text" };
                 let _ = writeln!(out, "::perk::js::{f}(&mut out, &{});", self.rs_val(expr, scope)?);
@@ -1043,7 +1089,7 @@ impl Gen<'_> {
         };
         for node in nodes {
             match node {
-                Node::Text(_) | Node::Slot { .. } => {}
+                Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
                 Node::Use { attrs, children, .. } => {
                     for a in attrs {
                         match &a.value {
@@ -1143,6 +1189,10 @@ impl Gen<'_> {
                     return Err(Diag::new(pos, format!("`{root}` comes from a server-rendered `{{#each}}`, so the browser cannot see it here"))
                         .help("make the loop itself depend on state or load its source with `load=\"client\"`, or move this interaction outside the loop"));
                 }
+                Some(Binding::Markdown) => {
+                    return Err(Diag::new(pos, format!("`{root}` is written when the page is rendered, so the browser cannot see it here"))
+                        .help("markdown fields are server-rendered; move this interaction outside the block"));
+                }
                 Some(Binding::ClientSource(_)) | None => {}
             }
         }
@@ -1212,6 +1262,10 @@ impl Gen<'_> {
                 }
             }
             Expr::Path { root, segs, pos } => {
+                if lookup(scope, root).is_some_and(|b| matches!(b, Binding::Markdown)) {
+                    return Err(Diag::new(*pos, format!("`{root}` is written when the page is rendered, so the browser cannot see it here"))
+                        .help("markdown fields are server-rendered; move this interaction outside the block"));
+                }
                 let base = if self.is_state(root, scope) {
                     format!("$s.{root}")
                 } else if lookup(scope, root).is_some() {
@@ -1308,6 +1362,10 @@ impl Gen<'_> {
             let _ = writeln!(out, "h += {};", js_str(t));
             return Ok(());
         }
+        if let Node::Html(html) = node {
+            let _ = writeln!(out, "h += {};", js_str(html));
+            return Ok(());
+        }
         if let Node::Slot { pos } = node {
             return Err(Diag::new(*pos, "`<slot>` belongs in `layout.perk` or a component"));
         }
@@ -1329,7 +1387,7 @@ impl Gen<'_> {
 
     fn js_inner(&mut self, node: &Node, scope: &Scope, cvar: &str, out: &mut String) -> Result<(), Diag> {
         match node {
-            Node::Text(_) | Node::Source { .. } | Node::Slot { .. } | Node::Use { .. } => {
+            Node::Text(_) | Node::Source { .. } | Node::Slot { .. } | Node::Use { .. } | Node::Html(_) => {
                 unreachable!()
             }
             Node::Expr { expr, raw: true, .. } => {
@@ -1440,6 +1498,9 @@ impl Gen<'_> {
         let st = self.opts.state_type;
         let ctx_ty = format!("::perk::RequestContext<{st}>");
         let mut out = String::new();
+        if let Some(md) = &self.markdown {
+            out.push_str(&markdown_consts(md));
+        }
         let fields: Vec<String> = self.params.iter().map(|p| format!("    pub {}: ::std::string::String,\n", raw_ident(p))).collect();
         let _ = writeln!(out, "pub struct Params {{\n{}}}\n", fields.concat());
         let init: Vec<String> = self.params.iter().map(|p| format!("{}: __input.param({}).to_owned()", raw_ident(p), rs_str(p))).collect();
@@ -1453,6 +1514,9 @@ impl Gen<'_> {
 
         let _ = writeln!(out, "pub async fn render(ctx: &{ctx_ty}, __input: &::perk::RouteInput) -> ::std::result::Result<::perk::Page, ::perk::Error> {{");
         out.push_str(&params_init);
+        if self.markdown.is_some() {
+            out.push_str("let v_page = &PAGE;\nlet v_pages = PAGES;\n");
+        }
         out.push_str("let __t0 = ::std::time::Instant::now();\n");
         if !self.server_sources.is_empty() {
             let names: Vec<String> = self.server_sources.iter().map(|s| format!("src_{s}")).collect();

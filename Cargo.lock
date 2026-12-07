@@ -564,7 +564,7 @@ dependencies = [
  "futures-core",
  "getrandom",
  "perk-config",
- "pulldown-cmark",
+ "perk-markdown",
  "redis",
  "serde",
  "serde_json",
@@ -586,6 +586,7 @@ name = "perk-compiler"
 version = "0.1.0"
 dependencies = [
  "perk-config",
+ "perk-markdown",
 ]
 
 [[package]]
@@ -594,6 +595,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "toml",
+]
+
+[[package]]
+name = "perk-markdown"
+version = "0.1.0"
+dependencies = [
+ "pulldown-cmark",
 ]
 
 [[package]]

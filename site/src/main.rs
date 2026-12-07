@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use site::{AppState, app, markdown};
+use site::{AppState, app};
 
 #[tokio::main]
 async fn main() {
@@ -18,14 +18,9 @@ async fn main() {
     let allow_broken = args.iter().any(|a| a == "--allow-broken-links");
     args.retain(|a| a != "--allow-broken-links");
 
-    let state = AppState::load(&AppState::root()).unwrap_or_else(|errors| {
-        for e in &errors {
-            eprintln!("{e}\n");
-        }
-        eprintln!("site build failed with {} error(s)", errors.len());
-        std::process::exit(1);
-    });
-    let (docs, tutorials) = (state.docs.len(), state.tutorials.len());
+    let state = AppState::load();
+    let docs = site::generated::MARKDOWN.iter().filter(|p| p.url.starts_with("/docs/")).count();
+    let tutorials = site::generated::MARKDOWN.iter().filter(|p| p.url.starts_with("/tutorials/")).count();
     let app = app(state).configure(&config).allow_broken_links(allow_broken);
 
     match args.first().map(String::as_str) {
@@ -39,7 +34,7 @@ async fn main() {
                 std::process::exit(1);
             });
             let pages = report.files.iter().filter(|f| f.ends_with(".html")).count();
-            let samples = markdown::SAMPLES.load(std::sync::atomic::Ordering::Relaxed);
+            let samples = site::generated::MARKDOWN_SAMPLES;
             println!("built {pages} pages ({docs} docs, {tutorials} tutorials), compiled {samples} perk samples, into {}", out.display());
         }
         Some("serve") | None if args.len() <= 2 => {

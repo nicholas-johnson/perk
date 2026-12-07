@@ -136,6 +136,7 @@ fn tailwind_stylesheet_is_linked_before_page_css() {
         dev: false,
         css_scope: true,
         static_output: false,
+        render_markdown: None,
     };
     let summaries = compile(&cfg).unwrap();
 
@@ -197,7 +198,7 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
         Some(_) => super::load_file_config(&dir).unwrap().build.css_scope,
         None => css_scope,
     };
-    let cfg = Config { routes_dir: dir.join("routes"), out_dir: dir.join("out"), crate_dir: dir.clone(), state_type: "crate::AppState".into(), sources_module: "crate::sources".into(), dev: false, tailwind: None, css_scope, static_output: config.is_some_and(|c| c.contains("output = \"static\"")) };
+    let cfg = Config { routes_dir: dir.join("routes"), out_dir: dir.join("out"), crate_dir: dir.clone(), state_type: "crate::AppState".into(), sources_module: "crate::sources".into(), dev: false, tailwind: None, css_scope, static_output: config.is_some_and(|c| c.contains("output = \"static\"")), render_markdown: None };
     let result = compile(&cfg).map(|_| {
         let rust = std::fs::read_to_string(dir.join("out/perk_generated.rs")).unwrap();
         let mut js = String::new();
@@ -865,4 +866,34 @@ fn native_views_reject_what_the_phone_cannot_run() {
     assert!(native_only.contains("native screen and has no web page"), "{native_only}");
     // A route that exists on both clients can be linked from either.
     compile_tree("link-both", &[("work.perk", "<a href=\"/work\">Work</a>\n"), ("work.native.perk", "<Screen><Row href=\"/work\"><Text>Work</Text></Row></Screen>\n")]).unwrap();
+}
+
+#[test]
+fn markdown_files_are_pages_wrapped_by_the_layout() {
+    let tree = compile_tree(
+        "md-page",
+        &[
+            ("docs/layout.perk", "<p id=\"shell\">{page.title}</p>\n<slot />\n"),
+            ("docs/hello.md", "---\ntitle: Hello\ndescription: A page\norder: 2\n---\n\nA paragraph.\n\n## Section\n"),
+            ("docs/earlier.md", "---\ntitle: Earlier\norder: 1\n---\n\nFirst.\n"),
+            ("docs/index.perk", "<p>{pages.length}</p>\n"),
+        ],
+    )
+    .unwrap();
+    assert!(tree.rust.contains("path: \"/docs/hello\""), "{}", tree.rust);
+    assert!(tree.rust.contains("path: \"/docs/earlier\""), "{}", tree.rust);
+    assert!(tree.rust.contains("path: \"/docs\""), "{}", tree.rust);
+    assert!(tree.rust.contains("<p>A paragraph.</p>"), "{}", tree.rust);
+    assert!(tree.rust.contains("id=\\\"section\\\""), "{}", tree.rust);
+    assert!(tree.rust.contains("title: \"Hello\""), "{}", tree.rust);
+    assert!(tree.rust.contains("prev_title: \"Earlier\""), "{}", tree.rust);
+    assert!(tree.rust.contains("url: \"/docs/hello/\""), "{}", tree.rust);
+    assert!(tree.rust.contains("MARKDOWN_SAMPLES"), "{}", tree.rust);
+
+    let missing = compile_tree("md-title", &[("note.md", "No front matter\n")]).unwrap_err();
+    assert!(missing.contains("missing front matter"), "{missing}");
+    let dynamic = compile_tree("md-param", &[("docs/[slug].md", "---\ntitle: X\n---\n\nHi\n")]).unwrap_err();
+    assert!(dynamic.contains("static page"), "{dynamic}");
+    let both = compile_tree("md-both", &[("guide.md", "---\ntitle: G\n---\n\nHi\n"), ("guide.perk", "<p>Hi</p>\n")]).unwrap_err();
+    assert!(both.contains("both serve"), "{both}");
 }

@@ -56,6 +56,7 @@ fn compile_app(ws: &Workspace) -> Result<Vec<RouteSummary>, String> {
         tailwind: None,
         css_scope: file.build.css_scope,
         static_output: file.build.output == perk_compiler::config::Output::Static,
+        render_markdown: None,
     };
     compile_quiet(&cfg)
 }

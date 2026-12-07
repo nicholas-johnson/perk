@@ -61,7 +61,7 @@ fn stamp_node(node: &mut Node, id: Option<&str>) {
         }
         Node::Each { body, .. } | Node::Source { body, .. } => stamp(body, id),
         Node::Use { children, .. } => stamp(children, id),
-        Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+        Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
     }
 }
 
@@ -83,7 +83,7 @@ fn unscoped(node: &mut Node) {
         }
         Node::Each { body, .. } | Node::Source { body, .. } => body.iter_mut().for_each(unscoped),
         Node::Use { children, .. } => children.iter_mut().for_each(unscoped),
-        Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+        Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
     }
 }
 

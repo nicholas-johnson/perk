@@ -15,8 +15,8 @@ async fn get(router: &axum::Router, path: &str) -> (StatusCode, String, String) 
 
 #[tokio::test]
 async fn the_site_serves_and_builds() {
-    let state = site::AppState::load(&site::AppState::root()).unwrap_or_else(|e| panic!("{}", e.join("\n")));
-    let docs = state.docs.len();
+    let state = site::AppState::load();
+    let docs = site::generated::MARKDOWN.iter().filter(|p| p.url.starts_with("/docs/")).count();
     let app = site::app(state);
     assert!(app.routes().iter().all(|r| r.prerender), "perk.toml makes every page static");
 
@@ -30,7 +30,7 @@ async fn the_site_serves_and_builds() {
     assert!(!report.files.iter().any(|f| f.ends_with("__data.json")), "a static site writes no page data");
     std::fs::remove_dir_all(&dir).ok();
 
-    let router = site::app(site::AppState::load(&site::AppState::root()).unwrap()).into_router().await.unwrap();
+    let router = site::app(site::AppState::load()).into_router().await.unwrap();
     let (status, page, _) = get(&router, "/docs/caching").await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("<title>Caching · Perk</title>"), "{}", &page[..600]);

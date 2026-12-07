@@ -55,6 +55,9 @@ pub enum Node {
         children: Vec<Node>,
         pos: usize,
     },
+    /// HTML written as-is. A Markdown page's body: not parsed as a template,
+    /// so `{…}` in the source stays text.
+    Html(String),
 }
 
 /// Whether an element's `<style>` was scoped.
@@ -207,7 +210,7 @@ fn check_head(nodes: &mut Vec<Node>, pos: usize) -> Result<(), Diag> {
                 }
             }
             Node::Each { body, .. } | Node::Source { body, .. } => check_head(body, pos)?,
-            Node::Text(_) | Node::Expr { .. } => return Err(Diag::new(pos, "`<head>` holds elements, not text").help("put text in a `<title>` or a `<meta content=…>`")),
+            Node::Text(_) | Node::Expr { .. } | Node::Html(_) => return Err(Diag::new(pos, "`<head>` holds elements, not text").help("put text in a `<title>` or a `<meta content=…>`")),
             Node::Slot { .. } | Node::Use { .. } => return Err(Diag::new(pos, "`<head>` cannot hold a component or a `<slot>`")),
         }
     }

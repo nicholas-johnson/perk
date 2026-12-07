@@ -9,13 +9,13 @@ publish = false
 [dependencies]
 perk = { path = "../crates/perk" }
 perk-compiler = { path = "../crates/perk-compiler" }
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 
 [build-dependencies]
 perk-compiler = { path = "../crates/perk-compiler" }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

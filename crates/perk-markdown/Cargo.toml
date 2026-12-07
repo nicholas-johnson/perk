@@ -1,0 +1,13 @@
+[package]
+name = "perk-markdown"
+description = "GitHub-flavoured Markdown to HTML for Perk pages"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["markdown", "html", "perk"]
+categories = ["text-processing"]
+
+[dependencies]
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

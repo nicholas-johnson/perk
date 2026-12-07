@@ -78,10 +78,11 @@ payload is JSON. Rust now renders non-finite floats as `null` too, and the
 
 ## The website
 
-`site/` turns `site/content/{docs,tutorials}/*.md` into perk-rs.com. Every
-`perk` code block is compiled by the real compiler during the build; the
-generated Rust and JavaScript appear under the sample, and a sample that stops
-compiling fails the build. Internal links and anchors are checked too.
+`site/` serves perk-rs.com. Docs and tutorials are Markdown files under
+`site/src/routes`, wrapped by the layout in that folder. Every `perk` code
+block is compiled by the real compiler during the build; the generated Rust
+and JavaScript appear under the sample, and a sample that stops compiling
+fails the build. Internal links and anchors are checked too.
 
 ```bash
 cargo run -p site -- build

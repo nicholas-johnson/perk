@@ -20,13 +20,13 @@ getrandom = "0.4"
 futures-core = "0.3"
 perk-config = { path = "../perk-config", version = "0.1.0" }
 redis = { version = "1.8", optional = true, default-features = false, features = ["tokio-comp", "connection-manager"] }
-pulldown-cmark = { version = "0.13", optional = true, default-features = false, features = ["html"] }
+perk-markdown = { path = "../perk-markdown", version = "0.1.0", optional = true }
 
 [features]
 # A session store several server processes can share. See `SessionStore::redis`.
 redis = ["dep:redis"]
 # `perk::markdown::render`: Markdown to HTML for `{@html}`.
-markdown = ["dep:pulldown-cmark"]
+markdown = ["dep:perk-markdown"]
 
 [package.metadata.docs.rs]
 all-features = true

@@ -327,7 +327,7 @@ fn expand_inside(node: &mut Node, imports: &[CompImport], set: &Set, diags: &mut
         }
         Node::Each { body, .. } | Node::Source { body, .. } => expand_nodes(body, imports, set, diags),
         Node::Use { children, .. } => expand_nodes(children, imports, set, diags),
-        Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+        Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
     }
 }
 
@@ -443,7 +443,7 @@ fn meaningful(nodes: &[Node]) -> bool {
 fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &BTreeSet<String>, bound: &mut Vec<String>) -> Result<(), Diag> {
     for n in nodes {
         match n {
-            Node::Text(_) | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Expr { expr, .. } => subst_expr(expr, props, protected, bound)?,
             Node::Element(e) => {
                 for a in &mut e.attrs {
@@ -608,7 +608,7 @@ fn free_names(nodes: &[Node], state: &BTreeSet<String>) -> (BTreeSet<String>, BT
 fn collect(nodes: &[Node], state: &BTreeSet<String>, bound: &mut Vec<String>, props: &mut BTreeSet<String>, handlers: &mut BTreeSet<String>) {
     for n in nodes {
         match n {
-            Node::Text(_) | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Expr { expr, .. } => expr_roots(expr, state, bound, props),
             Node::Element(e) => {
                 walk_attrs(&e.attrs, state, bound, props, handlers);
@@ -702,7 +702,7 @@ fn slot_into(nodes: &[Node], out: &mut Vec<usize>) {
                 }
             }
             Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => slot_into(body, out),
-            Node::Text(_) | Node::Expr { .. } => {}
+            Node::Text(_) | Node::Expr { .. } | Node::Html(_) => {}
         }
     }
 }

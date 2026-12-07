@@ -1,0 +1,52 @@
+<script>
+  import Header from "$lib/Header.perk";
+</script>
+
+{#if page.title}
+  <title>{page.title}</title>
+  <head>
+    <meta name="description" content={page.description}>
+    <link rel="canonical" href="https://perk-rs.com{page.url}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Perk">
+    <meta property="og:title" content="{page.title} · Perk">
+    <meta property="og:description" content={page.description}>
+    <meta property="og:url" content="https://perk-rs.com{page.url}">
+    <meta name="twitter:card" content="summary">
+  </head>
+  <body class="page-tutorials" />
+  <Header active="tutorials" />
+  <div class="shell">
+    <nav class="sidebar" aria-label="Section"><div class="sidebar-inner">
+      <div class="side-switch"><a href="/docs/" class="">Docs</a><a href="/tutorials/" class="on">Tutorials</a></div>
+      <h2>Tutorials</h2>
+      <ol class="numbered">
+        {#each pages as item}<li><a href={item.url} aria-current={item.current}><span class="num">{item.num}</span>{item.title}</a></li>{/each}
+      </ol>
+    </div></nav>
+    <main id="main">
+      <article class="prose">
+        <p class="crumbs"><a href="/tutorials/">Tutorials</a></p>
+        <h1>{page.title}</h1>
+        {#if page.description}<p class="lead">{page.description}</p>{/if}
+        <p class="meta">{#if page.level}<span class="chip level">{page.level}</span>{/if}{#if page.duration}<span class="chip">{page.duration}</span>{/if}</p>
+        <slot />
+      </article>
+      <nav class="pager" aria-label="Pagination">
+        {#if page.prevUrl}<a class="prev" href={page.prevUrl}><small>Previous</small>{page.prevTitle}</a>{:else}<span></span>{/if}
+        {#if page.nextUrl}<a class="next" href={page.nextUrl}><small>Next</small>{page.nextTitle}</a>{/if}
+      </nav>
+      <p class="edit"><a href="https://github.com/nicholas-johnson/perk/blob/main/site/{page.source}">Edit this page on GitHub</a></p>
+    </main>
+    {#if page.headings.length >= 2}
+      <aside class="toc"><div class="toc-inner"><h2>On this page</h2><ul>
+        {#each page.headings as h}<li class="l{h.level}"><a href="#{h.id}">{h.text}</a></li>{/each}
+      </ul></div></aside>
+    {:else}
+      <aside class="toc"></aside>
+    {/if}
+  </div>
+{:else}
+  <Header active="tutorials" />
+  <slot />
+{/if}

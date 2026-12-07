@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/perk", "crates/perk-cli", "crates/perk-compiler", "crates/perk-config", "examples/account-demo", "examples/test-pages", "site"]
+members = ["crates/perk", "crates/perk-cli", "crates/perk-compiler", "crates/perk-config", "crates/perk-markdown", "examples/account-demo", "examples/test-pages", "site"]
 
 [workspace.package]
 edition = "2024"

@@ -3,10 +3,9 @@
 
 use perk_compiler::{Options, compile_page, runtime_js};
 
-use crate::Page;
-use crate::markdown::indent;
-use crate::sources::{FeatureView, LandingView, tutorial_cards};
-use crate::{esc, highlight::highlight};
+use crate::esc;
+use crate::highlight::{highlight, indent};
+use crate::sources::{CardView, FeatureView, LandingView};
 
 /// The account page from the design proposal, verbatim.
 const SHOWCASE: &str = r#"<script>
@@ -108,7 +107,7 @@ const ICONS: [&str; 6] = [
     r#"<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M6 16v-5M11 16V7M16 16v-8M21 16V4"/></svg>"#,
 ];
 
-pub fn render(tutorials: &[Page]) -> LandingView {
+pub fn render() -> LandingView {
     let opts = Options { state_type: "crate::AppState", sources_module: "crate::sources" };
     let page = compile_page(SHOWCASE, &opts).expect("showcase compiles");
     let js = page.js.clone().expect("showcase is interactive").replace("__RUNTIME__", "runtime.js");
@@ -140,8 +139,21 @@ pub fn render(tutorials: &[Page]) -> LandingView {
             .enumerate()
             .map(|(i, (class, title, body, href))| FeatureView { class: format!("feature{class}"), icon: ICONS[i].to_owned(), title: (*title).to_owned(), body: (*body).to_owned(), href: (*href).to_owned() })
             .collect(),
-        tutorials: tutorial_cards(tutorials, 6),
+        tutorials: tutorial_cards(),
     }
+}
+
+fn tutorial_cards() -> Vec<CardView> {
+    crate::generated::MARKDOWN
+        .iter()
+        .filter(|p| p.url.starts_with("/tutorials/"))
+        .take(6)
+        .enumerate()
+        .map(|(i, p)| {
+            let meta = if p.level.is_empty() || p.duration.is_empty() { String::new() } else { format!("{} · {}", p.level, p.duration) };
+            CardView { url: p.url.to_owned(), title: p.title.to_owned(), description: p.description.to_owned(), num: format!("{:02}", i + 1), meta }
+        })
+        .collect()
 }
 
 /// Colours a rendered diagnostic like a terminal.

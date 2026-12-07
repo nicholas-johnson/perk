@@ -164,7 +164,7 @@ pub fn reject_web_widgets(nodes: &[Node]) -> Result<(), Diag> {
                 }
             }
             Node::Each { body, .. } | Node::Source { body, .. } => reject_web_widgets(body)?,
-            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
         }
     }
     Ok(())
@@ -209,7 +209,7 @@ fn state_names(page: &PageFile) -> Result<Vec<String>, Diag> {
 fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>) -> Result<(), Diag> {
     for n in nodes {
         match n {
-            Node::Text(_) => {}
+            Node::Text(_) | Node::Html(_) => {}
             Node::Slot { pos } => {
                 return Err(Diag::new(*pos, "`<slot>` belongs in `layout.native.perk` or a native component"));
             }
@@ -398,7 +398,7 @@ pub fn static_hrefs(nodes: &[Node]) -> Vec<(String, usize)> {
 fn hrefs(nodes: &[Node], out: &mut Vec<(String, usize)>) {
     for n in nodes {
         match n {
-            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
             Node::Element(e) => {
                 href_attrs(&e.attrs, e.pos, out);
                 hrefs(&e.children, out);
@@ -468,6 +468,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
     Ok(match n {
         Node::Text(t) if t.trim().is_empty() => None,
         Node::Text(t) => Some(format!("{{\"text\":{}}}", jstr(t))),
+        Node::Html(_) => None,
         Node::Expr { expr, raw: false, .. } => Some(format!("{{\"expr\":{}}}", expr_json(expr))),
         Node::Expr { raw: true, expr, .. } => {
             return Err(Diag::new(expr_pos(expr), "`{@html}` is web-only"));

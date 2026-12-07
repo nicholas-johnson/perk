@@ -5,6 +5,10 @@
 //! segment: `blog/[slug].perk` is `/blog/{slug}`. The parameter is a string on
 //! the page, and an argument to every source the page loads. Rest parameters,
 //! optional segments and a second dynamic segment are rejected.
+//!
+//! A `.md` file is a page too. Its front matter is the `page` record and its
+//! body is HTML in the layout's `<slot />`. `pages` is the other Markdown
+//! files in the same directory.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -13,6 +17,7 @@ use std::path::{Path, PathBuf};
 use crate::Diag;
 use crate::component::{self, CompImport, Set};
 use crate::expr::Expr;
+use crate::markdown::{self, CatalogEntry, Scope};
 use crate::native::{self, Client};
 use crate::parse::{self, AttrValue, Node, PageFile, Part};
 use crate::script;
@@ -40,6 +45,8 @@ pub struct PreparedPage {
     pub layout_css: Vec<(String, String)>,
     /// `src/routes/404.perk`: the page for paths that match nothing. Not a route.
     pub not_found: bool,
+    /// Set when this page's directory contains a Markdown file.
+    pub markdown: Option<Scope>,
 }
 
 pub struct Prepared {
@@ -47,6 +54,10 @@ pub struct Prepared {
     pub spans: Vec<Span>,
     /// Component files this build read. Used to rebuild when one changes.
     pub component_files: Vec<PathBuf>,
+    /// Every Markdown page, directory by directory, each directory in `order`.
+    pub catalog: Vec<CatalogEntry>,
+    /// Samples reported by the Markdown renderer.
+    pub samples: usize,
 }
 
 struct Parsed {
@@ -66,9 +77,19 @@ struct Parsed {
     state_names: Vec<String>,
     /// Component imports in this file, resolved to absolute paths.
     component_imports: Vec<CompImport>,
+    /// Set for a `.md` page.
+    md: Option<MdFile>,
 }
 
-pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
+struct MdFile {
+    fields: BTreeMap<String, String>,
+    order: i32,
+    headings: Vec<markdown::Heading>,
+    search: Vec<markdown::SearchChunk>,
+    samples: usize,
+}
+
+pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::RenderFn) -> Result<Prepared, String> {
     let mut rels = Vec::new();
     collect(routes_dir, routes_dir, &mut rels).map_err(|e| format!("reading {}: {e}", routes_dir.display()))?;
     rels.sort();
@@ -82,6 +103,13 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
             Err(e) => return Err(format!("reading {}: {e}", path.display())),
         };
         let display = rel.display().to_string();
+        if rel.extension().is_some_and(|x| x == "md") {
+            match load_markdown(&rel, &display, &src, render_markdown) {
+                Ok(loaded) => parsed.push(loaded),
+                Err(msg) => errors.push_str(&msg),
+            }
+            continue;
+        }
         let page = match parse::parse(&src) {
             Ok(p) => p,
             Err(d) => {
@@ -98,7 +126,7 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
                 (String::new(), None, false)
             }
         };
-        parsed.push(Parsed { rel, display, src, page, pattern, param, client, route_rel, layout: false, classified, source_names: Vec::new(), state_names: Vec::new(), component_imports: Vec::new() });
+        parsed.push(Parsed { rel, display, src, page, pattern, param, client, route_rel, layout: false, classified, source_names: Vec::new(), state_names: Vec::new(), component_imports: Vec::new(), md: None });
     }
     for f in &mut parsed {
         let Some((src, pos)) = &f.page.script else {
@@ -249,6 +277,17 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
     }
 
     let mut pages = Vec::new();
+    let dirs = markdown_dirs(&parsed);
+    let mut catalog = Vec::new();
+    let mut samples = 0usize;
+    for ids in dirs.values() {
+        for &i in ids {
+            let f = &parsed[i];
+            let md = f.md.as_ref().unwrap();
+            samples += md.samples;
+            catalog.push(catalog_entry(f, md));
+        }
+    }
     for f in &parsed {
         if f.layout || !f.classified {
             continue;
@@ -256,7 +295,9 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
         let pattern = f.pattern.clone();
         let chain = layout_chain(&parsed, &f.route_rel, f.client);
         let layouts: Vec<&Parsed> = chain.iter().map(|n| &parsed[*n]).collect();
-        if let Err(msg) = check_state(&layouts, f, &components) {
+        let dir = f.route_rel.parent().unwrap_or(Path::new("")).to_path_buf();
+        let markdown = if f.client == Client::Web { dirs.get(&dir).map(|ids| scope_for(&parsed, ids, f)) } else { None };
+        if let Err(msg) = check_state(&layouts, f, &components, markdown.is_some()) {
             errors.push_str(&msg);
             continue;
         }
@@ -268,13 +309,13 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
                 errors.push_str(&render_diag(&spans, &d));
                 continue;
             }
-            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params, page, client: f.client, layout_css, not_found });
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params, page, client: f.client, layout_css, not_found, markdown: None });
         } else {
             if let Err(d) = native::reject_web_widgets(&page.nodes) {
                 errors.push_str(&render_diag(&spans, &d));
                 continue;
             }
-            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, client: f.client, layout_css, not_found });
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: f.param.iter().cloned().collect(), page, client: f.client, layout_css, not_found, markdown });
         }
     }
     if errors.is_empty() {
@@ -283,7 +324,7 @@ pub fn prepare(routes_dir: &Path, css_scope: bool) -> Result<Prepared, String> {
     if !errors.is_empty() {
         return Err(errors);
     }
-    Ok(Prepared { pages, spans, component_files })
+    Ok(Prepared { pages, spans, component_files, catalog, samples })
 }
 
 pub fn render_diag(spans: &[Span], d: &Diag) -> String {
@@ -293,6 +334,164 @@ pub fn render_diag(spans: &[Span], d: &Diag) -> String {
         return d.render(&s.display, &s.src);
     }
     d.render("src/routes/(composed)", "")
+}
+
+fn load_markdown(rel: &Path, display: &str, src: &str, render: markdown::RenderFn) -> Result<Parsed, String> {
+    let label = format!("src/routes/{display}");
+    let matter = match markdown::front_matter(src) {
+        Ok(m) => m,
+        Err(e) => return Err(format!("error: {label}: {e}\n")),
+    };
+    let (pattern, param) = match route_pattern(rel) {
+        Ok(x) => x,
+        Err(d) => return Err(d.render(&label, src)),
+    };
+    if param.is_some() {
+        let d = Diag::new(0, "a markdown file is a static page").help("a `[param]` segment is not a markdown route; write one file per page");
+        return Err(d.render(&label, src));
+    }
+    let rendered = match render(&matter.body, rel) {
+        Ok(r) => r,
+        Err(e) => return Err(if e.ends_with('\n') { format!("error: {label}: {e}") } else { format!("error: {label}: {e}\n") }),
+    };
+    Ok(Parsed {
+        rel: rel.to_path_buf(),
+        display: display.to_owned(),
+        src: src.to_owned(),
+        page: PageFile { nodes: vec![Node::Html(rendered.html)], ..PageFile::default() },
+        pattern,
+        param: None,
+        client: Client::Web,
+        route_rel: rel.to_path_buf(),
+        layout: false,
+        classified: true,
+        source_names: Vec::new(),
+        state_names: Vec::new(),
+        component_imports: Vec::new(),
+        md: Some(MdFile { fields: matter.fields, order: matter.order, headings: rendered.headings, search: rendered.search, samples: rendered.samples }),
+    })
+}
+
+/// Markdown files in each directory, sorted by `order`, then title.
+fn markdown_dirs(parsed: &[Parsed]) -> BTreeMap<PathBuf, Vec<usize>> {
+    let mut dirs: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+    for (i, f) in parsed.iter().enumerate() {
+        if f.md.is_some() && f.classified {
+            let dir = f.route_rel.parent().unwrap_or(Path::new("")).to_path_buf();
+            dirs.entry(dir).or_default().push(i);
+        }
+    }
+    for ids in dirs.values_mut() {
+        ids.sort_by(|&a, &b| {
+            let fa = parsed[a].md.as_ref().unwrap();
+            let fb = parsed[b].md.as_ref().unwrap();
+            let ta = fa.fields.get("title").map(String::as_str).unwrap_or("");
+            let tb = fb.fields.get("title").map(String::as_str).unwrap_or("");
+            (fa.order, ta).cmp(&(fb.order, tb)).then(parsed[a].rel.cmp(&parsed[b].rel))
+        });
+    }
+    dirs
+}
+
+fn catalog_entry(f: &Parsed, md: &MdFile) -> CatalogEntry {
+    let get = |k: &str| md.fields.get(k).cloned().unwrap_or_default();
+    CatalogEntry {
+        url: page_url(&f.pattern),
+        slug: f.rel.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        title: get("title"),
+        description: get("description"),
+        section: get("section"),
+        order: md.order,
+        level: get("level"),
+        duration: get("duration"),
+        source: format!("src/routes/{}", f.rel.display()),
+        headings: md.headings.clone(),
+        search: md.search.clone(),
+    }
+}
+
+fn page_url(pattern: &str) -> String {
+    if pattern == "/" { "/".into() } else { format!("{pattern}/") }
+}
+
+fn matter_keys(parsed: &[Parsed], ids: &[usize]) -> Vec<String> {
+    let reserved = |k: &str| markdown::PAGE_DERIVED.contains(&k) || markdown::ITEM_DERIVED.contains(&k);
+    let mut keys = BTreeSet::new();
+    for &i in ids {
+        for k in parsed[i].md.as_ref().unwrap().fields.keys() {
+            if markdown::is_ident(k) && !reserved(k) {
+                keys.insert(k.clone());
+            }
+        }
+    }
+    keys.into_iter().collect()
+}
+
+fn put(fields: &mut Vec<markdown::Field>, name: &str, value: impl AsRef<str>) {
+    fields.push(markdown::Field { name: name.to_owned(), value: value.as_ref().to_owned() });
+}
+
+fn shared_fields(keys: &[String], matter: Option<&BTreeMap<String, String>>) -> Vec<markdown::Field> {
+    let mut fields = Vec::new();
+    for k in keys {
+        let v = matter.and_then(|m| m.get(k)).cloned().unwrap_or_default();
+        put(&mut fields, k, v);
+    }
+    fields
+}
+
+fn located(f: &Parsed, n: usize) -> (String, String, String, String) {
+    let slug = f.rel.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    (page_url(&f.pattern), slug, format!("src/routes/{}", f.rel.display()), format!("{:02}", n + 1))
+}
+
+fn item_fields(keys: &[String], f: &Parsed, n: usize, current: &str) -> Vec<markdown::Field> {
+    let md = f.md.as_ref().unwrap();
+    let mut fields = shared_fields(keys, Some(&md.fields));
+    let (url, slug, source, num) = located(f, n);
+    put(&mut fields, "url", url);
+    put(&mut fields, "slug", slug);
+    put(&mut fields, "source", source);
+    put(&mut fields, "num", num);
+    put(&mut fields, "current", current);
+    fields
+}
+
+fn scope_for(parsed: &[Parsed], ids: &[usize], page: &Parsed) -> Scope {
+    let keys = matter_keys(parsed, ids);
+    let pos = ids.iter().position(|&i| parsed[i].rel == page.rel);
+    let pages = ids
+        .iter()
+        .enumerate()
+        .map(|(n, &i)| markdown::Item { fields: item_fields(&keys, &parsed[i], n, if pos == Some(n) { "page" } else { "" }) })
+        .collect();
+    let (item, headings) = if let Some(n) = pos {
+        let f = &parsed[ids[n]];
+        let md = f.md.as_ref().unwrap();
+        let mut fields = shared_fields(&keys, Some(&md.fields));
+        let (url, slug, source, num) = located(f, n);
+        put(&mut fields, "url", url);
+        put(&mut fields, "slug", slug);
+        put(&mut fields, "source", source);
+        put(&mut fields, "num", num);
+        let prev = n.checked_sub(1).map(|j| &parsed[ids[j]]);
+        let next = ids.get(n + 1).map(|&j| &parsed[j]);
+        let link = |p: Option<&Parsed>| p.map(|p| (page_url(&p.pattern), p.md.as_ref().unwrap().fields.get("title").cloned().unwrap_or_default())).unwrap_or_default();
+        let (prev_url, prev_title) = link(prev);
+        let (next_url, next_title) = link(next);
+        put(&mut fields, "prevUrl", prev_url);
+        put(&mut fields, "prevTitle", prev_title);
+        put(&mut fields, "nextUrl", next_url);
+        put(&mut fields, "nextTitle", next_title);
+        (markdown::Item { fields }, md.headings.clone())
+    } else {
+        let mut fields = shared_fields(&keys, None);
+        for name in markdown::PAGE_DERIVED {
+            put(&mut fields, name, "");
+        }
+        (markdown::Item { fields }, Vec::new())
+    };
+    Scope { page: item, headings, pages }
 }
 
 fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -305,7 +504,7 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
         let p = e.path();
         if p.is_dir() {
             collect(root, &p, out)?;
-        } else if p.extension().is_some_and(|x| x == "perk") {
+        } else if p.extension().is_some_and(|x| x == "perk" || x == "md") {
             out.push(p.strip_prefix(root).unwrap().to_path_buf());
         }
     }
@@ -367,20 +566,76 @@ fn is_param_name(name: &str) -> bool {
 }
 
 fn check_layout(f: &Parsed) -> Result<(), Diag> {
-    let slots = slot_positions(&f.page.nodes);
-    match slots.as_slice() {
-        [] => {
-            return Err(Diag::new(0, "`layout.perk` needs a `<slot>` where the page is rendered").help("write `<slot />` once; the pages in this folder are rendered there"));
-        }
-        [_] => {}
-        [_, second, ..] => {
-            return Err(Diag::new(*second, "a layout can have only one `<slot>`"));
-        }
+    match path_slots(&f.page.nodes) {
+        Err(pos) => Err(Diag::new(pos, "a layout can have only one `<slot>`")),
+        Ok(0) => Err(Diag::new(0, "`layout.perk` needs a `<slot>` where the page is rendered").help("write `<slot />` once; the pages in this folder are rendered there")),
+        Ok(_) => Ok(()),
     }
-    Ok(())
 }
 
-fn check_state(layouts: &[&Parsed], page: &Parsed, components: &Set) -> Result<(), String> {
+/// How many `<slot>`s one render path can reach. Branches of `{#if}` are
+/// alternatives, so a slot in each branch is one slot. Two slots that can
+/// both render are an error at the second one's position.
+fn path_slots(nodes: &[Node]) -> Result<usize, usize> {
+    let mut count = 0;
+    for n in nodes {
+        let add = match n {
+            Node::Slot { pos } => {
+                if count >= 1 {
+                    return Err(*pos);
+                }
+                1
+            }
+            Node::Element(e) => path_slots(&e.children)?,
+            Node::If { branches, els, .. } => {
+                let mut max = 0;
+                for (_, body) in branches {
+                    max = max.max(path_slots(body)?);
+                }
+                if let Some(body) = els {
+                    max = max.max(path_slots(body)?);
+                }
+                max
+            }
+            Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => path_slots(body)?,
+            _ => 0,
+        };
+        if count + add > 1 {
+            return Err(first_slot_pos(n).unwrap_or(0));
+        }
+        count += add;
+    }
+    Ok(count)
+}
+
+fn first_slot_pos(n: &Node) -> Option<usize> {
+    match n {
+        Node::Slot { pos } => Some(*pos),
+        Node::Element(e) => e.children.iter().find_map(first_slot_pos),
+        Node::If { branches, els, .. } => branches.iter().find_map(|(_, body)| body.iter().find_map(first_slot_pos)).or_else(|| els.as_ref().and_then(|body| body.iter().find_map(first_slot_pos))),
+        Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => body.iter().find_map(first_slot_pos),
+        _ => None,
+    }
+}
+
+fn check_state(layouts: &[&Parsed], page: &Parsed, components: &Set, markdown: bool) -> Result<(), String> {
+    if markdown {
+        if page.param.as_deref().is_some_and(|p| p == "page" || p == "pages") {
+            let name = page.param.as_deref().unwrap();
+            let d = Diag::new(0, format!("`{name}` is the markdown page record, so it cannot also be a route parameter")).help("rename the `[param]` segment");
+            return Err(d.render(&format!("src/routes/{}", page.display), &page.src));
+        }
+        for f in layouts.iter().copied().chain(std::iter::once(page)) {
+            for name in ["page", "pages"] {
+                if !f.state_names.iter().any(|n| n == name) {
+                    continue;
+                }
+                let pos = f.page.script.as_ref().and_then(|(src, base)| src.find(&format!("let {name}")).map(|i| base + i)).unwrap_or(0);
+                let d = Diag::new(pos, format!("`$state` `{name}` is the markdown page record")).help("this directory has a `.md` page, which provides `page` and `pages`");
+                return Err(d.render(&format!("src/routes/{}", f.display), &f.src));
+            }
+        }
+    }
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut seen_components = BTreeSet::new();
     for f in layouts.iter().copied().chain(std::iter::once(page)) {
@@ -486,8 +741,8 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client,
     for (depth, layout) in layouts.iter().enumerate().rev() {
         let mut tree = layout.page.nodes.clone();
         stamp_layer(&mut tree, depth);
-        let mut child = Some(std::mem::take(&mut nodes));
-        fill_slot(&mut tree, &mut child);
+        let child = std::mem::take(&mut nodes);
+        fill_slot(&mut tree, &child);
         nodes = tree;
     }
     let mut next = 0usize;
@@ -615,7 +870,7 @@ fn stamp_layer(nodes: &mut [Node], layer: usize) {
                 }
             }
             Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => stamp_layer(body, layer),
-            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
         }
     }
 }
@@ -624,12 +879,6 @@ fn first_slot(nodes: &[Node]) -> Option<usize> {
     let mut slots = Vec::new();
     slot_positions_into(nodes, &mut slots);
     slots.into_iter().next()
-}
-
-fn slot_positions(nodes: &[Node]) -> Vec<usize> {
-    let mut slots = Vec::new();
-    slot_positions_into(nodes, &mut slots);
-    slots
 }
 
 fn slot_positions_into(nodes: &[Node], out: &mut Vec<usize>) {
@@ -646,54 +895,45 @@ fn slot_positions_into(nodes: &[Node], out: &mut Vec<usize>) {
                 }
             }
             Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => slot_positions_into(body, out),
-            Node::Text(_) | Node::Expr { .. } => {}
+            Node::Text(_) | Node::Expr { .. } | Node::Html(_) => {}
         }
     }
 }
 
-fn fill_slot(nodes: &mut Vec<Node>, child: &mut Option<Vec<Node>>) -> bool {
+fn fill_slot(nodes: &mut Vec<Node>, child: &[Node]) {
     let mut i = 0;
     while i < nodes.len() {
         if matches!(nodes[i], Node::Slot { .. }) {
-            let kids = child.take().unwrap();
+            let kids = child.to_vec();
+            let n = kids.len();
             let mut rest = nodes.split_off(i);
             rest.remove(0);
             nodes.extend(kids);
             nodes.extend(rest);
-            return true;
+            i += n;
+            continue;
         }
-        let hit = match &mut nodes[i] {
+        match &mut nodes[i] {
             Node::Element(e) => fill_slot(&mut e.children, child),
             Node::If { branches, els, .. } => {
-                let mut hit = false;
                 for (_, body) in branches {
-                    if fill_slot(body, child) {
-                        hit = true;
-                        break;
-                    }
+                    fill_slot(body, child);
                 }
-                if !hit {
-                    if let Some(body) = els {
-                        hit = fill_slot(body, child);
-                    }
+                if let Some(body) = els {
+                    fill_slot(body, child);
                 }
-                hit
             }
             Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => fill_slot(body, child),
-            _ => false,
-        };
-        if hit {
-            return true;
+            _ => {}
         }
         i += 1;
     }
-    false
 }
 
 fn renumber(nodes: &mut [Node], next: &mut usize) {
     for n in nodes {
         match n {
-            Node::Text(_) | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Use { id, children, .. } => {
                 *next += 1;
                 *id = *next;
@@ -733,7 +973,7 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
     }
     for n in nodes {
         match n {
-            Node::Text(_) => {}
+            Node::Text(_) | Node::Html(_) => {}
             Node::Slot { pos } => *pos += delta,
             Node::Use { children, pos, attrs, .. } => {
                 *pos += delta;

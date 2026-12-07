@@ -1,0 +1,65 @@
+<script>
+  import Header from "$lib/Header.perk";
+</script>
+
+{#if page.title}
+  <title>{page.title}</title>
+  <head>
+    <meta name="description" content={page.description}>
+    <link rel="canonical" href="https://perk-rs.com{page.url}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Perk">
+    <meta property="og:title" content="{page.title} · Perk">
+    <meta property="og:description" content={page.description}>
+    <meta property="og:url" content="https://perk-rs.com{page.url}">
+    <meta name="twitter:card" content="summary">
+  </head>
+  <body class="page-docs" />
+  {#if page.slug === "design"}
+    <Header active="design" />
+  {:else}
+    <Header active="docs" />
+  {/if}
+  <div class="shell">
+    <nav class="sidebar" aria-label="Section"><div class="sidebar-inner">
+      <div class="side-switch"><a href="/docs/" class="on">Docs</a><a href="/tutorials/" class="">Tutorials</a></div>
+      <h2>Start here</h2>
+      <ul>{#each pages as item}{#if item.section === "Start here"}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/if}{/each}</ul>
+      <h2>Core concepts</h2>
+      <ul>{#each pages as item}{#if item.section === "Core concepts"}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/if}{/each}</ul>
+      <h2>Data</h2>
+      <ul>{#each pages as item}{#if item.section === "Data"}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/if}{/each}</ul>
+      <h2>Server</h2>
+      <ul>{#each pages as item}{#if item.section === "Server"}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/if}{/each}</ul>
+      <h2>Guides</h2>
+      <ul>{#each pages as item}{#if item.section === "Guides"}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/if}{/each}</ul>
+      <h2>Reference</h2>
+      <ul>{#each pages as item}{#if item.section === "Reference"}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/if}{/each}</ul>
+      <h2>Project</h2>
+      <ul>{#each pages as item}{#if item.section === "Project"}<li><a href={item.url} aria-current={item.current}>{item.title}</a></li>{/if}{/each}</ul>
+    </div></nav>
+    <main id="main">
+      <article class="prose">
+        <p class="crumbs"><a href="/docs/">Docs</a><span>/</span>{page.section}</p>
+        <h1>{page.title}</h1>
+        {#if page.description}<p class="lead">{page.description}</p>{/if}
+        <slot />
+      </article>
+      <nav class="pager" aria-label="Pagination">
+        {#if page.prevUrl}<a class="prev" href={page.prevUrl}><small>Previous</small>{page.prevTitle}</a>{:else}<span></span>{/if}
+        {#if page.nextUrl}<a class="next" href={page.nextUrl}><small>Next</small>{page.nextTitle}</a>{/if}
+      </nav>
+      <p class="edit"><a href="https://github.com/nicholas-johnson/perk/blob/main/site/{page.source}">Edit this page on GitHub</a></p>
+    </main>
+    {#if page.headings.length >= 2}
+      <aside class="toc"><div class="toc-inner"><h2>On this page</h2><ul>
+        {#each page.headings as h}<li class="l{h.level}"><a href="#{h.id}">{h.text}</a></li>{/each}
+      </ul></div></aside>
+    {:else}
+      <aside class="toc"></aside>
+    {/if}
+  </div>
+{:else}
+  <Header active="docs" />
+  <slot />
+{/if}
