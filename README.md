@@ -15,6 +15,8 @@ crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, brow
 crates/perk            request context, sessions, CSRF, router, JS value semantics
 crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve
 examples/account-demo     the proposal's static article and account page
+examples/hello            a greeting and a counter
+examples/todos            a to-do list stored per browser, with no page JavaScript
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for perk-rs.com (docs, tutorials, landing page)
 ```
@@ -102,8 +104,18 @@ cargo test
 ```
 
 ```bash
+cargo run -p hello
+```
+
+```bash
+cargo run -p todos
+```
+
+```bash
 cargo run -p account-demo -- serve 127.0.0.1:3000
 ```
+
+Hello listens on <http://127.0.0.1:3010>: a greeting and a counter, rendered as HTML before the page script runs. Todos listens on <http://127.0.0.1:3011>: adding, completing and deleting are form posts, so the page ships no JavaScript. Each browser has its own list, kept in memory until the process stops.
 
 ```bash
 cargo run -p account-demo -- build dist

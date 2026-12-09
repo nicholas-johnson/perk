@@ -1,0 +1,193 @@
+<script context="module">
+  export const prerender = true;
+</script>
+
+<script>
+  let name = $state("");
+  let count = $state(0);
+</script>
+
+<head>
+  <title>Hello</title>
+  <meta name="description" content="A greeting you can edit, and a counter that starts at zero.">
+</head>
+
+<body class="hello" />
+
+<main>
+  <p class="eyebrow">Hello</p>
+  <h1 id="greeting">Hello, {#if name}<span class="who">{name}</span>{:else}world{/if}.</h1>
+
+  <label class="field">
+    <span>What should I call you?</span>
+    <input id="name" oninput={(e) => name = e.target.value} placeholder="world" autocomplete="off">
+  </label>
+
+  <section class="counter" aria-labelledby="count-label">
+    <h2 id="count-label">Counter</h2>
+    <div class="dial">
+      <button id="dec" class="step" type="button" aria-label="Decrease" disabled={count <= 0} onclick={() => count = count - 1}>−</button>
+      <output id="count">{count}</output>
+      <button id="inc" class="step" type="button" aria-label="Increase" onclick={() => count = count + 1}>+</button>
+    </div>
+    <button id="reset" type="button" onclick={() => count = 0} disabled={count === 0}>Reset</button>
+    <div class="status" aria-live="polite">
+      {#if count === 0}
+        <p id="msg">Press + to count.</p>
+      {:else if count === 1}
+        <p id="msg">That's one.</p>
+      {:else}
+        <p id="msg">That's {count}.</p>
+      {/if}
+    </div>
+  </section>
+
+  <p class="credit"><a href="https://perk-rs.com">Perk</a></p>
+</main>
+
+<style global>
+  :root {
+    color-scheme: light dark;
+    --paper: light-dark(#f3efe6, #141210);
+    --ink: light-dark(#1c1915, #f3efe6);
+    --muted: light-dark(#6f675e, #b7aea3);
+    --accent: light-dark(#c4501a, #f0a06a);
+    --line: light-dark(#ddd4c6, #3a342c);
+    --fill: light-dark(#fffdf8, #221e1a);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(1100px 480px at 50% -8%, light-dark(#ffe8d6, #3a2418), transparent 62%),
+      var(--paper);
+    color: var(--ink);
+    font-family: Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+  }
+
+  main {
+    width: min(32rem, calc(100% - 2.5rem));
+    padding: 2.75rem 0 2rem;
+  }
+
+  .eyebrow {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    font-size: 0.75rem;
+    font-weight: 650;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  h1 {
+    margin: 0.45rem 0 1.75rem;
+    font-size: clamp(3rem, 8vw, 4.75rem);
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 0.98;
+    overflow-wrap: anywhere;
+  }
+
+  .who { font-style: italic; color: var(--accent); }
+
+  .field { display: block; }
+
+  .field span {
+    font-family: system-ui, sans-serif;
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  input, button { font: inherit; color: inherit; }
+
+  .field input {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 0.35rem;
+    padding: 0.45rem 0;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    font-size: 1.35rem;
+  }
+
+  .field input:focus { outline: none; border-bottom-color: var(--accent); }
+  .field input::placeholder { color: light-dark(#b3aa9e, #6d655c); }
+
+  .counter {
+    margin-top: 2.75rem;
+    padding-top: 1.6rem;
+    border-top: 1px solid var(--line);
+    font-family: system-ui, sans-serif;
+  }
+
+  h2 {
+    margin: 0 0 0.85rem;
+    font-size: 0.78rem;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .dial {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  output {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-weight: 560;
+    font-size: clamp(4rem, 12vw, 5.5rem);
+    line-height: 1;
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-feature-settings: "zero";
+    letter-spacing: -0.04em;
+  }
+
+  .step {
+    width: 3.25rem;
+    height: 3.25rem;
+    flex: none;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--fill);
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .step:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+
+  button:disabled { opacity: 0.38; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  #reset {
+    margin-top: 0.85rem;
+    padding: 0.2rem 0;
+    border: none;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 0.95rem;
+  }
+
+  #reset:hover:not(:disabled) { color: var(--ink); }
+
+  .status { min-height: 1.5em; }
+  #msg { margin: 0.85rem 0 0; color: var(--muted); }
+
+  .credit { margin: 2.75rem 0 0; font-family: system-ui, sans-serif; font-size: 0.8rem; }
+  .credit a { color: var(--muted); }
+</style>

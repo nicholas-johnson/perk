@@ -1,0 +1,4 @@
+# A to-do list, one per browser. `cargo run -p todos` serves http://127.0.0.1:3011
+
+[server]
+addr = "127.0.0.1:3011"

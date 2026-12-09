@@ -1,0 +1,21 @@
+[package]
+name = "todos"
+description = "A to-do list stored per browser"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+perk = { path = "../../crates/perk" }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+perk-compiler = { path = "../../crates/perk-compiler" }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

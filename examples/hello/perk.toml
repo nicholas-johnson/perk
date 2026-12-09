@@ -1,0 +1,4 @@
+# A greeting and a counter. `cargo run -p hello` serves http://127.0.0.1:3010
+
+[server]
+addr = "127.0.0.1:3010"
