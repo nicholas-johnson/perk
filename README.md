@@ -412,7 +412,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.2", features = ["redis"] }
+perk = { version = "0.3", features = ["redis"] }
 ```
 
 ```rust

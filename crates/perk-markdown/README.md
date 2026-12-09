@@ -11,7 +11,7 @@ Most apps reach this through the `markdown` feature of
 same renderer without the rest of Perk.
 
 ```toml
-perk-markdown = "0.2"
+perk-markdown = "0.3"
 ```
 
 Raw HTML in the Markdown is passed through. Render only text you trust.

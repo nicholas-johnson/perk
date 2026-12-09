@@ -38,14 +38,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-perk = "0.2"
+perk = "0.3"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [build-dependencies]
-perk-compiler = "0.2"
+perk-compiler = "0.3"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

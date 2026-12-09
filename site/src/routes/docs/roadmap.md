@@ -5,13 +5,13 @@ section: Project
 order: 702
 ---
 
-Perk 0.2 is the first milestone of the [design proposal](/docs/design/). Its job was to prove the core model on two real pages: a static article that ships no JavaScript, and a personalised account page rendered by Rust with a small browser module. The four acceptance properties from the proposal are automated tests in `examples/account-demo/tests/acceptance.rs`.
+Perk 0.3 is the first milestone of the [design proposal](/docs/design/). Its job was to prove the core model on two real pages: a static article that ships no JavaScript, and a personalised account page rendered by Rust with a small browser module. The four acceptance properties from the proposal are automated tests in `examples/account-demo/tests/acceptance.rs`.
 
 This page lists what exists, what does not exist yet, and the rough edges in what does. It is the page other docs link to when they say "not available yet". It describes the code as it is; it is not a schedule.
 
 ## What exists today
 
-| Area | Available in 0.2 |
+| Area | Available in 0.3 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, one `[param]` segment. A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path: checked, projected, and emitted as a widget document. No phone shell draws it yet |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props and one `<slot />` |

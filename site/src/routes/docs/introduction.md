@@ -71,9 +71,9 @@ Perk is aimed at teams who:
 
 It is probably not what you want today if you need a large single-page application, a rich component library, or a mature ecosystem. See the [FAQ](/docs/faq/) for more on fit.
 
-## Status: v0.2
+## Status: v0.3
 
-This is version 0.2, still the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
+This is version 0.3, still the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
 
 What works today:
 
@@ -86,7 +86,7 @@ What works today:
 What does not exist yet includes more than one dynamic segment per route, per-instance component state, array or object state, and keyed lists. See [Pages and routes](/docs/pages-and-routes/) for layouts, the single `[param]` segment, and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. Each remaining gap is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
-> Perk is at 0.2. Until 1.0, a new minor version (0.3, 0.4) may change the API; patch releases (0.2.x) do not.
+> Perk is at 0.3. Until 1.0, a new minor version (0.4, 0.5) may change the API; patch releases (0.3.x) do not.
 
 ## Where to go next
 

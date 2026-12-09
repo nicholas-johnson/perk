@@ -55,14 +55,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-perk = "0.2"
+perk = "0.3"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [build-dependencies]
-perk-compiler = "0.2"
+perk-compiler = "0.3"
 ```
 
 `perk` is the runtime your app links against: request context, sessions, CSRF checks, and the router. `perk-compiler` is only needed while building, so it goes under `[build-dependencies]`. Axum and Tokio serve HTTP. You won't use Serde in this tutorial, but every later tutorial does, so it's here from the start.

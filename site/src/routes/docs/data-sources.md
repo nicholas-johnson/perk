@@ -264,7 +264,7 @@ Each `ActivityItem` also has an `account_id`. No template reads it, so it is not
 
 **Prerendered routes.** `app.build(dir)` writes `{route}/__data.json` next to `index.html` for each prerendered route that loads sources, and the router serves that file with `Cache-Control: public, max-age=300`. That file is the web view's shape. A request with `__only`, or with `__client=native`, still runs live, so a prerendered page's client sources keep working when the app is running.
 
-## Limitations in v0.2
+## Limitations in v0.3
 
 - Arguments are flat text values, as in a query string. Nested objects and lists are not supported.
 - A page loads each source once, with one set of `args`.

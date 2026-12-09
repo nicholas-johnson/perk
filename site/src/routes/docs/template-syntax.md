@@ -214,7 +214,7 @@ It takes one field of a server-loaded source, or of an `{#each}` item from one. 
 Perk does not sanitise the HTML. Build it in a resolver from text you trust, such as files in your repository, and clean anything a user wrote. With the `markdown` feature, `perk::markdown::render(&text)` turns GitHub-flavoured Markdown into HTML with an `id` on every heading:
 
 ```toml
-perk = { version = "0.2", features = ["markdown"] }
+perk = { version = "0.3", features = ["markdown"] }
 ```
 
 ## The document head
