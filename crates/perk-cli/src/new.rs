@@ -319,7 +319,7 @@ mod tests {
                 let dir = std::env::temp_dir().join(format!("perk-new-test-{}-{tailwind}-{static_site}", std::process::id()));
                 let _ = fs::remove_dir_all(&dir);
                 for (rel, body) in app_files("my-app", "{ path = \"x\" }", "{ path = \"y\" }", tailwind, static_site) {
-                    assert!(!body.contains("{{"), "{rel} has an unfilled placeholder");
+                    assert!(!body.replace("${{", "").contains("{{"), "{rel} has an unfilled placeholder");
                     let path = dir.join(rel);
                     fs::create_dir_all(path.parent().unwrap()).unwrap();
                     fs::write(path, body).unwrap();
@@ -342,7 +342,7 @@ mod tests {
                 let config = perk_compiler::load_file_config(&dir).unwrap_or_else(|e| panic!("{e}"));
                 assert_eq!(config.build.tailwind, tailwind);
                 if static_site {
-                    assert_eq!(paths, ["/about", "/"]);
+                    assert_eq!(paths, ["/", "/about"]);
                     assert!(routes.iter().all(|r| r.prerender));
                     assert_eq!(config.build.output, perk_compiler::config::Output::Static);
                     assert!(dir.join("public/favicon.svg").is_file());

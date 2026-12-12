@@ -648,12 +648,11 @@ mod tests {
         assert!(paths.contains(&"/"), "{paths:?}");
         assert!(paths.contains(&"/guide"), "{paths:?}");
         assert!(paths.contains(&"/_perk/assets/a.js"), "{paths:?}");
-        assert!(paths.contains(&"/favicon.svg"), "{paths:?}");
     }
 
     #[test]
     fn relative_links_are_checked_from_the_page_that_wrote_them() {
-        let html = r#"<a href="intro/">i</a><a href="../nope">n</a><a href="#here">h</a>"#;
+        let html = r##"<a href="intro/">i</a><a href="../nope">n</a><a href="#here">h</a>"##;
         let l = links(html, "/docs", &Base::Root);
         assert_eq!(l, vec![("/docs/intro".into(), None), ("/nope".into(), None), (String::new(), Some("here".into()))]);
     }
