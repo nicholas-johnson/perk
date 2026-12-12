@@ -9,7 +9,7 @@ Perk makes a few structural choices that should keep pages fast: HTML that reads
 
 ## Honest status
 
-The first milestone measured bytes, not speed. The README records two numbers for the account demo: the account page's browser module is 662 B gzipped and the shared runtime is 2.7 KB gzipped. Both are reproduced below.
+The first milestone measured bytes, not speed. The README records two numbers for the account demo: the account page's browser module is 685 B gzipped and the shared runtime is 3.2 KB gzipped. Both are reproduced below.
 
 There are no benchmarks yet of render throughput, latency under load, or comparisons with other frameworks. Compiling templates to native Rust is an architectural choice that should make rendering cheap, but it is not yet a measured result. If you need numbers for a decision, measure your own pages with the tools on this page.
 
@@ -83,13 +83,13 @@ cargo run -p account-demo -- build dist
 
 ```text
 route        mode       JS bytes  CSS bytes
-/account     request        7998        689
-/article     static            0        546
-/            static            0        512
-/login       request           0        512
+/account     request        9448        867
+/article     static            0        678
+/            static            0        622
+/login       request           0        622
 ```
 
-`JS bytes` is the page module plus the shared runtime, uncompressed: for `/account`, a 1,340-byte module and the 6,658-byte runtime. The same numbers are available as `Route::js_bytes` and `Route::css_bytes`, so you can print them in your own app's build command or assert on them in tests, as in [Testing](/docs/testing/#test-prerendered-pages).
+`JS bytes` is the page module plus the shared runtime, uncompressed: for `/account`, a 1,455-byte module and the 7,993-byte runtime. The same numbers are available as `Route::js_bytes` and `Route::css_bytes`, so you can print them in your own app's build command or assert on them in tests, as in [Testing](/docs/testing/#test-prerendered-pages).
 
 To get the gzipped sizes, compress the built files yourself:
 
@@ -97,7 +97,7 @@ To get the gzipped sizes, compress the built files yourself:
 for f in dist/_perk/assets/*.js; do echo "$f $(gzip -9c "$f" | wc -c)"; done
 ```
 
-For the demo that gives 662 bytes for the account module and 2,719 bytes for the runtime, matching the README. The runtime is shared and cached across every interactive route, so the per-page cost after the first visit is the page module.
+For the demo that gives 685 bytes for the account module and 3,280 bytes for the runtime, matching the README. The runtime is shared and cached across every interactive route, so the per-page cost after the first visit is the page module.
 
 > [!NOTE]
 > The router does not compress responses. Enable compression at your reverse proxy or CDN, or add a compression middleware to the axum router yourself. See [Deployment](/docs/deployment/).

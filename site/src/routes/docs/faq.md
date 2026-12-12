@@ -7,7 +7,7 @@ order: 703
 
 ## Is Perk ready for production?
 
-Not yet, for most teams. Version 0.3 is still the first milestone of a [design proposal](/docs/design/). The code is tested and its security defaults are deliberate, but sessions are kept by a single process unless you use the Redis store, a component's `$state` is shared by every use on the page, and a route can take only one parameter. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists every gap.
+Not yet, for most teams. Version 0.4 builds on 0.3, the first milestone of a [design proposal](/docs/design/). The code is tested and its security defaults are deliberate, but sessions are kept by a single process unless you use the Redis store, a component's `$state` is shared by every use on the page, and a route can take only one parameter. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists every gap.
 
 ## Do I need Node.js or a bundler?
 
@@ -33,7 +33,7 @@ In Perk templates, `&&` and `||` produce booleans in both renderers. Use `{#if n
 
 The authoring model is inspired by Svelte: a template, a script and a style in one file, with `$state` and `{#if}`/`{#each}` blocks. The differences are where code runs and how much ships:
 
-| | SvelteKit | Perk 0.3 |
+| | SvelteKit | Perk 0.4 |
 | --- | --- | --- |
 | Server rendering | JavaScript on Node or an edge runtime | Native Rust, compiled from the template |
 | Data loading | JavaScript `load` functions | Rust resolvers in `crate::sources` |
@@ -56,7 +56,7 @@ No. The browser does not re-render the page on load. It finds the `<!--perk:…-
 
 ## How much JavaScript does a page ship?
 
-A page with no state, handlers or page script ships none: not even a `<script>` tag. An interactive page loads its own module (the account demo's is 662 bytes gzipped) plus the shared runtime (about 2.7 KB gzipped, cached across pages).
+A page with no state, handlers or page script ships none: not even a `<script>` tag. An interactive page loads its own module (the account demo's is 685 bytes gzipped) plus the shared runtime (about 3.2 KB gzipped, cached across pages).
 
 ## What does the browser learn about my data?
 

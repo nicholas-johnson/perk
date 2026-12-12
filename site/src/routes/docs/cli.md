@@ -66,7 +66,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.3.x writes `perk = "0.3"` and `perk-compiler = "0.3"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.4.x writes `perk = "0.4"` and `perk-compiler = "0.4"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 

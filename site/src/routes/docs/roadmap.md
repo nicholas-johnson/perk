@@ -11,7 +11,7 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 
 ## What exists today
 
-| Area | Available in 0.3 |
+| Area | Available in 0.4 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, one `[param]` segment. A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path: checked, projected, and emitted as a widget document. No phone shell draws it yet |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props and one `<slot />` |

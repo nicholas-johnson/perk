@@ -190,8 +190,8 @@ exactly as written. For that page the compiler emits:
   [Page data](#page-data-__datajson) below). The browser fetches
   `/account/__data.json?__only=activity` when the activity region first
   appears, and again on Retry.
-- **Assets**: a content-hashed page module (662 B gzipped for the account page),
-  the shared runtime (3.0 KB gzipped), and a stylesheet. A page with no state
+- **Assets**: a content-hashed page module (685 B gzipped for the account page),
+  the shared runtime (3.2 KB gzipped), and a stylesheet. A page with no state
   and no handlers gets no module and no `<script>` tag.
 
 ## Page data (`__data.json`)
@@ -414,7 +414,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.3", features = ["redis"] }
+perk = { version = "0.4", features = ["redis"] }
 ```
 
 ```rust

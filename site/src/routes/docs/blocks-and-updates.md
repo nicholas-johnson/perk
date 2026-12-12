@@ -143,7 +143,7 @@ Either load it outside the `{#if}` and read it inside, or switch to `load="clien
 
 ## Looking at the runtime
 
-The browser runtime is about 200 lines of plain JavaScript, shipped once and shared by every interactive page (roughly 2.7 KB gzipped). At a user level it does five things:
+The browser runtime is about 220 lines of plain JavaScript, shipped once and shared by every interactive page (roughly 3.2 KB gzipped). At a user level it does five things:
 
 1. `state(init)` wraps your initial values in a `Proxy` that reports assignments.
 2. `start()` reads the payload, registers one delegated listener per event type, and adopts the server-rendered blocks.
