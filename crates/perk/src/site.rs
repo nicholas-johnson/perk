@@ -322,7 +322,9 @@ fn rooted(page: &str, url: &str, base: &Base) -> String {
             if path == prefix || path.starts_with(&format!("{prefix}/")) {
                 url.to_owned()
             } else if path == "/" {
-                format!("{prefix}/{suffix}")
+                // `suffix` is empty or starts with `?` or `#`, so the prefix
+                // is the whole path: `/` becomes `/docs`, not `/docs/`.
+                format!("{prefix}{suffix}")
             } else {
                 format!("{prefix}{path}{suffix}")
             }
@@ -614,8 +616,10 @@ mod tests {
 
     #[test]
     fn a_prefix_is_added_and_then_stripped() {
-        let html = r#"<a href="/guide">g</a><link href="/_perk/assets/a.js"><img src="/favicon.svg"><a href="/guide?q=1&amp;r=2#s">q</a><a href="https://e.com/">e</a>"#;
+        let html = r#"<a href="/">home</a><a href="/?q=1#top">h</a><a href="/guide">g</a><link href="/_perk/assets/a.js"><img src="/favicon.svg"><a href="/guide?q=1&amp;r=2#s">q</a><a href="https://e.com/">e</a>"#;
         let out = apply_base(html, "/docs/a", &Base::Prefix("/docs".into()));
+        assert!(out.contains("href=\"/docs\">"), "{out}");
+        assert!(out.contains("href=\"/docs?q=1#top\""), "{out}");
         assert!(out.contains("href=\"/docs/guide\""), "{out}");
         assert!(out.contains("href=\"/docs/_perk/assets/a.js\""), "{out}");
         assert!(out.contains("src=\"/docs/favicon.svg\""), "{out}");
@@ -624,7 +628,8 @@ mod tests {
         let again = apply_base(&out, "/docs/a", &Base::Prefix("/docs".into()));
         assert_eq!(again, out, "a path that already has the prefix is left alone");
         let links = links(&out, "/docs/a", &Base::Prefix("/docs".into()));
-        assert_eq!(links[0], ("/guide".into(), None));
+        assert_eq!(links[0], ("/".into(), None));
+        assert_eq!(links[1], ("/".into(), Some("top".into())));
         assert!(links.iter().any(|(p, _)| p == "/_perk/assets/a.js"));
         assert!(links.iter().any(|(p, f)| p == "/guide" && f.as_deref() == Some("s")));
     }
