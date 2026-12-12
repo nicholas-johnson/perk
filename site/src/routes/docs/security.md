@@ -107,6 +107,43 @@ The view is the real boundary: projection follows the templates, so a field beco
 
 The session cookie is an opaque 256-bit random id, `HttpOnly`, `SameSite=Lax`, and `Secure` unless you turn it off with `App::secure_cookies(false)`. All session state is on the server. Signing in destroys the old session and issues a new id, which defeats session fixation. Signing out destroys the session on the server. See [Sessions](/docs/sessions/).
 
+## Authentication
+
+Perk's authentication is that session. It records who is signed in, protects the record, and sends an anonymous visitor who asks for a protected page to sign in. A template cannot read the session. Resolvers and actions use `RequestContext`:
+
+| Call | Effect |
+| --- | --- |
+| `ctx.login(user_id)` | After you have verified the visitor: destroys the current session, creates a new one with that id, and sets the cookie. |
+| `ctx.logout()` | Destroys the session and clears the cookie. |
+| `ctx.user()` | `Option<User>`. `None` when the visitor is anonymous. |
+| `ctx.require_user()?` | The `User`, or `Error::Unauthorized`. |
+
+`User` has one field, `id: String`, the string you passed to `login`. Load names, roles, and anything else from your own services, keyed by that id.
+
+`Error::Unauthorized` becomes a `303` to the login path with `?next=` on a page, a `303` to the login path without `next` from an action, and a `401` on a data endpoint. Form posts are checked for origin and CSRF. A native screen sends `Authorization: Bearer <session id>` and uses the same store. See [Sessions](/docs/sessions/), [Errors](/docs/errors/), and [Native screens](/docs/native-screens/#the-same-session).
+
+Checking a password, a magic link, or an identity provider is your action. Call `ctx.login` only after that check succeeds. The [sign-in tutorial](/tutorials/sign-in/) builds the pages around a demo that skips the check.
+
+### Configuring authentication
+
+`perk.toml` sets the login path, the `Secure` flag, the store, and the idle timeout. `PERK_*` environment variables override the file when the process starts. `.login_path`, `.secure_cookies`, and `.session_store` on `App` win over both. [Configuration](/docs/configuration/) lists every key.
+
+```toml title=perk.toml
+[server]
+login_path = "/login"
+secure_cookies = true
+
+[sessions]
+store = "memory"             # "file" or "redis"
+path = "sessions.json"
+# url = "redis://127.0.0.1/"
+idle_minutes = 720
+```
+
+`memory` drops every session when the process exits. `file` keeps them for one process. `redis` shares them across processes and needs the `perk` crate's `redis` feature.
+
+The cookie name (`perk_session`), its domain, and its lifetime stay fixed. The idle timeout is the lifetime, and the server enforces it. A session holds the user id and the CSRF token only, and there is no call that signs out every session for one user. See [Sessions](/docs/sessions/#not-available-yet).
+
 ## Cache isolation
 
 Any response that read the session is sent with `Cache-Control: private, no-store` and `Vary: Cookie`, so CDNs and shared proxies will not store it or serve it to someone else. The flag is set by the same calls that read the session (`user`, `require_user`, `csrf_token`, `login`, `logout`), so it cannot drift out of step with the code. Source endpoint responses are always private. See [Caching](/docs/caching/).
@@ -119,7 +156,7 @@ Error pages and JSON errors show only `Error::public_message()`. For `Upstream` 
 
 These are your responsibility in v0.3, or not available yet:
 
-- **Authentication.** Perk stores who is signed in, but checking passwords or talking to an identity provider is up to your action. The demo signs in without a password.
+- **Passwords and identity providers.** The session stores the id from `ctx.login`. Verifying a password or completing an identity-provider flow is the action's job. See [Authentication](#authentication). The demo signs in without a password.
 - **Authorization beyond "signed in".** `require_user` only says someone is signed in. Whether that user may see a record is your resolver's job. A resolver may receive the route's one parameter, which is caller-controlled, so do not treat it as proof of access. Upstream calls must still be scoped to `user.id`.
 - **Rate limiting and brute-force protection.** There is none. Add it in front of the app or around your actions.
 - **Session store limits.** Each visit to a page with a form creates an anonymous session, and expired sessions are only removed when presented again. A flood of requests can grow the map and, with a file store, the file. Put the app behind something that limits request rates. On Unix the file is mode `0600`. It holds session ids, user ids and CSRF tokens.

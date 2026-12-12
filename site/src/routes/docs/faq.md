@@ -90,9 +90,13 @@ The input is inside a block that re-renders on every keystroke, usually because 
 
 Yes. `App::into_router()` returns a normal `axum::Router`. Merge it with your own routes, nest it, or wrap it in `tower` layers before passing it to `axum::serve`.
 
+## Does Perk have authentication?
+
+Yes. A server-side session sits behind the `perk_session` cookie. You verify the visitor, then call `ctx.login(id)`. `ctx.require_user()` rejects an anonymous request. The login path, the `Secure` flag, the store (memory, file, or Redis), and the idle timeout are set in `perk.toml`. The cookie name, domain, and lifetime stay fixed. See [Authentication](/docs/security/#authentication).
+
 ## Where do sessions live?
 
-On the server, behind the `perk_session` cookie, with a 12-hour idle timeout. `App::new` keeps the map in memory, so a restart of that process signs everyone out. `App::session_store(SessionStore::persistent(path))` writes the same map to a file, and a new process that opens that path keeps the sign-in and the CSRF token. Two processes must not share the file. See [Sessions](/docs/sessions/).
+On the server, behind the `perk_session` cookie. The default idle timeout is 12 hours. `App::new` keeps the map in memory, so a restart of that process signs everyone out. A file store keeps the sign-in for one process, and the Redis store shares it across processes. Set either in `perk.toml`, or with `App::session_store`. See [Sessions](/docs/sessions/).
 
 ## Is there a CLI?
 

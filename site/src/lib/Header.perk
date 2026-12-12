@@ -6,7 +6,7 @@
 <header class="topbar">
   <div class="topbar-inner">
     <label class="nav-toggle" for="nav-open" aria-label="Open navigation"><span></span><span></span><span></span></label>
-    <a class="brand" href="/" aria-label="Perk home"><Mark /><span class="wordmark">rust<span>-kit</span></span></a>
+    <a class="brand" href="/" aria-label="Perk home"><Mark /><span class="wordmark">Per<span>k</span></span></a>
     <nav class="primary" aria-label="Primary">
       {#if active === "docs"}<a href="/docs/" aria-current="page">Docs</a>{:else}<a href="/docs/">Docs</a>{/if}
       {#if active === "tutorials"}<a href="/tutorials/" aria-current="page">Tutorials</a>{:else}<a href="/tutorials/">Tutorials</a>{/if}
