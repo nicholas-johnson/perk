@@ -61,3 +61,18 @@ async fn the_server_sends_hello_world_and_zero() {
         "the counter loads its page module"
     );
 }
+
+#[test]
+fn the_same_page_is_a_phone_screen() {
+    let screen = hello::generated::manifest()
+        .screens
+        .into_iter()
+        .find(|s| s.path == "/")
+        .expect("the home route has a native screen");
+    let doc = screen.document;
+    assert!(doc.contains("Hello, world."), "{doc}");
+    assert!(doc.contains("\"widget\":\"TextField\""), "{doc}");
+    assert!(doc.contains("\"widget\":\"Button\""), "{doc}");
+    assert!(doc.contains("\"set\":\"count\""), "{doc}");
+    assert!(doc.contains("Press + to count."), "{doc}");
+}

@@ -1,0 +1,34 @@
+<script>
+  let name = $state("");
+  let count = $state(0);
+</script>
+
+<Screen>
+  <Stack>
+    {#if name}
+      <Text class="title">Hello, {name}.</Text>
+    {:else}
+      <Text class="title">Hello, world.</Text>
+    {/if}
+    <TextField value={name} placeholder="world" />
+    <Row>
+      <Button onclick={() => count -= 1} disabled={count <= 0}>−</Button>
+      <Text class="count">{count}</Text>
+      <Button onclick={() => count += 1}>+</Button>
+    </Row>
+    <Button onclick={() => count = 0} disabled={count === 0}>Reset</Button>
+    {#if count === 0}
+      <Text>Press + to count.</Text>
+    {:else if count === 1}
+      <Text>That's one.</Text>
+    {:else}
+      <Text>That's {count}.</Text>
+    {/if}
+  </Stack>
+</Screen>
+
+<style>
+  Screen { padding: 24; }
+  Text.title { role: title; }
+  Text.count { role: title; }
+</style>

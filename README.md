@@ -15,7 +15,7 @@ crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, brow
 crates/perk            request context, sessions, CSRF, router, JS value semantics
 crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve
 examples/account-demo     the proposal's static article and account page
-examples/hello            a greeting and a counter
+examples/hello            a greeting and a counter, as a page and a phone screen
 examples/todos            a to-do list stored per browser, with no page JavaScript
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for perk-rs.com (docs, tutorials, landing page)
