@@ -271,11 +271,53 @@ pub fn raw(out: &mut String, v: &Val) {
     }
 }
 
-/// Writes a bound attribute. `true` produces a bare attribute, `false`, `null`
-/// and `undefined` omit it, anything else is written as escaped text.
+/// HTML boolean attributes: `true` is the bare name, `false` omits it.
+const BOOLEAN_ATTRS: &[&str] = &[
+    "allowfullscreen",
+    "async",
+    "autofocus",
+    "autoplay",
+    "checked",
+    "controls",
+    "default",
+    "defer",
+    "disabled",
+    "formnovalidate",
+    "hidden",
+    "inert",
+    "ismap",
+    "itemscope",
+    "loop",
+    "multiple",
+    "muted",
+    "nomodule",
+    "novalidate",
+    "open",
+    "playsinline",
+    "readonly",
+    "required",
+    "reversed",
+    "selected",
+];
+
+fn is_boolean_attr(name: &str) -> bool {
+    BOOLEAN_ATTRS.iter().any(|a| name.eq_ignore_ascii_case(a))
+}
+
+/// Writes a bound attribute. On an HTML boolean attribute, `true` produces
+/// the bare name and `false` omits it. On any other attribute a boolean is
+/// the string `true` or `false`, so `aria-pressed={on}` can be
+/// `aria-pressed="true"`. `null` and `undefined` omit the attribute.
+/// Anything else is written as escaped text.
 pub fn attr(out: &mut String, name: &str, v: &Val) {
     match v {
-        Val::Bool(false) | Val::Null | Val::Undefined => {}
+        Val::Null | Val::Undefined => {}
+        Val::Bool(b) if !is_boolean_attr(name) => {
+            out.push(' ');
+            out.push_str(name);
+            out.push_str(if *b { "=\"true\"" } else { "=\"false\"" });
+        }
+        Val::Bool(false) => {}
         Val::Bool(true) => {
             out.push(' ');
             out.push_str(name);
@@ -346,6 +388,17 @@ mod tests {
         assert_eq!(sent, "0.10000000149011612");
         assert_eq!(text(&0.1f32), sent);
         assert_eq!(text(&(0.1f64 + 0.2)), "0.30000000000000004");
+    }
+
+    #[test]
+    fn booleans_are_strings_except_on_html_boolean_attributes() {
+        let mut out = String::new();
+        attr(&mut out, "disabled", &Val::Bool(true));
+        attr(&mut out, "disabled", &Val::Bool(false));
+        attr(&mut out, "aria-pressed", &Val::Bool(true));
+        attr(&mut out, "aria-pressed", &Val::Bool(false));
+        attr(&mut out, "aria-pressed", &Val::Null);
+        assert_eq!(out, " disabled aria-pressed=\"true\" aria-pressed=\"false\"");
     }
 
     #[test]

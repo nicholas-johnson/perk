@@ -11,6 +11,7 @@
 //! tailwind_input = "src/tailwind.css"
 //! dist = "dist"                   # where `perk build` writes
 //! output = "server"               # or "static": every page prerendered
+//! # base = "/docs"                # prefix static URLs; "" makes them relative
 //!
 //! [server]
 //! addr = "127.0.0.1:3000"
@@ -73,11 +74,17 @@ pub struct BuildConfig {
     pub dist: PathBuf,
     /// What the app builds to. Default: a server.
     pub output: Output,
+    /// URL prefix for the files `App::build` writes. Absent: root paths
+    /// (`/guide`), which `perk serve` also uses. `"/docs"` prefixes those
+    /// URLs. `""` writes relative URLs, so one `dist/` works at `/` and
+    /// in a subdirectory.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 impl Default for BuildConfig {
     fn default() -> Self {
-        Self { css_scope: true, tailwind: false, tailwind_input: None, dist: "dist".into(), output: Output::Server }
+        Self { css_scope: true, tailwind: false, tailwind_input: None, dist: "dist".into(), output: Output::Server, base: None }
     }
 }
 
@@ -173,7 +180,8 @@ impl Config {
         // Without the legacy key, deserialize the text itself so errors
         // carry line and column.
         if !table.contains_key("css_scope") {
-            return toml::from_str(text).map_err(|e: toml::de::Error| from_toml(&e, text, origin));
+            let config: Config = toml::from_str(text).map_err(|e: toml::de::Error| from_toml(&e, text, origin))?;
+            return config.check_base(text, origin);
         }
         if let Some(v) = table.remove("css_scope") {
             let build = table.entry("build").or_insert_with(|| toml::Value::Table(toml::Table::new()));
@@ -188,12 +196,28 @@ impl Config {
             }
             build.insert("css_scope".into(), v);
         }
-        Config::deserialize(toml::Value::Table(table)).map_err(|e| {
-            // Values from a table carry no spans; find the key in the text.
-            let message = describe(&e);
-            let line = e.message().split('`').nth(1).and_then(|key| line_of_key(text, key));
-            ConfigError { origin: line.map_or_else(|| origin.to_owned(), |l| format!("{origin}:{l}")), message }
-        })
+        Config::deserialize(toml::Value::Table(table))
+            .map_err(|e| {
+                // Values from a table carry no spans; find the key in the text.
+                let message = describe(&e);
+                let line = e.message().split('`').nth(1).and_then(|key| line_of_key(text, key));
+                ConfigError { origin: line.map_or_else(|| origin.to_owned(), |l| format!("{origin}:{l}")), message }
+            })
+            .and_then(|config| config.check_base(text, origin))
+    }
+
+    /// `[build] base` is either absent, `""`, or a prefix such as `/docs`.
+    fn check_base(self, text: &str, origin: &str) -> Result<Config, ConfigError> {
+        if let Some(base) = &self.build.base
+            && !valid_base(base)
+        {
+            let at = line_of_key(text, "base").map_or_else(|| origin.to_owned(), |l| format!("{origin}:{l}"));
+            return Err(ConfigError {
+                origin: at,
+                message: "`base` is \"\" for relative URLs, or a prefix like \"/docs\" (a leading slash, no trailing slash)".into(),
+            });
+        }
+        Ok(self)
     }
 
     /// Reads a `perk.toml`. A missing file gives the defaults.
@@ -298,6 +322,15 @@ fn env_target(name: &str) -> Option<(&'static str, String)> {
     })
 }
 
+/// `""` or `/docs` (one or more segments). `/` alone would make `//guide`.
+fn valid_base(base: &str) -> bool {
+    if base.is_empty() {
+        return true;
+    }
+    let ok = base.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'));
+    ok && base.starts_with('/') && !base.contains("//") && !base.ends_with('/')
+}
+
 fn parse_bool(s: &str) -> Option<bool> {
     match s.trim().to_ascii_lowercase().as_str() {
         "true" | "1" => Some(true),
@@ -369,6 +402,7 @@ mod tests {
         assert!(d.build.css_scope);
         assert!(!d.build.tailwind);
         assert_eq!(d.build.dist, PathBuf::from("dist"));
+        assert_eq!(d.build.base, None);
         assert_eq!(d.server.addr, "127.0.0.1:3000");
         assert_eq!(d.server.secure_cookies, None);
         assert_eq!(d.server.login_path, "/login");
@@ -385,6 +419,8 @@ mod tests {
             tailwind = true
             tailwind_input = "styles/app.css"
             dist = "public"
+            output = "static"
+            base = "/docs"
 
             [server]
             addr = "0.0.0.0:8080"
@@ -401,6 +437,8 @@ mod tests {
         assert!(c.build.tailwind);
         assert_eq!(c.build.tailwind_input.as_deref(), Some(Path::new("styles/app.css")));
         assert_eq!(c.build.dist, PathBuf::from("public"));
+        assert_eq!(c.build.output, Output::Static);
+        assert_eq!(c.build.base.as_deref(), Some("/docs"));
         assert_eq!(c.server.addr, "0.0.0.0:8080");
         assert_eq!(c.server.secure_cookies, Some(false));
         assert_eq!(c.server.login_path, "/sign-in");
@@ -437,6 +475,17 @@ mod tests {
 
         let e = parse("tailwind = true\n").unwrap_err();
         assert_eq!(e.message, "`tailwind` belongs under [build]");
+    }
+
+    #[test]
+    fn base_is_a_prefix_or_empty() {
+        assert_eq!(parse("[build]\nbase = \"\"\n").unwrap().build.base.as_deref(), Some(""));
+        assert_eq!(parse("[build]\nbase = \"/a/b\"\n").unwrap().build.base.as_deref(), Some("/a/b"));
+        let e = parse("[build]\nbase = \"docs\"\n").unwrap_err();
+        assert!(e.message.contains("prefix"), "{e}");
+        assert!(e.origin.contains(':'));
+        assert!(parse("[build]\nbase = \"/docs/\"\n").is_err());
+        assert!(parse("[build]\nbase = \"/\"\n").is_err());
     }
 
     #[test]

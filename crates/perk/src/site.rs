@@ -3,9 +3,15 @@
 //!
 //! The build starts from every fixed prerendered route and every entry an
 //! app listed for a dynamic one ([`App::entries`](crate::App::entries)). It
-//! renders each page, reads the root-relative `href`s in its HTML, and
-//! follows any that lead to a prerendered page not rendered yet. A link that
-//! leads nowhere, or to an `#anchor` its page does not have, is reported.
+//! renders each page, reads the `href`s in its HTML, and follows any that
+//! lead to a prerendered page not rendered yet. A link that leads nowhere,
+//! or to an `#anchor` its page does not have, is reported.
+//!
+//! Links are resolved against `[build] base` before that check. A prefix
+//! such as `/docs` is stripped, and a relative link is joined to the page
+//! that contains it. `App::build` then rewrites root paths in the written
+//! HTML: the prefix is added, or an empty base makes each URL relative to
+//! its page. `perk serve` keeps the root paths.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -114,30 +120,261 @@ pub(crate) fn page_file(url: &str) -> String {
     format!("{}/index.html", segs.join("/"))
 }
 
-/// Root-relative links in `html`: `(path, fragment)`. Query strings are
-/// dropped; protocol-relative and external links are skipped.
-pub(crate) fn links(html: &str) -> Vec<(String, Option<String>)> {
-    let mut out = Vec::new();
-    for href in attr_values(html, "href") {
-        let href = href.replace("&amp;", "&");
-        let (rest, frag) = match href.split_once('#') {
-            Some((p, f)) => (p.to_owned(), Some(f.to_owned())),
-            None => (href.clone(), None),
-        };
-        let path = rest.split('?').next().unwrap_or("").to_owned();
-        if path.is_empty() {
-            // `#top` on the same page: the caller knows which page.
-            if let Some(f) = frag {
-                out.push((String::new(), Some(f)));
+/// How `[build] base` changes the URLs `App::build` writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Base {
+    /// Root paths, unchanged. Also what `perk serve` sends.
+    Root,
+    /// Prefix every root path, such as `/docs`.
+    Prefix(String),
+    /// A path relative to the page, so one directory works at any mount.
+    Relative,
+}
+
+impl Base {
+    pub(crate) fn parse(base: Option<&str>) -> Result<Self, String> {
+        match base {
+            None => Ok(Base::Root),
+            Some("") => Ok(Base::Relative),
+            Some(prefix) if valid_prefix(prefix) => Ok(Base::Prefix(prefix.to_owned())),
+            Some(prefix) => Err(format!("[build] base {prefix:?} must be \"\" or a prefix like \"/docs\"")),
+        }
+    }
+}
+
+fn valid_prefix(base: &str) -> bool {
+    !base.is_empty()
+        && base.starts_with('/')
+        && !base.contains("//")
+        && !base.ends_with('/')
+        && base.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'))
+}
+
+/// Links in `html` resolved to site paths: `(path, fragment)`. `page` is the
+/// page that contains them. Query strings are dropped. External and
+/// protocol-relative links are skipped. A relative link is joined to `page`,
+/// and a [`Base::Prefix`] is stripped before the path is checked.
+pub(crate) fn links(html: &str, page: &str, base: &Base) -> Vec<(String, Option<String>)> {
+    attr_values(html, "href").into_iter().filter_map(|href| resolve_href(page, href, base)).collect()
+}
+
+/// The site path an `href` points at, or `None` when the link is external.
+pub(crate) fn resolve_href(page: &str, href: &str, base: &Base) -> Option<(String, Option<String>)> {
+    let href = href.replace("&amp;", "&");
+    let (rest, frag) = match href.split_once('#') {
+        Some((p, f)) => (p.to_owned(), Some(f.to_owned())),
+        None => (href, None),
+    };
+    let frag = frag.filter(|f| !f.is_empty());
+    let path = rest.split('?').next().unwrap_or("").to_owned();
+    if path.is_empty() {
+        return frag.map(|f| (String::new(), Some(f)));
+    }
+    if skip_link(&path) {
+        return None;
+    }
+    let absolute = if path.starts_with('/') { strip_base(&path, base) } else { strip_base(&join_relative(page, &path), base) };
+    Some((absolute, frag))
+}
+
+/// `mailto:`, `https://`, `javascript:` and `//cdn`.
+fn skip_link(path: &str) -> bool {
+    if path.starts_with("//") {
+        return true;
+    }
+    match path.find(':') {
+        Some(i) => !path[..i].contains('/'),
+        None => false,
+    }
+}
+
+fn strip_base(path: &str, base: &Base) -> String {
+    let Base::Prefix(prefix) = base else {
+        return path.to_owned();
+    };
+    let Some(rest) = path.strip_prefix(prefix.as_str()) else {
+        return path.to_owned();
+    };
+    if rest.is_empty() || rest == "/" {
+        return "/".into();
+    }
+    if rest.starts_with('/') { rest.to_owned() } else { path.to_owned() }
+}
+
+/// `page` is the directory a static host serves the page from (`/docs/a`
+/// is `docs/a/index.html`). `rel` is a browser-relative URL.
+fn join_relative(page: &str, rel: &str) -> String {
+    let mut segs: Vec<&str> = segments(page);
+    for part in rel.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                segs.pop();
             }
+            other => segs.push(other),
+        }
+    }
+    if segs.is_empty() { "/".into() } else { format!("/{}", segs.join("/")) }
+}
+
+fn segments(path: &str) -> Vec<&str> {
+    path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect()
+}
+
+/// Rewrites root paths in `href`, `src` and `action` for the static files.
+/// `page` is that file's site path; `404.html` is rewritten as `/`.
+pub(crate) fn apply_base(html: &str, page: &str, base: &Base) -> String {
+    if matches!(base, Base::Root) {
+        return html.to_owned();
+    }
+    let b = html.as_bytes();
+    let mut out = String::with_capacity(html.len());
+    let mut i = 0;
+    while let Some(rel) = html[i..].find('<') {
+        let lt = i + rel;
+        out.push_str(&html[i..lt]);
+        if html[lt..].starts_with("<!--") {
+            let end = html[lt..].find("-->").map_or(html.len(), |e| lt + e + 3);
+            out.push_str(&html[lt..end]);
+            i = end;
             continue;
         }
-        if !path.starts_with('/') || path.starts_with("//") {
-            continue;
+        let mut j = lt + 1;
+        let mut quote = None;
+        while j < b.len() {
+            match (quote, b[j]) {
+                (Some(q), c) if c == q => quote = None,
+                (None, b'"' | b'\'') => quote = Some(b[j]),
+                (None, b'>') => break,
+                _ => {}
+            }
+            j += 1;
         }
-        out.push((path, frag));
+        let end = j.min(html.len());
+        let tag = &html[lt..end];
+        out.push_str(&rewrite_tag(tag, page, base));
+        if end < html.len() && b[end] == b'>' {
+            out.push('>');
+            i = end + 1;
+        } else {
+            i = end;
+        }
+        for raw in ["script", "style"] {
+            if tag.len() > raw.len() && tag[1..].starts_with(raw) && !tag[1 + raw.len()..].starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                let close = format!("</{raw}");
+                let body_end = html[i.min(html.len())..].find(&close).map_or(html.len(), |e| i + e);
+                out.push_str(&html[i..body_end]);
+                i = body_end;
+            }
+        }
+        if i >= html.len() {
+            break;
+        }
+    }
+    out.push_str(&html[i..]);
+    out
+}
+
+const URL_ATTRS: &[&str] = &["href", "src", "action"];
+
+fn rewrite_tag(tag: &str, page: &str, base: &Base) -> String {
+    let bytes = tag.as_bytes();
+    let mut out = String::with_capacity(tag.len());
+    let mut k = 0;
+    while k < tag.len() {
+        let rest = &tag[k..];
+        let found = URL_ATTRS.iter().filter_map(|name| rest.find(name).map(|at| (at, *name))).min_by_key(|(at, _)| *at);
+        let Some((at, name)) = found else {
+            out.push_str(rest);
+            break;
+        };
+        let abs = k + at;
+        let before_ok = abs > 0 && bytes[abs - 1].is_ascii_whitespace();
+        let after = &tag[abs + name.len()..];
+        if before_ok && (after.starts_with("=\"") || after.starts_with("='")) {
+            let q = after.as_bytes()[1] as char;
+            let start = abs + name.len() + 2;
+            let end = tag[start..].find(q).map_or(tag.len(), |p| start + p);
+            out.push_str(&tag[k..start]);
+            out.push_str(&map_attr_url(page, &tag[start..end], base));
+            k = end;
+        } else {
+            out.push_str(&tag[k..abs + name.len()]);
+            k = abs + name.len();
+        }
     }
     out
+}
+
+fn map_attr_url(page: &str, raw: &str, base: &Base) -> String {
+    let decoded = raw.replace("&amp;", "&");
+    if !decoded.starts_with('/') || decoded.starts_with("//") {
+        return raw.to_owned();
+    }
+    escape_attr(&rooted(page, &decoded, base))
+}
+
+fn rooted(page: &str, url: &str, base: &Base) -> String {
+    let (path, suffix) = split_suffix(url);
+    match base {
+        Base::Root => url.to_owned(),
+        Base::Prefix(prefix) => {
+            if path == prefix || path.starts_with(&format!("{prefix}/")) {
+                url.to_owned()
+            } else if path == "/" {
+                format!("{prefix}/{suffix}")
+            } else {
+                format!("{prefix}{path}{suffix}")
+            }
+        }
+        Base::Relative => relativize(page, path, suffix),
+    }
+}
+
+fn split_suffix(url: &str) -> (&str, &str) {
+    let cut = url.find(['?', '#']).unwrap_or(url.len());
+    (&url[..cut], &url[cut..])
+}
+
+/// From the directory `page/index.html` lives in, to `path`.
+fn relativize(page: &str, path: &str, suffix: &str) -> String {
+    if normalize(page) == normalize(path) {
+        return if suffix.is_empty() {
+            "./".into()
+        } else if let Some(frag) = suffix.strip_prefix('#') {
+            format!("#{frag}")
+        } else {
+            format!(".{suffix}")
+        };
+    }
+    let from = segments(page);
+    let to = segments(path);
+    let mut i = 0;
+    while i < from.len() && i < to.len() && from[i] == to[i] {
+        i += 1;
+    }
+    let file = to.last().is_some_and(|s| s.contains('.'));
+    let mut out = String::new();
+    for _ in i..from.len() {
+        out.push_str("../");
+    }
+    let down = &to[i..];
+    if down.is_empty() {
+        if out.is_empty() {
+            out.push_str("./");
+        }
+    } else {
+        out.push_str(&down.join("/"));
+        if !file {
+            out.push('/');
+        }
+    }
+    out.push_str(suffix);
+    out
+}
+
+fn escape_attr(s: &str) -> String {
+    s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")
 }
 
 /// Every `id="…"` in `html`.
@@ -219,6 +456,7 @@ pub(crate) struct Crawl {
 /// routes and data endpoints.
 pub(crate) struct Known<'a> {
     pub files: &'a BTreeSet<String>,
+    pub base: Base,
 }
 
 pub(crate) async fn crawl<S, F>(routes: &[Route<S>], seeds: Vec<(String, Option<String>)>, known: Known<'_>, render: F) -> Crawl
@@ -258,7 +496,7 @@ where
                 continue;
             }
         };
-        for (path, frag) in links(&html) {
+        for (path, frag) in links(&html, &url, &known.base) {
             if path.is_empty() {
                 if let Some(f) = frag {
                     anchors.push((url.clone(), url.clone(), f));
@@ -332,6 +570,7 @@ mod tests {
     async fn crawl_follows_links_and_reports_what_is_broken() {
         let routes = vec![route("/", &[], true), route("/docs/{slug}", &["slug"], true), route("/account", &[], false), route("/tags/{tag}", &["tag"], true)];
         let files: BTreeSet<String> = ["/style.css".to_owned()].into();
+        let base = Base::Root;
         let html = |i: usize, input: &RouteInput| -> Result<String, crate::Error> {
             match (i, input.param("slug")) {
                 (0, _) => Ok(r##"<a href="/docs/intro/">Intro</a><a href="/account">Me</a><link href="/style.css"><a href="/nope">x</a>"##.into()),
@@ -342,7 +581,7 @@ mod tests {
             }
         };
         let seeds = vec![("/".to_owned(), None), ("/docs/missing".to_owned(), Some(ENTRY.to_owned()))];
-        let c = crawl(&routes, seeds, Known { files: &files }, move |i, input| {
+        let c = crawl(&routes, seeds, Known { files: &files, base }, move |i, input| {
             let r = html(i, &input);
             Box::pin(async move { r })
         })
@@ -369,7 +608,53 @@ mod tests {
     #[test]
     fn links_skip_external_and_keep_fragments() {
         let html = r##"<a href="/docs/x/#top">x</a><a href="https://e.com/">e</a><a href="//cdn/x">c</a><a href="#here">h</a><a href="/s?q=1&amp;r=2">s</a>"##;
-        let l = links(html);
+        let l = links(html, "/", &Base::Root);
         assert_eq!(l, vec![("/docs/x/".into(), Some("top".into())), (String::new(), Some("here".into())), ("/s".into(), None)]);
+    }
+
+    #[test]
+    fn a_prefix_is_added_and_then_stripped() {
+        let html = r#"<a href="/guide">g</a><link href="/_perk/assets/a.js"><img src="/favicon.svg"><a href="/guide?q=1&amp;r=2#s">q</a><a href="https://e.com/">e</a>"#;
+        let out = apply_base(html, "/docs/a", &Base::Prefix("/docs".into()));
+        assert!(out.contains("href=\"/docs/guide\""), "{out}");
+        assert!(out.contains("href=\"/docs/_perk/assets/a.js\""), "{out}");
+        assert!(out.contains("src=\"/docs/favicon.svg\""), "{out}");
+        assert!(out.contains("href=\"/docs/guide?q=1&amp;r=2#s\""), "{out}");
+        assert!(out.contains("href=\"https://e.com/\""), "{out}");
+        let again = apply_base(&out, "/docs/a", &Base::Prefix("/docs".into()));
+        assert_eq!(again, out, "a path that already has the prefix is left alone");
+        let links = links(&out, "/docs/a", &Base::Prefix("/docs".into()));
+        assert_eq!(links[0], ("/guide".into(), None));
+        assert!(links.iter().any(|(p, _)| p == "/_perk/assets/a.js"));
+        assert!(links.iter().any(|(p, f)| p == "/docs/a" && f.as_deref() == Some("s")));
+    }
+
+    #[test]
+    fn an_empty_base_is_relative_to_the_page() {
+        let html = r#"<a href="/">home</a><a href="/guide">g</a><a href="/docs/a">here</a><a href="/docs/a#s">s</a><link href="/_perk/assets/a.js"><img src="/favicon.svg"><a href="/s?q=1&amp;r=2">q</a>"#;
+        let out = apply_base(html, "/docs/a", &Base::Relative);
+        assert!(out.contains("href=\"../../\""), "{out}");
+        assert!(out.contains("href=\"../../guide/\""), "{out}");
+        assert!(out.contains("href=\"./\"") || out.contains("href=\"./\""), "{out}");
+        assert!(out.contains("href=\"#s\""), "{out}");
+        assert!(out.contains("href=\"../../_perk/assets/a.js\""), "{out}");
+        assert!(out.contains("src=\"../../favicon.svg\""), "{out}");
+        assert!(out.contains("href=\"../../s/?q=1&amp;r=2\""), "{out}");
+        let home = apply_base(r#"<a href="/guide">g</a><link href="/_perk/assets/a.js">"#, "/", &Base::Relative);
+        assert!(home.contains("href=\"guide/\""), "{home}");
+        assert!(home.contains("href=\"_perk/assets/a.js\""), "{home}");
+        let links = links(&out, "/docs/a", &Base::Relative);
+        let paths: Vec<&str> = links.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(paths.contains(&"/"), "{paths:?}");
+        assert!(paths.contains(&"/guide"), "{paths:?}");
+        assert!(paths.contains(&"/_perk/assets/a.js"), "{paths:?}");
+        assert!(paths.contains(&"/favicon.svg"), "{paths:?}");
+    }
+
+    #[test]
+    fn relative_links_are_checked_from_the_page_that_wrote_them() {
+        let html = r#"<a href="intro/">i</a><a href="../nope">n</a><a href="#here">h</a>"#;
+        let l = links(html, "/docs", &Base::Root);
+        assert_eq!(l, vec![("/docs/intro".into(), None), ("/nope".into(), None), (String::new(), Some("here".into()))]);
     }
 }

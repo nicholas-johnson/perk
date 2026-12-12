@@ -117,6 +117,8 @@ async fn attributes_follow_the_boolean_and_escaping_rules() {
     assert_eq!(strip_scope(&res.tag("a-true")), r#"<input id="a-true" disabled>"#);
     assert_eq!(strip_scope(&res.tag("a-false")), r#"<input id="a-false">"#);
     assert_eq!(strip_scope(&res.tag("a-null")), r#"<input id="a-null">"#);
+    assert_eq!(strip_scope(&res.tag("a-pressed")), r#"<button id="a-pressed" aria-pressed="true">"#);
+    assert_eq!(strip_scope(&res.tag("a-unpressed")), r#"<button id="a-unpressed" aria-pressed="false">"#);
     assert_eq!(strip_scope(&res.tag("a-some")), r#"<input id="a-some" title="here">"#);
     assert_eq!(strip_scope(&res.tag("a-mixed")), r#"<p id="a-mixed" class="tag a tag-123456789">"#);
     assert_eq!(strip_scope(&res.tag("a-empty")), r#"<p id="a-empty" data-value="">"#);

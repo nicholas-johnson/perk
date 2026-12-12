@@ -71,9 +71,18 @@ impl Head {
     /// wrapped in the nearest template from a file outside it.
     pub fn title_html(&self) -> Option<String> {
         let winner = best(&self.titles, |t| t.layer)?;
-        let template = self.titles.iter().enumerate().filter(|(_, t)| t.template.is_some() && t.layer < winner.layer).max_by_key(|(i, t)| (t.layer, *i)).map(|(_, t)| t.template.as_deref().unwrap());
+        let template = self
+            .titles
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.template.is_some() && t.layer < winner.layer)
+            .max_by_key(|(i, t)| (t.layer, *i))
+            .map(|(_, t)| t);
         Some(match template {
-            Some(tpl) => escape_template(tpl).replace("%s", &winner.text),
+            // The page repeated the template's own text: "Smidio" under
+            // `%s · Smidio` is `Smidio`, not `Smidio · Smidio`.
+            Some(t) if t.text == winner.text => winner.text.clone(),
+            Some(t) => escape_template(t.template.as_deref().unwrap()).replace("%s", &winner.text),
             None => winner.text.clone(),
         })
     }
@@ -187,6 +196,18 @@ mod tests {
         assert_eq!(h.title_html().as_deref(), Some("Perk"), "a file's template does not wrap its own title");
         h.title(1, None, "Caching &amp; you".into());
         assert_eq!(h.title_html().as_deref(), Some("Caching &amp; you · Perk"));
+    }
+
+    #[test]
+    fn a_page_title_that_repeats_the_template_text_is_written_once() {
+        let mut h = Head::new();
+        h.title(0, Some("%s · Smidio"), "Smidio".into());
+        h.title(1, None, "Smidio".into());
+        assert_eq!(h.title_html().as_deref(), Some("Smidio"));
+        let mut h = Head::new();
+        h.title(0, Some("%s · Smidio"), "Smidio".into());
+        h.title(1, None, "Guide".into());
+        assert_eq!(h.title_html().as_deref(), Some("Guide · Smidio"));
     }
 
     #[test]

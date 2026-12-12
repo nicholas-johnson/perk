@@ -8,7 +8,11 @@
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (v) => (v == null ? "" : String(v)).replace(/[&<>"']/g, (c) => ESC[c]);
-const attr = (name, v) => (v === false || v == null ? "" : v === true ? " " + name : ` ${name}="${esc(v)}"`);
+// HTML boolean attributes. Any other attribute stringifies a boolean, so
+// aria-pressed={on} is aria-pressed="true" rather than a bare name.
+const BOOL = " allowfullscreen async autofocus autoplay checked controls default defer disabled formnovalidate hidden inert ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected ";
+const attr = (name, v) =>
+  v == null ? "" : typeof v === "boolean" && !BOOL.includes(" " + name.toLowerCase() + " ") ? ` ${name}="${v}"` : v === false ? "" : v === true ? " " + name : ` ${name}="${esc(v)}"`;
 const LOADING = '<p class="perk-loading" aria-busy="true">Loading…</p>';
 
 // Exported for the parity tests, which render blocks outside a browser.

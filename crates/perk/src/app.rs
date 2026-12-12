@@ -176,6 +176,9 @@ pub struct App<S> {
     entries: Vec<(&'static str, EntriesFn<S>)>,
     files: Vec<FileRoute<S>>,
     allow_broken_links: bool,
+    /// `[build] base`. `None` leaves root paths. `Some("")` writes relative
+    /// URLs. `Some("/docs")` prefixes them. Applied by [`App::build`] only.
+    base: Option<String>,
 }
 
 #[cfg(test)]
@@ -187,6 +190,7 @@ struct SetByCode {
     secure_cookies: bool,
     login_path: bool,
     sessions: bool,
+    base: bool,
 }
 
 struct Shared<S> {
@@ -275,13 +279,15 @@ impl<S: Send + Sync + 'static> App<S> {
             entries: Vec::new(),
             files: Vec::new(),
             allow_broken_links: false,
+            base: None,
         }
     }
 
-    /// Applies the runtime settings of `perk.toml` (`[server]` and
-    /// `[sessions]`), usually from [`config!`](crate::config!). A builder
-    /// call such as [`App::secure_cookies`] wins over the file, whether it
-    /// comes before or after this.
+    /// Applies `perk.toml`: `[server]` and `[sessions]` for the running app,
+    /// and `[build] base` for [`App::build`]. Usually from
+    /// [`config!`](crate::config!). A builder call such as
+    /// [`App::secure_cookies`] wins over the file, whether it comes before
+    /// or after this.
     ///
     /// ```ignore
     /// let config = perk::config!()?;
@@ -297,6 +303,9 @@ impl<S: Send + Sync + 'static> App<S> {
             self.login_path = config.server.login_path.clone();
         }
         // Under `perk dev` the dev session file stays in charge.
+        if !self.set_by_code.base {
+            self.base = config.build.base.clone();
+        }
         if !self.set_by_code.sessions && crate::dev::session_file().is_none() {
             let store = match config.sessions.store {
                 crate::config::StoreKind::Memory => SessionStore::default(),
@@ -434,11 +443,27 @@ impl<S: Send + Sync + 'static> App<S> {
         self
     }
 
+    /// The `[build] base` [`App::build`] uses. `""` writes a relative URL for
+    /// every root path, so the same directory works at `/` and under a
+    /// repository name. `"/docs"` prefixes them. `perk serve` is unchanged.
+    ///
+    /// A route is still written from the site root (`/guide`). The base is
+    /// not part of that path; don't give a route the base as its prefix.
+    pub fn base(mut self, base: impl Into<String>) -> Self {
+        self.base = Some(base.into());
+        self.set_by_code.base = true;
+        self
+    }
+
     /// Lets [`App::build`] finish when a prerendered page links to nothing
     /// or to a missing anchor. The links are reported either way.
     pub fn allow_broken_links(mut self, on: bool) -> Self {
         self.allow_broken_links = on;
         self
+    }
+
+    fn site_base(&self) -> Result<crate::site::Base, Error> {
+        crate::site::Base::parse(self.base.as_deref()).map_err(Error::Internal)
     }
 
     /// Paths a link may point at that are not pages: assets, public files,
@@ -483,9 +508,10 @@ impl<S: Send + Sync + 'static> App<S> {
             }
         }
         let known = self.known_files();
+        let base = self.site_base()?;
         let state = self.state.clone();
         let renders: Vec<RenderFn<S>> = routes.iter().map(|r| r.render).collect();
-        let crawl = crate::site::crawl(routes, seeds, crate::site::Known { files: &known }, move |i, input| {
+        let crawl = crate::site::crawl(routes, seeds, crate::site::Known { files: &known, base }, move |i, input| {
             let ctx = RequestContext::for_build(state.clone());
             let render = renders[i];
             Box::pin(async move { render(&ctx, &input).await.map(|p| p.html) })
@@ -559,11 +585,17 @@ impl<S: Send + Sync + 'static> App<S> {
     /// unless [`App::allow_broken_links`] is on. With
     /// `[build] output = "static"`, it also fails if the app has a form
     /// action or a file route rendered per request.
+    ///
+    /// `[build] base` (or [`App::base`]) rewrites root paths in the HTML it
+    /// writes. `"/docs"` prefixes them; `""` makes each one relative to its
+    /// page. Paths on disk stay where they are (`_perk/assets/…`). `perk serve`
+    /// still emits root paths.
     pub async fn build(&self, dir: &Path) -> std::io::Result<BuildReport> {
         let problems = self.static_problems();
         if !problems.is_empty() {
             return Err(std::io::Error::other(format!("a static build cannot have:\n  {}", problems.join("\n  "))));
         }
+        let base = self.site_base().map_err(std::io::Error::other)?;
         let site = self.prerender().await.map_err(std::io::Error::other)?;
         if !site.broken_links.is_empty() {
             if !self.allow_broken_links {
@@ -582,6 +614,7 @@ impl<S: Send + Sync + 'static> App<S> {
             Ok(())
         };
         for (url, html) in &site.pages {
+            let html = crate::site::apply_base(html, url, &base);
             write(crate::site::page_file(url), html.as_bytes())?;
         }
         for (url, json) in &site.data {
@@ -591,6 +624,10 @@ impl<S: Send + Sync + 'static> App<S> {
             write(path.trim_start_matches('/').to_owned(), body)?;
         }
         if let Some(html) = &site.not_found {
+            // A host that serves 404.html at the missing URL resolves
+            // relative links from that URL. A prefix stays correct; an
+            // empty base is written as if the file lived at `/`.
+            let html = crate::site::apply_base(html, "/", &base);
             write("404.html".into(), html.as_bytes())?;
         }
         for p in &self.manifest.public {
