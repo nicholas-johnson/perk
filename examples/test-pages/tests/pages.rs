@@ -443,6 +443,28 @@ async fn prerendered_pages_write_their_data() {
     assert_eq!(json["s"]["items"]["items"][0], serde_json::json!({ "name": "Wrench <M8>" }), "projected to the names the page reads");
     std::fs::remove_dir_all(&dir).ok();
 
+    let served = send(&router().await, get("/", None)).await;
+    assert!(served.body.contains("href=\"/attributes\""), "perk serve keeps root paths");
+
+    let prefixed = std::env::temp_dir().join(format!("perk-test-pages-base-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&prefixed);
+    test_pages::app(false).base("/demo").build(&prefixed).await.unwrap();
+    let home = std::fs::read_to_string(prefixed.join("index.html")).unwrap();
+    assert!(home.contains("href=\"/demo/attributes\""), "{home}");
+    assert!(home.contains("href=\"/demo/_perk/assets/"), "{home}");
+    assert!(!home.contains("href=\"/attributes\""), "{home}");
+    std::fs::remove_dir_all(&prefixed).ok();
+
+    let relative = std::env::temp_dir().join(format!("perk-test-pages-rel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&relative);
+    test_pages::app(false).base("").build(&relative).await.unwrap();
+    let home = std::fs::read_to_string(relative.join("index.html")).unwrap();
+    assert!(home.contains("href=\"attributes/\""), "{home}");
+    assert!(home.contains("href=\"_perk/assets/"), "{home}");
+    let nested = std::fs::read_to_string(relative.join("head/notes/index.html")).unwrap();
+    assert!(nested.contains("href=\"../../favicon.svg\""), "{nested}");
+    std::fs::remove_dir_all(&relative).ok();
+
     let r = router().await;
     let served = send(&r, get("/snapshot/__data.json", None)).await;
     assert_eq!(served.status, StatusCode::OK);

@@ -1,0 +1,4 @@
+<title>About · {{name}}</title>
+
+<h1>About</h1>
+<p>This page is prerendered with the rest of the site. It has no module script: <code>output = "static"</code> prerenders every page.</p>

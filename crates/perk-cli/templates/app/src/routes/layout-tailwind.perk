@@ -1,7 +1,5 @@
-<nav class="mb-8 flex gap-4 text-sm font-medium">
-  <a class="hover:underline" href="/">Home</a>
-  <a class="hover:underline" href="/counter">Counter</a>
-  <a class="hover:underline" href="/hello">Hello</a>
+{{head}}<nav class="mb-8 flex gap-4 text-sm font-medium">
+{{nav}}
 </nav>
 <main class="space-y-4">
   <slot />

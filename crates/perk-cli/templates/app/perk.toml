@@ -9,6 +9,13 @@ tailwind = {{tailwind}}
 # tailwind_input = "src/tailwind.css"
 # Where `perk build` writes the prerendered site.
 # dist = "dist"
+# "server" renders a page per request unless it sets prerender.
+# "static" prerenders every page, and rejects anything that needs a server.
+output = "{{output}}"
+# Prefix the URLs `perk build` writes, when the site is served from a subdirectory.
+# base = "/my-repo"
+# Or "" for relative URLs, so the same dist/ works at / and under a repository name.
+# base = ""
 
 # Read when the app starts. Override any key with an environment variable
 # named PERK_<SECTION>_<KEY>, e.g. PERK_SERVER_ADDR=0.0.0.0:8080.

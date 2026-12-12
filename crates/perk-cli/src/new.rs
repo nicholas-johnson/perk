@@ -6,13 +6,14 @@ use std::path::{Component, Path, PathBuf};
 use crate::{CliError, value};
 
 pub const USAGE: &str = "\
-usage: perk new <path> [--name <name>] [--tailwind] [--perk-path <dir> | --git <url>]
+usage: perk new <path> [--name <name>] [--static] [--tailwind] [--perk-path <dir> | --git <url>]
 
 Creates a Perk application at <path>: a prerendered home page, a counter
 with browser state, a page that loads server data, a layout, a component and
 tests. Inside a Cargo workspace it is added to the workspace's members.
 
   --name          the package name (default: the last part of <path>)
+  --static        a static site: output = \"static\", public/, and a Pages workflow
   --tailwind      turn on Tailwind CSS (needs the Tailwind CLI; see the README)
   --perk-path     depend on a local checkout of the Perk repository
   --git           depend on Perk from this git URL
@@ -38,6 +39,13 @@ const FILES: &[(&str, &str)] = &[
 ];
 const LAYOUT_PLAIN: &str = include_str!("../templates/app/src/routes/layout-plain.perk");
 const LAYOUT_TAILWIND: &str = include_str!("../templates/app/src/routes/layout-tailwind.perk");
+const INDEX_STATIC: &str = include_str!("../templates/app/src/routes/index-static.perk");
+const ABOUT: &str = include_str!("../templates/app/src/routes/about.perk");
+const SOURCES_STATIC: &str = include_str!("../templates/app/src/sources-static.rs");
+const TESTS_STATIC: &str = include_str!("../templates/app/tests/pages-static.rs");
+const README_STATIC: &str = include_str!("../templates/app/README-static.md");
+const FAVICON: &str = include_str!("../templates/app/public/favicon.svg");
+const PAGES_WORKFLOW: &str = include_str!("../templates/app/pages.yml");
 const PACKAGE_JSON: &str = "{\n  \"private\": true,\n  \"devDependencies\": {\n    \"@tailwindcss/cli\": \"^4\",\n    \"tailwindcss\": \"^4\"\n  }\n}\n";
 
 enum Dep {
@@ -61,16 +69,18 @@ struct Options {
     path: PathBuf,
     name: Option<String>,
     tailwind: bool,
+    static_site: bool,
     dep: Option<Dep>,
 }
 
 fn parse(args: Vec<String>) -> Result<Options, CliError> {
     let mut args = args.into_iter();
     let mut path = None;
-    let mut opts = Options { path: PathBuf::new(), name: None, tailwind: false, dep: None };
+    let mut opts = Options { path: PathBuf::new(), name: None, tailwind: false, static_site: false, dep: None };
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--name" => opts.name = Some(value(&mut args, "--name")?),
+            "--static" => opts.static_site = true,
             "--tailwind" => opts.tailwind = true,
             "--perk-path" => opts.dep = Some(Dep::Path(value(&mut args, "--perk-path")?.into())),
             "--git" => opts.dep = Some(Dep::Git(value(&mut args, "--git")?)),
@@ -124,7 +134,7 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
             (req.clone(), req)
         }
     };
-    let files = app_files(&name, &perk_dep, &compiler_dep, opts.tailwind);
+    let files = app_files(&name, &perk_dep, &compiler_dep, opts.tailwind, opts.static_site);
     for (rel, body) in &files {
         let path = dir.join(rel);
         if let Some(parent) = path.parent() {
@@ -157,21 +167,55 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
     } else {
         eprintln!("    perk dev");
     }
+    if opts.static_site {
+        eprintln!("    perk build         # write dist/, which .github/workflows/pages.yml publishes");
+        eprintln!("\nFor a project site, set `base = \"/{name}\"` under `[build]` in perk.toml.");
+        eprintln!("`base = \"\"` writes relative URLs, so the same dist/ works at any path.");
+    }
     eprintln!("\nThen open http://127.0.0.1:3000.");
     Ok(())
 }
 
 /// Every file of a new app, with its placeholders filled.
-fn app_files(name: &str, perk_dep: &str, compiler_dep: &str, tailwind: bool) -> Vec<(&'static str, String)> {
+fn app_files(name: &str, perk_dep: &str, compiler_dep: &str, tailwind: bool, static_site: bool) -> Vec<(&'static str, String)> {
+    let nav_links: &[(&str, &str)] = if static_site { &[("/", "Home"), ("/about", "About")] } else { &[("/", "Home"), ("/counter", "Counter"), ("/hello", "Hello")] };
+    let nav = if tailwind {
+        nav_links.iter().map(|(href, label)| format!("  <a class=\"hover:underline\" href=\"{href}\">{label}</a>")).collect::<Vec<_>>().join("\n")
+    } else {
+        nav_links.iter().map(|(href, label)| format!("<a href=\"{href}\">{label}</a>")).collect::<Vec<_>>().join(" ")
+    };
+    let head = if static_site { "<head>\n  <link rel=\"icon\" href=\"/favicon.svg\">\n</head>\n" } else { "" };
     let fill = |s: &str| {
         s.replace("{{name}}", name)
             .replace("{{crate}}", &name.replace('-', "_"))
             .replace("{{perk_dep}}", perk_dep)
             .replace("{{compiler_dep}}", compiler_dep)
             .replace("{{tailwind}}", if tailwind { "true" } else { "false" })
+            .replace("{{output}}", if static_site { "static" } else { "server" })
+            .replace("{{nav}}", &nav)
+            .replace("{{head}}", head)
     };
     let mut files: Vec<(&str, String)> = FILES.iter().map(|(p, s)| (*p, fill(s))).collect();
     files.push(("src/routes/layout.perk", fill(if tailwind { LAYOUT_TAILWIND } else { LAYOUT_PLAIN })));
+    if static_site {
+        files.retain(|(p, _)| !matches!(*p, "src/routes/counter.perk" | "src/routes/hello.perk"));
+        for (path, body) in [
+            ("src/routes/index.perk", INDEX_STATIC),
+            ("src/routes/about.perk", ABOUT),
+            ("src/sources.rs", SOURCES_STATIC),
+            ("tests/pages.rs", TESTS_STATIC),
+            ("README.md", README_STATIC),
+            ("public/favicon.svg", FAVICON),
+            (".github/workflows/pages.yml", PAGES_WORKFLOW),
+        ] {
+            let body = fill(body);
+            if let Some(slot) = files.iter_mut().find(|(p, _)| *p == path) {
+                slot.1 = body;
+            } else {
+                files.push((path, body));
+            }
+        }
+    }
     if tailwind {
         files.push(("package.json", PACKAGE_JSON.into()));
         if let Some((_, ignore)) = files.iter_mut().find(|(p, _)| *p == ".gitignore") {
@@ -271,34 +315,47 @@ mod tests {
     #[test]
     fn the_template_compiles() {
         for tailwind in [false, true] {
-            let dir = std::env::temp_dir().join(format!("perk-new-test-{}-{tailwind}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            for (rel, body) in app_files("my-app", "{ path = \"x\" }", "{ path = \"y\" }", tailwind) {
-                assert!(!body.contains("{{"), "{rel} has an unfilled placeholder");
-                let path = dir.join(rel);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, body).unwrap();
+            for static_site in [false, true] {
+                let dir = std::env::temp_dir().join(format!("perk-new-test-{}-{tailwind}-{static_site}", std::process::id()));
+                let _ = fs::remove_dir_all(&dir);
+                for (rel, body) in app_files("my-app", "{ path = \"x\" }", "{ path = \"y\" }", tailwind, static_site) {
+                    assert!(!body.contains("{{"), "{rel} has an unfilled placeholder");
+                    let path = dir.join(rel);
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    fs::write(path, body).unwrap();
+                }
+                let cfg = perk_compiler::Config {
+                    routes_dir: dir.join("src/routes"),
+                    out_dir: dir.join("out"),
+                    state_type: "crate::AppState".into(),
+                    sources_module: "crate::sources".into(),
+                    dev: false,
+                    crate_dir: dir.clone(),
+                    tailwind: None,
+                    css_scope: true,
+                    static_output: static_site,
+                    render_markdown: None,
+                };
+                let routes = perk_compiler::compile_quiet(&cfg).unwrap_or_else(|e| panic!("{e}"));
+                let mut paths: Vec<&str> = routes.iter().map(|r| r.path.as_str()).collect();
+                paths.sort();
+                let config = perk_compiler::load_file_config(&dir).unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(config.build.tailwind, tailwind);
+                if static_site {
+                    assert_eq!(paths, ["/about", "/"]);
+                    assert!(routes.iter().all(|r| r.prerender));
+                    assert_eq!(config.build.output, perk_compiler::config::Output::Static);
+                    assert!(dir.join("public/favicon.svg").is_file());
+                    assert!(dir.join(".github/workflows/pages.yml").is_file());
+                    assert!(fs::read_to_string(dir.join("perk.toml")).unwrap().contains("output = \"static\""));
+                } else {
+                    assert_eq!(paths, ["/", "/counter", "/hello"]);
+                    assert_eq!(config.build.output, perk_compiler::config::Output::Server);
+                    assert_eq!(config.sessions.store, perk_compiler::config::StoreKind::File);
+                }
+                assert!(fs::read_to_string(dir.join("src/main.rs")).unwrap().contains("my_app::app("));
+                let _ = fs::remove_dir_all(&dir);
             }
-            let cfg = perk_compiler::Config {
-                routes_dir: dir.join("src/routes"),
-                out_dir: dir.join("out"),
-                state_type: "crate::AppState".into(),
-                sources_module: "crate::sources".into(),
-                dev: false,
-                crate_dir: dir.clone(),
-                tailwind: None,
-                css_scope: true,
-                static_output: false,
-                render_markdown: None,
-            };
-            let routes = perk_compiler::compile_quiet(&cfg).unwrap_or_else(|e| panic!("{e}"));
-            let paths: Vec<&str> = routes.iter().map(|r| r.path.as_str()).collect();
-            assert_eq!(paths, ["/counter", "/hello", "/"]);
-            assert!(fs::read_to_string(dir.join("src/main.rs")).unwrap().contains("my_app::app("));
-            let config = perk_compiler::load_file_config(&dir).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(config.build.tailwind, tailwind);
-            assert_eq!(config.sessions.store, perk_compiler::config::StoreKind::File);
-            let _ = fs::remove_dir_all(&dir);
         }
     }
 
