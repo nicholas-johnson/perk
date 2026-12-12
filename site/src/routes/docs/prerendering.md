@@ -81,7 +81,7 @@ Route paths map to files like this:
 | `/article` | `article/index.html` |
 | `/docs/intro` | `docs/intro/index.html` |
 
-Assets go under `_perk/assets/`, for example `_perk/assets/article.3f2a9c10.css`. The paths in the HTML are root-relative (`/_perk/assets/…`), so serve the directory from the root of a domain.
+Assets go under `_perk/assets/`, for example `_perk/assets/article.3f2a9c10.css`. The paths in the HTML are root-relative (`/_perk/assets/…`) unless `[build] base` says otherwise. Serve the directory from the root of a domain, or set `base` when the host mounts it in a subdirectory. See [Deployment](/docs/deployment/#optional-export-static-files).
 
 `App::build` writes all assets, including those of routes that are not prerendered. It does not write anything for request-time routes; they still need the server. It fails if a page fails to render or a [link is broken](#links-are-checked); `BuildReport::files` lists what it wrote.
 
@@ -153,7 +153,7 @@ perk::App::new(generated::manifest(), state)
 
 Each page's module is named after its file, with every character other than a letter or digit replaced by `_`: `src/routes/blog/[slug].perk` is `page_blog__slug_`. `Params` has one `String` field per `[param]`, and the compiler implements `perk::RouteParams` for it, so a typo in a field is a compile error and the entries always reach the right route.
 
-Rendering then crawls: it starts from every fixed prerendered page and every listed entry, renders each, and follows root-relative links (`href="/…"`) to prerendered pages it has not rendered yet. A page that every post links to, such as a tag page, is found without being listed. Listing every value is still the safer habit, because a page no one links to is only found through its entry.
+Rendering then crawls: it starts from every fixed prerendered page and every listed entry, renders each, and follows links to prerendered pages it has not rendered yet. A root path (`href="/…"`) is used as written. A relative path is joined to the page that contains it. A `[build] base` prefix is stripped first, so `href="/docs/guide"` with `base = "/docs"` is the page `/guide`. A page that every post links to, such as a tag page, is found without being listed. Listing every value is still the safer habit, because a page no one links to is only found through its entry.
 
 The build fails when:
 
@@ -167,11 +167,13 @@ In the server, a prerendered dynamic route serves the stored HTML for the values
 
 ## Links are checked
 
-While crawling, Perk checks every root-relative link on every prerendered page:
+While crawling, Perk checks every link on every prerendered page:
 
 - A link to a path no route, asset, public file or file route serves is a broken link.
 - A link to `#anchor` on a prerendered page, its own included, must match an `id` on that page.
 - Links to request-time pages are only checked for a matching route. External and protocol-relative links are not checked.
+- A relative link is resolved from the page that contains it. `href="intro"` on `/docs` is `/docs/intro`.
+- When `[build] base` is a prefix, that prefix is removed before the check. The HTML `App::build` writes still carries it.
 
 `/docs/intro/` and `/docs/intro` are the same page. `App::build` fails on broken links and lists them all; `App::allow_broken_links(true)` turns them into warnings. `App::into_router` prints them as warnings, so a broken link never stops a server starting.
 
@@ -208,6 +210,16 @@ Every page is then prerendered, as if its root layout said `prerender = true`, a
 | a file route rendered per request (`App::file`) | `App::build` |
 
 A static build writes no `__data.json`: nothing on a static site fetches it. Deploy the directory to any static host. GitHub Pages, Netlify, Cloudflare Pages and Vercel serve `404.html` for missing paths and `docs/intro/index.html` at `/docs/intro/`. perk-rs.com is built this way; its source is the `site` crate in the repository.
+
+`perk new --static` writes this setting, a `public/` directory and a GitHub Pages workflow, and skips the server scaffold (no session store, no counter, no per-request page).
+
+```toml
+[build]
+output = "static"
+base = "/my-repo"   # or "" for relative URLs
+```
+
+`base` is how a project site served at `/my-repo/` finds its pages and `/_perk/assets/`. See [Deployment](/docs/deployment/#optional-export-static-files). Without it, the written HTML points at the domain root, which is what `perk serve` does and what a subdirectory host will not.
 
 ## Choosing what to prerender
 

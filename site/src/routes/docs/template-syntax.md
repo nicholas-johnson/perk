@@ -67,13 +67,16 @@ Write HTML elements as usual. Tag names starting with a lowercase letter are emi
 
 An attribute whose whole value is one expression follows these rules, identical in Rust and in the browser:
 
-| Value | Output |
-| --- | --- |
-| `true` | Bare attribute: `disabled` |
-| `false`, `null`, `undefined` | Attribute omitted entirely |
-| Anything else | `name="escaped text"` |
+| Value | HTML boolean attribute | Any other attribute |
+| --- | --- | --- |
+| `true` | Bare attribute: `disabled` | `aria-pressed="true"` |
+| `false` | Attribute omitted | `aria-pressed="false"` |
+| `null`, `undefined` | Attribute omitted | Attribute omitted |
+| Anything else | `name="escaped text"` | `name="escaped text"` |
 
-This makes `disabled={busy}`, `checked={done}` and `hidden={!open}` work as you would expect.
+An HTML boolean attribute is one the HTML specification defines as boolean: `disabled`, `checked`, `hidden`, `readonly`, `required`, `selected`, `open`, `async`, `defer`, `autofocus`, `autoplay`, `controls`, `loop`, `muted`, `multiple`, `novalidate`, `playsinline`, and the rest of that list. `aria-pressed`, `aria-expanded` and `data-*` are not in it, so a boolean becomes the string `"true"` or `"false"`.
+
+This makes `disabled={busy}`, `checked={done}` and `hidden={!open}` work as you would expect, and `aria-pressed={on}` produces `aria-pressed="true"` or `aria-pressed="false"`.
 
 In a **mixed** attribute, each expression is rendered as text, so `true` becomes the word `true` and `null` becomes nothing.
 
@@ -89,8 +92,7 @@ In a **mixed** attribute, each expression is rendered as text, so `true` becomes
 <button onclick={() => size = "large"}>Make it large</button>
 ```
 
-> [!TIP]
-> Because `false` omits the attribute, `aria-expanded={open}` renders nothing when `open` is false instead of `aria-expanded="false"`. For ARIA attributes that need the literal string, keep a string in state (`$state("false")`) or write two branches with `{#if}`.
+`aria-pressed={on}` is `aria-pressed="true"` when `on` is true and `aria-pressed="false"` when it is false. You do not need a string in state, or two `{#if}` branches, to get those values.
 
 There are no directives: `class:active={x}`, `bind:value={x}` and `{...spread}` are not supported. A name such as `bind:value` is written out as a plain attribute and does nothing.
 

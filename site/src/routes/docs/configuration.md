@@ -20,8 +20,9 @@ Every key is optional. A missing file, or a missing key, means the default.
 css_scope = true                     # scope <style> blocks to their file
 tailwind = false                     # one app-wide Tailwind stylesheet
 tailwind_input = "src/tailwind.css"  # default: this file if it exists, else all of Tailwind
-dist = "dist"
-output = "server"                        # where `perk build` writes
+dist = "dist"                        # where `perk build` writes
+output = "server"                    # or "static"
+# base = "/docs"                    # prefix static URLs; "" makes them relative
 
 [server]
 addr = "127.0.0.1:3000"              # where `serve` and `perk dev` listen
@@ -44,6 +45,7 @@ path = "sessions.json"               # the file for store = "file"
 | `tailwind_input` | `src/tailwind.css` if it exists | Tailwind's input stylesheet, relative to the crate root. Without one, the build imports all of Tailwind and scans `src/routes` and `src/lib`. |
 | `dist` | `dist` | Where `perk build` (and the app's own `build`) writes prerendered pages and assets. |
 | `output` | `"server"` | `"static"` prerenders every page and makes anything that needs a server an error. See [A static site](/docs/prerendering/#a-static-site). |
+| `base` | absent | How `App::build` writes root paths such as `/guide` and `/_perk/assets/…`. Absent leaves them, which is what `perk serve` uses. `"/docs"` prefixes them. `""` makes each URL relative to its page, so one `dist/` works at `/` and in a subdirectory. See [Deployment](/docs/deployment/#optional-export-static-files). |
 
 `build.rs` reruns when the file changes. Options set in code with `perk_compiler::Build` win over the file.
 

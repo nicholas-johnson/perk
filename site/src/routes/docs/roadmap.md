@@ -23,7 +23,7 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 | Handoff | A minimal, HTML-safe JSON payload with only the fields browser code reads |
 | Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing` |
 | Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages. A `Perk-Client: native` post receives the same session id as a bearer token |
-| Static output | `prerender = true` on a page or layout, dynamic routes with `App::entries`, a link-checking crawl, `[build] output = "static"`, `App::build(dir)` |
+| Static output | `prerender = true` on a page or layout, dynamic routes with `App::entries`, a link-checking crawl, `[build] output = "static"`, `[build] base` for a subdirectory or relative URLs, `App::build(dir)`, `perk new --static` |
 | Document head | `<head>` blocks and `<title>` anywhere, keyed and merged innermost-first, title templates, `<html />` and `<body />` attributes |
 | Files | `public/`, file routes (`App::file`, `App::prerendered_file`), `404.perk` |
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |

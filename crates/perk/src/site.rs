@@ -626,7 +626,7 @@ mod tests {
         let links = links(&out, "/docs/a", &Base::Prefix("/docs".into()));
         assert_eq!(links[0], ("/guide".into(), None));
         assert!(links.iter().any(|(p, _)| p == "/_perk/assets/a.js"));
-        assert!(links.iter().any(|(p, f)| p == "/docs/a" && f.as_deref() == Some("s")));
+        assert!(links.iter().any(|(p, f)| p == "/guide" && f.as_deref() == Some("s")));
     }
 
     #[test]

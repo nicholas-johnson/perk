@@ -258,7 +258,7 @@ A `<head>` block holds `<title>`, `<meta>`, `<link>`, `<script>`, `<noscript>` a
 
 Tags without a key, such as `<link rel="preconnect">` or a `<script>`, are all kept. A `<meta name="viewport">` replaces Perk's default.
 
-**Title templates.** A layout's `<title template="%s · My site">My site</title>` wraps the title of every page under it: a page with `<title>About</title>` gets `About · My site`, and a page without a title gets `My site`. The template is written out and must contain `%s`.
+**Title templates.** A layout's `<title template="%s · My site">My site</title>` wraps the title of every page under it: a page with `<title>About</title>` gets `About · My site`, and a page without a title gets `My site`. When the page title is the template's own text, Perk writes that text once, so a page titled `My site` stays `My site` rather than `My site · My site`. The template is written out and must contain `%s`.
 
 **A bare `<title>`** anywhere in a template is shorthand for `<head><title>…</title></head>`. A `<title>` inside an `<svg>` stays in the drawing. A title holds text and `{…}` only; its text is escaped once when written, so write `<title>Q&A</title>`, not `Q&amp;A`.
 

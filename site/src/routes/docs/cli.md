@@ -23,7 +23,7 @@ Inside a checkout of the repository you can also run it without installing, as `
 
 | Command | What it does |
 |---|---|
-| `perk new <path>` | Creates an app with a static page, a counter, a page that loads server data, a layout, a component and tests. |
+| `perk new <path>` | Creates an app with a static page, a counter, a page that loads server data, a layout, a component and tests. `--static` writes a static site instead. |
 | `perk add <kind> <name>` | Adds a page, layout or component to an app. |
 | `perk dev` | Runs the app, and on every save rebuilds it, restarts it and updates open pages. |
 | `perk check` | Compiles every page, layout and component and reports errors, without running Cargo. |
@@ -61,6 +61,7 @@ my-app/
 | Option | Meaning |
 |---|---|
 | `--name <name>` | The package name. Defaults to the last part of the path. |
+| `--static` | Writes `[build] output = "static"`, a `public/` directory with a favicon, and `.github/workflows/pages.yml`. The home page and an about page replace the counter and the per-request page. Set `[build] base` before deploying to a subdirectory. See [A static site](/docs/prerendering/#a-static-site). |
 | `--tailwind` | Turns on [Tailwind](/docs/styling/) with `[build] tailwind = true` in `perk.toml`, uses utility classes in the layout, and adds a `package.json` for the Tailwind CLI. Run `npm install` before the first build. |
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |

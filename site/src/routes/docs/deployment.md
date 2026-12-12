@@ -111,7 +111,25 @@ dist/_perk/assets/article.2886a9f3.css
 …
 ```
 
-A prerendered page that loads sources also gets a `__data.json` next to its `index.html`. Use it when you want a web server or CDN to serve the public pages and assets without touching the binary. Keep the `/_perk/assets/` path exactly as written, because pages reference assets by that absolute path, and serve the assets with a long cache lifetime.
+A prerendered page that loads sources also gets a `__data.json` next to its `index.html`. Use it when you want a web server or CDN to serve the public pages and assets without touching the binary. Serve the assets with a long cache lifetime. Their names change when their contents do.
+
+`perk serve` links every page and asset from the root: `/guide`, `/_perk/assets/…`, `/favicon.svg`. That is right for the running server and for a folder served at the root of a domain. It 404s when the folder is mounted in a subdirectory, such as a GitHub project site at `/my-repo/`.
+
+Set `[build] base` and `App::build` rewrites those root paths in the HTML it writes. The files on disk stay where they are (`dist/_perk/assets/…`, `dist/guide/index.html`).
+
+```toml
+[build]
+output = "static"
+base = "/my-repo"
+```
+
+`base = "/my-repo"` prefixes every root path, so a link to `/guide` is written `/my-repo/guide` and a stylesheet is `/my-repo/_perk/assets/….css`. `base = ""` writes a URL relative to each page (`../guide/`, `../../_perk/assets/….css`), so the same `dist/` works at `/` and under a repository name. Leave `base` unset for `perk serve` and for a site at the domain root.
+
+Write links in pages as root paths (`href="/guide"`). The base is applied when the files are written, and the link checker strips it again before deciding a link is broken. A relative link you wrote yourself is resolved from the page that contains it.
+
+`404.html` is the awkward file. A prefix still works, because the URLs are absolute. With `base = ""`, its links are relative to the site root, and a host that serves `404.html` at the missing URL (GitHub Pages does) resolves them from that URL instead. Use a prefix when that matters.
+
+`perk new --static` writes `output = "static"`, a `public/` directory and a GitHub Pages workflow. Set `base` in that project's `perk.toml` before the first deploy to a project site.
 
 Request-time pages, their `__data.json`, requests with `?__only=` (client loads) and form actions are not in the export. Route those paths to the running binary. If every page in your app is prerendered and has no forms, the export is a complete static site.
 

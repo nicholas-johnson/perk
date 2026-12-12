@@ -37,7 +37,9 @@ cd my-app && perk dev
 
 `perk new` writes a working app: a prerendered home page, a counter with
 browser state, a page that loads data from a Rust resolver, a layout, a
-component, and tests. `--tailwind` turns on Tailwind, and inside a Cargo
+component, and tests. `perk new --static` writes a static site instead:
+`output = "static"`, a `public/` directory, and a GitHub Pages workflow.
+`--tailwind` turns on Tailwind, and inside a Cargo
 workspace the app is added to `members` (inside this repository it depends on
 the crates by path). The other commands:
 
