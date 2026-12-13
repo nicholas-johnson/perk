@@ -55,4 +55,15 @@ async fn the_site_serves_and_builds() {
     let (_, home, _) = get(&router, "/").await;
     assert!(home.contains("<title>Perk</title>"));
     assert!(home.contains("generated · render()"), "the landing page shows the compiler's output");
+    assert!(home.contains("href=\"/benchmark/\""), "the landing page links the comparison");
+
+    let (status, bench, _) = get(&router, "/benchmark").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(bench.contains("120,850"), "cached-page throughput");
+    assert!(bench.contains("29,945"), "catalog throughput");
+    assert!(bench.contains("5.4 MB"), "catalog memory");
+    assert!(bench.contains("SvelteKit") && bench.contains("22,060"), "sveltekit cached throughput");
+    assert!(bench.contains("Next.js") && bench.contains(">272<"), "next catalog throughput");
+    assert!(bench.contains("270.4 MB"), "next resident memory");
+    assert!(bench.contains("href=\"/docs/performance/\""));
 }

@@ -1,0 +1,117 @@
+<script>
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+
+<title>Compared</title>
+<Seo title="Compared · Perk" description="One core, nine servers. Throughput and memory for a cached page and a 100-row catalog, measured 13 December 2026." path="/benchmark/" />
+<body class="landing" />
+<Header active="" />
+<main id="main">
+<section class="bench-hero"><div class="grid-bg"></div><div class="hero-inner bench-hero-inner">
+<div>
+  <p class="eyebrow">13 December 2026 · one core</p>
+  <h1>Compared, with the method beside the figures.</h1>
+  <p class="sub">Perk 0.4.0, Axum 0.8.9, Actix Web 4.23, Go 1.22, Node 22, Fastify 5.12, Express 5.3, SvelteKit 3.5.2 and Next.js 16.5.1. Release builds. The server pinned to a single core, the client on the other three. HTTP/1.1, keep-alive, nothing compressed. The first seven are one run. Next.js and SvelteKit are a second run on the same machine.</p>
+</div>
+<div class="bench-figures" aria-label="Headline figures">
+  <div><b>121k</b><span>requests per second</span><small>Cached HTML, served from memory</small></div>
+  <div><b class="accent">5.4 MB</b><span>resident memory</span><small>While rendering a 100-row page</small></div>
+</div>
+</div></section>
+
+<section class="band reveal" id="memory">
+<div class="band-head"><p class="eyebrow">Memory</p><h2>The same catalog, a fraction of the RAM.</h2><p>Peak resident set while 32 connections asked for the catalog. Sampled every 50 ms. Idle, before that load, Perk was 4.7 MB and Axum was 3.6 MB.</p></div>
+<div class="cmp" role="img" aria-label="Peak memory: Axum 4.2 MB, Perk 5.4 MB, Actix Web 5.9 MB, Go 11.7 MB, Node http 95.8 MB, Fastify 101.9 MB, Express 130.5 MB, SvelteKit 204.5 MB, Next.js 270.4 MB">
+  <div class="cmp-row"><span class="cmp-name">Axum</span><span class="cmp-val">4.2 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 1.6%"></span></span></div>
+  <div class="cmp-row is-perk"><span class="cmp-name">Perk</span><span class="cmp-val">5.4 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 2%"></span></span></div>
+  <div class="cmp-row"><span class="cmp-name">Actix Web</span><span class="cmp-val">5.9 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 2.2%"></span></span></div>
+  <div class="cmp-row"><span class="cmp-name">Go net/http</span><span class="cmp-val">11.7 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 4.3%"></span></span></div>
+  <div class="cmp-row"><span class="cmp-name">Node http</span><span class="cmp-val">95.8 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 35.4%"></span></span></div>
+  <div class="cmp-row"><span class="cmp-name">Fastify</span><span class="cmp-val">101.9 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 37.7%"></span></span></div>
+  <div class="cmp-row"><span class="cmp-name">Express</span><span class="cmp-val">130.5 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 48.3%"></span></span></div>
+  <div class="cmp-row"><span class="cmp-name">SvelteKit</span><span class="cmp-val">204.5 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 75.6%"></span></span></div>
+  <div class="cmp-row"><span class="cmp-name">Next.js</span><span class="cmp-val">270.4 MB</span><span class="cmp-track"><span class="cmp-fill" style="--w: 100%"></span></span></div>
+</div>
+<p class="cmp-note">Next.js used about 50× the memory of Perk for this page. SvelteKit used about 38×. The bars share one scale.</p>
+</section>
+
+<section class="band reveal" id="speed">
+<div class="band-head"><p class="eyebrow">Throughput</p><h2>Fast when the page is ready. Plain about the render.</h2><p>Both columns use the same scale, with Actix's cached page as 100%. Thirty-two connections, five seconds measured after one second of warmup. Zero failed responses.</p></div>
+<div class="cmp-cols">
+  <div>
+    <h3>Cached page</h3>
+    <p class="cmp-desc">HTML prepared once, then served. Perk prerenders it at startup.</p>
+    <div class="cmp cmp-tight">
+      <div class="cmp-row"><span class="cmp-name">Actix Web</span><span class="cmp-val">145k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 100%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Axum</span><span class="cmp-val">135k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 93.4%"></span></span></div>
+      <div class="cmp-row is-perk"><span class="cmp-name">Perk</span><span class="cmp-val">121k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 83.5%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Go net/http</span><span class="cmp-val">74k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 51.1%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Node http</span><span class="cmp-val">67k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 46.4%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Fastify</span><span class="cmp-val">65k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 44.7%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">SvelteKit</span><span class="cmp-val">22k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 15.2%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Express</span><span class="cmp-val">14k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 10%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Next.js</span><span class="cmp-val">3.2k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 2.2%"></span></span></div>
+    </div>
+  </div>
+  <div>
+    <h3>100-row catalog</h3>
+    <p class="cmp-desc">Built again on every request. Perk runs its compiled template.</p>
+    <div class="cmp cmp-tight">
+      <div class="cmp-row"><span class="cmp-name">Actix Web</span><span class="cmp-val">105k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 72.2%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Axum</span><span class="cmp-val">102k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 70.2%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Go net/http</span><span class="cmp-val">39k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 27.3%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Node http</span><span class="cmp-val">35k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 24.3%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Fastify</span><span class="cmp-val">32k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 22%"></span></span></div>
+      <div class="cmp-row is-perk"><span class="cmp-name">Perk</span><span class="cmp-val">30k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 20.7%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Express</span><span class="cmp-val">9k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 6.5%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">SvelteKit</span><span class="cmp-val">2.5k</span><span class="cmp-track"><span class="cmp-fill" style="--w: 1.7%"></span></span></div>
+      <div class="cmp-row"><span class="cmp-name">Next.js</span><span class="cmp-val">272</span><span class="cmp-track"><span class="cmp-fill" style="--w: 0.2%"></span></span></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="band reveal" id="figures">
+<div class="band-head"><p class="eyebrow">The figures</p><h2>Requests per second, latency, and the process.</h2><p>Latency at one connection is the service time. Latency at 32 connections includes the queue on that single core. A few percent either way is noise on this machine. The gap between the groups is not.</p></div>
+<div class="table-wrap"><table class="bench-table">
+<thead><tr><th>Server</th><th>Cached</th><th>Small page</th><th>Catalog</th><th>Catalog p50</th><th>Catalog p99</th></tr></thead>
+<tbody>
+<tr><td>Actix Web</td><td>144,687</td><td>138,477</td><td>104,527</td><td>25 µs</td><td>454 µs</td></tr>
+<tr><td>Axum</td><td>135,180</td><td>128,012</td><td>101,653</td><td>25 µs</td><td>454 µs</td></tr>
+<tr><td>Go net/http</td><td>74,003</td><td>78,786</td><td>39,485</td><td>34 µs</td><td>1,901 µs</td></tr>
+<tr><td>Node http</td><td>67,189</td><td>59,948</td><td>35,177</td><td>39 µs</td><td>1,429 µs</td></tr>
+<tr><td>Fastify</td><td>64,628</td><td>65,646</td><td>31,906</td><td>36 µs</td><td>1,765 µs</td></tr>
+<tr class="is-perk"><td>Perk</td><td>120,850</td><td>104,080</td><td>29,945</td><td>50 µs</td><td>1,309 µs</td></tr>
+<tr><td>Express</td><td>14,449</td><td>13,015</td><td>9,376</td><td>72 µs</td><td>11,479 µs</td></tr>
+<tr><td>SvelteKit</td><td>22,060</td><td>5,167</td><td>2,459</td><td>328 µs</td><td>36,583 µs</td></tr>
+<tr><td>Next.js</td><td>3,242</td><td>491</td><td>272</td><td>2,872 µs</td><td>194,010 µs</td></tr>
+</tbody>
+</table></div>
+<p class="cmp-note">Requests per second are at 32 connections. p50 is one connection. p99 is at 32 connections. The small page interpolates a title, a greeting and a year on every request.</p>
+<div class="table-wrap"><table class="bench-table">
+<thead><tr><th>Server</th><th>Idle RSS</th><th>Catalog RSS</th><th>Startup</th><th>Release binary</th></tr></thead>
+<tbody>
+<tr><td>Actix Web</td><td>5.2 MB</td><td>5.9 MB</td><td>12.5 ms</td><td>6.5 MB</td></tr>
+<tr><td>Axum</td><td>3.6 MB</td><td>4.2 MB</td><td>12.6 ms</td><td>1.8 MB</td></tr>
+<tr><td>Go net/http</td><td>7.5 MB</td><td>11.7 MB</td><td>12.6 ms</td><td>4.6 MB</td></tr>
+<tr><td>Node http</td><td>63.7 MB</td><td>95.8 MB</td><td>88.6 ms</td><td>Node runtime</td></tr>
+<tr><td>Fastify</td><td>73.5 MB</td><td>101.9 MB</td><td>204 ms</td><td>Node runtime</td></tr>
+<tr class="is-perk"><td>Perk</td><td>4.7 MB</td><td>5.4 MB</td><td>20.1 ms</td><td>3.4 MB</td></tr>
+<tr><td>Express</td><td>64.6 MB</td><td>130.5 MB</td><td>130 ms</td><td>Node runtime</td></tr>
+<tr><td>SvelteKit</td><td>74.2 MB</td><td>204.5 MB</td><td>109 ms</td><td>Node runtime</td></tr>
+<tr><td>Next.js</td><td>125.4 MB</td><td>270.4 MB</td><td>422 ms</td><td>Node runtime</td></tr>
+</tbody>
+</table></div>
+</section>
+
+<section class="band reveal" id="method">
+<div class="band-head"><p class="eyebrow">Method</p><h2>What the run actually did.</h2></div>
+<div class="method">
+<p>Intel Xeon, 4 vCPU, Linux. rustc 1.100.1. Tokio was limited to one worker thread, Go to <code>GOMAXPROCS=1</code>, and Node to a single process. Express ran with ETag and X-Powered-By turned off, so the measured work is routing and writing the body.</p>
+<p>The catalog is 100 rows of sku, name and price, generated the same way in each program. No database. Axum, Actix, Go, Node, Fastify and Express write the HTML with a string buffer. Perk's resolver clones an in-memory view and the compiled template writes the page, including escaping. Next.js renders that page with React. SvelteKit renders it with Svelte. Perk's document adds a viewport meta tag, so its catalog is 10,017 bytes. The string-buffer catalogs are an identical 8,828. SvelteKit's catalog is 15,115 bytes and Next.js's is 37,788.</p>
+<p>Perk's <code>Server-Timing</code> header, median of 80 catalog requests, was 0.008 ms to resolve the view and 0.008 ms to write the HTML. The small page's render time was 0.001 ms. None of the first seven pages sent a script tag. Next.js sent 12 on the cached page and 9 on the catalog. SvelteKit sent one. How to read <code>Server-Timing</code> on your own pages is in <a href="/docs/performance/">Performance</a>.</p>
+<p>Next.js 16.5.1 (React 19.3.1) and SvelteKit 3.5.2 (Svelte 5.61.0, Node adapter 6.0.7) were measured in a second run on the same machine, with the same client and the same pins. Both were production builds: <code>next start</code> with compression off, and SvelteKit's Node adapter with precompression off. <code>/static</code> was prerendered for both. <code>/render</code> and <code>/catalog</code> were built on every request. Perk, run again as a check, did 116,616 cached requests per second and 29,517 on the catalog, against 120,850 and 29,945 in the first run.</p>
+</div>
+</section>
+</main>
