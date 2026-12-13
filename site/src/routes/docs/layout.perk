@@ -12,7 +12,6 @@
     <meta property="og:title" content="{page.title} · Perk">
     <meta property="og:description" content={page.description}>
     <meta property="og:url" content="https://perk-rs.com{page.url}">
-    <meta name="twitter:card" content="summary">
   </head>
   <body class="page-docs" />
   {#if page.slug === "design"}

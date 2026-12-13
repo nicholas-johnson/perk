@@ -46,7 +46,9 @@ pub enum Node {
         pos: usize,
     },
     /// `<slot>` in a `layout.perk` or a component. Replaced when routes are composed.
+    /// `name` is set for `<slot name="title" />`. A layout only has the default slot.
     Slot {
+        name: Option<String>,
         pos: usize,
     },
     /// An imported component, `<Header …>`. Inlined when routes are compiled.
@@ -512,13 +514,22 @@ impl<'a> Parser<'a> {
         };
 
         if tag == "slot" {
-            if !attrs.is_empty() {
-                return Err(Diag::new(pos, "`<slot>` takes no attributes"));
-            }
             if !children.is_empty() {
                 return Err(Diag::new(pos, "`<slot>` cannot wrap content").help("a `<slot>` is where a layout's page, or a component's children, are rendered"));
             }
-            return Ok(Some(Node::Slot { pos }));
+            if attrs.len() > 1 || attrs.iter().any(|a| a.name != "name") {
+                return Err(Diag::new(pos, "`<slot>` takes only `name`").help("write `<slot />` or `<slot name=\"title\" />`"));
+            }
+            let name = if let Some(a) = attrs.first() {
+                match &a.value {
+                    AttrValue::Static(s) if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) => Some(s.clone()),
+                    AttrValue::Static(_) => return Err(Diag::new(pos, "`<slot name>` needs a name").help("write `<slot name=\"title\" />`")),
+                    _ => return Err(Diag::new(pos, "`<slot name>` must be a string").help("write `<slot name=\"title\" />`")),
+                }
+            } else {
+                None
+            };
+            return Ok(Some(Node::Slot { name, pos }));
         }
         if tag != "DataSource" {
             // A native `<Button fields={{ … }}>` is the other place an object goes.

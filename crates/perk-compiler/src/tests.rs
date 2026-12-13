@@ -84,9 +84,29 @@ fn server_source_inside_browser_region_is_diagnosed() {
 }
 
 #[test]
-fn handler_reading_a_server_loop_item_is_diagnosed() {
-    let src = "<script>import { activity } from \"$sources\";</script>\n<DataSource source={activity} load=\"server\">{#each data.items as item}<button onclick={() => alert(item.id)}>x</button>{/each}</DataSource>";
-    let d = compile_page(src, &OPTS).err().expect("must fail");
+fn a_handler_in_a_server_loop_reads_its_row() {
+    let src = "<script>import { activity } from \"$sources\";</script>\n<DataSource source={activity} load=\"server\">{#each data.items as item, i}<button onclick={() => alert(item.id + i)}>x</button>{/each}</DataSource>";
+    let page = compile_page(src, &OPTS).expect("a handler can read its row");
+    assert!(page.rust.contains("data-perk-row"), "{}", page.rust);
+    assert!(page.rust.contains("row_fields"), "{}", page.rust);
+    assert!(page.rust.contains("&[\"id\"]"), "{}", page.rust);
+    assert!(page.rust.contains("json!(v_i)"), "{}", page.rust);
+    let js = page.js.expect("the handler is browser code");
+    assert!(js.contains("item"), "{js}");
+
+    let state = "<script>let rows = $state([{ id: \"a\" }]);</script>\n{#each rows as item}<button onclick={() => alert(item.id)}>x</button>{/each}";
+    let page = compile_page(state, &OPTS).expect("a state list's server HTML carries the row");
+    assert!(page.rust.contains("json_val"), "{}", page.rust);
+
+    let bare = "<script>import { activity } from \"$sources\";</script>\n<DataSource source={activity} load=\"server\">{#each data.items as item}<button onclick={() => alert(item)}>x</button>{/each}</DataSource>";
+    let page = compile_page(bare, &OPTS).expect("a bare item is the whole value");
+    assert!(page.rust.contains("row_fields") && page.rust.contains("&[]"), "{}", page.rust);
+}
+
+#[test]
+fn a_block_reading_a_server_loop_item_is_diagnosed() {
+    let src = "<script>import { activity } from \"$sources\";\nlet open = $state(false);</script>\n<DataSource source={activity} load=\"server\">{#each data.items as item}{#if open}<p>{item.id}</p>{/if}{/each}</DataSource>";
+    let d = compile_page(src, &OPTS).err().expect("a shared block cannot read the row");
     assert!(d.msg.contains("server-rendered `{#each}`"), "{}", d.msg);
 }
 
@@ -446,6 +466,21 @@ fn not_found_page_is_prerendered_and_not_a_route() {
 }
 
 #[test]
+fn error_page_is_not_a_route_and_reads_status_and_message() {
+    let tree = compile_tree("err", &[("layout.perk", "<header>Site</header>\n<slot />\n"), ("error.perk", "<title>Error</title>\n<h1>{status}</h1>\n<p>{message}</p>\n"), ("index.perk", "<p>Home</p>\n")]).unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("error_page: Some(page_error::render_boxed)"), "{r}");
+    assert!(!r.contains("path: \"/error\""), "{r}");
+    let page = r.split("pub mod page_error").nth(1).unwrap();
+    assert!(page.contains("Site") && page.contains("__input.param(\"status\")") && page.contains("__input.param(\"message\")"), "{page}");
+
+    let err = compile_tree("err-nested", &[("docs/error.perk", "<p>x</p>\n")]).unwrap_err();
+    assert!(err.contains("`error.perk` goes directly in `src/routes`"), "{err}");
+    let err = compile_tree("err-pre", &[("error.perk", "<script context=\"module\">export const prerender = true;</script>\n<p>{status}</p>\n")]).unwrap_err();
+    assert!(err.contains("rendered when an error happens"), "{err}");
+}
+
+#[test]
 fn static_output_prerenders_everything_and_refuses_what_needs_a_server() {
     let cfg = "[build]\noutput = \"static\"\n";
     let tree = compile_files("static-ok", &[("index.perk", "<p>Home</p>\n"), ("blog/[slug].perk", "<p>{slug}</p>\n")], true, Some(cfg)).unwrap_or_else(|e| panic!("{e}"));
@@ -466,6 +501,20 @@ fn static_output_prerenders_everything_and_refuses_what_needs_a_server() {
     assert!(err.contains("src/routes/off.perk: `prerender = false`"), "{err}");
     assert!(err.contains("src/routes/client.perk: `feed` loads with `load=\"client\"`"), "{err}");
     assert!(err.contains("src/routes/form.perk: a `<form method=\"post\">` needs a server"), "{err}");
+
+    let err = compile_tree("prerender-form", &[("index.perk", "<script context=\"module\">export const prerender = true;</script>\n<form method=\"post\" action=\"/save\"><button>Save</button></form>\n")]).unwrap_err();
+    assert!(err.contains("CSRF token that will not validate"), "{err}");
+    assert!(err.contains("remove `prerender`, or remove the form"), "{err}");
+    let err = compile_tree("404-form", &[("404.perk", "<form method=\"post\"><button>Save</button></form>\n")]).unwrap_err();
+    assert!(err.contains("`404.perk` is always prerendered; remove the form"), "{err}");
+    let err = compile_tree(
+        "layout-prerender-form",
+        &[("layout.perk", "<script context=\"module\">export const prerender = true;</script>\n<slot />\n"), ("index.perk", "<form method=\"post\"><button>Save</button></form>\n")],
+    )
+    .unwrap_err();
+    assert!(err.contains("src/routes/index.perk") && err.contains("CSRF token that will not validate"), "{err}");
+    let ok = compile_tree("request-form", &[("index.perk", "<form method=\"post\" action=\"/save\"><button>Save</button></form>\n")]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(ok.rust.contains("csrf_token"), "{}", ok.rust);
 }
 
 #[test]
@@ -566,6 +615,86 @@ fn component_mistakes_are_diagnosed() {
 
     let two_slots = compile_tree("two-comp-slots", &[("lib/Card.perk", "<slot />\n<slot />\n"), ("index.perk", "<script>\nimport Card from \"$lib/Card.perk\";\n</script>\n<Card />\n")]).unwrap_err();
     assert!(two_slots.contains("only one `<slot>`"), "{two_slots}");
+
+    let twice_in_one = compile_tree("twice-import", &[("lib/Badge.perk", "<span>{text}</span>\n"), ("index.perk", "<script>\nimport Badge from \"$lib/Badge.perk\";\nimport Badge from \"$lib/Badge.perk\";\n</script>\n<Badge text=\"a\" />\n")]).unwrap_err();
+    assert!(twice_in_one.contains("`Badge` is already imported"), "{twice_in_one}");
+
+    let fields = compile_tree(
+        "prop-fields",
+        &[
+            ("lib/Who.perk", "<p>{user.name}</p>\n<button onclick={() => save(user.name)}>Save</button>\n"),
+            ("index.perk", "<script>\nimport { account } from \"$sources\";\nimport Who from \"$lib/Who.perk\";\n</script>\n<DataSource source={account} load=\"server\" let:data><Who user={data.author} /></DataSource>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(fields.rust.contains("author") && fields.rust.contains("name"), "{}" , fields.rust);
+    let literal = compile_tree("prop-literal-field", &[("lib/Who.perk", "<p>{user.name}</p>\n"), ("index.perk", "<script>\nimport Who from \"$lib/Who.perk\";\n</script>\n<Who user=\"Ada\" />\n")]).unwrap_err();
+    assert!(literal.contains("prop `user` has no fields"), "{literal}");
+}
+
+#[test]
+fn a_layout_and_a_page_can_import_the_same_component() {
+    let tree = compile_tree(
+        "shared-import",
+        &[
+            ("lib/Badge.perk", "<script>\nlet n = $state(0);\n</script>\n<span>{text}{n}</span>\n"),
+            ("layout.perk", "<script>\nimport Badge from \"$lib/Badge.perk\";\n</script>\n<Badge text=\"layout\" />\n<slot />\n"),
+            ("index.perk", "<script>\nimport Badge from \"$lib/Badge.perk\";\nlet ready = $state(true);\n</script>\n<Badge text=\"page\" />\n<p>{ready}</p>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let home = tree.rust.split("pub mod page_index").nth(1).unwrap();
+    assert!(home.contains("layout") && home.contains("page"), "{home}");
+    assert!(tree.js.contains("\"n\":") && tree.js.contains("\"__n_1\":") && tree.js.contains("\"ready\":"), "each use keeps its own state: {}", tree.js);
+}
+
+#[test]
+fn named_slots_place_children_and_layouts_stay_unnamed() {
+    let tree = compile_tree(
+        "named-slots",
+        &[
+            ("lib/Badge.perk", "<em>{text}</em>\n"),
+            ("lib/Card.perk", "<section><h2><slot name=\"title\" /></h2><slot /></section>\n"),
+            (
+                "index.perk",
+                "<script>\nimport Card from \"$lib/Card.perk\";\nimport Badge from \"$lib/Badge.perk\";\n</script>\n<Card><Badge slot=\"title\" text=\"Today\" /><p>Body</p></Card>\n",
+            ),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let home = tree.rust.split("pub mod page_index").nth(1).unwrap();
+    let h2 = home.find("h2").expect("heading");
+    let title = home.find("Today").expect("title");
+    let body = home.find("Body").expect("body");
+    assert!(h2 < title && title < body, "{home}");
+    assert!(!home.contains("slot="), "the slot attribute is not part of the html: {home}");
+
+    let only = compile_tree(
+        "named-only",
+        &[("lib/Banner.perk", "<header><slot name=\"title\" /></header>\n"), ("index.perk", "<script>\nimport Banner from \"$lib/Banner.perk\";\n</script>\n<Banner><em slot=\"title\">Hi</em></Banner>\n")],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(only.rust.contains("Hi"), "{}", only.rust);
+
+    let extra = compile_tree(
+        "named-extra",
+        &[("lib/Banner.perk", "<header><slot name=\"title\" /></header>\n"), ("index.perk", "<script>\nimport Banner from \"$lib/Banner.perk\";\n</script>\n<Banner><em slot=\"title\">Hi</em><p>No</p></Banner>\n")],
+    )
+    .unwrap_err();
+    assert!(extra.contains("has no `<slot>` for its contents"), "{extra}");
+
+    let missing = compile_tree(
+        "named-missing",
+        &[("lib/Banner.perk", "<header><slot name=\"title\" /></header>\n"), ("index.perk", "<script>\nimport Banner from \"$lib/Banner.perk\";\n</script>\n<Banner><em slot=\"missing\">Hi</em></Banner>\n")],
+    )
+    .unwrap_err();
+    assert!(missing.contains("no `<slot name=\"missing\">`"), "{missing}");
+
+    let dup = compile_tree("dup-slot", &[("lib/Card.perk", "<slot name=\"title\" />\n<slot name=\"title\" />\n"), ("index.perk", "<script>\nimport Card from \"$lib/Card.perk\";\n</script>\n<Card />\n")]).unwrap_err();
+    assert!(dup.contains("already in this component"), "{dup}");
+
+    let layout = compile_tree("layout-named", &[("layout.perk", "<slot name=\"title\" />\n")]).unwrap_err();
+    assert!(layout.contains("named slots are for components"), "{layout}");
 }
 
 #[test]

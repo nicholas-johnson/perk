@@ -47,7 +47,7 @@ A few details worth knowing:
 </style>
 ```
 
-`<slot />` (or an empty `<slot></slot>`) is where the page is rendered. A layout needs exactly one. It takes no attributes and no fallback content. A `<slot>` in a page is a compile error. A component may have one `<slot />` for the tag's children; see [Components](#components).
+`<slot />` (or an empty `<slot></slot>`) is where the page is rendered. A layout needs exactly one, with no name and no fallback content. A `<slot>` in a page is a compile error. A component may have a default `<slot />` and named slots; see [Components](#components).
 
 A layout may use the same template constructs as a page. Its `<style>` becomes [its own stylesheet](/docs/styling/#one-stylesheet-per-layout), shared by every page under it, linked ahead of the page's and [scoped to the layout](/docs/styling/#styles-are-scoped-to-the-file). The page's rules win where both match the same element. A `$state` name declared in a layout cannot be declared again in a nested layout or the page.
 
@@ -134,14 +134,11 @@ What gets merged into the page, once per component file:
 - Any other script, copied into the page module.
 - `<style>`, concatenated ahead of the importing file, nested components first, and [scoped to that file](/docs/styling/#styles-are-scoped-to-the-file). Layout composition still puts the outer layout first and the page last. Slot children stay in the parent's scope.
 
-A prop is a name the component's template reads. Pass a static string (`title="Today"`) or one expression (`title={data.title}`). A top-level `let title = "Today"` in the component is the default when the tag omits it. A name with no default is required. There are no bare attributes and no mixed strings. An event attribute on the tag is placed on the component's root element. The first use of a component keeps its `$state` names; each further use on the page gets its own copy. A prop has no fields; pass `name={data.name}` rather than reading `user.name` where `user` is the prop.
+A prop is a name the component's template reads. Pass a static string (`title="Today"`) or one expression (`title={data.title}`). A top-level `let title = "Today"` in the component is the default when the tag omits it. A name with no default is required. There are no bare attributes and no mixed strings. An event attribute on the tag is placed on the component's root element. The first use of a component keeps its `$state` names; each further use on the page gets its own copy. When the parent passes a path (`user={data.author}`), the component can read its fields (`{user.name}`). A string, a literal, or an expression such as `user={a && b}` still has no fields. Object literals (`user={{ name: "Ada" }}`) are not props.
 
-One `<slot />` receives the tag's children. Those children stay in the parent's scope, so they can read the page's state and they cannot read the component's props. A component with no slot cannot have children. Whitespace between the tags is not children.
+`<slot />` receives the children that have no `slot` attribute. `<slot name="title" />` receives the direct children marked `slot="title"`. A component can have one default slot and any number of distinct names. A layout still has exactly one unnamed `<slot />`. Those children stay in the parent's scope, so they can read the page's state and they cannot read the component's props. A component with no slot cannot have children. Whitespace between the tags is not children. `slot` is not a prop.
 
-A component can add to the [document head](#the-document-head), with tags that read its props. `export const prerender` belongs on a page or a layout, not a component.
-
-> [!NOTE]
-> A layout and a page under it cannot both import the same component; the second import is reported as `already imported`. Import it in only one of them, or wrap it in a second component.
+A component can add to the [document head](#the-document-head), with tags that read its props. `export const prerender` belongs on a page or a layout, not a component. A layout and a page under it can import the same component. Each use still has its own `$state`. Importing the same name twice in one script is an error.
 
 ## Dynamic segments
 
@@ -304,13 +301,13 @@ Prerendered pages use a context with no request and no session. A resolver that 
 The compiler reads `export const prerender = true` or `false` from the module script; any other value is a compile error. A page's own setting wins over its layouts', and the nearest layout wins over outer ones. A dynamic page is prerendered for the values you list with [`App::entries`](/docs/prerendering/#dynamic-routes) and those other prerendered pages link to.
 
 > [!WARNING]
-> Avoid `<form method="post">` on a prerendered page. The CSRF token is rendered once at build time from a session no visitor has, so the form will be rejected when submitted. Put forms on request-rendered pages.
+> A `<form method="post">` on a prerendered page is a compile error. The CSRF token would be rendered once, from a session no visitor has. Put forms on request-rendered pages.
 
 See [Prerendering](/docs/prerendering/) for building a static site and deploying the output.
 
 ## Not found and other errors
 
-Any path that is not a page, an action, an asset, a public file, a file route or a page's `__data.json` gets the 404 page. Write your own as `src/routes/404.perk`: it is wrapped in the root layout, prerendered, served with status 404, and written as `404.html` by `App::build`. Without one, Perk sends a minimal page. See [Errors](/docs/errors/#not-found).
+Any path that is not a page, an action, an asset, a public file, a file route or a page's `__data.json` gets the 404 page. Write your own as `src/routes/404.perk`: it is wrapped in the root layout, prerendered, served with status 404, and written as `404.html` by `App::build`. Other HTML errors use `src/routes/error.perk`, which can read `status` and `message` and is rendered for that request. Without either file, Perk sends a minimal page. See [Errors](/docs/errors/).
 
 ## Summary
 
@@ -318,4 +315,4 @@ Any path that is not a page, an action, an asset, a public file, a file route or
 - Perk writes the document shell; you write the body.
 - A `<title>`, or a `<head>` block, sets the document head; the innermost file wins.
 - `export const prerender = true` in `<script context="module">` renders a page, or every page under a layout, once.
-- `src/routes/404.perk` is the not-found page.
+- `src/routes/404.perk` is the not-found page. `src/routes/error.perk` is every other HTML error.

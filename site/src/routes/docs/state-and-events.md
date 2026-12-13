@@ -107,13 +107,13 @@ A handler can use:
 
 - **State variables**, rewritten to `$s` as above.
 - **Anything declared in the page script**: functions, constants, helper variables.
-- **Template bindings around it**: the `<DataSource>` binding and, inside a browser-rendered `{#each}`, the item and index.
+- **Template bindings around it**: the `<DataSource>` binding and, inside an `{#each}`, the item and index.
 
 When a handler sits in a server-rendered part of the page and reads a server-loaded binding, the compiler adds exactly the fields it reads to the [handoff payload](/docs/handoff-payload/). For example `onclick={() => copy(data.displayName)}` sends `displayName` and nothing else.
 
-One case is not supported yet. A handler inside a `{#each}` that **Rust** renders cannot read the loop item, because the browser has no copy of the list:
+A handler inside a `{#each}` that Rust renders can read the item and the index. Rust writes the fields that handler reads onto the element as `data-perk-row`. `item.id` stores `{ "item": { "id": … } }`. A bare `item` stores the whole value. The click merges that JSON into the handler's scope, so one shared function sees the row that was clicked. After a `$state` list re-renders, the browser passes the row in directly and the attribute is no longer how the handler finds it.
 
-```perk title=activity.perk fail
+```perk title=activity.perk
 <script>
   import { activity } from "$sources";
 </script>
@@ -125,7 +125,7 @@ One case is not supported yet. A handler inside a `{#each}` that **Rust** render
 </DataSource>
 ```
 
-The diagnostic suggests the alternatives: load that source with `load="client"` so the browser renders the loop, or move the interaction out of the loop.
+A region that depends on `$state` inside that loop still cannot read the item. One block is shared by every row, so the compiler rejects it. Load the source with `load="client"`, or move the region outside the loop.
 
 ## How events are delegated
 

@@ -48,6 +48,8 @@ pub struct PreparedPage {
     pub layout_css: Vec<(String, String)>,
     /// `src/routes/404.perk`: the page for paths that match nothing. Not a route.
     pub not_found: bool,
+    /// `src/routes/error.perk`: the page for HTML errors other than 404. Not a route.
+    pub error_page: bool,
     /// Set when this page's directory contains a Markdown file.
     pub markdown: Option<Scope>,
 }
@@ -203,12 +205,20 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
                 let d = Diag::new(0, "`404.perk` is always prerendered").help("remove `export const prerender = false`");
                 errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
             }
+        } else if f.client == Client::Web && f.route_rel.file_name().is_some_and(|n| n == "error.perk") {
+            if f.route_rel != Path::new("error.perk") {
+                let d = Diag::new(0, "`error.perk` goes directly in `src/routes`").help("one page answers every HTML error other than a missing page");
+                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+            } else if f.page.prerender == Some(true) {
+                let d = Diag::new(0, "`error.perk` is rendered when an error happens").help("remove `export const prerender`");
+                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+            }
         }
     }
 
     let mut patterns: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, f) in parsed.iter().enumerate() {
-        if f.layout || !f.classified || f.rel == Path::new("404.perk") {
+        if f.layout || !f.classified || f.rel == Path::new("404.perk") || f.rel == Path::new("error.perk") {
             continue;
         }
         // An optional segment is also the path with that segment removed,
@@ -319,7 +329,12 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
             continue;
         }
         let pattern = f.pattern.clone();
-        let names: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
+        let error_page = f.client == Client::Web && f.route_rel == Path::new("error.perk");
+        let names: Vec<String> = if error_page {
+            vec!["status".into(), "message".into()]
+        } else {
+            f.params.iter().map(|p| p.name.clone()).collect()
+        };
         let optional: Vec<String> = f.params.iter().filter(|p| p.kind == ParamKind::Optional).map(|p| p.name.clone()).collect();
         let chain = layout_chain(&parsed, &f.route_rel, f.client);
         let layouts: Vec<&Parsed> = chain.iter().map(|n| &parsed[*n]).collect();
@@ -336,13 +351,13 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
                 errors.push_str(&render_diag(&spans, &d));
                 continue;
             }
-            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, markdown: None });
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, error_page, markdown: None });
         } else {
             if let Err(d) = native::reject_web_widgets(&page.nodes) {
                 errors.push_str(&render_diag(&spans, &d));
                 continue;
             }
-            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, markdown });
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, error_page, markdown });
         }
     }
     if errors.is_empty() {
@@ -650,6 +665,9 @@ fn is_param_name(name: &str) -> bool {
 }
 
 fn check_layout(f: &Parsed) -> Result<(), Diag> {
+    if let Some(pos) = named_slot_pos(&f.page.nodes) {
+        return Err(Diag::new(pos, "a layout's `<slot>` has no name").help("named slots are for components; write `<slot />` once"));
+    }
     match path_slots(&f.page.nodes) {
         Err(pos) => Err(Diag::new(pos, "a layout can have only one `<slot>`")),
         Ok(0) => Err(Diag::new(0, "`layout.perk` needs a `<slot>` where the page is rendered").help("write `<slot />` once; the pages in this folder are rendered there")),
@@ -664,7 +682,7 @@ fn path_slots(nodes: &[Node]) -> Result<usize, usize> {
     let mut count = 0;
     for n in nodes {
         let add = match n {
-            Node::Slot { pos } => {
+            Node::Slot { pos, .. } => {
                 if count >= 1 {
                     return Err(*pos);
                 }
@@ -694,7 +712,7 @@ fn path_slots(nodes: &[Node]) -> Result<usize, usize> {
 
 fn first_slot_pos(n: &Node) -> Option<usize> {
     match n {
-        Node::Slot { pos } => Some(*pos),
+        Node::Slot { pos, .. } => Some(*pos),
         Node::Element(e) => e.children.iter().find_map(first_slot_pos),
         Node::If { branches, els, .. } => branches.iter().find_map(|(_, body)| body.iter().find_map(first_slot_pos)).or_else(|| els.as_ref().and_then(|body| body.iter().find_map(first_slot_pos))),
         Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => body.iter().find_map(first_slot_pos),
@@ -812,7 +830,7 @@ fn expand_optional(pattern: &str, optional: &[String]) -> Vec<String> {
 
 /// A static link to a route the other client has and this one does not.
 fn check_links(pages: &[PreparedPage], spans: &[Span]) -> String {
-    let routes: Vec<&PreparedPage> = pages.iter().filter(|p| !p.not_found).collect();
+    let routes: Vec<&PreparedPage> = pages.iter().filter(|p| !p.not_found && !p.error_page).collect();
     let mut errors = String::new();
     for page in &routes {
         for (href, pos) in native::static_hrefs(&page.page.nodes) {
@@ -832,10 +850,19 @@ fn check_links(pages: &[PreparedPage], spans: &[Span]) -> String {
 }
 
 fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client, buf: &mut String, spans: &mut Vec<Span>) -> (PageFile, Vec<(String, String)>) {
-    let mut nodes = page.page.nodes.clone();
+    let mut claimed = BTreeSet::new();
+    let mut node_layers = Vec::new();
+    let mut preludes = Vec::new();
+    for f in layouts.iter().copied().chain(std::iter::once(page)) {
+        let mut tree = f.page.nodes.clone();
+        let prelude = component::disambiguate(&mut tree, &f.instance_prelude, &f.component_imports, components, &mut claimed, &f.state_names);
+        node_layers.push(tree);
+        preludes.push(prelude);
+    }
+    let mut nodes = node_layers.pop().unwrap_or_default();
+    let page_prelude = preludes.pop().unwrap_or_default();
     stamp_layer(&mut nodes, layouts.len());
-    for (depth, layout) in layouts.iter().enumerate().rev() {
-        let mut tree = layout.page.nodes.clone();
+    for (depth, mut tree) in node_layers.into_iter().enumerate().rev() {
         stamp_layer(&mut tree, depth);
         let child = std::mem::take(&mut nodes);
         fill_slot(&mut tree, &child);
@@ -894,7 +921,8 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client,
 
     let mut merged = String::new();
     let mut seen_script = BTreeSet::new();
-    for f in layouts.iter().copied().chain(std::iter::once(page)) {
+    let layer_prelude = preludes.iter().chain(std::iter::once(&page_prelude));
+    for (f, prelude) in layouts.iter().copied().chain(std::iter::once(page)).zip(layer_prelude) {
         for import in &f.component_imports {
             let Some(comp) = components.by_path.get(&import.path) else {
                 continue;
@@ -914,14 +942,19 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client,
             }
         }
         if let Some((src, _)) = &f.page.script {
-            merged.push_str(src);
-            if !src.ends_with('\n') {
-                merged.push('\n');
+            // Component tags are already inlined. Leaving the import lines in
+            // would make a layout and its page fail when both import one name.
+            let src = crate::script::without_components(src);
+            if !src.trim().is_empty() {
+                merged.push_str(&src);
+                if !src.ends_with('\n') {
+                    merged.push('\n');
+                }
             }
         }
-        if !f.instance_prelude.trim().is_empty() {
-            merged.push_str(&f.instance_prelude);
-            if !f.instance_prelude.ends_with('\n') {
+        if !prelude.trim().is_empty() {
+            merged.push_str(prelude);
+            if !prelude.ends_with('\n') {
                 merged.push('\n');
             }
         }
@@ -987,7 +1020,7 @@ fn first_slot(nodes: &[Node]) -> Option<usize> {
 fn slot_positions_into(nodes: &[Node], out: &mut Vec<usize>) {
     for n in nodes {
         match n {
-            Node::Slot { pos } => out.push(*pos),
+            Node::Slot { pos, .. } => out.push(*pos),
             Node::Element(e) => slot_positions_into(&e.children, out),
             Node::If { branches, els, .. } => {
                 for (_, body) in branches {
@@ -1003,10 +1036,42 @@ fn slot_positions_into(nodes: &[Node], out: &mut Vec<usize>) {
     }
 }
 
+fn named_slot_pos(nodes: &[Node]) -> Option<usize> {
+    for n in nodes {
+        match n {
+            Node::Slot { name: Some(_), pos } => return Some(*pos),
+            Node::Element(e) => {
+                if let Some(p) = named_slot_pos(&e.children) {
+                    return Some(p);
+                }
+            }
+            Node::If { branches, els, .. } => {
+                for (_, body) in branches {
+                    if let Some(p) = named_slot_pos(body) {
+                        return Some(p);
+                    }
+                }
+                if let Some(body) = els {
+                    if let Some(p) = named_slot_pos(body) {
+                        return Some(p);
+                    }
+                }
+            }
+            Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => {
+                if let Some(p) = named_slot_pos(body) {
+                    return Some(p);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn fill_slot(nodes: &mut Vec<Node>, child: &[Node]) {
     let mut i = 0;
     while i < nodes.len() {
-        if matches!(nodes[i], Node::Slot { .. }) {
+        if matches!(nodes[i], Node::Slot { name: None, .. }) {
             let kids = child.to_vec();
             let n = kids.len();
             let mut rest = nodes.split_off(i);
@@ -1077,7 +1142,7 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
-            Node::Slot { pos } => *pos += delta,
+            Node::Slot { pos, .. } => *pos += delta,
             Node::Use { children, pos, attrs, .. } => {
                 *pos += delta;
                 for a in attrs {

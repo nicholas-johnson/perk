@@ -3,8 +3,9 @@
 //! A page or layout imports one with `import Header from "$lib/Header.perk"`
 //! (a file in `src/lib`, next to `src/routes`) or a relative path ending in
 //! `.perk`. The tag `<Header>` is replaced with the component's template.
-//! Props are the attributes the component reads. A single `<slot>` receives
-//! the tag's children. The first use of a component on a page keeps its
+//! Props are the attributes the component reads. `<slot />` receives the
+//! tag's children, and `<slot name="title" />` receives children marked
+//! `slot="title"`. The first use of a component on a page keeps its
 //! `$state` names. Each further use gets its own copy, prefixed so the
 //! instances do not share. A top-level `let name = literal` is the default
 //! for a prop. An event attribute on the tag is placed on the component's
@@ -50,7 +51,10 @@ pub struct Component {
     pub handler_names: BTreeSet<String>,
     /// State names in this component and the ones it inlines.
     pub protected: BTreeSet<String>,
-    pub has_slot: bool,
+    /// An unnamed `<slot />`.
+    pub default_slot: bool,
+    /// `<slot name="…">` names, each once.
+    pub named_slots: BTreeSet<String>,
     pub imports: Vec<CompImport>,
     /// Nested components first, then this file. Filled by [`Set::inline`].
     pub chain: Vec<PathBuf>,
@@ -164,10 +168,10 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         }
     }
     let slots = slot_positions(&page.nodes);
-    if slots.len() > 1 {
-        let d = Diag::new(slots[1], "a component can have only one `<slot>`");
-        return Err(d.render(&display, &src));
-    }
+    let (default_slot, named_slots) = match check_component_slots(&slots) {
+        Ok(s) => s,
+        Err(d) => return Err(d.render(&display, &src)),
+    };
     let (script_body, state, state_init, defaults, imports) = match &page.script {
         Some((body, pos)) => match script::parse(body, *pos) {
             Ok(s) => {
@@ -182,7 +186,6 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
     let state_set: BTreeSet<String> = state.iter().cloned().collect();
     let (props, handler_names) = free_names(&page.nodes, &state_set);
     // Insert before walking imports so a cycle can see this file.
-    let has_slot = !slots.is_empty();
     by_path.insert(
         path.clone(),
         Component {
@@ -200,7 +203,8 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
             props,
             handler_names,
             protected: state_set,
-            has_slot,
+            default_slot,
+            named_slots,
             imports: Vec::new(),
             chain: vec![path.clone()],
         },
@@ -304,6 +308,99 @@ impl Set {
     }
 }
 
+/// The component `$state` names this file introduces: the first use keeps the
+/// original name, and later uses are `let __name_k` lines in `prelude`.
+fn instance_names(imports: &[CompImport], set: &Set, prelude: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for import in imports {
+        let Some(comp) = set.by_path.get(&import.path) else { continue };
+        for path in &comp.chain {
+            if let Some(nested) = set.by_path.get(path) {
+                names.extend(nested.state.iter().cloned());
+            }
+        }
+    }
+    for line in prelude.lines() {
+        if let Some(name) = prelude_binding(line) {
+            names.insert(name.to_owned());
+        }
+    }
+    names
+}
+
+fn prelude_binding(line: &str) -> Option<&str> {
+    line.trim().strip_prefix("let ")?.split([' ', '=']).next().filter(|n| !n.is_empty())
+}
+
+fn instance_root(name: &str) -> &str {
+    let Some(rest) = name.strip_prefix("__") else { return name };
+    let Some((root, suffix)) = rest.rsplit_once('_') else { return name };
+    if !root.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) { root } else { name }
+}
+
+fn fresh_instance(name: &str, taken: &BTreeSet<String>) -> String {
+    let root = instance_root(name);
+    let mut k = 1u32;
+    loop {
+        let candidate = format!("__{root}_{k}");
+        if !taken.contains(&candidate) {
+            return candidate;
+        }
+        k += 1;
+    }
+}
+
+fn state_init_js(set: &Set, imports: &[CompImport], name: &str) -> Option<String> {
+    let root = instance_root(name);
+    for import in imports {
+        let Some(comp) = set.by_path.get(&import.path) else { continue };
+        for path in &comp.chain {
+            let Some(nested) = set.by_path.get(path) else { continue };
+            if let Some((_, expr)) = nested.state_init.iter().find(|(n, _)| n == root) {
+                return Some(expr_source(expr));
+            }
+        }
+    }
+    None
+}
+
+/// Renames this file's component `$state` when an outer file on the same
+/// composed page already took the name. Each use keeps its own state.
+/// `claimed` gains the names this file ends up with.
+pub fn disambiguate(nodes: &mut [Node], prelude: &str, imports: &[CompImport], set: &Set, claimed: &mut BTreeSet<String>, own_state: &[String]) -> String {
+    let names = instance_names(imports, set, prelude);
+    let mut taken = claimed.clone();
+    for n in own_state {
+        taken.insert(n.clone());
+    }
+    let mut map = BTreeMap::new();
+    for name in &names {
+        if taken.contains(name) {
+            let fresh = fresh_instance(name, &taken);
+            taken.insert(fresh.clone());
+            map.insert(name.clone(), fresh);
+        } else {
+            taken.insert(name.clone());
+        }
+    }
+    if !map.is_empty() {
+        rename_nodes(nodes, &map, &mut Vec::new());
+    }
+    let mut out = prelude.to_owned();
+    for (from, to) in &map {
+        if prelude.lines().any(|line| prelude_binding(line) == Some(from)) {
+            out = script::rename_free(&out, from, to);
+        } else if let Some(init) = state_init_js(set, imports, from) {
+            out.push_str(&format!("let {to} = $state({init});\n"));
+        }
+    }
+    claimed.extend(own_state.iter().cloned());
+    for name in &names {
+        claimed.insert(map.get(name).cloned().unwrap_or_else(|| name.clone()));
+    }
+    out
+}
+
 fn expand_nodes(nodes: &mut Vec<Node>, imports: &[CompImport], set: &Set, diags: &mut Vec<Diag>, stack: &mut Vec<PathBuf>) {
     let mut i = 0;
     while i < nodes.len() {
@@ -360,7 +457,22 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     }
     let mut provided: BTreeMap<String, Expr> = BTreeMap::new();
     let mut events: Vec<(String, String, usize)> = Vec::new();
+    let mut carried_slot: Option<String> = None;
     for a in attrs {
+        if a.name == "slot" {
+            match &a.value {
+                AttrValue::Static(s) if is_slot_name(s) => {
+                    if carried_slot.is_some() {
+                        diags.push(Diag::new(pos, "prop `slot` is set twice"));
+                        continue;
+                    }
+                    carried_slot = Some(s.clone());
+                }
+                AttrValue::Static(_) => diags.push(Diag::new(pos, "`slot` needs a name").help("write `slot=\"title\"`")),
+                _ => diags.push(Diag::new(pos, "`slot` must be a string").help("write `slot=\"title\"`")),
+            }
+            continue;
+        }
         if let AttrValue::Handler { js, pos: at } = &a.value {
             events.push((a.name.clone(), js.clone(), *at));
             continue;
@@ -406,19 +518,31 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             diags.push(Diag::new(pos, format!("`<{name}>` has no prop `{name_attr}`")).help("a prop is a name the component's template reads"));
         }
     }
-    if !comp.has_slot && meaningful(children) {
-        diags.push(Diag::new(pos, format!("`<{name}>` has no `<slot>` for its contents")).help("put `<slot />` in the component where the children should go, or remove the children"));
-        return Some(Vec::new());
-    }
     let mut nodes = comp.nodes.clone();
     if let Err(d) = subst_nodes(&mut nodes, &provided, &comp.protected, &mut Vec::new()) {
         diags.push(d);
     }
-    if comp.has_slot {
-        let mut child = Some(children.to_vec());
-        if !fill_slot(&mut nodes, &mut child) {
-            diags.push(Diag::new(pos, format!("`<{name}>` has a `<slot>`, but it could not be filled")));
+    if comp.default_slot || !comp.named_slots.is_empty() {
+        let (mut named_kids, default_kids) = match partition_slots(children) {
+            Ok(v) => v,
+            Err(d) => {
+                diags.push(d);
+                return Some(Vec::new());
+            }
+        };
+        if let Some(missing) = named_kids.keys().find(|k| !comp.named_slots.contains(*k)) {
+            diags.push(Diag::new(pos, format!("`<{name}>` has no `<slot name=\"{missing}\">`")).help("add that slot, or remove `slot` from the child"));
+            return Some(Vec::new());
         }
+        if meaningful(&default_kids) && !comp.default_slot {
+            diags.push(Diag::new(pos, format!("`<{name}>` has no `<slot>` for its contents")).help("put `<slot />` in the component where the children should go, or give each child a `slot` name"));
+            return Some(Vec::new());
+        }
+        let mut default_kids = Some(default_kids);
+        fill_slots(&mut nodes, &mut named_kids, &mut default_kids);
+    } else if meaningful(children) {
+        diags.push(Diag::new(pos, format!("`<{name}>` has no `<slot>` for its contents")).help("put `<slot />` in the component where the children should go, or remove the children"));
+        return Some(Vec::new());
     }
     let nth = {
         let mut uses = set.uses.borrow_mut();
@@ -441,6 +565,11 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     stack.pop();
     if !events.is_empty() && !attach_events(&mut nodes, &events) {
         diags.push(Diag::new(pos, format!("`<{name}>` has no element to receive an event")).help("the event is placed on the component's root element"));
+    }
+    if let Some(slot) = carried_slot {
+        if !stamp_slot(&mut nodes, &slot) {
+            diags.push(Diag::new(pos, format!("`<{name}>` needs an element to carry `slot`")).help("the `slot` attribute is placed on the component's root element"));
+        }
     }
     Some(nodes)
 }
@@ -653,11 +782,20 @@ fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protected: &BTree
             if protected.contains(root) {
                 return Err(Diag::new(*pos, format!("`{root}` is `$state` in a component, so it cannot be a prop")));
             }
-            if !segs.is_empty() {
-                return Err(Diag::new(*pos, format!("prop `{root}` has no fields")).help("pass the field from the parent, such as `name={data.name}`"));
+            let parent = props[root].clone();
+            if segs.is_empty() {
+                *expr = parent;
+                return Ok(());
             }
-            *expr = props[root].clone();
-            Ok(())
+            match parent {
+                Expr::Path { root: proot, segs: psegs, pos: ppos } => {
+                    let mut psegs = psegs;
+                    psegs.extend(segs.iter().cloned());
+                    *expr = Expr::Path { root: proot, segs: psegs, pos: ppos };
+                    Ok(())
+                }
+                _ => Err(Diag::new(*pos, format!("prop `{root}` has no fields")).help("pass a field path, such as `user={data.author}`, or pass the field itself")),
+            }
         }
         Expr::Not(inner) => subst_expr(inner, props, protected, bound),
         Expr::List(xs) => {
@@ -853,16 +991,21 @@ fn expr_roots(expr: &Expr, state: &BTreeSet<String>, bound: &[String], props: &m
     }
 }
 
-fn slot_positions(nodes: &[Node]) -> Vec<usize> {
+fn is_slot_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn slot_positions(nodes: &[Node]) -> Vec<(Option<String>, usize)> {
     let mut out = Vec::new();
     slot_into(nodes, &mut out);
     out
 }
 
-fn slot_into(nodes: &[Node], out: &mut Vec<usize>) {
+fn slot_into(nodes: &[Node], out: &mut Vec<(Option<String>, usize)>) {
     for n in nodes {
         match n {
-            Node::Slot { pos } => out.push(*pos),
+            Node::Slot { name, pos } => out.push((name.clone(), *pos)),
             Node::Element(e) => slot_into(&e.children, out),
             Node::If { branches, els, .. } => {
                 for (_, body) in branches {
@@ -878,41 +1021,100 @@ fn slot_into(nodes: &[Node], out: &mut Vec<usize>) {
     }
 }
 
-fn fill_slot(nodes: &mut Vec<Node>, child: &mut Option<Vec<Node>>) -> bool {
+fn check_component_slots(slots: &[(Option<String>, usize)]) -> Result<(bool, BTreeSet<String>), Diag> {
+    let mut default_slot = false;
+    let mut named = BTreeSet::new();
+    for (name, pos) in slots {
+        match name {
+            None => {
+                if default_slot {
+                    return Err(Diag::new(*pos, "a component can have only one `<slot>`"));
+                }
+                default_slot = true;
+            }
+            Some(n) => {
+                if !named.insert(n.clone()) {
+                    return Err(Diag::new(*pos, format!("`<slot name=\"{n}\">` is already in this component")));
+                }
+            }
+        }
+    }
+    Ok((default_slot, named))
+}
+
+fn partition_slots(children: &[Node]) -> Result<(BTreeMap<String, Vec<Node>>, Vec<Node>), Diag> {
+    let mut named: BTreeMap<String, Vec<Node>> = BTreeMap::new();
+    let mut default = Vec::new();
+    for child in children {
+        let mut child = child.clone();
+        match detach_slot(&mut child)? {
+            Some(name) => named.entry(name).or_default().push(child),
+            None => default.push(child),
+        }
+    }
+    Ok((named, default))
+}
+
+fn detach_slot(node: &mut Node) -> Result<Option<String>, Diag> {
+    let (attrs, pos) = match node {
+        Node::Element(e) => (&mut e.attrs, e.pos),
+        Node::Use { attrs, pos, .. } => (attrs, *pos),
+        _ => return Ok(None),
+    };
+    let Some(i) = attrs.iter().position(|a| a.name == "slot") else {
+        return Ok(None);
+    };
+    let attr = attrs.remove(i);
+    match attr.value {
+        AttrValue::Static(s) if is_slot_name(&s) => Ok(Some(s)),
+        AttrValue::Static(_) => Err(Diag::new(pos, "`slot` needs a name").help("write `slot=\"title\"`")),
+        _ => Err(Diag::new(pos, "`slot` must be a string").help("write `slot=\"title\"`")),
+    }
+}
+
+fn fill_slots(nodes: &mut Vec<Node>, named: &mut BTreeMap<String, Vec<Node>>, default: &mut Option<Vec<Node>>) {
     let mut i = 0;
     while i < nodes.len() {
-        if matches!(nodes[i], Node::Slot { .. }) {
-            let kids = child.take().unwrap_or_default();
+        let which = match &nodes[i] {
+            Node::Slot { name, .. } => Some(name.clone()),
+            _ => None,
+        };
+        if let Some(name) = which {
+            let kids = match name {
+                Some(n) => named.remove(&n).unwrap_or_default(),
+                None => default.take().unwrap_or_default(),
+            };
+            let n = kids.len();
             let mut rest = nodes.split_off(i);
             rest.remove(0);
             nodes.extend(kids);
             nodes.extend(rest);
-            return true;
+            i += n;
+            continue;
         }
-        let hit = match &mut nodes[i] {
-            Node::Element(e) => fill_slot(&mut e.children, child),
+        match &mut nodes[i] {
+            Node::Element(e) => fill_slots(&mut e.children, named, default),
             Node::If { branches, els, .. } => {
-                let mut hit = false;
                 for (_, body) in branches {
-                    if fill_slot(body, child) {
-                        hit = true;
-                        break;
-                    }
+                    fill_slots(body, named, default);
                 }
-                if !hit {
-                    if let Some(body) = els {
-                        hit = fill_slot(body, child);
-                    }
+                if let Some(body) = els {
+                    fill_slots(body, named, default);
                 }
-                hit
             }
-            Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => fill_slot(body, child),
-            _ => false,
-        };
-        if hit {
-            return true;
+            Node::Each { body, .. } | Node::Source { body, .. } | Node::Use { children: body, .. } => fill_slots(body, named, default),
+            _ => {}
         }
         i += 1;
+    }
+}
+
+fn stamp_slot(nodes: &mut [Node], name: &str) -> bool {
+    for n in nodes {
+        if let Node::Element(e) = n {
+            e.attrs.push(crate::parse::Attr { name: "slot".into(), value: AttrValue::Static(name.to_owned()) });
+            return true;
+        }
     }
     false
 }

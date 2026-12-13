@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 32, "{paths:?}");
+    assert_eq!(paths.len(), 33, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -211,6 +211,18 @@ async fn branches_pick_the_initial_state() {
         let res = send(&r, get(path, None)).await;
         assert!(strip_scope(&strip_markers(&res.inner("out"))).contains(want), "{path}");
     }
+}
+
+#[tokio::test]
+async fn a_server_loop_handler_carries_its_row() {
+    let res = send(&router().await, get("/row", None)).await;
+    let at = res.body.find("data-perk-row=\"").expect("row attribute");
+    let rest = &res.body[at..];
+    let end = rest.find("\">").expect("attribute end");
+    let attr = &rest[..end];
+    assert!(attr.contains("&quot;name&quot;"), "{attr}");
+    assert!(attr.contains("Wrench"), "{attr}");
+    assert!(attr.contains("&quot;i&quot;"), "{attr}");
 }
 
 #[tokio::test]

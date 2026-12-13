@@ -35,7 +35,7 @@ Perk draws the line at the operations it can guarantee. In Rust they are evaluat
 
 Operator precedence, from tightest to loosest: `!`, then `<` `<=` `>` `>=`, then `===` `!==`, then `&&`, then `||`. Use parentheses whenever it helps readability.
 
-The names available are `$state` variables declared in the page script, a component's props (the names its template reads), the `let:` binding of an enclosing `<DataSource>` (default `data`), and the item and index of an enclosing `{#each}`. An inner binding shadows an outer one with the same name. A prop has no fields.
+The names available are `$state` variables declared in the page script, a component's props (the names its template reads), the `let:` binding of an enclosing `<DataSource>` (default `data`), and the item and index of an enclosing `{#each}`. An inner binding shadows an outer one with the same name. A prop passed as a path can be read by field. A prop that is a string or any other expression cannot.
 
 ```perk title=expressions.perk
 <script>

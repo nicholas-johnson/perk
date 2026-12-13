@@ -408,7 +408,7 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut 
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
-            Node::Slot { pos } => {
+            Node::Slot { pos, .. } => {
                 return Err(Diag::new(*pos, "`<slot>` belongs in `layout.native.perk` or a native component"));
             }
             Node::Expr { raw: true, expr, .. } => {

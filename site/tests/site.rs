@@ -23,8 +23,15 @@ async fn the_site_serves_and_builds() {
     let dir = std::env::temp_dir().join(format!("perk-site-build-{}", std::process::id()));
     let report = app.build(&dir).await.unwrap_or_else(|e| panic!("{e}"));
     assert!(report.broken_links.is_empty(), "{:?}", report.broken_links);
-    for f in ["index.html", "docs/index.html", "docs/caching/index.html", "tutorials/counter/index.html", "404.html", "search.json", "sitemap.xml", "robots.txt", "CNAME", ".nojekyll", "site.js", "favicon.svg"] {
+    for f in ["index.html", "docs/index.html", "docs/caching/index.html", "tutorials/counter/index.html", "404.html", "search.json", "sitemap.xml", "robots.txt", "CNAME", ".nojekyll", "site.js", "favicon.svg", "social.png"] {
         assert!(dir.join(f).is_file(), "{f} was not written");
+    }
+    for f in report.files.iter().filter(|f| f.ends_with(".html")) {
+        let html = std::fs::read_to_string(dir.join(f)).unwrap();
+        let (head, _) = html.split_once("</head>").unwrap();
+        assert_eq!(head.matches("property=\"og:image\"").count(), 1, "{f}");
+        assert!(head.contains(r#"<meta property="og:image" content="https://perk-rs.com/social.png">"#), "{f}");
+        assert!(head.contains(r#"<meta name="twitter:card" content="summary_large_image">"#), "{f}");
     }
     assert_eq!(report.files.iter().filter(|f| f.starts_with("docs/") && f.ends_with("/index.html")).count(), docs + 1);
     assert!(!report.files.iter().any(|f| f.ends_with("__data.json")), "a static site writes no page data");
@@ -34,6 +41,7 @@ async fn the_site_serves_and_builds() {
     let (status, page, _) = get(&router, "/docs/caching").await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("<title>Caching · Perk</title>"), "{}", &page[..600]);
+    assert!(page.contains(r#"<meta property="og:title" content="Caching · Perk">"#));
     assert!(page.contains("<link rel=\"canonical\" href=\"https://perk-rs.com/docs/caching/\">"));
     assert!(page.contains("<body class=\"page-docs\">"));
     assert!(page.contains("<a href=\"/docs/caching/\" aria-current=\"page\">Caching</a>"), "the sidebar marks the page");

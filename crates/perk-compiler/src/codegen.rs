@@ -20,6 +20,8 @@ enum Binding {
     ServerSource(String),
     ClientSource(String),
     Loop,
+    /// The index of an `{#each}`. The Rust variable is the enumerate index.
+    Index,
     /// An `{#each}` item drawn from `$state`. The Rust variable is a [`perk::js::Val`].
     StateItem,
     /// A route `[param]`, a string in scope for the whole composed page.
@@ -30,6 +32,47 @@ enum Binding {
     Feedback,
     /// `values.field`: the text the visitor submitted.
     Values,
+}
+
+/// What a handler reads from one `{#each}` binding.
+#[derive(Clone, Debug)]
+enum RowRead {
+    /// The handler reads the binding itself (`item`, or the index).
+    Whole,
+    /// The handler reads these fields (`item.id`).
+    Fields(BTreeSet<String>),
+}
+
+fn note_row(row: &mut BTreeMap<String, RowRead>, name: &str, field: Option<&str>) {
+    match field {
+        None => {
+            row.insert(name.to_owned(), RowRead::Whole);
+        }
+        Some(f) => match row.get_mut(name) {
+            Some(RowRead::Whole) => {}
+            Some(RowRead::Fields(fs)) => {
+                fs.insert(f.to_owned());
+            }
+            None => {
+                row.insert(name.to_owned(), RowRead::Fields([f.to_owned()].into()));
+            }
+        },
+    }
+}
+
+fn merge_row(into: &mut BTreeMap<String, RowRead>, name: &str, read: &RowRead) {
+    match read {
+        RowRead::Whole => {
+            into.insert(name.to_owned(), RowRead::Whole);
+        }
+        RowRead::Fields(more) => match into.get_mut(name) {
+            Some(RowRead::Whole) => {}
+            Some(RowRead::Fields(fs)) => fs.extend(more.iter().cloned()),
+            None => {
+                into.insert(name.to_owned(), RowRead::Fields(more.clone()));
+            }
+        },
+    }
 }
 
 type Scope = Vec<(String, Binding)>;
@@ -272,6 +315,8 @@ struct Gen<'a> {
     handlers: BTreeMap<String, String>,
     handler_keys: BTreeMap<(usize, usize), String>,
     ssr_scopes: BTreeMap<String, String>,
+    /// Loop names a handler reads, written onto the element as `data-perk-row`.
+    row_reads: BTreeMap<String, BTreeMap<String, RowRead>>,
     events: BTreeSet<String>,
     server_sources: Vec<String>,
     client_sources: BTreeSet<String>,
@@ -333,6 +378,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         handlers: BTreeMap::new(),
         handler_keys: BTreeMap::new(),
         ssr_scopes: BTreeMap::new(),
+        row_reads: BTreeMap::new(),
         events: BTreeSet::new(),
         server_sources: Vec::new(),
         client_sources: BTreeSet::new(),
@@ -409,6 +455,7 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
         handlers: BTreeMap::new(),
         handler_keys: BTreeMap::new(),
         ssr_scopes: BTreeMap::new(),
+        row_reads: BTreeMap::new(),
         events: BTreeSet::new(),
         server_sources: Vec::new(),
         client_sources: BTreeSet::new(),
@@ -662,7 +709,7 @@ fn head_is_static(node: &Node) -> Diag {
 fn node_pos(n: &Node) -> usize {
     match n {
         Node::Expr { expr: Expr::Path { pos, .. }, .. } => *pos,
-        Node::Each { pos, .. } | Node::Source { pos, .. } | Node::Use { pos, .. } | Node::Slot { pos } => *pos,
+        Node::Each { pos, .. } | Node::Source { pos, .. } | Node::Use { pos, .. } | Node::Slot { pos, .. } => *pos,
         Node::If { branches, .. } => branches.first().and_then(|(c, _)| if let Expr::Path { pos, .. } = c { Some(*pos) } else { None }).unwrap_or(0),
         Node::Element(e) => attr_pos(e),
         _ => 0,
@@ -739,7 +786,7 @@ impl Gen<'_> {
     /// route parameter, which the visitor controls.
     fn check_raw(&self, root: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
         match lookup(scope, root) {
-            Some(Binding::ServerSource(_) | Binding::Loop) => Ok(()),
+            Some(Binding::ServerSource(_) | Binding::Loop | Binding::Index) => Ok(()),
             Some(Binding::StateItem) => Err(Diag::new(pos, "`{@html}` cannot write `$state`").help("raw HTML is written by the server only; build it in a resolver")),
             Some(Binding::ClientSource(_)) => Err(Diag::new(pos, "`{@html}` cannot appear inside a region the browser renders").help("raw HTML is written by the server only; load this source with `load=\"server\"`")),
             Some(Binding::Param) => Err(Diag::new(pos, format!("`{{@html}}` cannot write the route parameter `{root}`")).help("the visitor chooses the URL, so writing it unescaped would let anyone inject HTML. Use `{…}` instead")),
@@ -931,7 +978,7 @@ impl Gen<'_> {
         for node in nodes {
             match node {
                 Node::Text(_) | Node::Html(_) => {}
-                Node::Slot { pos } => return Err(Diag::new(*pos, "`<slot>` belongs in `layout.native.perk` or a native component")),
+                Node::Slot { pos, .. } => return Err(Diag::new(*pos, "`<slot>` belongs in `layout.native.perk` or a native component")),
                 Node::Use { name, pos, .. } => return Err(self.unknown_component(name, *pos)),
                 Node::Expr { expr, .. } => {
                     self.rs_val(expr, scope)?;
@@ -977,7 +1024,7 @@ impl Gen<'_> {
                     let mut inner = scope.clone();
                     inner.push((item.clone(), if from_state { Binding::StateItem } else { Binding::Loop }));
                     if let Some(i) = index {
-                        inner.push((i.clone(), Binding::Loop));
+                        inner.push((i.clone(), Binding::Index));
                     }
                     if let Some(k) = key {
                         self.rs_val(k, &inner)?;
@@ -1029,7 +1076,7 @@ impl Gen<'_> {
             let _ = writeln!(out, "out.push_str({});", rs_str(html));
             return Ok(());
         }
-        if let Node::Slot { pos } = node {
+        if let Node::Slot { pos, .. } = node {
             return Err(Diag::new(*pos, "`<slot>` belongs in `layout.perk` or a component"));
         }
         if let Node::Use { name, pos, .. } = node {
@@ -1094,7 +1141,7 @@ impl Gen<'_> {
                     inner.push((item.clone(), Binding::Loop));
                 }
                 if let Some(i) = index {
-                    inner.push((i.clone(), Binding::Loop));
+                    inner.push((i.clone(), Binding::Index));
                 }
                 if let Some(k) = key {
                     let _ = writeln!(out, "out.push_str(\"<span data-perk-key=\\\"\");");
@@ -1150,18 +1197,21 @@ impl Gen<'_> {
             let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" data-perk=\"{id}\"")));
         }
         let mut handlers = Vec::new();
+        let mut handler_keys = Vec::new();
         for (ai, a) in e.attrs.iter().enumerate() {
             match &a.value {
                 AttrValue::Handler { js, pos } => {
                     let key = self.handler(e.id, ai, &a.name, js, *pos, scope)?;
                     self.ssr_scope_handler(&key, js, *pos, scope)?;
                     handlers.push(format!("{}:{key}", &a.name[2..]));
+                    handler_keys.push(key);
                 }
                 v => self.rs_attr(&a.name, v, scope, out)?,
             }
         }
         if !handlers.is_empty() {
             let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" data-perk-on=\"{}\"", handlers.join(" "))));
+            self.write_row(out, &handler_keys, scope);
         }
         out.push_str("out.push_str(\">\");\n");
         if is_post_form(e) {
@@ -1394,7 +1444,7 @@ impl Gen<'_> {
                         entries.push(entry);
                     }
                 }
-                Some(Binding::Loop | Binding::StateItem) => {
+                Some(Binding::Loop | Binding::StateItem | Binding::Index) => {
                     return Err(Diag::new(pos, format!("`{root}` comes from a server-rendered `{{#each}}`, so the browser cannot see it here"))
                         .help("make the loop itself depend on state or load its source with `load=\"client\"`, or move this interaction outside the loop"));
                 }
@@ -1427,12 +1477,58 @@ impl Gen<'_> {
     }
 
     fn ssr_scope_handler(&mut self, key: &str, js: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
-        let refs = script::idents(js).into_iter().filter(|u| !u.is_property).map(|u| (u.name, u.field, pos)).collect();
-        self.handoff(key, refs, scope)?;
+        let refs: Vec<(String, Option<String>, usize)> = script::idents(js).into_iter().filter(|u| !u.is_property).map(|u| (u.name, u.field, pos)).collect();
+        let mut row = BTreeMap::new();
+        let mut page_refs = Vec::new();
+        for (root, field, pos) in refs {
+            match lookup(scope, &root) {
+                Some(Binding::Loop | Binding::StateItem | Binding::Index) => note_row(&mut row, &root, field.as_deref()),
+                _ => page_refs.push((root, field, pos)),
+            }
+        }
+        if !row.is_empty() {
+            self.row_reads.insert(key.to_owned(), row);
+        }
+        self.handoff(key, page_refs, scope)?;
         let mut shapes = BTreeMap::new();
         handler_reads(js, &Self::server_aliases(scope), &mut shapes);
         self.add_browser_shapes(shapes);
         Ok(())
+    }
+
+    /// `data-perk-row` is the loop values this element's handlers read, so one
+    /// shared function can tell the rows apart when the click arrives.
+    fn write_row(&self, out: &mut String, keys: &[String], scope: &Scope) {
+        let mut merged = BTreeMap::new();
+        for key in keys {
+            if let Some(reads) = self.row_reads.get(key) {
+                for (name, read) in reads {
+                    merge_row(&mut merged, name, read);
+                }
+            }
+        }
+        if merged.is_empty() {
+            return;
+        }
+        let mut parts = Vec::new();
+        for (name, read) in &merged {
+            let fields = match read {
+                RowRead::Whole => "&[]".to_owned(),
+                RowRead::Fields(fs) => {
+                    let listed = fs.iter().map(|f| rs_str(f)).collect::<Vec<_>>().join(", ");
+                    format!("&[{listed}]")
+                }
+            };
+            let value = match lookup(scope, name) {
+                Some(Binding::Index) => format!("::perk::__private::serde_json::json!(v_{name})"),
+                Some(Binding::StateItem) => format!("::perk::js::row_fields(&::perk::js::json_val(v_{name}), {fields})"),
+                _ => format!("::perk::js::row_fields(&::perk::__private::serde_json::to_value(v_{name}).unwrap_or(::perk::__private::serde_json::Value::Null), {fields})"),
+            };
+            parts.push(format!("({}, {value})", rs_str(name)));
+        }
+        out.push_str("out.push_str(\" data-perk-row=\\\"\");\n");
+        let _ = writeln!(out, "::perk::js::escape_into(&mut out, &::perk::js::row_json(&[{}]));", parts.join(", "));
+        out.push_str("out.push_str(\"\\\"\");\n");
     }
 
     /// The bindings in `scope` that hold server-loaded data.
@@ -1593,7 +1689,7 @@ impl Gen<'_> {
             let _ = writeln!(out, "h += {};", js_str(html));
             return Ok(());
         }
-        if let Node::Slot { pos } = node {
+        if let Node::Slot { pos, .. } = node {
             return Err(Diag::new(*pos, "`<slot>` belongs in `layout.perk` or a component"));
         }
         if let Node::Use { name, pos, .. } = node {
@@ -1650,7 +1746,7 @@ impl Gen<'_> {
                 inner.push((item.clone(), Binding::Loop));
                 let mut bound = vec![item.as_str()];
                 if let Some(ix) = index {
-                    inner.push((ix.clone(), Binding::Loop));
+                    inner.push((ix.clone(), Binding::Index));
                     bound.push(ix);
                 }
                 let _ = writeln!(out, "const {c2} = {{ ...{cvar}, {} }};", bound.join(", "));

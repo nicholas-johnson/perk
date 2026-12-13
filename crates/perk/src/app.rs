@@ -109,6 +109,8 @@ pub struct Manifest<S> {
     pub native_data: Vec<NativeData<S>>,
     /// `src/routes/404.perk`, rendered once and served for every page not found.
     pub not_found: Option<RenderFn<S>>,
+    /// `src/routes/error.perk`, rendered for each HTML error other than 404.
+    pub error_page: Option<RenderFn<S>>,
     /// `src/routes/404.native.perk`, the phone's not-found screen, as JSON.
     pub native_not_found: Option<&'static str>,
     /// `[build] output = "static"`: every page is prerendered, and
@@ -293,21 +295,55 @@ struct Shared<S> {
     cookies: Vec<CookiePolicy>,
     routes: Arc<Vec<Route<S>>>,
     not_found: Option<String>,
+    error_page: Option<RenderFn<S>>,
     hub: crate::SocketHub,
 }
 
 impl<S> Shared<S> {
-    /// An error page; `404.perk` for a page not found, when the app has one.
-    fn error(&self, e: &Error) -> Response<Body> {
-        match (&self.not_found, e) {
-            (Some(html), Error::NotFound) => Response::builder()
+    /// An error page. `404.perk` for a page not found. `error.perk` for every
+    /// other HTML error, when the app has one. A failing `error.perk` falls
+    /// back to the fixed page so an error page cannot loop.
+    async fn error(&self, e: &Error, ctx: Option<&RequestContext<S>>) -> Response<Body> {
+        if let (Some(html), Error::NotFound) = (&self.not_found, e) {
+            return Response::builder()
                 .status(StatusCode::NOT_FOUND)
                 .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
                 .header(header::CACHE_CONTROL, "no-cache")
                 .body(Body::from(html.clone()))
-                .unwrap(),
-            _ => error_page(e),
+                .unwrap();
         }
+        if matches!(e, Error::NotFound) {
+            return error_page(e);
+        }
+        let Some(render) = self.error_page else {
+            return error_page(e);
+        };
+        if matches!(e, Error::Upstream(_) | Error::Internal(_)) {
+            eprintln!("perk: {e}");
+        }
+        let owned;
+        let ctx = match ctx {
+            Some(ctx) => ctx,
+            None => {
+                owned = self.blank_context();
+                &owned
+            }
+        };
+        let input = RouteInput {
+            params: vec![("status".into(), e.status().to_string()), ("message".into(), e.public_message().into())],
+            query: Vec::new(),
+        };
+        match render(ctx, &input).await {
+            Ok(page) => html_error(page, ctx, e),
+            Err(render_err) => {
+                eprintln!("perk: error.perk failed: {render_err}");
+                error_html(e)
+            }
+        }
+    }
+
+    fn blank_context(&self) -> RequestContext<S> {
+        RequestContext::new(self.state.clone(), self.sessions.clone(), None, None, self.secure_cookies, &self.cookies, None, self.hub.clone())
     }
 }
 
@@ -864,6 +900,7 @@ impl<S: Send + Sync + 'static> App<S> {
             cookies: if self.cookies.is_empty() { vec![CookiePolicy::default()] } else { self.cookies },
             routes: route_table.clone(),
             not_found: site.not_found,
+            error_page: self.manifest.error_page,
             hub: self.hub.clone(),
         });
         let mut router = Router::new();
@@ -908,7 +945,7 @@ impl<S: Send + Sync + 'static> App<S> {
                                 let next = if dynamic { request_path(&pattern, &input.params) } else { pattern.clone() };
                                 redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookies())
                             }
-                            Err(e) => shared.error(&e),
+                            Err(e) => shared.error(&e, Some(&ctx)).await,
                         }
                     }),
                 );
@@ -963,18 +1000,18 @@ impl<S: Send + Sync + 'static> App<S> {
                     let shared = shared.clone();
                     async move {
                         if !same_origin(&headers) {
-                            return error_page(&Error::Forbidden);
+                            return shared.error(&Error::Forbidden, Some(&shared.context(&headers))).await;
                         }
                         let bytes = match axum::body::to_bytes(request.into_body(), 1024 * 1024).await {
                             Ok(b) => b,
-                            Err(_) => return error_page(&Error::BadRequest("the body is too large".into())),
+                            Err(_) => return shared.error(&Error::BadRequest("the body is too large".into()), Some(&shared.context(&headers))).await,
                         };
                         let value = if bytes.is_empty() {
                             serde_json::Value::Null
                         } else {
                             match serde_json::from_slice(&bytes) {
                                 Ok(v) => v,
-                                Err(_) => return error_page(&Error::BadRequest("expected JSON".into())),
+                                Err(_) => return shared.error(&Error::BadRequest("expected JSON".into()), Some(&shared.context(&headers))).await,
                             }
                         };
                         let ctx = shared.context(&headers);
@@ -1005,16 +1042,16 @@ impl<S: Send + Sync + 'static> App<S> {
                         // A browser form is unchanged: 303, cookie, CSRF.
                         let native = is_native_client(&headers);
                         if !native && !same_origin(&headers) {
-                            return error_page(&Error::Forbidden);
+                            return shared.error(&Error::Forbidden, Some(&shared.context(&headers))).await;
                         }
                         let (fields, files) = match read_submission(request).await {
                             Ok(body) => body,
                             Err(e) if native => return json_error(&e),
-                            Err(e) => return error_page(&e),
+                            Err(e) => return shared.error(&e, Some(&shared.context(&headers))).await,
                         };
                         let ctx = shared.context(&headers);
                         if !native && !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
-                            return error_page(&Error::BadRequest("This form has expired. Reload the page and try again.".into()));
+                            return shared.error(&Error::BadRequest("This form has expired. Reload the page and try again.".into()), Some(&ctx)).await;
                         }
                         let form = Form { fields: fields.clone(), files };
                         match action(ctx.clone(), form).await {
@@ -1024,7 +1061,7 @@ impl<S: Send + Sync + 'static> App<S> {
                             Ok(Outcome::Invalid(invalid)) => shared.rerender(&headers, &ctx, &fields, &invalid).await,
                             Err(e) if native => json_error(&e),
                             Err(Error::Unauthorized) => redirect(&shared.login_path, ctx.take_set_cookies()),
-                            Err(e) => shared.error(&e),
+                            Err(e) => shared.error(&e, Some(&ctx)).await,
                         }
                     }
                 }),
@@ -1062,7 +1099,7 @@ impl<S: Send + Sync + 'static> App<S> {
                             res = apply_cookies(res, ctx.take_set_cookies());
                             res.body(Body::from(body)).unwrap()
                         }
-                        Err(e) => shared.error(&e),
+                        Err(e) => shared.error(&e, Some(&ctx)).await,
                     }
                 }),
             );
@@ -1114,7 +1151,7 @@ impl<S: Send + Sync + 'static> App<S> {
                 }
                 return Response::builder().status(StatusCode::PERMANENT_REDIRECT).header(header::LOCATION, HeaderValue::from_str(&to).unwrap_or(HeaderValue::from_static("/"))).body(Body::empty()).unwrap();
             }
-            fallback.error(&Error::NotFound)
+            fallback.error(&Error::NotFound, None).await
         });
         // An app older than `[native] min_version` is turned away before
         // anything else looks at its request.
@@ -1278,6 +1315,14 @@ impl<B: Send + Sync> axum::extract::FromRequestParts<B> for Params {
             Err(_) => Ok(Params(Vec::new())),
         }
     }
+}
+
+fn html_error<S>(page: Page, ctx: &RequestContext<S>, e: &Error) -> Response<Body> {
+    let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut res = html_response(page, ctx);
+    *res.status_mut() = status;
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 fn html_response<S>(page: Page, ctx: &RequestContext<S>) -> Response<Body> {
@@ -1466,6 +1511,10 @@ fn error_page(e: &Error) -> Response<Body> {
     if matches!(e, Error::Upstream(_) | Error::Internal(_)) {
         eprintln!("perk: {e}");
     }
+    error_html(e)
+}
+
+fn error_html(e: &Error) -> Response<Body> {
     let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{code}</title>{dev}</head>\
@@ -1563,7 +1612,7 @@ impl<S: Send + Sync + 'static> Shared<S> {
         let input = RouteInput { params, query: Vec::new() };
         match render(ctx, &input).await {
             Ok(page) => html_response(page, ctx),
-            Err(e) => self.error(&e),
+            Err(e) => self.error(&e, Some(ctx)).await,
         }
     }
 }
@@ -1673,6 +1722,7 @@ mod form_tests {
                 screens: Vec::new(),
                 native_data: Vec::new(),
                 not_found: None,
+                error_page: None,
                 native_not_found: None,
                 static_output: false,
             },
@@ -1842,5 +1892,86 @@ mod form_tests {
         let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
         let json = String::from_utf8(bytes.to_vec()).unwrap();
         assert!(json.contains("/saved"), "{json}");
+    }
+}
+
+#[cfg(test)]
+mod error_page_tests {
+    use std::time::Duration;
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::data::RouteInput;
+
+    fn missing<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async { Ok(Page { html: "MISSING".into(), sources_time: Duration::ZERO, render_time: Duration::ZERO }) })
+    }
+
+    fn forbid<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async { Err(Error::Forbidden) })
+    }
+
+    fn explode<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async { Err(Error::Internal("secret detail".into())) })
+    }
+
+    fn show<'a>(_: &'a RequestContext<()>, input: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        let status = input.param("status").to_owned();
+        let message = input.param("message").to_owned();
+        Box::pin(async move {
+            if status == "500" {
+                return Err(Error::Internal("the error page broke".into()));
+            }
+            Ok(Page { html: format!("ERR {status} {message}"), sources_time: Duration::ZERO, render_time: Duration::ZERO })
+        })
+    }
+
+    fn route(path: &'static str, render: RenderFn<()>) -> Route<()> {
+        Route { path, params: &[], optional: &[], prerender: false, render, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
+    }
+
+    async fn body(res: Response<Body>) -> String {
+        let bytes = axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn error_perk_renders_the_status_and_falls_back_when_it_fails() {
+        let router = App::new(
+            Manifest {
+                routes: vec![route("/nope", forbid), route("/boom", explode)],
+                assets: Vec::new(),
+                public: Vec::new(),
+                screens: Vec::new(),
+                native_data: Vec::new(),
+                not_found: Some(missing),
+                error_page: Some(show),
+                native_not_found: None,
+                static_output: false,
+            },
+            (),
+        )
+        .into_router()
+        .await
+        .unwrap();
+
+        let gone = router.clone().oneshot(Request::builder().uri("/missing").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+        assert_eq!(body(gone).await, "MISSING");
+
+        let forbidden = router.clone().oneshot(Request::builder().uri("/nope").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+        assert_eq!(forbidden.headers().get("cache-control").unwrap(), "no-store");
+        assert_eq!(body(forbidden).await, "ERR 403 You don't have access to this.");
+
+        let broken = router.oneshot(Request::builder().uri("/boom").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(broken.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let html = body(broken).await;
+        assert!(html.contains("Something went wrong."), "{html}");
+        assert!(!html.contains("secret detail"), "{html}");
+        assert!(!html.contains("the error page broke"), "{html}");
     }
 }

@@ -28,6 +28,7 @@
   <li><a href="/ticks">ticks</a> and <a href="/ticks-2">ticks-2</a>: a component's <code>$state</code>, before and after it changes</li>
   <li><a href="/form">form</a>: CSRF-protected posts, rendered by Rust and by the browser</li>
   <li><a href="/nan">nan</a>: NaN, Infinity and f32 values, which JSON can't carry as Rust holds them</li>
+  <li><a href="/row">row</a>: a handler inside a server-rendered loop reads that row</li>
 </ul>
 
 <style>

@@ -1,0 +1,15 @@
+<script>
+  import { items } from "$sources";
+</script>
+
+<title>Row</title>
+
+<p><a href="/">← All pages</a></p>
+<h1>A handler reads its server-rendered row</h1>
+<DataSource source={items} load="server" let:data>
+  <ul id="rows">
+    {#each data.items as item, i}
+    <li><button onclick={() => alert(item.name + " " + i)}>{item.name}</button></li>
+    {/each}
+  </ul>
+</DataSource>

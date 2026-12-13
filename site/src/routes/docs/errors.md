@@ -76,7 +76,7 @@ cache-control: no-store
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>404</title></head><body><h1>404</h1><p>Not found.</p><p><a href="javascript:history.back()">Go back</a></p></body></html>
 ```
 
-The page is deliberately minimal and has no styling. The message is HTML-escaped. Every error other than `NotFound` uses it.
+The page is deliberately minimal and has no styling. The message is HTML-escaped. It is what Perk sends for an HTML error other than `NotFound` when the app has no `error.perk`, and what it sends if `error.perk` itself fails.
 
 ## Not found
 
@@ -90,6 +90,20 @@ The page is deliberately minimal and has no styling. The message is HTML-escaped
 ```
 
 It is not a route: `/404` is not served. It is wrapped in the root layout, always prerendered (so it cannot read the session), and served with status `404` and `Cache-Control: no-cache`. `App::build` writes it as `404.html`, which GitHub Pages, Netlify, Cloudflare Pages and Vercel serve for missing paths. It must be directly in `src/routes`. Without one, Perk sends the minimal page above.
+
+## Other errors
+
+`400`, `403`, `500` and `502` on an HTML response use `src/routes/error.perk` when you have one. It is not a route and it is not prerendered: Perk renders it for that error and passes two strings, `status` and `message`. `message` is `Error::public_message()`, so an `Internal` or `Upstream` error does not show its detail.
+
+```perk partial title=src/routes/error.perk
+<title>{status}</title>
+
+<h1>{status}</h1>
+<p>{message}</p>
+<p><a href="/">Back to the home page</a></p>
+```
+
+It sits directly in `src/routes`, next to `404.perk`, and the root layout wraps it. A page render that returns `Unauthorized` still redirects to the login path. JSON errors, including `__data.json` and `App::command`, stay JSON. Without `error.perk`, Perk sends the minimal page above. If rendering `error.perk` fails, Perk sends that same page, so an error page cannot loop.
 
 ## Unauthorized becomes a sign-in redirect
 
@@ -189,7 +203,6 @@ Err(Error::BadRequest(format!("validation failed in update_profile: {e:?}")))
 
 ## Not available yet
 
-- A custom page for errors other than `NotFound`.
 - Rendering the original page again with an inline error (for example, form validation messages next to fields).
 - Structured logging.
 

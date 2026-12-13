@@ -536,9 +536,11 @@ rules win when they match the same element. Slot children stay in the parent's
 scope.
 
 A prop is a name the component template reads. It is a static string or one
-`{expr}`. Props have no fields: pass `name={data.name}`. A `let name = "…"`
+`{expr}`. A path prop can be read by field (`user={data.author}`, then
+`{user.name}`). A `let name = "…"`
 in the component is a default, and an event on the tag lands on the root
-element. One `<slot />` receives the tag's children, which stay in the parent's
+element. `<slot />` receives children with no `slot` attribute, and
+`<slot name="title" />` receives those marked `slot="title"`. Children stay in the parent's
 scope. A component cannot set `<title>` or `prerender`. A source imported by a
 component follows the pages that use it.
 
@@ -650,13 +652,15 @@ and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
 - **Granularity**: an update re-renders a whole block. There are no
   per-attribute patches. A keyed `{#each}` restores focus and the selection
   on the matching control.
-- **Handlers in server-rendered loops**: a handler inside a server-rendered
-  `{#each}` can't read the loop item yet. This is diagnosed.
+- **Blocks in server-rendered loops**: a handler inside a server-rendered
+  `{#each}` reads its row from `data-perk-row`. A region that depends on
+  `$state` inside that loop still cannot read the row, because one block is
+  shared by every row. This is diagnosed.
 - **Sources**: arguments are flat (form-style) values; a nested args struct
   or a list argument is not supported. A page loads each source with one set
   of `args`. A handler can call `reload("source")`, and `App::command` accepts
   a JSON body. There are no generated TypeScript types for `__data.json`. A
   failed client load shows a Retry button.
-- **Components**: props have no fields. The first use keeps its `$state`
+- **Components**: a prop that is not a path has no fields. The first use keeps its `$state`
   names; further uses on the page get their own. See [Components](#components)
   above.

@@ -48,15 +48,15 @@ error: `formatDate(…)` cannot be rendered by the Rust server renderer
 
 `$state(items)` and `$state(1 + 2)` fail because the server renders the initial value. Use a literal string, number, boolean, `null`, array or object. `$state(-1)` is a negative number and is allowed.
 
-### A handler cannot see the loop item
+### A block cannot see the loop item
 
 ```text
 error: `item` comes from a server-rendered `{#each}`, so the browser cannot see it here
 ```
 
-**Cause.** When Rust renders a loop, the browser later attaches handlers using scope rebuilt from the [handoff payload](/docs/handoff-payload/). The payload carries source fields, not individual loop items, so a handler inside the loop has no `item`.
+**Cause.** A region that depends on `$state` inside a loop Rust rendered is one block shared by every row. The [handoff payload](/docs/handoff-payload/) carries source fields, not individual loop items, so that block has no `item`.
 
-**Fix.** Load the source with `load="client"`, so the browser renders the loop and has each item, or move the interaction outside the loop.
+**Fix.** Load the source with `load="client"`, so the browser renders the loop and has each item, or move the region outside the loop. A handler on an element in that loop can read the row: Rust writes it on the element as `data-perk-row`.
 
 ### A server source inside a state-dependent region
 
@@ -134,7 +134,7 @@ This **400** means the `_csrf` field did not match the session's token. Causes, 
 - **No session cookie reached the server**: the `Secure` problem above, or cookies blocked.
 - **The session changed since the page loaded**: the visitor signed in or out in another tab (sign-in rotates the session), or the session sat idle for 12 hours. A restart clears sessions only when the app is using the in-memory store. A file store keeps the id and the CSRF token.
 - **The form has no token**: a form you build by hand in JavaScript, or a `fetch` post. Only `<form method="post">` elements in templates get the hidden field automatically. A form whose method is written as an expression or omitted gets none.
-- **The form is on a prerendered page**: the token in the static HTML belongs to no real session. Make the page request-time.
+- **The form is on a prerendered page**: the compiler rejects it, because the token would belong to no real session. Make the page request-time.
 
 ### 403 on a form post
 

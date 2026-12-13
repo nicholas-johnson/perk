@@ -283,8 +283,16 @@ export function start($s, page) {
 
   function handler(id) {
     if (handlers.has(id)) return handlers.get(id);
-    // A server-rendered handler: build it once from the payload scope.
-    const fn = page.handlers[id]?.(page.ssr[id]?.(P) ?? {});
+    // One function for every row. The clicked element's data-perk-row carries
+    // the loop values that row rendered, merged in before the factory runs.
+    const factory = page.handlers[id];
+    const fn = function (ev) {
+      const c = { ...(page.ssr[id]?.(P) ?? {}) };
+      const raw = this?.getAttribute?.("data-perk-row");
+      if (raw) Object.assign(c, JSON.parse(raw));
+      const inner = factory?.(c);
+      return typeof inner === "function" ? inner.call(this, ev) : inner;
+    };
     handlers.set(id, fn);
     return fn;
   }

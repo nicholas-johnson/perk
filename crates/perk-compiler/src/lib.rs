@@ -373,6 +373,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     }
     let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut not_found = "None".to_owned();
+    let mut error_page_render = "None".to_owned();
     let mut native_not_found = "None".to_owned();
     let mut screens = String::new();
     let mut native_only = String::new();
@@ -430,8 +431,8 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             }
         };
         let path = file.pattern.clone();
-        let prerender = file.not_found || file.page.prerender.unwrap_or(cfg.static_output);
-        if cfg.static_output && !file.not_found {
+        let prerender = !file.error_page && (file.not_found || file.page.prerender.unwrap_or(cfg.static_output));
+        if cfg.static_output && !file.not_found && !file.error_page {
             let at = format!("src/routes/{display}");
             if file.page.prerender == Some(false) {
                 let _ = writeln!(errors, "error: {at}: `prerender = false`, but perk.toml sets `[build] output = \"static\"`\n");
@@ -439,8 +440,14 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             for s in &page.client_sources {
                 let _ = writeln!(errors, "error: {at}: `{s}` loads with `load=\"client\"`, which needs a server; perk.toml sets `[build] output = \"static\"`\n  = help: use `load=\"server\"`; the data is read when the site is built\n");
             }
-            if page.post_form {
+        }
+        if page.post_form && prerender {
+            let at = format!("src/routes/{display}");
+            if cfg.static_output && !file.not_found && !file.error_page {
                 let _ = writeln!(errors, "error: {at}: a `<form method=\"post\">` needs a server; perk.toml sets `[build] output = \"static\"`\n");
+            } else {
+                let help = if file.not_found { "`404.perk` is always prerendered; remove the form" } else { "remove `prerender`, or remove the form" };
+                let _ = writeln!(errors, "error: {at}: a `<form method=\"post\">` on a prerendered page gets a CSRF token that will not validate\n  = help: {help}\n");
             }
         }
 
@@ -471,7 +478,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         }
 
         let pairs: Vec<String> = file.params.iter().map(|p| format!("({p:?}.into(), self.{}.clone())", codegen::raw_ident(p))).collect();
-        let params_impl = if file.not_found {
+        let params_impl = if file.not_found || file.error_page {
             String::new()
         } else {
             format!("impl ::perk::RouteParams for Params {{\n    const PATTERN: &'static str = {path:?};\n    fn pairs(&self) -> ::std::vec::Vec<(::std::string::String, ::std::string::String)> {{ vec![{}] }}\n}}\n", pairs.join(", "))
@@ -483,6 +490,10 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         );
         if file.not_found {
             not_found = format!("Some(page_{stem}::render_boxed)");
+            continue;
+        }
+        if file.error_page {
+            error_page_render = format!("Some(page_{stem}::render_boxed)");
             continue;
         }
         let params = &file.params;
@@ -568,7 +579,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         fs::write(asset_dir.join(name), body).map_err(|e| e.to_string())?;
         let _ = writeln!(out, "            ::perk::Asset {{ path: \"/_perk/assets/{name}\", content_type: {ct:?}, body: include_str!(concat!(env!(\"OUT_DIR\"), \"/perk_assets/{name}\")) }},");
     }
-    let _ = writeln!(out, "        ],\n        public: vec![\n{public_out}        ],\n        screens: vec![\n{screens}        ],\n        native_data: vec![\n{native_only}        ],\n        not_found: {not_found},\n        native_not_found: {native_not_found},\n        static_output: {},\n    }}\n}}", cfg.static_output);
+    let _ = writeln!(out, "        ],\n        public: vec![\n{public_out}        ],\n        screens: vec![\n{screens}        ],\n        native_data: vec![\n{native_only}        ],\n        not_found: {not_found},\n        error_page: {error_page_render},\n        native_not_found: {native_not_found},\n        static_output: {},\n    }}\n}}", cfg.static_output);
     fs::write(cfg.out_dir.join("perk_generated.rs"), out).map_err(|e| e.to_string())?;
     Ok(summaries)
 }

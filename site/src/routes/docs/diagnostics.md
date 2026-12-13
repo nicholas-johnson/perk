@@ -111,10 +111,14 @@ A tag that starts with an uppercase letter is a component. `<DataSource>` is bui
 | `` unknown component `<X>` `` | A capitalised tag with no matching import. | Add `import X from "$lib/X.perk"`, or use a lowercase tag. |
 | `` `<X>` needs a `prop` prop `` | The component template reads `prop` and the tag does not pass it. | Write `prop="…"` or `prop={expr}`. |
 | `` `<X>` has no prop `name` `` | The tag sets a name the template does not read. | Remove it, or read `{name}` in the component. |
+| `` prop `name` has no fields `` | The component reads `name.field`, and the parent passed a string or an expression that is not a path. | Pass `name={data.author}`, or pass the field itself. |
 | `` prop `name` must be a string or one `{expression}` `` | A bare attribute, or text mixed with an expression. | Write `name="…"` or `name={expr}`. |
 | `` `<X>` has no element to receive an event `` | An event attribute on a component whose template has no element. | Put an element in the component; the event is placed on its root. |
 | `` `<X>` has no `<slot>` for its contents `` | The tag has children and the component has no `<slot />`. | Add a slot, or remove the children. |
-| `` a component can have only one `<slot>` `` | Two slots in one component file. | Keep one. |
+| `` a component can have only one `<slot>` `` | Two default slots in one component. | Keep one `<slot />`. Named slots use `<slot name="title" />`, each name once. |
+| `` `<slot name="title">` is already in this component `` | The same slot name twice. | Keep one of that name. |
+| `` `<X>` has no `<slot name="title">` `` | A child has `slot="title"` and the component has no such slot. | Add the slot, or remove the attribute. |
+| a layout's `<slot>` has no name | `<slot name="…">` in a layout. | Layouts take one unnamed `<slot />`. Named slots are for components. |
 | `component cycle: …` | A component imports itself, directly or through another file. | Break the cycle. |
 | `` `$state` `name` is already declared in `…` `` | The same `$state` name in the page, a layout and a component on one page. | Rename one of them. |
 | `` a component cannot set `<title>` `` | A `<title>` in a component file. | Put the title on the page, or on a layout. |
@@ -158,7 +162,7 @@ The script is tokenized as JavaScript, so comments, strings, template literals a
 |---|---|---|
 | `import sources by name` | A default or `* as` import from `"$sources"`. | Use named imports: `import { account } from "$sources"`. |
 | `` `X` is already imported as source `Y` `` | Two `$sources` imports give different sources the same local name. | Rename one with `as`. |
-| `` `Name` is already imported `` | Two component imports use the same name. | Import it once. |
+| `` `Name` is already imported `` | One script imports the same component name twice. A layout and a page may both import it. | Import it once in that script. |
 | `a component import names one component` | `import { Header } from "$lib/Header.perk"`. | Use a default import: `import Header from "$lib/Header.perk"`. |
 | `` `name` cannot be a component tag `` | The component import name does not start with an uppercase letter. | Use `Header`, then write `<Header>`. |
 | `` `spec` is not a component path `` | The spec is not `$lib/….perk` or a relative path ending in `.perk`. | Fix the path. `$lib` is `src/lib`, next to `src/routes`. |
@@ -184,20 +188,21 @@ These come from the code generator, which knows where each name comes from and w
 | `` `X` is not defined here `` | A template name that is not a `$state` variable, a `<DataSource>` binding in scope, or an `{#each}` item or index. Script `const`s and functions are not visible to templates. | Read a field from a source, or declare state. |
 | `an object key in `$state` is a name or a string` | A computed key in an object literal. | Write `name: value`. |
 | `` a `load="server"` source cannot appear inside a region the browser renders `` | A server source inside `{#if}` or `{#each}` that depends on state, or inside a client source. | Load it with `load="client"`, or move it outside the region. |
-| `` `X` comes from a server-rendered `{#each}`, so the browser cannot see it here `` | A handler or state-dependent region inside a server-rendered loop reads the loop item. | See below. |
+| `` `X` comes from a server-rendered `{#each}`, so the browser cannot see it here `` | A state-dependent region inside a server-rendered loop reads the loop item. One block is shared by every row. | See below. A handler can read the row. |
 
 ```perk fail title=feed.perk
 <script>
   import { activity } from "$sources";
+  let open = $state(false);
 </script>
 <DataSource source={activity} load="server">
   {#each data.items as item}
-    <button onclick={() => alert(item.description)}>Show</button>
+    {#if open}<p>{item.description}</p>{/if}
   {/each}
 </DataSource>
 ```
 
-The browser rebuilds a server-rendered region from the handoff payload, which carries source fields but not individual loop items. **Fix:** load the source with `load="client"` so the browser renders the loop, or move the interaction outside the loop.
+The browser rebuilds that region from the handoff payload, which carries source fields but not individual loop items, and one block key is shared by every row. **Fix:** load the source with `load="client"` so the browser renders the loop, or move the region outside the loop. A handler on an element Rust rendered is different: the fields it reads are written on that element as `data-perk-row`, and the click merges them into the handler.
 
 ```perk fail title=late.perk
 <script>

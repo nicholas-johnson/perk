@@ -133,9 +133,9 @@ So `into_router` and `build` fail instead of producing a page that was rendered 
 
 Only `require_user` has the build-time check. `ctx.user()` simply returns `None` during prerendering, so a resolver that uses it renders the anonymous version of the page, and every visitor gets that version, signed in or not. Avoid `ctx.user()` in sources used by prerendered pages.
 
-### POST forms do not work
+### POST forms are rejected
 
-A `<form method="post">` on a prerendered page gets a CSRF token, as every form does. But that token belongs to a session created in the throwaway build-time store, which no visitor will ever have. Every submission is rejected with "This form has expired". Keep forms on request-time pages.
+A `<form method="post">` on a prerendered page is a compile error. The token would belong to a session created in the throwaway build-time store, which no visitor will ever have. Keep forms on request-time pages. `404.perk` is always prerendered, so a post form there is the same error.
 
 ## Dynamic routes
 

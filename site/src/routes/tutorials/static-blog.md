@@ -257,7 +257,7 @@ The link checker strips `base` before it decides a link is broken, and it resolv
 
 A prerendered page is rendered once, for nobody in particular. Anything that depends on the visitor won't work. Perk enforces that. Make the `posts` resolver call `ctx.require_user()?;` and run `cargo run -- build dist`. The build stops because a prerendered route read the session. Remove the `require_user` line before you continue.
 
-`output = "static"` also rejects, at compile time, a `load="client"` source and a `<form method="post">`. Both need a server after the files are written. In a mixed app, where `output` stays `"server"`, a form on a prerendered page is not a compile error yet, but its CSRF token was baked in at build time and every submission fails with "This form has expired".
+`output = "static"` also rejects, at compile time, a `load="client"` source and a `<form method="post">`. Both need a server after the files are written. In a mixed app, where `output` stays `"server"`, a `<form method="post">` on a prerendered page is the same compile error: its CSRF token would be baked in at build time.
 
 Some other good rules of thumb:
 

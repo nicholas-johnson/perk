@@ -52,7 +52,8 @@ The compiler walks the template. For every block the browser may re-render, and 
 | A `load="server"` `<DataSource>` | The field read on it is added to that source's projection. |
 | A `load="client"` `<DataSource>` | Nothing. The browser fetches that view itself. |
 | A `$state` variable, or a global such as `alert` | Nothing. |
-| An item of a server-rendered `{#each}` | Compile error; see below. |
+| An item of a server-rendered `{#each}`, read by a handler | Written on the element as `data-perk-row`, not in this payload. |
+| An item of a server-rendered `{#each}`, read by a browser block | Compile error; see below. |
 
 The projection follows the whole path the template reads, through nested fields and `{#each}` items. In an event handler, which is free JavaScript, it records the first field after the binding. For example:
 
@@ -111,32 +112,33 @@ The payload is JSON inside an HTML `<script>` element. The HTML parser ends a sc
 
 The result is still valid JSON that decodes to exactly the same strings, and it can never contain `</script>` or `<!--`. The tag also has `type="application/json"`, so the browser never executes it. The acceptance test `user_text_is_escaped_in_html_and_payload` saves exactly that display name and checks that the page contains only two `</script>` sequences: the payload's own and the module's.
 
-## Loop items cannot cross the boundary
+## Loop items are not in the payload
 
-The payload carries sources, not template variables. An item of a server-rendered `{#each}` exists only while the Rust renderer runs the loop. If a handler or a browser block inside that loop reads the item, the browser has no way to reconstruct it, so the compiler rejects the page:
+The payload carries sources, not template variables. An item of a server-rendered `{#each}` exists only while the Rust renderer runs the loop. A handler that reads it does not put the row in this payload. Rust writes the fields that handler reads onto the element as `data-perk-row`, and the click merges them into the handler.
+
+A region the browser re-renders is one block shared by every row, so it still cannot read the item. The compiler rejects that page:
 
 ```perk fail title=activity.perk
 <script>
   import { activity } from "$sources";
+  let open = $state(false);
 </script>
 
 <DataSource source={activity} load="server" let:data>
   <ul>
     {#each data.items as item}
-      <li>{item.description} <button onclick={() => alert(item.description)}>Copy</button></li>
+      {#if open}<li>{item.description}</li>{/if}
     {/each}
   </ul>
 </DataSource>
 ```
 
-In v0.5 you have two options:
+Two ways to give that region the item:
 
 1. **Load the source on the client.** Inside a `load="client"` region, the browser renders the loop, and every handler and block in it can read `item`.
-2. **Move the interaction out of the loop.** For example, one button outside the list that acts on the whole view.
+2. **Move the region out of the loop.** For example, one control outside the list that acts on the whole view.
 
-A `{#each}` over `$state` is rendered by the browser, so a handler inside it can read the item. A loop over a server-loaded source cannot, unless that source loads on the client.
-
-Handlers in server-rendered loops that can read their item are on the [roadmap](/docs/roadmap/).
+A `{#each}` over `$state` is rendered by the browser after the first paint, so a handler inside it can read the item from the list the browser already holds. The first paint still writes `data-perk-row` for that handler.
 
 ## What it costs
 

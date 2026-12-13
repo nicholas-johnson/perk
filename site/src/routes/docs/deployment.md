@@ -134,7 +134,7 @@ Write links in pages as root paths (`href="/guide"`). The base is applied when t
 Request-time pages, their `__data.json`, requests with `?__only=` (client loads) and form actions are not in the export. Route those paths to the running binary. If every page in your app is prerendered and has no forms, the export is a complete static site.
 
 > [!IMPORTANT]
-> A prerendered page renders without a request, so it has no session. Do not put a `<form method="post">` on a prerendered page: the CSRF token baked into the static HTML belongs to no real session, and posting the form fails with "This form has expired". Leave such pages request-time, as the demo does with `/login`.
+> A prerendered page renders without a request, so it has no session. A `<form method="post">` on one is a compile error: the CSRF token would belong to no real session. Leave such pages request-time, as the demo does with `/login`.
 
 ## Checklist
 
