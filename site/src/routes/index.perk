@@ -29,6 +29,16 @@
 <div class="stat"><b class="g">1</b><span>upstream read per page view, asserted by the acceptance tests</span></div>
 </div></section>
 
+<section class="band reveal" id="compared"><div class="band-head"><p class="eyebrow">Compared</p><h2>One core. Seven servers. The numbers written down.</h2><p>On 13 December 2026 a cached page, a small render, and a 100-row catalog were measured against Axum, Actix Web, Go, Node, Fastify and Express. The server had one core. Perk's prerendered page did 120,850 requests per second. The catalog, rendered on every request, did 29,945, and the process stayed at 5.4 MB.</p></div>
+<div class="stats cmp-stats">
+<div class="stat"><b class="r">121k</b><span>requests per second, cached page, served from memory</span></div>
+<div class="stat"><b class="r">30k</b><span>requests per second, 100-row catalog, rendered every time</span></div>
+<div class="stat"><b class="g">5.4 MB</b><span>peak resident memory while serving that catalog</span></div>
+<div class="stat"><b>20 ms</b><span>from process start to the first response</span></div>
+</div>
+<p class="cmp-more"><a class="btn" href="/benchmark/">See the full comparison <span aria-hidden="true">→</span></a></p>
+</section>
+
 <section class="band reveal" id="one-file"><div class="band-head"><p class="eyebrow">One file, two targets</p><h2>Write the page once. Get a server and a browser out of it.</h2><p>This is the account page from the design proposal. On the right is exactly what the compiler produced for it when this site was built.</p></div><div class="showcase">
 {@html data.showcase}
 <div><div class="tabs"><input type="radio" name="out" id="tab-rs" checked><input type="radio" name="out" id="tab-js">

@@ -1,6 +1,6 @@
 ---
 title: Performance
-description: What Perk does for performance by design, how to measure your own pages, and what has not been measured yet.
+description: What Perk does for performance by design, how to measure your own pages, and what one comparison has actually measured.
 section: Guides
 order: 502
 ---
@@ -11,7 +11,9 @@ Perk makes a few structural choices that should keep pages fast: HTML that reads
 
 The first milestone measured bytes, not speed. The README records two numbers for the account demo: the account page's browser module is 685 B gzipped and the shared runtime is 3.2 KB gzipped. Both are reproduced below.
 
-There are no benchmarks yet of render throughput, latency under load, or comparisons with other frameworks. Compiling templates to native Rust is an architectural choice that should make rendering cheap, but it is not yet a measured result. If you need numbers for a decision, measure your own pages with the tools on this page.
+Compiling templates to native Rust is an architectural choice. One comparison has been run, and it is written up with the method beside the figures: [Compared](/benchmark/). It is a single run on one machine, with the server pinned to one core. It is not a leaderboard, and it does not replace measuring your own pages with the tools on this page.
+
+On 13 December 2026, release builds of Perk 0.4.0, Axum 0.8.9, Actix Web 4.23, Go 1.22 net/http, Node 22's http module, Fastify 5.12 and Express 5.3 answered the same three routes. Perk's prerendered page did 120,850 requests per second. A 100-row catalog rendered on every request did 29,945, and peak resident memory during that run was 5.4 MB. Axum, writing that catalog with a string buffer, did 101,653 requests per second at 4.2 MB. Express did 9,376 at 130.5 MB. The [comparison](/benchmark/) has every figure.
 
 ## What the compiler does for you
 
