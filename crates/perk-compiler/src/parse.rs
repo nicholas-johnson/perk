@@ -30,6 +30,8 @@ pub enum Node {
         expr: Expr,
         item: String,
         index: Option<String>,
+        /// `{#each list as item (item.id)}`. The browser keeps that node across updates.
+        key: Option<Expr>,
         body: Vec<Node>,
         pos: usize,
     },
@@ -126,6 +128,9 @@ pub struct PageFile {
     /// `export const prerender = true | false` in the module script.
     /// A page without one takes its nearest layout's.
     pub prerender: Option<bool>,
+    /// `export const navigate = true` in the module script. Same-origin links
+    /// swap the outlet instead of loading a new document.
+    pub navigate: Option<bool>,
 }
 
 const VOID: [&str; 13] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
@@ -165,18 +170,20 @@ pub fn parse(src: &str) -> Result<PageFile, Diag> {
     let mut page = p.page;
     page.nodes = nodes;
     if let Some((src, pos)) = &page.module_script {
-        page.prerender = module_prerender(src, *pos)?;
+        page.prerender = module_flag(src, *pos, "prerender")?;
+        page.navigate = module_flag(src, *pos, "navigate")?;
     }
     Ok(page)
 }
 
-/// Reads `export const prerender = true` (or `false`) from a module script.
-/// Anything else after `export const prerender` is an error.
-fn module_prerender(src: &str, base: usize) -> Result<Option<bool>, Diag> {
-    let Some(i) = src.find("export const prerender") else {
+/// Reads `export const <name> = true` (or `false`) from a module script.
+/// Anything else after the assignment is an error. A missing name is `None`.
+fn module_flag(src: &str, base: usize, name: &str) -> Result<Option<bool>, Diag> {
+    let marker = format!("export const {name}");
+    let Some(i) = src.find(&marker) else {
         return Ok(None);
     };
-    let rest = src[i + "export const prerender".len()..].trim_start();
+    let rest = src[i + marker.len()..].trim_start();
     let value = rest.strip_prefix('=').map(str::trim_start).unwrap_or("");
     let word: String = value.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
     let after = value[word.len()..].trim_start();
@@ -184,7 +191,7 @@ fn module_prerender(src: &str, base: usize) -> Result<Option<bool>, Diag> {
     match word.as_str() {
         "true" if ends => Ok(Some(true)),
         "false" if ends => Ok(Some(false)),
-        _ => Err(Diag::new(base + i, "`prerender` must be `true` or `false`").help("write `export const prerender = true;` (or `false`); it is read by the compiler, not run")),
+        _ => Err(Diag::new(base + i, format!("`{name}` must be `true` or `false`")).help(format!("write `export const {name} = true;` (or `false`); it is read by the compiler, not run"))),
     }
 }
 
@@ -374,6 +381,16 @@ impl<'a> Parser<'a> {
         let id = self.id();
         let (list, binding) = spec.rsplit_once(" as ").ok_or_else(|| Diag::new(spec_pos, "expected `{#each list as item}`"))?;
         let expr = expr::parse(list, spec_pos)?;
+        let (binding, key) = match binding.rsplit_once('(') {
+            Some((b, k)) if k.trim().ends_with(')') => {
+                let key = k.trim().trim_end_matches(')').trim();
+                if key.is_empty() {
+                    return Err(Diag::new(spec_pos, "`{#each}` key is empty").help("write `{#each list as item (item.id)}`"));
+                }
+                (b.trim(), Some(expr::parse(key, spec_pos)?))
+            }
+            _ => (binding, None),
+        };
         let mut names = binding.split(',').map(|s| s.trim().to_owned());
         let item = names.next().filter(|s| is_ident(s)).ok_or_else(|| Diag::new(spec_pos, "invalid item name"))?;
         let index = names.next();
@@ -384,7 +401,7 @@ impl<'a> Parser<'a> {
         if !matches!(stop, Stop::EndEach(_)) {
             return Err(Diag::new(pos, "`{#each}` is not closed with `{/each}`"));
         }
-        Ok(Node::Each { id, expr, item, index, body, pos })
+        Ok(Node::Each { id, expr, item, index, key, body, pos })
     }
 
     fn element(&mut self) -> Result<Option<Node>, Diag> {

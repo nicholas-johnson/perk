@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::FromRequest;
+use tower::ServiceExt;
 use axum::body::Body;
 use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderValue, Response, StatusCode, header};
@@ -17,7 +19,7 @@ use crate::context::RequestContext;
 use crate::data::{Client, Data, RouteInput};
 use crate::error::Error;
 use crate::js::escape;
-use crate::session::SessionStore;
+use crate::session::{CookiePolicy, SessionStore};
 
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -38,8 +40,12 @@ pub type DataFn<S> = for<'a> fn(&'a RequestContext<S>, &'a RouteInput) -> BoxFut
 /// One compiled route.
 pub struct Route<S> {
     pub path: &'static str,
-    /// The dynamic segments' names, in path order. `path` has `{name}` for each.
+    /// The dynamic segments' names, in path order. `path` has `{name}` for each,
+    /// or `{*name}` for a rest segment.
     pub params: &'static [&'static str],
+    /// `{name}` segments that may be absent. The router also registers the
+    /// path with each combination of these removed. A missing name is `""`.
+    pub optional: &'static [&'static str],
     pub prerender: bool,
     pub render: RenderFn<S>,
     /// The page's data endpoint, when it loads any source.
@@ -58,6 +64,7 @@ pub struct Route<S> {
 pub struct Screen {
     pub path: &'static str,
     pub params: &'static [&'static str],
+    pub optional: &'static [&'static str],
     pub document: &'static str,
 }
 
@@ -65,6 +72,7 @@ pub struct Screen {
 pub struct NativeData<S> {
     pub path: &'static str,
     pub params: &'static [&'static str],
+    pub optional: &'static [&'static str],
     pub data: DataFn<S>,
 }
 
@@ -142,13 +150,76 @@ struct FileRoute<S> {
     f: FileFn<S>,
 }
 
-/// Submitted form fields.
+/// One file from a `multipart/form-data` body.
+#[derive(Debug, Clone)]
+pub struct Upload {
+    pub name: String,
+    pub file_name: Option<String>,
+    pub content_type: Option<String>,
+    pub bytes: Vec<u8>,
+}
+
+/// Submitted form fields. URL-encoded bodies have text fields only. A
+/// multipart body may also carry [`Upload`]s. Either way the body is limited
+/// to 8 MiB.
 #[derive(Debug, Default, Clone)]
-pub struct Form(pub HashMap<String, String>);
+pub struct Form {
+    pub fields: HashMap<String, String>,
+    files: Vec<Upload>,
+}
 
 impl Form {
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
+        self.fields.get(name).map(String::as_str)
+    }
+
+    pub fn file(&self, name: &str) -> Option<&Upload> {
+        self.files.iter().find(|f| f.name == name)
+    }
+
+    pub fn files(&self) -> &[Upload] {
+        &self.files
+    }
+}
+
+/// Field errors from an action. The route that showed the form renders again
+/// with `feedback` and `values` in scope.
+#[derive(Debug, Clone)]
+pub struct Invalid {
+    pub errors: Vec<(String, String)>,
+}
+
+impl Invalid {
+    pub fn field(field: impl Into<String>, message: impl Into<String>) -> Self {
+        Self { errors: vec![(field.into(), message.into())] }
+    }
+
+    pub fn and(mut self, field: impl Into<String>, message: impl Into<String>) -> Self {
+        self.errors.push((field.into(), message.into()));
+        self
+    }
+}
+
+/// What an action returns when the request itself was acceptable.
+pub enum Outcome {
+    Redirect(Redirect),
+    Invalid(Invalid),
+}
+
+/// [`App::action`] accepts either a redirect or an [`Outcome`].
+pub trait ActionReply {
+    fn into_reply(self) -> Result<Outcome, Error>;
+}
+
+impl ActionReply for Result<Redirect, Error> {
+    fn into_reply(self) -> Result<Outcome, Error> {
+        self.map(Outcome::Redirect)
+    }
+}
+
+impl ActionReply for Result<Outcome, Error> {
+    fn into_reply(self) -> Result<Outcome, Error> {
+        self
     }
 }
 
@@ -161,15 +232,25 @@ impl Redirect {
     }
 }
 
-type ActionFn<S> = Arc<dyn Fn(RequestContext<S>, Form) -> BoxFut<'static, Result<Redirect, Error>> + Send + Sync>;
+type ActionFn<S> = Arc<dyn Fn(RequestContext<S>, Form) -> BoxFut<'static, Result<Outcome, Error>> + Send + Sync>;
+type SocketFn<S> = Arc<dyn Fn(crate::LiveSocket, RequestContext<S>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
+type CommandFn<S> = Arc<dyn Fn(RequestContext<S>, serde_json::Value) -> BoxFut<'static, Result<serde_json::Value, Error>> + Send + Sync>;
 
 pub struct App<S> {
     manifest: Manifest<S>,
     state: Arc<S>,
     actions: Vec<(String, ActionFn<S>)>,
+    sockets: Vec<(String, SocketFn<S>)>,
+    commands: Vec<(String, CommandFn<S>)>,
+    hub: crate::SocketHub,
     sessions: SessionStore,
     secure_cookies: bool,
     login_path: String,
+    /// Empty means the default `perk_session` cookie. The first entry is the
+    /// cookie [`RequestContext::login`](crate::RequestContext::login) sets.
+    cookies: Vec<CookiePolicy>,
+    /// Hosts this app answers. Empty answers every host.
+    hosts: Vec<String>,
     /// Settings the app set with a builder call; [`App::configure`] leaves
     /// these alone.
     set_by_code: SetByCode,
@@ -190,6 +271,7 @@ struct SetByCode {
     secure_cookies: bool,
     login_path: bool,
     sessions: bool,
+    cookies: bool,
     base: bool,
 }
 
@@ -198,7 +280,10 @@ struct Shared<S> {
     sessions: SessionStore,
     secure_cookies: bool,
     login_path: String,
+    cookies: Vec<CookiePolicy>,
+    routes: Arc<Vec<Route<S>>>,
     not_found: Option<String>,
+    hub: crate::SocketHub,
 }
 
 impl<S> Shared<S> {
@@ -220,7 +305,8 @@ impl<S> Shared<S> {
     fn context(&self, headers: &HeaderMap) -> RequestContext<S> {
         let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
         let bearer = bearer_token(headers);
-        RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, bearer.as_deref(), self.secure_cookies)
+        let host = request_host(headers);
+        RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, bearer.as_deref(), self.secure_cookies, &self.cookies, host, self.hub.clone())
     }
 }
 
@@ -269,12 +355,17 @@ impl<S: Send + Sync + 'static> App<S> {
             manifest,
             state: Arc::new(state),
             actions: Vec::new(),
+            sockets: Vec::new(),
+            commands: Vec::new(),
+            hub: crate::SocketHub::default(),
             sessions: match crate::dev::session_file() {
                 Some(path) => SessionStore::persistent(path),
                 None => SessionStore::default(),
             },
             secure_cookies: true,
             login_path: "/login".into(),
+            cookies: Vec::new(),
+            hosts: Vec::new(),
             set_by_code: SetByCode::default(),
             entries: Vec::new(),
             files: Vec::new(),
@@ -306,6 +397,9 @@ impl<S: Send + Sync + 'static> App<S> {
         if !self.set_by_code.base {
             self.base = config.build.base.clone();
         }
+        if !self.set_by_code.cookies {
+            self.cookies = policies_from(&config.sessions);
+        }
         if !self.set_by_code.sessions && crate::dev::session_file().is_none() {
             let store = match config.sessions.store {
                 crate::config::StoreKind::Memory => SessionStore::default(),
@@ -336,6 +430,36 @@ impl<S: Send + Sync + 'static> App<S> {
     /// Replaces the in-memory session store. [`SessionStore::persistent`](crate::SessionStore::persistent)
     /// keeps sessions across a process restart. Under `perk dev` the dev
     /// session file stays in charge, so a rebuild does not sign visitors out.
+    /// The primary session cookie: its name, domain and lifetime.
+    /// [`RequestContext::login`](crate::RequestContext::login) sets this one.
+    pub fn session_cookie(mut self, policy: CookiePolicy) -> Self {
+        if self.cookies.is_empty() {
+            self.cookies.push(policy);
+        } else {
+            self.cookies[0] = policy;
+        }
+        self.set_by_code.cookies = true;
+        self
+    }
+
+    /// Another session cookie, for a staff or ads session that must not share
+    /// `perk_session`. Read it with [`RequestContext::user_cookie`](crate::RequestContext::user_cookie).
+    pub fn add_session_cookie(mut self, policy: CookiePolicy) -> Self {
+        if self.cookies.is_empty() {
+            self.cookies.push(CookiePolicy::default());
+        }
+        self.cookies.push(policy);
+        self.set_by_code.cookies = true;
+        self
+    }
+
+    /// Answers only when the `Host` header (port stripped) equals `host`.
+    /// [`by_host`] picks among apps that set this.
+    pub fn host_name(mut self, host: impl Into<String>) -> Self {
+        self.hosts.push(normalize_host(&host.into()));
+        self
+    }
+
     pub fn session_store(mut self, store: SessionStore) -> Self {
         if crate::dev::session_file().is_none() {
             self.sessions = store;
@@ -346,12 +470,40 @@ impl<S: Send + Sync + 'static> App<S> {
 
     /// Registers a form action. The framework checks the request's origin and
     /// CSRF token before the action runs.
-    pub fn action<F, Fut>(mut self, path: &str, f: F) -> Self
+    pub fn action<F, Fut, R>(mut self, path: &str, f: F) -> Self
     where
         F: Fn(RequestContext<S>, Form) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Redirect, Error>> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: ActionReply,
     {
-        self.actions.push((path.to_owned(), Arc::new(move |ctx, form| Box::pin(f(ctx, form)))));
+        self.actions.push((path.to_owned(), Arc::new(move |ctx, form| {
+            let fut = f(ctx, form);
+            Box::pin(async move { fut.await.into_reply() })
+        })));
+        self
+    }
+
+    /// A WebSocket. The session comes from the cookie or `Authorization: Bearer`.
+    /// [`RequestContext::logout_user`](crate::RequestContext::logout_user) ends
+    /// the socket for that user; read it with [`crate::LiveSocket::recv`].
+    pub fn websocket<F, Fut>(mut self, path: &str, f: F) -> Self
+    where
+        F: Fn(crate::LiveSocket, RequestContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        self.sockets.push((path.to_owned(), Arc::new(move |live, ctx| Box::pin(f(live, ctx)))));
+        self
+    }
+
+    /// A JSON write that is not a form. The body is a JSON value. The response
+    /// is JSON. Same-origin rules match a form action; there is no CSRF field
+    /// because a cross-site page cannot POST `application/json` without a preflight.
+    pub fn command<F, Fut>(mut self, path: &str, f: F) -> Self
+    where
+        F: Fn(RequestContext<S>, serde_json::Value) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<serde_json::Value, Error>> + Send + 'static,
+    {
+        self.commands.push((path.to_owned(), Arc::new(move |ctx, body| Box::pin(f(ctx, body)))));
         self
     }
 
@@ -641,7 +793,7 @@ impl<S: Send + Sync + 'static> App<S> {
 
     /// Builds the router. Prerendered pages and files are rendered once,
     /// here; a broken link between them is printed as a warning.
-    pub async fn into_router(self) -> Result<Router, Error> {
+    pub async fn into_router(mut self) -> Result<Router, Error> {
         let site = self.prerender().await?;
         for b in &site.broken_links {
             eprintln!("perk: warning: {b}");
@@ -650,68 +802,137 @@ impl<S: Send + Sync + 'static> App<S> {
         let page_data: HashMap<String, String> = site.data.into_iter().collect();
         let pages = Arc::new(pages);
         let page_data = Arc::new(page_data);
+        let route_table = Arc::new(std::mem::take(&mut self.manifest.routes));
         let shared = Arc::new(Shared {
             state: self.state,
             sessions: self.sessions,
             secure_cookies: self.secure_cookies,
             login_path: self.login_path,
+            cookies: if self.cookies.is_empty() { vec![CookiePolicy::default()] } else { self.cookies },
+            routes: route_table.clone(),
             not_found: site.not_found,
+            hub: self.hub.clone(),
         });
         let mut router = Router::new();
 
-        for route in self.manifest.routes {
-            let path = route.path;
-            let dynamic = !route.params.is_empty();
+        for route in route_table.iter() {
+            let dynamic = !route.params.is_empty() || !route.optional.is_empty();
             let prerendered = route.prerender;
-            if route.data.is_some() || route.native_data.is_some() {
-                let web = route.data;
-                let native = route.native_data;
+            for concrete in crate::site::expand_optional(route.path, route.optional) {
+                let path = concrete.clone();
+                if route.data.is_some() || route.native_data.is_some() {
+                    let web = route.data;
+                    let native = route.native_data;
+                    let shared = shared.clone();
+                    let page_data = page_data.clone();
+                    let path = path.clone();
+                    router = router.route(
+                        &data_path(&path),
+                        get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                            let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
+                            serve_data(&shared, &path, prerendered, web, native, &page_data, &input, &headers).await
+                        }),
+                    );
+                }
                 let shared = shared.clone();
-                let page_data = page_data.clone();
+                let pages = pages.clone();
+                let render = route.render;
+                let pattern = path.clone();
                 router = router.route(
-                    &data_path(path),
+                    &path,
                     get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                        if prerendered {
+                            let url = if dynamic { request_path(&pattern, &params.0) } else { pattern.clone() };
+                            if let Some(html) = pages.get(&url) {
+                                return static_html(html.clone());
+                            }
+                        }
+                        let ctx = shared.context(&headers);
                         let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                        serve_data(&shared, path, prerendered, web, native, &page_data, &input, &headers).await
+                        match render(&ctx, &input).await {
+                            Ok(page) => html_response(page, &ctx),
+                            Err(Error::Unauthorized) => {
+                                let next = if dynamic { request_path(&pattern, &input.params) } else { pattern.clone() };
+                                redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookies())
+                            }
+                            Err(e) => shared.error(&e),
+                        }
                     }),
                 );
             }
+        }
+
+        for native in self.manifest.native_data {
+            let data = native.data;
+            for concrete in crate::site::expand_optional(native.path, native.optional) {
+                let path = concrete.clone();
+                let shared = shared.clone();
+                let page_data = page_data.clone();
+                router = router.route(
+                    &data_path(&path),
+                    get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                        let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
+                        serve_data(&shared, &path, false, None, Some(data), &page_data, &input, &headers).await
+                    }),
+                );
+            }
+        }
+
+        for (path, socket) in self.sockets {
             let shared = shared.clone();
-            let pages = pages.clone();
-            let render = route.render;
             router = router.route(
-                path,
-                get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
-                    if prerendered {
-                        let url = if dynamic { request_path(path, &params.0) } else { path.to_owned() };
-                        if let Some(html) = pages.get(&url) {
-                            return static_html(html.clone());
-                        }
-                    }
-                    let ctx = shared.context(&headers);
-                    let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                    match render(&ctx, &input).await {
-                        Ok(page) => html_response(page, &ctx),
-                        Err(Error::Unauthorized) => {
-                            let next = if dynamic { request_path(path, &input.params) } else { path.to_owned() };
-                            redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookie())
-                        }
-                        Err(e) => shared.error(&e),
+                &path,
+                get(move |ws: axum::extract::ws::WebSocketUpgrade, headers: HeaderMap| {
+                    let socket = socket.clone();
+                    let shared = shared.clone();
+                    async move {
+                        let ctx = shared.context(&headers);
+                        let user = ctx.user().map(|u| u.id);
+                        let hub = shared.hub.clone();
+                        ws.on_upgrade(move |stream| async move {
+                            let close = match &user {
+                                Some(id) => hub.arm(id),
+                                None => tokio::sync::watch::channel(false).1,
+                            };
+                            socket(crate::LiveSocket::new(stream, close), ctx).await;
+                        })
                     }
                 }),
             );
         }
 
-        for native in self.manifest.native_data {
-            let path = native.path;
-            let data = native.data;
+        for (path, command) in self.commands {
             let shared = shared.clone();
-            let page_data = page_data.clone();
             router = router.route(
-                &data_path(path),
-                get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
-                    let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                    serve_data(&shared, path, false, None, Some(data), &page_data, &input, &headers).await
+                &path,
+                post(move |headers: HeaderMap, request: axum::extract::Request| {
+                    let command = command.clone();
+                    let shared = shared.clone();
+                    async move {
+                        if !same_origin(&headers) {
+                            return error_page(&Error::Forbidden);
+                        }
+                        let bytes = match axum::body::to_bytes(request.into_body(), 1024 * 1024).await {
+                            Ok(b) => b,
+                            Err(_) => return error_page(&Error::BadRequest("the body is too large".into())),
+                        };
+                        let value = if bytes.is_empty() {
+                            serde_json::Value::Null
+                        } else {
+                            match serde_json::from_slice(&bytes) {
+                                Ok(v) => v,
+                                Err(_) => return error_page(&Error::BadRequest("expected JSON".into())),
+                            }
+                        };
+                        let ctx = shared.context(&headers);
+                        match command(ctx, value).await {
+                            Ok(v) => {
+                                let body = v.to_string();
+                                Response::builder().header(header::CONTENT_TYPE, "application/json").header(header::CACHE_CONTROL, "no-store").body(Body::from(body)).unwrap()
+                            }
+                            Err(e) => json_error(&e),
+                        }
+                    }
                 }),
             );
         }
@@ -720,8 +941,9 @@ impl<S: Send + Sync + 'static> App<S> {
             let shared = shared.clone();
             router = router.route(
                 &path,
-                post(move |headers: HeaderMap, axum::extract::Form(fields): axum::extract::Form<HashMap<String, String>>| {
+                post(move |headers: HeaderMap, request: axum::extract::Request| {
                     let action = action.clone();
+                    let shared = shared.clone();
                     async move {
                         // The phone names itself with `Perk-Client: native` and
                         // authenticates with a bearer token. The token is not
@@ -732,15 +954,23 @@ impl<S: Send + Sync + 'static> App<S> {
                         if !native && !same_origin(&headers) {
                             return error_page(&Error::Forbidden);
                         }
+                        let (fields, files) = match read_submission(request).await {
+                            Ok(body) => body,
+                            Err(e) if native => return json_error(&e),
+                            Err(e) => return error_page(&e),
+                        };
                         let ctx = shared.context(&headers);
                         if !native && !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
                             return error_page(&Error::BadRequest("This form has expired. Reload the page and try again.".into()));
                         }
-                        match action(ctx.clone(), Form(fields)).await {
-                            Ok(Redirect(to)) if native => native_result(&to, ctx.session_id(), ctx.take_set_cookie()),
-                            Ok(Redirect(to)) => redirect(&to, ctx.take_set_cookie()),
+                        let form = Form { fields: fields.clone(), files };
+                        match action(ctx.clone(), form).await {
+                            Ok(Outcome::Redirect(Redirect(to))) if native => native_result(&to, ctx.session_id(), ctx.take_set_cookies()),
+                            Ok(Outcome::Redirect(Redirect(to))) => redirect(&to, ctx.take_set_cookies()),
+                            Ok(Outcome::Invalid(invalid)) if native => invalid_json(&invalid, &fields),
+                            Ok(Outcome::Invalid(invalid)) => shared.rerender(&headers, &ctx, &fields, &invalid).await,
                             Err(e) if native => json_error(&e),
-                            Err(Error::Unauthorized) => redirect(&shared.login_path, ctx.take_set_cookie()),
+                            Err(Error::Unauthorized) => redirect(&shared.login_path, ctx.take_set_cookies()),
                             Err(e) => shared.error(&e),
                         }
                     }
@@ -776,9 +1006,7 @@ impl<S: Send + Sync + 'static> App<S> {
                         Ok(body) => {
                             let mut res = Response::builder().header(header::CONTENT_TYPE, ct);
                             res = cache_headers(res, ctx.is_personalised());
-                            if let Some(c) = ctx.take_set_cookie() {
-                                res = res.header(header::SET_COOKIE, c);
-                            }
+                            res = apply_cookies(res, ctx.take_set_cookies());
                             res.body(Body::from(body)).unwrap()
                         }
                         Err(e) => shared.error(&e),
@@ -818,6 +1046,7 @@ impl<S: Send + Sync + 'static> App<S> {
             );
         }
 
+        router = router.layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD));
         if crate::dev::enabled() {
             router = crate::dev::install(router);
         }
@@ -903,9 +1132,7 @@ async fn data_endpoint<S>(shared: &Shared<S>, data: DataFn<S>, input: &RouteInpu
             let mut res = Response::builder().header(header::CONTENT_TYPE, "application/json").header("server-timing", timing);
             // Page data exists to serve a session, so it is never stored by a shared cache.
             res = cache_headers(res, true);
-            if let Some(c) = ctx.take_set_cookie() {
-                res = res.header(header::SET_COOKIE, c);
-            }
+            res = apply_cookies(res, ctx.take_set_cookies());
             res.body(Body::from(body)).unwrap()
         }
         Err(e) => json_error(&e),
@@ -946,17 +1173,20 @@ fn html_response<S>(page: Page, ctx: &RequestContext<S>) -> Response<Body> {
     let timing = format!("sources;dur={:.3}, render;dur={:.3}", page.sources_time.as_secs_f64() * 1000.0, page.render_time.as_secs_f64() * 1000.0);
     let mut res = Response::builder().header(header::CONTENT_TYPE, "text/html; charset=utf-8").header("server-timing", timing);
     res = cache_headers(res, ctx.is_personalised());
-    if let Some(c) = ctx.take_set_cookie() {
-        res = res.header(header::SET_COOKIE, c);
-    }
-    res.body(Body::from(page.html)).unwrap()
+    apply_cookies(res, ctx.take_set_cookies()).body(Body::from(page.html)).unwrap()
 }
 
-/// Replaces each `{name}` in an axum pattern with its captured segment, percent-encoded.
+/// Replaces each `{name}` or `{*name}` in an axum pattern with its captured value.
 fn request_path(pattern: &str, params: &[(String, String)]) -> String {
     let mut out = pattern.to_owned();
     for (name, value) in params {
-        out = out.replacen(&format!("{{{name}}}"), &encode_segment(value), 1);
+        let star = format!("{{*{name}}}");
+        if out.contains(&star) {
+            let encoded = value.split('/').map(encode_segment).collect::<Vec<_>>().join("/");
+            out = out.replacen(&star, &encoded, 1);
+        } else {
+            out = out.replacen(&format!("{{{name}}}"), &encode_segment(value), 1);
+        }
     }
     out
 }
@@ -1004,6 +1234,13 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+fn apply_cookies(mut res: axum::http::response::Builder, cookies: Vec<String>) -> axum::http::response::Builder {
+    for c in cookies {
+        res = res.header(header::SET_COOKIE, c);
+    }
+    res
+}
+
 fn cache_headers(res: axum::http::response::Builder, personalised: bool) -> axum::http::response::Builder {
     if personalised {
         res.header(header::CACHE_CONTROL, "private, no-store").header(header::VARY, "Cookie")
@@ -1036,24 +1273,82 @@ fn bearer_token(headers: &HeaderMap) -> Option<String> {
     if id.is_empty() { None } else { Some(id.to_owned()) }
 }
 
-fn native_result(to: &str, token: Option<String>, cookie: Option<String>) -> Response<Body> {
+fn native_result(to: &str, token: Option<String>, cookies: Vec<String>) -> Response<Body> {
     let body = serde_json::json!({ "redirect": to, "token": token }).to_string();
-    let mut res = Response::builder().status(StatusCode::OK).header(header::CONTENT_TYPE, "application/json").header(header::CACHE_CONTROL, "no-store");
-    if let Some(c) = cookie {
-        res = res.header(header::SET_COOKIE, c);
-    }
-    res.body(Body::from(body)).unwrap()
+    let res = Response::builder().status(StatusCode::OK).header(header::CONTENT_TYPE, "application/json").header(header::CACHE_CONTROL, "no-store");
+    apply_cookies(res, cookies).body(Body::from(body)).unwrap()
 }
 
-fn redirect(to: &str, cookie: Option<String>) -> Response<Body> {
-    let mut res = Response::builder()
+fn redirect(to: &str, cookies: Vec<String>) -> Response<Body> {
+    let res = Response::builder()
         .status(StatusCode::SEE_OTHER)
         .header(header::LOCATION, HeaderValue::from_str(to).unwrap_or(HeaderValue::from_static("/")))
         .header(header::CACHE_CONTROL, "no-store");
-    if let Some(c) = cookie {
-        res = res.header(header::SET_COOKIE, c);
+    apply_cookies(res, cookies).body(Body::empty()).unwrap()
+}
+
+fn policies_from(sessions: &crate::config::SessionsConfig) -> Vec<CookiePolicy> {
+    let mut primary = CookiePolicy::new(&sessions.cookie);
+    if let Some(domain) = &sessions.domain {
+        primary = primary.domain(domain.clone());
     }
-    res.body(Body::empty()).unwrap()
+    if let Some(minutes) = sessions.max_age_minutes {
+        primary = primary.max_age(Duration::from_secs(minutes.saturating_mul(60)));
+    }
+    let mut out = vec![primary];
+    for extra in &sessions.cookies {
+        let mut policy = CookiePolicy::new(&extra.name);
+        if let Some(domain) = &extra.domain {
+            policy = policy.domain(domain.clone());
+        }
+        if let Some(minutes) = extra.max_age_minutes {
+            policy = policy.max_age(Duration::from_secs(minutes.saturating_mul(60)));
+        }
+        out.push(policy);
+    }
+    out
+}
+
+fn request_host(headers: &HeaderMap) -> Option<String> {
+    headers.get(header::HOST).and_then(|v| v.to_str().ok()).map(|h| normalize_host(h))
+}
+
+fn normalize_host(host: &str) -> String {
+    let host = host.trim();
+    let host = host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map(|(h, _)| h).unwrap_or(host);
+    host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase()
+}
+
+/// Builds one router that sends each request to the app whose [`App::host_name`]
+/// matches the `Host` header. An app with no host names is the fallback, and
+/// there can be only one of those.
+pub async fn by_host<S: Send + Sync + 'static>(apps: Vec<App<S>>) -> Result<Router, Error> {
+    let mut matched: Vec<(Vec<String>, Router)> = Vec::new();
+    let mut fallback: Option<Router> = None;
+    for app in apps {
+        let hosts = app.hosts.clone();
+        let router = app.into_router().await?;
+        if hosts.is_empty() {
+            if fallback.is_some() {
+                return Err(Error::Internal("only one app can answer every host".into()));
+            }
+            fallback = Some(router);
+        } else {
+            matched.push((hosts, router));
+        }
+    }
+    Ok(Router::new().fallback(move |req: axum::extract::Request| {
+        let matched = matched.clone();
+        let fallback = fallback.clone();
+        async move {
+            let host = request_host(req.headers()).unwrap_or_default();
+            let chosen = matched.iter().find(|(hosts, _)| hosts.iter().any(|h| h == &host)).map(|(_, r)| r).or(fallback.as_ref());
+            match chosen {
+                Some(router) => router.clone().oneshot(req).await.unwrap_or_else(|_| error_page(&Error::Internal("the host router failed".into()))),
+                None => error_page(&Error::NotFound),
+            }
+        }
+    }))
 }
 
 fn error_page(e: &Error) -> Response<Body> {
@@ -1074,6 +1369,92 @@ fn error_page(e: &Error) -> Response<Body> {
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from(html))
         .unwrap()
+}
+
+const MAX_UPLOAD: usize = 8 * 1024 * 1024;
+
+async fn read_submission(request: axum::extract::Request) -> Result<(HashMap<String, String>, Vec<Upload>), Error> {
+    let ct = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
+    if ct.starts_with("multipart/form-data") {
+        let mut mp = axum::extract::Multipart::from_request(request, &()).await.map_err(|_| Error::BadRequest("invalid upload".into()))?;
+        let mut fields = HashMap::new();
+        let mut files = Vec::new();
+        let mut total = 0usize;
+        while let Some(field) = mp.next_field().await.map_err(|_| Error::BadRequest("invalid upload".into()))? {
+            let name = field.name().unwrap_or("").to_owned();
+            let file_name = field.file_name().map(str::to_owned);
+            let content_type = field.content_type().map(str::to_owned);
+            let bytes = field.bytes().await.map_err(|_| Error::BadRequest("invalid upload".into()))?;
+            total = total.saturating_add(bytes.len());
+            if total > MAX_UPLOAD {
+                return Err(Error::BadRequest("upload is larger than 8 MiB".into()));
+            }
+            if file_name.is_some() {
+                files.push(Upload { name, file_name, content_type, bytes: bytes.to_vec() });
+            } else {
+                let text = String::from_utf8(bytes.to_vec()).map_err(|_| Error::BadRequest("a form field must be text".into()))?;
+                fields.insert(name, text);
+            }
+        }
+        return Ok((fields, files));
+    }
+    if ct.starts_with("application/x-www-form-urlencoded") || ct.is_empty() {
+        let bytes = axum::body::to_bytes(request.into_body(), MAX_UPLOAD).await.map_err(|_| Error::BadRequest("invalid form".into()))?;
+        let fields = serde_urlencoded::from_bytes(&bytes).map_err(|_| Error::BadRequest("invalid form".into()))?;
+        return Ok((fields, Vec::new()));
+    }
+    Err(Error::BadRequest("this form must be URL-encoded or multipart".into()))
+}
+
+fn invalid_json(invalid: &Invalid, fields: &HashMap<String, String>) -> Response<Body> {
+    let mut values = fields.clone();
+    values.remove("_csrf");
+    let errors: HashMap<&str, &str> = invalid.errors.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let body = serde_json::json!({ "errors": errors, "values": values }).to_string();
+    Response::builder()
+        .status(StatusCode::BAD_REQUEST)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+fn invalid_page(invalid: &Invalid) -> Response<Body> {
+    let items: String = invalid.errors.iter().map(|(f, m)| format!("<li>{}: {}</li>", escape(f), escape(m))).collect();
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>400</title></head>\
+         <body><h1>400</h1><ul>{items}</ul><p><a href=\"javascript:history.back()\">Go back</a></p></body></html>"
+    );
+    Response::builder().status(StatusCode::BAD_REQUEST).header(header::CONTENT_TYPE, "text/html; charset=utf-8").header(header::CACHE_CONTROL, "no-store").body(Body::from(html)).unwrap()
+}
+
+fn referer_path(headers: &HeaderMap) -> Option<String> {
+    let referer = headers.get(header::REFERER)?.to_str().ok()?;
+    let host = headers.get(header::HOST)?.to_str().ok()?;
+    let rest = referer.strip_prefix(&format!("https://{host}")).or_else(|| referer.strip_prefix(&format!("http://{host}")))?;
+    let path = rest.split(['?', '#']).next().unwrap_or("/");
+    let path = if path.is_empty() { "/" } else { path };
+    Some(crate::site::normalize(path).to_owned())
+}
+
+impl<S: Send + Sync + 'static> Shared<S> {
+    async fn rerender(&self, headers: &HeaderMap, ctx: &RequestContext<S>, fields: &HashMap<String, String>, invalid: &Invalid) -> Response<Body> {
+        let mut values = fields.clone();
+        values.remove("_csrf");
+        ctx.set_form_feedback(invalid.errors.clone(), values);
+        let Some(path) = referer_path(headers) else {
+            return invalid_page(invalid);
+        };
+        let Some((index, params)) = crate::site::match_route(&self.routes, &path) else {
+            return invalid_page(invalid);
+        };
+        let render = self.routes[index].render;
+        let input = RouteInput { params, query: Vec::new() };
+        match render(ctx, &input).await {
+            Ok(page) => html_response(page, ctx),
+            Err(e) => self.error(&e),
+        }
+    }
 }
 
 fn json_error(e: &Error) -> Response<Body> {
@@ -1128,4 +1509,156 @@ pub fn document_with(head: &crate::Head, css: &[&str], body: &str, payload: Opti
     }
     out.push_str("\n</body>\n</html>\n");
     out
+}
+
+#[cfg(test)]
+mod form_tests {
+    use std::time::Duration;
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::data::RouteInput;
+    use crate::Error;
+
+    fn page<'a>(ctx: &'a crate::RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async move {
+            Ok(Page {
+                html: format!("TOKEN={} ERR={} VAL={}", ctx.csrf_token(), ctx.form_field("error", "name"), ctx.form_field("value", "name")),
+                sources_time: Duration::ZERO,
+                render_time: Duration::ZERO,
+            })
+        })
+    }
+
+    async fn save(_ctx: crate::RequestContext<()>, form: Form) -> Result<Outcome, Error> {
+        match form.file("cover") {
+            Some(file) if file.bytes == b"hi" => Ok(Outcome::Redirect(Redirect("/saved".into()))),
+            Some(_) => Ok(Outcome::Invalid(Invalid::field("cover", "wrong"))),
+            None if form.get("name") != Some("ok") => Ok(Outcome::Invalid(Invalid::field("name", "required"))),
+            None => Ok(Outcome::Redirect(Redirect("/saved".into()))),
+        }
+    }
+
+    fn app() -> App<()> {
+        let route = Route {
+            path: "/edit",
+            params: &[],
+            optional: &[],
+            prerender: false,
+            render: page,
+            data: None,
+            native_data: None,
+            js_bytes: 0,
+            css_bytes: 0,
+        };
+        App::new(
+            Manifest {
+                routes: vec![route],
+                assets: Vec::new(),
+                public: Vec::new(),
+                screens: Vec::new(),
+                native_data: Vec::new(),
+                not_found: None,
+                native_not_found: None,
+                static_output: false,
+            },
+            (),
+        )
+        .action("/save", save)
+    }
+
+    fn cookie_of(header: &str) -> String {
+        header.split(';').next().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn invalid_rerenders_the_form() {
+        let router = app().into_router().await.unwrap();
+        let get = router
+            .clone()
+            .oneshot(Request::builder().uri("/edit").header("host", "example.com").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let set = get.headers().get("set-cookie").unwrap().to_str().unwrap().to_owned();
+        let body = axum::body::to_bytes(get.into_body(), 64 * 1024).await.unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        let token = html.split("TOKEN=").nth(1).unwrap().split(' ').next().unwrap();
+        let post = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/save")
+                    .header("host", "example.com")
+                    .header("origin", "http://example.com")
+                    .header("referer", "http://example.com/edit")
+                    .header("cookie", cookie_of(&set))
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!("_csrf={token}&name=Ada")))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(post.status(), StatusCode::OK);
+        let again = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
+        let html = String::from_utf8(again.to_vec()).unwrap();
+        assert!(html.contains("ERR=required"), "{html}");
+        assert!(html.contains("VAL=Ada"), "{html}");
+    }
+
+    #[tokio::test]
+    async fn json_command_returns_json() {
+        let router = app()
+            .command("/api/note", |_ctx, body| async move {
+                let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+                if text.is_empty() {
+                    Err(Error::BadRequest("text is required".into()))
+                } else {
+                    Ok(serde_json::json!({ "saved": text }))
+                }
+            })
+            .into_router()
+            .await
+            .unwrap();
+        let post = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/note")
+                    .header("host", "example.com")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{\"text\":\"hi\"}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(post.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
+        assert!(String::from_utf8(bytes.to_vec()).unwrap().contains("hi"));
+    }
+
+    #[tokio::test]
+    async fn multipart_file_reaches_the_action() {
+        let router = app().into_router().await.unwrap();
+        let body = "--b\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n";
+        let post = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/save")
+                    .header("host", "example.com")
+                    .header("perk-client", "native")
+                    .header("content-type", "multipart/form-data; boundary=b")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(post.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
+        let json = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(json.contains("/saved"), "{json}");
+    }
 }

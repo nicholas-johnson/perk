@@ -23,7 +23,7 @@ pub enum Val<'a> {
 }
 ```
 
-There are no objects or arrays. A template can read fields *through* structs and loop *over* lists, but the value it finally shows or compares is always one of these primitives.
+A template can also hold an array or an object when that value comes from `$state`. Comparing two arrays with `===` is false, matching JavaScript. A template can read fields through structs and loop over lists. The text a primitive shows is one of the cases above. An array is joined with commas and an object is `[object Object]`.
 
 ### From Rust types
 

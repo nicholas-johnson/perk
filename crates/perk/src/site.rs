@@ -25,30 +25,90 @@ fn pattern_segs(pattern: &str) -> Vec<&str> {
 
 /// The route that serves `path` (percent-encoded, without query or
 /// fragment), and its decoded parameters. A fixed segment beats a
-/// parameter, as in the router.
+/// parameter, as in the router. Optional segments may be absent, and a
+/// `{*name}` segment takes the rest of the path.
 pub(crate) fn match_route<S>(routes: &[Route<S>], path: &str) -> Option<(usize, Vec<(String, String)>)> {
     let segs: Vec<&str> = path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
     let mut best: Option<(usize, Vec<(String, String)>)> = None;
     for (i, r) in routes.iter().enumerate() {
-        let pat = pattern_segs(r.path);
-        if pat.len() != segs.len() {
-            continue;
-        }
-        let mut params = Vec::new();
-        let mut ok = true;
-        for (p, s) in pat.iter().zip(&segs) {
-            if let Some(name) = p.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
-                params.push((name.to_owned(), percent_decode(s)));
-            } else if p != s {
-                ok = false;
-                break;
+        for concrete in expand_optional(r.path, r.optional) {
+            let Some(params) = match_pattern(&concrete, &segs) else { continue };
+            if best.as_ref().is_none_or(|(_, b)| params.len() < b.len()) {
+                best = Some((i, params));
             }
-        }
-        if ok && best.as_ref().is_none_or(|(_, b)| params.len() < b.len()) {
-            best = Some((i, params));
         }
     }
     best
+}
+
+fn match_pattern(pattern: &str, segs: &[&str]) -> Option<Vec<(String, String)>> {
+    let pat = pattern_segs(pattern);
+    if let Some(last) = pat.last()
+        && let Some(name) = last.strip_prefix("{*").and_then(|n| n.strip_suffix('}'))
+    {
+        let head = &pat[..pat.len() - 1];
+        if segs.len() < head.len() {
+            return None;
+        }
+        let mut params = Vec::new();
+        for (p, s) in head.iter().zip(segs.iter()) {
+            if let Some(name) = one_param(p) {
+                params.push((name.to_owned(), percent_decode(s)));
+            } else if p != s {
+                return None;
+            }
+        }
+        let rest = segs[head.len()..].iter().map(|s| percent_decode(s)).collect::<Vec<_>>().join("/");
+        if rest.is_empty() {
+            return None;
+        }
+        params.push((name.to_owned(), rest));
+        return Some(params);
+    }
+    if pat.len() != segs.len() {
+        return None;
+    }
+    let mut params = Vec::new();
+    for (p, s) in pat.iter().zip(segs.iter()) {
+        if let Some(name) = one_param(p) {
+            params.push((name.to_owned(), percent_decode(s)));
+        } else if p != s {
+            return None;
+        }
+    }
+    Some(params)
+}
+
+fn one_param(seg: &str) -> Option<&str> {
+    let name = seg.strip_prefix('{')?.strip_suffix('}')?;
+    if name.is_empty() || name.starts_with('*') { None } else { Some(name) }
+}
+
+/// Every path `pattern` answers when `optional` names may be absent.
+pub(crate) fn expand_optional(pattern: &str, optional: &[&str]) -> Vec<String> {
+    if optional.is_empty() {
+        return vec![pattern.to_owned()];
+    }
+    let segs: Vec<&str> = pattern.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect();
+    let mut out = Vec::new();
+    let n = optional.len();
+    for mask in 0..(1usize << n) {
+        let mut kept = Vec::new();
+        for seg in &segs {
+            if let Some(name) = one_param(seg).or_else(|| seg.strip_prefix("{*").and_then(|n| n.strip_suffix('}')))
+                && let Some(i) = optional.iter().position(|o| *o == name)
+                && mask & (1 << i) == 0
+            {
+                continue;
+            }
+            kept.push(*seg);
+        }
+        let path = if kept.is_empty() { "/".to_owned() } else { format!("/{}", kept.join("/")) };
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    }
+    out
 }
 
 /// Fills a pattern's `{name}` segments with percent-encoded values.
@@ -58,10 +118,19 @@ pub(crate) fn fill(pattern: &str, params: &[(String, String)]) -> Result<String,
         if value.is_empty() {
             return Err(format!("{pattern}: `{name}` is empty"));
         }
+        let star = format!("{{*{name}}}");
+        let slot = format!("{{{name}}}");
+        if out.contains(&star) {
+            if value.is_empty() {
+                return Err(format!("{pattern}: `{name}` is empty"));
+            }
+            let encoded = value.split('/').map(encode_segment).collect::<Vec<_>>().join("/");
+            out = out.replacen(&star, &encoded, 1);
+            continue;
+        }
         if value.contains('/') {
             return Err(format!("{pattern}: `{name}` = {value:?} contains `/`, which a single segment cannot hold"));
         }
-        let slot = format!("{{{name}}}");
         if !out.contains(&slot) {
             return Err(format!("{pattern} has no parameter `{name}`"));
         }
@@ -565,7 +634,7 @@ mod tests {
     }
 
     fn route(path: &'static str, params: &'static [&'static str], prerender: bool) -> Route<()> {
-        Route { path, params, prerender, render: never, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
+        Route { path, params, optional: &[], prerender, render: never, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
     }
 
     #[tokio::test]

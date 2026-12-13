@@ -47,22 +47,18 @@ The authoring model and the data plane exist. See [Native screens](/docs/native-
 
 ### State and updates
 
-- **Array and object state.** `$state` accepts string, number, boolean or `null` only, so `{#each}` over state is diagnosed.
-- **Keyed lists and fine-grained patches.** An update re-renders a whole block, so focus and uncommitted input inside it are lost.
+- **Fine-grained patches.** An update still re-renders a whole block. A keyed `{#each}` restores focus and the selection on the matching control.
 - **Handlers reading server-rendered loop items.** A handler inside a `{#each}` that Rust renders cannot read the loop item. This is diagnosed.
 
 ### Routing and data
 
-- **More than one dynamic segment.** A route has at most one `[param]`. Rest parameters (`[...slug]`) and optional segments (`[[slug]]`) are rejected. A dynamic page is prerendered for the values `App::entries` lists. A Markdown file is a static page, not a `[param]`.
-- **Structured source arguments.** Args are flat text values, as in a query string, and a page loads each source with one set of `args`.
-- **Client refresh.** A client-loaded source loads again only when its `$state` arguments change, or with the Retry button after a failure. Page code cannot force a refetch.
-- **JSON mutations and generated types.** Changes go through form actions; there are no JSON commands, and no TypeScript types for `__data.json`.
+- **Structured source arguments.** Args are flat text values, as in a query string, and a page loads each source with one set of `args`. A route can take several `[param]` segments, a rest segment (`[...slug]`) and optional segments (`[[slug]]`). A Markdown file is still a static page.
+- **Generated types.** `__data.json` has no generated TypeScript types. A page can call `reload("source")` from a handler, and `App::command` accepts a JSON body.
 - **Renamed imports.** `import { account as acct } from "$sources"` is rejected.
 
 ### Server and operations
 
-- **Cookie configuration.** The cookie name (`perk_session`), domain and lifetime are fixed. The idle timeout is configurable, and the Redis store (the `redis` feature) shares sessions between processes.
-- **Custom error pages beyond 404.** `404.perk` replaces the not-found page; other errors use a fixed minimal template.
+- **Custom error pages beyond 404.** `404.perk` replaces the not-found page; other errors use a fixed minimal template. Cookie name, domain and lifetime are set in `[sessions]`. The Redis store (the `redis` feature) shares sessions between processes.
 - **A real upstream client in the demo.** The demo's accounts service is an in-memory stand-in with latency and call counters. A real HTTP client would replace `examples/account-demo/src/upstream.rs` and nothing else.
 
 ### Tooling
@@ -75,10 +71,10 @@ The authoring model and the data plane exist. See [Native screens](/docs/native-
 These work, with constraints worth knowing:
 
 - **Only top-level script statements are read.** The compiler tokenizes the whole `<script>`, but it reads only top-level `import` statements and `let x = $state(literal)` declarations. The rest is passed to the browser without being checked.
-- **Shared component state.** A component's `$state` is merged into the page once, so two uses share it. Props have no defaults and no fields. The component tag does not take event handlers. See [Components](/docs/pages-and-routes/#components).
+- **Component props have no fields.** Pass `name={data.name}`. The first use of a component keeps its `$state` names; further uses on the page get their own. A `let name = "…"` is a default prop, and an event on the tag lands on the root element. See [Components](/docs/pages-and-routes/#components).
 - **The state rewrite is not scope-aware.** A local variable or parameter with the same name as a state variable is rewritten too.
 - **`&&` and `||` produce booleans** in templates, not operand values. See [Expressions](/docs/expressions/#and-return-booleans).
-- **The module script is read, not run.** The compiler reads only `export const prerender = true | false` from it.
+- **The module script is read, not run.** The compiler reads `export const prerender` and `export const navigate` from it.
 - **A layout and its page cannot import the same component.** The second import is an error; import it in one of them.
 - **Forms on prerendered pages.** A `<form method="post">` on a prerendered page gets a build-time CSRF token that will not validate.
 - **One `<style>` per page.** A second one silently replaces the first.

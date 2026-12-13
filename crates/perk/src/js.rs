@@ -16,6 +16,10 @@ pub enum Val<'a> {
     Bool(bool),
     Num(f64),
     Str(Cow<'a, str>),
+    /// A literal array. Empty and non-empty arrays are both truthy, as in JavaScript.
+    List(Vec<Val<'a>>),
+    /// A literal object, in written order. Objects are truthy, as in JavaScript.
+    Obj(Vec<(Cow<'a, str>, Val<'a>)>),
 }
 
 impl<'a> Val<'a> {
@@ -34,6 +38,46 @@ impl<'a> Val<'a> {
             Val::Bool(b) => *b,
             Val::Num(n) => !(*n == 0.0 || n.is_nan()),
             Val::Str(s) => !s.is_empty(),
+            Val::List(_) | Val::Obj(_) => true,
+        }
+    }
+
+    /// Elements of an array. Anything else is an empty list.
+    pub fn items(&self) -> Vec<Val<'static>> {
+        match self {
+            Val::List(xs) => xs.iter().map(Val::owned).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// A field of an object, or an index of an array. Missing is `undefined`.
+    pub fn get(&self, key: &str) -> Val<'static> {
+        match self {
+            Val::Obj(xs) => xs.iter().find(|(k, _)| k.as_ref() == key).map(|(_, v)| v.owned()).unwrap_or(Val::Undefined),
+            Val::List(xs) => key.parse().ok().and_then(|i: usize| xs.get(i).map(Val::owned)).unwrap_or(Val::Undefined),
+            _ => Val::Undefined,
+        }
+    }
+
+    /// `.length`: array and object size, or UTF-16 length of a string.
+    pub fn len(&self) -> usize {
+        match self {
+            Val::List(xs) => xs.len(),
+            Val::Obj(xs) => xs.len(),
+            Val::Str(s) => s.encode_utf16().count(),
+            _ => 0,
+        }
+    }
+
+    fn owned(&self) -> Val<'static> {
+        match self {
+            Val::Undefined => Val::Undefined,
+            Val::Null => Val::Null,
+            Val::Bool(b) => Val::Bool(*b),
+            Val::Num(n) => Val::Num(*n),
+            Val::Str(s) => Val::Str(Cow::Owned(s.clone().into_owned())),
+            Val::List(xs) => Val::List(xs.iter().map(Val::owned).collect()),
+            Val::Obj(xs) => Val::Obj(xs.iter().map(|(k, v)| (Cow::Owned(k.clone().into_owned()), v.owned())).collect()),
         }
     }
 
@@ -42,6 +86,7 @@ impl<'a> Val<'a> {
         match self {
             Val::Undefined => f64::NAN,
             Val::Null => 0.0,
+            Val::List(_) | Val::Obj(_) => f64::NAN,
             Val::Bool(b) => f64::from(u8::from(*b)),
             Val::Num(n) => *n,
             Val::Str(s) => {
@@ -70,6 +115,8 @@ impl<'a> Val<'a> {
             Val::Bool(false) => Cow::Borrowed("false"),
             Val::Num(n) => Cow::Owned(number_to_string(*n)),
             Val::Str(s) => Cow::Borrowed(s),
+            Val::List(xs) => Cow::Owned(xs.iter().map(|v| v.to_text()).collect::<Vec<_>>().join(",")),
+            Val::Obj(_) => Cow::Borrowed("[object Object]"),
         }
     }
 }

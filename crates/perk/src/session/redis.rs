@@ -7,6 +7,7 @@
 //! write resets the key's expiry, so abandoned sessions disappear by
 //! themselves.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ::redis::aio::{ConnectionManager, ConnectionManagerConfig};
@@ -36,6 +37,8 @@ pub struct RedisSessions {
 struct Stored {
     user_id: Option<String>,
     csrf: String,
+    #[serde(default)]
+    values: BTreeMap<String, String>,
 }
 
 impl RedisSessions {
@@ -72,6 +75,10 @@ impl RedisSessions {
     fn key(&self, id: &str) -> String {
         format!("{}{id}", self.prefix)
     }
+
+    fn user_key(&self, user_id: &str) -> String {
+        format!("{}user:{user_id}", self.prefix)
+    }
 }
 
 fn millis(idle: Duration) -> u64 {
@@ -82,6 +89,7 @@ fn encode(data: &SessionData) -> Result<String, BackendError> {
     Ok(serde_json::to_string(&Stored {
         user_id: data.user_id.clone(),
         csrf: data.csrf.clone(),
+        values: data.values.clone(),
     })?)
 }
 
@@ -100,6 +108,7 @@ impl SessionBackend for RedisSessions {
             Ok(Some(SessionData {
                 user_id: stored.user_id,
                 csrf: stored.csrf,
+                values: stored.values,
             }))
         })
     }
@@ -108,13 +117,18 @@ impl SessionBackend for RedisSessions {
         Box::pin(async move {
             let value = encode(data)?;
             let mut conn = self.conn().await?;
-            let () = ::redis::cmd("SET")
-                .arg(self.key(id))
-                .arg(value)
-                .arg("PX")
-                .arg(millis(idle))
-                .query_async(&mut conn)
-                .await?;
+            let previous: Option<String> = ::redis::cmd("GET").arg(self.key(id)).query_async(&mut conn).await?;
+            let old_user = previous.as_deref().and_then(user_of);
+            let mut pipe = ::redis::pipe();
+            pipe.atomic();
+            if let Some(old_user) = old_user {
+                pipe.cmd("SREM").arg(self.user_key(&old_user)).arg(id).ignore();
+            }
+            pipe.cmd("SET").arg(self.key(id)).arg(value).arg("PX").arg(millis(idle)).ignore();
+            if let Some(user) = &data.user_id {
+                pipe.cmd("SADD").arg(self.user_key(user)).arg(id).ignore();
+            }
+            let () = pipe.query_async(&mut conn).await?;
             Ok(())
         })
     }
@@ -122,7 +136,29 @@ impl SessionBackend for RedisSessions {
     fn delete<'a>(&'a self, id: &'a str) -> BoxFut<'a, Result<(), BackendError>> {
         Box::pin(async move {
             let mut conn = self.conn().await?;
-            let _: i64 = ::redis::cmd("DEL").arg(self.key(id)).query_async(&mut conn).await?;
+            let previous: Option<String> = ::redis::cmd("GET").arg(self.key(id)).query_async(&mut conn).await?;
+            let mut pipe = ::redis::pipe();
+            pipe.atomic();
+            if let Some(user) = previous.as_deref().and_then(user_of) {
+                pipe.cmd("SREM").arg(self.user_key(&user)).arg(id).ignore();
+            }
+            pipe.cmd("DEL").arg(self.key(id)).ignore();
+            let () = pipe.query_async(&mut conn).await?;
+            Ok(())
+        })
+    }
+
+    fn delete_user<'a>(&'a self, user_id: &'a str) -> BoxFut<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let mut conn = self.conn().await?;
+            let ids: Vec<String> = ::redis::cmd("SMEMBERS").arg(self.user_key(user_id)).query_async(&mut conn).await?;
+            let mut pipe = ::redis::pipe();
+            pipe.atomic();
+            for id in &ids {
+                pipe.cmd("DEL").arg(self.key(id)).ignore();
+            }
+            pipe.cmd("DEL").arg(self.user_key(user_id)).ignore();
+            let () = pipe.query_async(&mut conn).await?;
             Ok(())
         })
     }
@@ -139,19 +175,32 @@ impl SessionBackend for RedisSessions {
         Box::pin(async move {
             let value = encode(data)?;
             let mut conn = self.conn().await?;
+            let old_user = match old {
+                Some(old) => {
+                    let previous: Option<String> = ::redis::cmd("GET").arg(self.key(old)).query_async(&mut conn).await?;
+                    previous.as_deref().and_then(user_of)
+                }
+                None => None,
+            };
             let mut pipe = ::redis::pipe();
             pipe.atomic();
             if let Some(old) = old {
                 pipe.cmd("DEL").arg(self.key(old)).ignore();
             }
-            pipe.cmd("SET")
-                .arg(self.key(new))
-                .arg(value)
-                .arg("PX")
-                .arg(millis(idle))
-                .ignore();
+            if let Some(old_user) = old_user {
+                pipe.cmd("SREM").arg(self.user_key(&old_user)).arg(old.unwrap()).ignore();
+            }
+            pipe.cmd("SET").arg(self.key(new)).arg(value).arg("PX").arg(millis(idle)).ignore();
+            if let Some(user) = &data.user_id {
+                pipe.cmd("SADD").arg(self.user_key(user)).arg(new).ignore();
+            }
             let () = pipe.query_async(&mut conn).await?;
             Ok(())
         })
     }
+}
+
+fn user_of(raw: &str) -> Option<String> {
+    let stored: Stored = serde_json::from_str(raw).ok()?;
+    stored.user_id
 }

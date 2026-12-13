@@ -134,7 +134,7 @@ What gets merged into the page, once per component file:
 - Any other script, copied into the page module.
 - `<style>`, concatenated ahead of the importing file, nested components first, and [scoped to that file](/docs/styling/#styles-are-scoped-to-the-file). Layout composition still puts the outer layout first and the page last. Slot children stay in the parent's scope.
 
-A prop is a name the component's template reads. Every such name is required. Pass a static string (`title="Today"`) or one expression (`title={data.title}`). There are no defaults, no bare attributes, and no mixed strings. The tag does not take event handlers: write `onclick` inside the component. A prop has no fields; pass `name={data.name}` rather than reading `user.name` where `user` is the prop.
+A prop is a name the component's template reads. Pass a static string (`title="Today"`) or one expression (`title={data.title}`). A top-level `let title = "Today"` in the component is the default when the tag omits it. A name with no default is required. There are no bare attributes and no mixed strings. An event attribute on the tag is placed on the component's root element. The first use of a component keeps its `$state` names; each further use on the page gets its own copy. A prop has no fields; pass `name={data.name}` rather than reading `user.name` where `user` is the prop.
 
 One `<slot />` receives the tag's children. Those children stay in the parent's scope, so they can read the page's state and they cannot read the component's props. A component with no slot cannot have children. Whitespace between the tags is not children.
 
@@ -175,7 +175,7 @@ The value comes from the path, percent-decoded, and the query string cannot over
 
 A client-loaded source on this page is fetched from `/blog/notes/__data.json?__only=post`; the parameter is in the path. When the browser module reads `{slug}`, the handoff payload also carries `params.slug`.
 
-A route may contain one `[param]`, anywhere in the path: `blog/[slug]/open.perk` is `/blog/{slug}/open`. A second dynamic segment, a rest parameter (`[...slug]`), and an optional segment (`[[slug]]`) are compile errors. A dynamic page can be prerendered for the values you list; see [Prerendering dynamic routes](/docs/prerendering/#dynamic-routes).
+A route may contain several `[param]` segments: `blog/[type]/[slug].perk` is `/blog/{type}/{slug}`. `[...path]` takes the rest of the path and has to be the last segment. `[[slug]]` is optional: the router also serves the path with that segment left out, and the missing name is an empty string. A dynamic page can be prerendered for the values you list; see [Prerendering dynamic routes](/docs/prerendering/#dynamic-routes).
 
 If rendering a dynamic page returns `Error::Unauthorized`, `next` is the path that was requested, with the captured segment percent-encoded (`/blog/a%20b`), not the pattern `/blog/{slug}`.
 

@@ -1,4 +1,6 @@
 use super::*;
+use std::collections::BTreeMap;
+
 use crate::context::RequestContext;
 
 fn temp_dir() -> PathBuf {
@@ -99,6 +101,7 @@ fn data(user: Option<&str>) -> SessionData {
     SessionData {
         user_id: user.map(str::to_owned),
         csrf: random_token(),
+        values: BTreeMap::new(),
     }
 }
 
@@ -286,6 +289,52 @@ fn a_failing_backend_reads_as_signed_out() {
 }
 
 #[test]
+fn cookie_policy_writes_domain_and_lifetime() {
+    let policy = CookiePolicy::new("web_sid").domain(".lvh.me").max_age(Duration::from_secs(3600));
+    let header = policy.header("abc", true);
+    assert!(header.starts_with("web_sid=abc;"), "{header}");
+    assert!(header.contains("Domain=.lvh.me") && header.contains("Max-Age=3600") && header.contains("Secure"), "{header}");
+    let clear = policy.clear();
+    assert!(clear.contains("Domain=.lvh.me") && clear.contains("Max-Age=0") && !clear.contains("Secure"), "{clear}");
+}
+
+#[test]
+fn session_values_survive_and_logout_user_drops_every_session() {
+    let store = SessionStore::default();
+    let app = Arc::new(());
+    let ctx = RequestContext::new(app.clone(), store.clone(), None, None, true, &[], None, crate::SocketHub::default());
+    ctx.login("ada");
+    ctx.insert("profile", "ada-1").unwrap();
+    ctx.insert("roles", "admin").unwrap();
+    let id = ctx.session_id().unwrap();
+    let again = RequestContext::new(app, store.clone(), Some(&format!("{COOKIE_NAME}={id}")), None, false, &[], None, crate::SocketHub::default());
+    assert_eq!(again.get("profile").as_deref(), Some("ada-1"));
+    assert_eq!(again.get("roles").as_deref(), Some("admin"));
+    assert!(again.insert("too-big", "x".repeat(5000)).is_err());
+    let (other, _) = store.create(Some("ada".into()));
+    let (bea, _) = store.create(Some("bea".into()));
+    again.logout_user("ada");
+    assert!(store.load(&id).is_none());
+    assert!(store.load(&other).is_none());
+    assert!(store.load(&bea).is_some());
+    assert!(again.insert("too-big", "x".repeat(5000)).is_err());
+}
+
+#[test]
+fn named_cookies_are_separate_sessions() {
+    let store = SessionStore::default();
+    let cookies = [CookiePolicy::new("web_sid").domain(".lvh.me"), CookiePolicy::new("admin_sid")];
+    let ctx = RequestContext::new(Arc::new(()), store, None, None, true, &cookies, Some("romance.lvh.me".into()), crate::SocketHub::default());
+    assert_eq!(ctx.host(), Some("romance.lvh.me"));
+    ctx.login("ada");
+    ctx.login_cookie("admin_sid", "mod").unwrap();
+    let set = ctx.take_set_cookies();
+    assert!(set.iter().any(|c| c.starts_with("web_sid=") && c.contains("Domain=.lvh.me")), "{set:?}");
+    assert!(set.iter().any(|c| c.starts_with("admin_sid=") && !c.contains("Domain=")), "{set:?}");
+    assert!(ctx.user_cookie("nope").is_err());
+}
+
+#[test]
 fn idle_timeout_is_configurable() {
     let store = SessionStore::default().with_idle_timeout(Duration::from_millis(20));
     assert_eq!(SessionStore::default().idle_timeout(), DEFAULT_IDLE_TIMEOUT);
@@ -307,17 +356,17 @@ fn two_instances_share_a_sign_in(a: SessionStore, b: SessionStore) {
     let app = Arc::new(());
 
     // An anonymous visit to instance A gets a CSRF token.
-    let visit = RequestContext::new(app.clone(), a.clone(), None, None, true);
+    let visit = RequestContext::new(app.clone(), a.clone(), None, None, true, &[], None, crate::SocketHub::default());
     let csrf = visit.csrf_token();
-    let anon = cookie_id(&visit.take_set_cookie().unwrap());
+    let anon = cookie_id(&visit.take_set_cookies()[0]);
 
     // The sign-in post lands on instance B, which checks A's token.
     let cookie = format!("{COOKIE_NAME}={anon}");
-    let post = RequestContext::new(app.clone(), b.clone(), Some(&cookie), None, true);
+    let post = RequestContext::new(app.clone(), b.clone(), Some(&cookie), None, true, &[], None, crate::SocketHub::default());
     assert!(post.check_csrf(Some(&csrf)), "B accepts A's CSRF token");
     assert!(!post.check_csrf(Some(&random_token())));
     post.login("alice");
-    let set_cookie = post.take_set_cookie().unwrap();
+    let set_cookie = post.take_set_cookies().into_iter().next().unwrap();
     assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("Secure"));
     let signed_in = cookie_id(&set_cookie);
     assert_ne!(signed_in, anon, "the id rotates at sign-in");
@@ -325,15 +374,15 @@ fn two_instances_share_a_sign_in(a: SessionStore, b: SessionStore) {
 
     // The next page lands on A again.
     let cookie = format!("{COOKIE_NAME}={signed_in}");
-    let page = RequestContext::new(app.clone(), a.clone(), Some(&cookie), None, true);
+    let page = RequestContext::new(app.clone(), a.clone(), Some(&cookie), None, true, &[], None, crate::SocketHub::default());
     assert_eq!(page.user().unwrap().id, "alice");
     let old = format!("{COOKIE_NAME}={anon}");
-    let replay = RequestContext::new(app.clone(), a.clone(), Some(&old), None, true);
+    let replay = RequestContext::new(app.clone(), a.clone(), Some(&old), None, true, &[], None, crate::SocketHub::default());
     assert!(replay.user().is_none(), "the pre-sign-in id is dead everywhere");
 
     // Signing out on A signs out on B.
     page.logout();
-    let after = RequestContext::new(app, b, Some(&cookie), None, true);
+    let after = RequestContext::new(app, b, Some(&cookie), None, true, &[], None, crate::SocketHub::default());
     assert!(after.user().is_none());
 }
 

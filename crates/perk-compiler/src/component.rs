@@ -4,10 +4,13 @@
 //! (a file in `src/lib`, next to `src/routes`) or a relative path ending in
 //! `.perk`. The tag `<Header>` is replaced with the component's template.
 //! Props are the attributes the component reads. A single `<slot>` receives
-//! the tag's children. `$state`, source imports and CSS are merged into the
-//! page the way a layout's are: one `$state` name per composed page, shared
-//! by every use of that component.
+//! the tag's children. The first use of a component on a page keeps its
+//! `$state` names. Each further use gets its own copy, prefixed so the
+//! instances do not share. A top-level `let name = literal` is the default
+//! for a prop. An event attribute on the tag is placed on the component's
+//! root element.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,6 +40,10 @@ pub struct Component {
     pub style_at: Option<usize>,
     /// `$state` names declared in this file, in source order.
     pub state: Vec<String>,
+    /// Those names with the literal they start from.
+    pub state_init: Vec<(String, Expr)>,
+    /// `let name = literal` used when the parent omits the prop.
+    pub defaults: BTreeMap<String, Expr>,
     /// Names the template reads that are not state or a local binding.
     pub props: BTreeSet<String>,
     /// Identifiers handlers read that are not state or a local binding.
@@ -51,6 +58,10 @@ pub struct Component {
 
 pub struct Set {
     pub by_path: BTreeMap<PathBuf, Component>,
+    /// How many times each component has been used on the page being expanded.
+    uses: RefCell<BTreeMap<PathBuf, u32>>,
+    /// Extra `$state` declarations for the second and later uses.
+    scripts: RefCell<String>,
 }
 
 /// `$lib` is the `lib` directory next to the routes directory (`src/lib`
@@ -108,7 +119,7 @@ pub fn load(routes_dir: &Path, roots: &[(PathBuf, CompImport)], errors: &mut Str
             errors.push_str(&d);
         }
     }
-    Set { by_path }
+    Set { by_path, uses: RefCell::new(BTreeMap::new()), scripts: RefCell::new(String::new()) }
 }
 
 fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport, resolved: Option<PathBuf>, by_path: &mut BTreeMap<PathBuf, Component>, stack: &mut Vec<PathBuf>, errors: &mut String) -> Result<(), String> {
@@ -157,12 +168,16 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         let d = Diag::new(slots[1], "a component can have only one `<slot>`");
         return Err(d.render(&display, &src));
     }
-    let (script_body, state, imports) = match &page.script {
+    let (script_body, state, state_init, defaults, imports) = match &page.script {
         Some((body, pos)) => match script::parse(body, *pos) {
-            Ok(s) => (script::without_components(body), s.state.into_iter().map(|(n, _)| n).collect::<Vec<_>>(), s.components),
+            Ok(s) => {
+                let names = s.state.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+                let defaults = s.defaults.iter().cloned().collect::<BTreeMap<_, _>>();
+                (script::without_components(body), names, s.state, defaults, s.components)
+            }
             Err(d) => return Err(d.render(&display, &src)),
         },
-        None => (String::new(), Vec::new(), Vec::new()),
+        None => (String::new(), Vec::new(), Vec::new(), BTreeMap::new(), Vec::new()),
     };
     let state_set: BTreeSet<String> = state.iter().cloned().collect();
     let (props, handler_names) = free_names(&page.nodes, &state_set);
@@ -180,6 +195,8 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
             style_global: page.style_global,
             style_at: page.style_at,
             state,
+            state_init,
+            defaults,
             props,
             handler_names,
             protected: state_set,
@@ -240,15 +257,6 @@ impl Set {
             self.inline_rec(dep, css_scope, done, stack, diags);
         }
         stack.pop();
-        let imports = match self.by_path.get(path) {
-            Some(c) => c.imports.clone(),
-            None => return,
-        };
-        let mut nodes = match self.by_path.get_mut(path) {
-            Some(c) => std::mem::take(&mut c.nodes),
-            None => return,
-        };
-        expand_nodes(&mut nodes, &imports, self, diags);
         let mut chain = Vec::new();
         let mut protected = BTreeSet::new();
         for dep in &deps {
@@ -266,7 +274,6 @@ impl Set {
         chain.push(path.to_path_buf());
         if let Some(c) = self.by_path.get_mut(path) {
             protected.extend(c.state.iter().cloned());
-            c.nodes = nodes;
             c.chain = chain;
             c.protected = protected;
             if crate::native::is_native_file(path) {
@@ -288,17 +295,21 @@ impl Set {
     }
 
     /// Replaces `<Name>` in a route file with that component's template.
-    pub fn expand(&self, nodes: &mut Vec<Node>, imports: &[CompImport], diags: &mut Vec<Diag>) {
-        expand_nodes(nodes, imports, self, diags);
+    /// Returns `$state` declarations for the second and later uses on this page.
+    pub fn expand(&self, nodes: &mut Vec<Node>, imports: &[CompImport], diags: &mut Vec<Diag>) -> String {
+        self.uses.borrow_mut().clear();
+        self.scripts.borrow_mut().clear();
+        expand_nodes(nodes, imports, self, diags, &mut Vec::new());
+        self.scripts.borrow().clone()
     }
 }
 
-fn expand_nodes(nodes: &mut Vec<Node>, imports: &[CompImport], set: &Set, diags: &mut Vec<Diag>) {
+fn expand_nodes(nodes: &mut Vec<Node>, imports: &[CompImport], set: &Set, diags: &mut Vec<Diag>, stack: &mut Vec<PathBuf>) {
     let mut i = 0;
     while i < nodes.len() {
-        expand_inside(&mut nodes[i], imports, set, diags);
+        expand_inside(&mut nodes[i], imports, set, diags, stack);
         let rendered = match &nodes[i] {
-            Node::Use { name, attrs, children, pos, .. } => render_use(name, attrs, children, *pos, imports, set, diags),
+            Node::Use { name, attrs, children, pos, .. } => render_use(name, attrs, children, *pos, imports, set, diags, stack),
             _ => None,
         };
         if let Some(rendered) = rendered {
@@ -314,24 +325,24 @@ fn expand_nodes(nodes: &mut Vec<Node>, imports: &[CompImport], set: &Set, diags:
     }
 }
 
-fn expand_inside(node: &mut Node, imports: &[CompImport], set: &Set, diags: &mut Vec<Diag>) {
+fn expand_inside(node: &mut Node, imports: &[CompImport], set: &Set, diags: &mut Vec<Diag>, stack: &mut Vec<PathBuf>) {
     match node {
-        Node::Element(e) => expand_nodes(&mut e.children, imports, set, diags),
+        Node::Element(e) => expand_nodes(&mut e.children, imports, set, diags, stack),
         Node::If { branches, els, .. } => {
             for (_, body) in branches {
-                expand_nodes(body, imports, set, diags);
+                expand_nodes(body, imports, set, diags, stack);
             }
             if let Some(body) = els {
-                expand_nodes(body, imports, set, diags);
+                expand_nodes(body, imports, set, diags, stack);
             }
         }
-        Node::Each { body, .. } | Node::Source { body, .. } => expand_nodes(body, imports, set, diags),
-        Node::Use { children, .. } => expand_nodes(children, imports, set, diags),
+        Node::Each { body, .. } | Node::Source { body, .. } => expand_nodes(body, imports, set, diags, stack),
+        Node::Use { children, .. } => expand_nodes(children, imports, set, diags, stack),
         Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
     }
 }
 
-fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: usize, imports: &[CompImport], set: &Set, diags: &mut Vec<Diag>) -> Option<Vec<Node>> {
+fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: usize, imports: &[CompImport], set: &Set, diags: &mut Vec<Diag>, stack: &mut Vec<PathBuf>) -> Option<Vec<Node>> {
     let Some(import) = imports.iter().find(|i| i.name == name) else {
         let known: Vec<&str> = imports.iter().map(|i| i.name.as_str()).collect();
         let help =
@@ -343,10 +354,15 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
         diags.push(Diag::new(pos, format!("unknown component `<{name}>`")));
         return Some(Vec::new());
     };
+    if stack.iter().any(|p| p == &comp.path) {
+        diags.push(Diag::new(pos, "component cycle"));
+        return Some(Vec::new());
+    }
     let mut provided: BTreeMap<String, Expr> = BTreeMap::new();
+    let mut events: Vec<(String, String, usize)> = Vec::new();
     for a in attrs {
-        if matches!(a.value, AttrValue::Handler { .. }) || is_rejected_event(&a.name) {
-            diags.push(Diag::new(pos, format!("`<{name}>` does not take `{0}`", a.name)).help("write the handler inside the component; component tags take props, not events"));
+        if let AttrValue::Handler { js, pos: at } = &a.value {
+            events.push((a.name.clone(), js.clone(), *at));
             continue;
         }
         if comp.protected.contains(&a.name) {
@@ -376,9 +392,14 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
         }
     }
     for prop in &comp.props {
-        if !provided.contains_key(prop) {
-            diags.push(Diag::new(pos, format!("`<{name}>` needs a `{prop}` prop")).help(format!("write `<{name} {prop}=\"…\">` or `<{name} {prop}={{expr}}>`")));
+        if provided.contains_key(prop) {
+            continue;
         }
+        if let Some(default) = comp.defaults.get(prop) {
+            provided.insert(prop.clone(), default.clone());
+            continue;
+        }
+        diags.push(Diag::new(pos, format!("`<{name}>` needs a `{prop}` prop")).help(format!("write `<{name} {prop}=\"…\">` or `<{name} {prop}={{expr}}>`, or `let {prop} = \"…\"` in the component")));
     }
     for name_attr in provided.keys() {
         if !comp.props.contains(name_attr) && !comp.handler_names.contains(name_attr) {
@@ -399,38 +420,158 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             diags.push(Diag::new(pos, format!("`<{name}>` has a `<slot>`, but it could not be filled")));
         }
     }
+    let nth = {
+        let mut uses = set.uses.borrow_mut();
+        let n = uses.entry(comp.path.clone()).or_insert(0);
+        let nth = *n;
+        *n += 1;
+        nth
+    };
+    if nth > 0 {
+        let mut map = BTreeMap::new();
+        for (state_name, init) in &comp.state_init {
+            let renamed = format!("__{state_name}_{nth}");
+            map.insert(state_name.clone(), renamed.clone());
+            let _ = writeln_script(&mut set.scripts.borrow_mut(), &format!("let {renamed} = $state({});\n", expr_source(init)));
+        }
+        rename_nodes(&mut nodes, &map, &mut Vec::new());
+    }
+    stack.push(comp.path.clone());
+    expand_nodes(&mut nodes, &comp.imports, set, diags, stack);
+    stack.pop();
+    if !events.is_empty() && !attach_events(&mut nodes, &events) {
+        diags.push(Diag::new(pos, format!("`<{name}>` has no element to receive an event")).help("the event is placed on the component's root element"));
+    }
     Some(nodes)
 }
 
-fn is_rejected_event(name: &str) -> bool {
-    matches!(
-        name,
-        "onclick"
-            | "ondblclick"
-            | "oninput"
-            | "onchange"
-            | "onsubmit"
-            | "onreset"
-            | "oninvalid"
-            | "onkeydown"
-            | "onkeyup"
-            | "onkeypress"
-            | "onfocus"
-            | "onblur"
-            | "onmouseenter"
-            | "onmouseleave"
-            | "onmouseover"
-            | "onmouseout"
-            | "onmousedown"
-            | "onmouseup"
-            | "onpointerdown"
-            | "onpointerup"
-            | "oncontextmenu"
-            | "onscroll"
-            | "onwheel"
-            | "ondragstart"
-            | "ondrop"
-    )
+fn writeln_script(buf: &mut String, line: &str) {
+    buf.push_str(line);
+}
+
+fn attach_events(nodes: &mut [Node], events: &[(String, String, usize)]) -> bool {
+    for n in nodes {
+        if let Node::Element(e) = n {
+            for (name, js, pos) in events {
+                e.attrs.push(crate::parse::Attr { name: name.clone(), value: AttrValue::Handler { js: js.clone(), pos: *pos } });
+            }
+            return true;
+        }
+        let nested = match n {
+            Node::If { branches, els, .. } => {
+                let mut found = false;
+                for (_, body) in branches {
+                    found = attach_events(body, events) || found;
+                }
+                if let Some(body) = els {
+                    found = attach_events(body, events) || found;
+                }
+                found
+            }
+            Node::Each { body, .. } | Node::Source { body, .. } => attach_events(body, events),
+            _ => false,
+        };
+        if nested {
+            return true;
+        }
+    }
+    false
+}
+
+fn rename_nodes(nodes: &mut [Node], map: &BTreeMap<String, String>, bound: &mut Vec<String>) {
+    for n in nodes {
+        match n {
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
+            Node::Expr { expr, .. } => rename_expr(expr, map, bound),
+            Node::Element(e) => {
+                rename_attrs(&mut e.attrs, map, bound);
+                rename_nodes(&mut e.children, map, bound);
+            }
+            Node::If { branches, els, .. } => {
+                for (cond, body) in branches {
+                    rename_expr(cond, map, bound);
+                    rename_nodes(body, map, bound);
+                }
+                if let Some(body) = els {
+                    rename_nodes(body, map, bound);
+                }
+            }
+            Node::Each { expr, key, item, index, body, .. } => {
+                rename_expr(expr, map, bound);
+                let n = bound.len();
+                bound.push(item.clone());
+                if let Some(i) = index {
+                    bound.push(i.clone());
+                }
+                if let Some(k) = key {
+                    rename_expr(k, map, bound);
+                }
+                rename_nodes(body, map, bound);
+                bound.truncate(n);
+            }
+            Node::Source { args, bind, body, .. } => {
+                for (_, e) in args {
+                    rename_expr(e, map, bound);
+                }
+                let n = bound.len();
+                bound.push(bind.clone());
+                rename_nodes(body, map, bound);
+                bound.truncate(n);
+            }
+            Node::Use { attrs, children, .. } => {
+                rename_attrs(attrs, map, bound);
+                rename_nodes(children, map, bound);
+            }
+        }
+    }
+}
+
+fn rename_attrs(attrs: &mut [crate::parse::Attr], map: &BTreeMap<String, String>, bound: &[String]) {
+    for a in attrs {
+        match &mut a.value {
+            AttrValue::Parts(parts) => {
+                for p in parts {
+                    if let Part::Expr(e) = p {
+                        rename_expr(e, map, bound);
+                    }
+                }
+            }
+            AttrValue::Handler { js, .. } => *js = rename_handler(js, map, bound),
+            _ => {}
+        }
+    }
+}
+
+fn rename_expr(expr: &mut Expr, map: &BTreeMap<String, String>, bound: &[String]) {
+    match expr {
+        Expr::Path { root, .. } => {
+            if bound.iter().any(|b| b == root) {
+                return;
+            }
+            if let Some(next) = map.get(root) {
+                *root = next.clone();
+            }
+        }
+        Expr::Not(inner) => rename_expr(inner, map, bound),
+        Expr::List(xs) => xs.iter_mut().for_each(|e| rename_expr(e, map, bound)),
+        Expr::Obj(fs) => fs.iter_mut().for_each(|(_, e)| rename_expr(e, map, bound)),
+        Expr::Bin(_, a, b) => {
+            rename_expr(a, map, bound);
+            rename_expr(b, map, bound);
+        }
+        Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::Null => {}
+    }
+}
+
+fn rename_handler(js: &str, map: &BTreeMap<String, String>, bound: &[String]) -> String {
+    let mut out = js.to_owned();
+    for (from, to) in map {
+        if bound.iter().any(|b| b == from) {
+            continue;
+        }
+        out = script::rename_free(&out, from, to);
+    }
+    out
 }
 
 fn meaningful(nodes: &[Node]) -> bool {
@@ -513,6 +654,18 @@ fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protected: &BTree
             Ok(())
         }
         Expr::Not(inner) => subst_expr(inner, props, protected, bound),
+        Expr::List(xs) => {
+            for e in xs {
+                subst_expr(e, props, protected, bound)?;
+            }
+            Ok(())
+        }
+        Expr::Obj(fs) => {
+            for (_, e) in fs {
+                subst_expr(e, props, protected, bound)?;
+            }
+            Ok(())
+        }
         Expr::Bin(_, a, b) => {
             subst_expr(a, props, protected, bound)?;
             subst_expr(b, props, protected, bound)
@@ -550,7 +703,12 @@ fn rewrite_handler(js: &str, props: &BTreeMap<String, Expr>, pos: usize) -> Resu
 }
 
 fn inlineable(e: &Expr) -> bool {
-    matches!(e, Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::Null | Expr::Path { .. })
+    match e {
+        Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::Null | Expr::Path { .. } => true,
+        Expr::List(xs) => xs.iter().all(inlineable),
+        Expr::Obj(fs) => fs.iter().all(|(_, v)| inlineable(v)),
+        _ => false,
+    }
 }
 
 fn expr_source(e: &Expr) -> String {
@@ -565,6 +723,8 @@ fn expr_source(e: &Expr) -> String {
         }
         Expr::Bool(b) => b.to_string(),
         Expr::Null => "null".into(),
+        Expr::List(xs) => format!("[{}]", xs.iter().map(expr_source).collect::<Vec<_>>().join(", ")),
+        Expr::Obj(fs) => format!("{{{}}}", fs.iter().map(|(k, v)| format!("{}: {}", js_string(k), expr_source(v))).collect::<Vec<_>>().join(", ")),
         Expr::Path { root, segs, .. } => std::iter::once(root.clone()).chain(segs.iter().cloned()).collect::<Vec<_>>().join("."),
         Expr::Not(inner) => format!("!({})", expr_source(inner)),
         Expr::Bin(op, a, b) => {

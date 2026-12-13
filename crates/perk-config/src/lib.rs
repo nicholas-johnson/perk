@@ -135,11 +135,54 @@ pub struct SessionsConfig {
     /// store's own (12 hours).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub idle_minutes: Option<u64>,
+    /// Session cookie name. Default: `perk_session`.
+    #[serde(default = "default_cookie_name")]
+    pub cookie: String,
+    /// `Domain` attribute, such as `.fictionite.com` or `.lvh.me`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    /// `Max-Age` in minutes. Absent: the cookie lasts for the browser session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_age_minutes: Option<u64>,
+    /// Further cookies, each with its own session. The first cookie above
+    /// stays the one `login` sets.
+    #[serde(default)]
+    pub cookies: Vec<ExtraCookie>,
+}
+
+fn default_cookie_name() -> String {
+    "perk_session".into()
+}
+
+/// One extra session cookie, named under `[[sessions.cookies]]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ExtraCookie {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_age_minutes: Option<u64>,
+}
+
+impl Default for ExtraCookie {
+    fn default() -> Self {
+        Self { name: String::new(), domain: None, max_age_minutes: None }
+    }
 }
 
 impl Default for SessionsConfig {
     fn default() -> Self {
-        Self { store: StoreKind::Memory, path: "sessions.json".into(), url: None, idle_minutes: None }
+        Self {
+            store: StoreKind::Memory,
+            path: "sessions.json".into(),
+            url: None,
+            idle_minutes: None,
+            cookie: "perk_session".into(),
+            domain: None,
+            max_age_minutes: None,
+            cookies: Vec::new(),
+        }
     }
 }
 

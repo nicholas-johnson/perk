@@ -133,3 +133,5 @@ The manifest lists every screen, including ones that share a path with a web pag
 ```
 
 `Route::native_data` is the screen's data function when that path also has a web page. A phone-only screen that loads a source is a `NativeData` entry instead, and it is not in `routes`. `native_not_found` is the JSON from `404.native.perk`. See [Runtime API](/docs/runtime-api/#compiled-output-types) and [Generated code](/docs/generated-code/#a-native-screen).
+
+`perk::host_html(DOCUMENT)` draws the document in HTML. `perk::swiftui(DOCUMENT)` and `perk::compose(DOCUMENT)` print the same tree as SwiftUI and Jetpack Compose. Those targets are a phone shell for Perk screens. A reader built as a web page stays a web page.

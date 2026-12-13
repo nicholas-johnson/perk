@@ -83,7 +83,7 @@ What works today:
 - Prerendering of public pages to static HTML.
 - A `.native.perk` phone screen beside a web page: the same route and the same resolvers, a separate projection, and a session token for the phone. Nothing draws that screen on a device yet. See [Native screens](/docs/native-screens/).
 
-What does not exist yet includes more than one dynamic segment per route, per-instance component state, array or object state, and keyed lists. See [Pages and routes](/docs/pages-and-routes/) for layouts, the single `[param]` segment, and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. Each remaining gap is listed on the [roadmap](/docs/roadmap/).
+See [Pages and routes](/docs/pages-and-routes/) for layouts, path segments and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. What is still open is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
 > Perk is at 0.4. Until 1.0, a new minor version (0.5, 0.6) may change the API; patch releases (0.4.x) do not.

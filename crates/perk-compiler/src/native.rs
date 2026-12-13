@@ -381,11 +381,24 @@ pub fn site_path(href: &str) -> Option<String> {
     if path.is_empty() { Some("/".to_owned()) } else { Some(path.to_owned()) }
 }
 
-/// `pattern` is `/blog/{slug}`. `path` is a concrete URL path.
+/// `pattern` is `/blog/{slug}` or `/docs/{*path}`. `path` is a concrete URL.
 pub fn matches_route(pattern: &str, path: &str) -> bool {
-    let pat: Vec<&str> = if pattern == "/" { Vec::new() } else { pattern.trim_start_matches('/').split('/').collect() };
+    let pat: Vec<&str> = if pattern == "/" { Vec::new() } else { pattern.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect() };
     let segs: Vec<&str> = if path == "/" { Vec::new() } else { path.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect() };
-    pat.len() == segs.len() && pat.iter().zip(segs).all(|(a, b)| (a.starts_with('{') && a.ends_with('}') && a.len() > 2) || *a == b)
+    if let Some(last) = pat.last()
+        && last.starts_with("{*")
+        && last.ends_with('}')
+        && last.len() > 3
+    {
+        let head = &pat[..pat.len() - 1];
+        // A rest parameter matches one or more trailing segments.
+        return segs.len() > head.len() && head.iter().zip(segs.iter()).all(|(a, b)| is_one_segment(a) || *a == *b);
+    }
+    pat.len() == segs.len() && pat.iter().zip(segs).all(|(a, b)| is_one_segment(a) || *a == b)
+}
+
+fn is_one_segment(seg: &str) -> bool {
+    seg.starts_with('{') && seg.ends_with('}') && !seg.contains('*') && seg.len() > 2
 }
 
 /// Static `href` values in a view.
@@ -559,6 +572,11 @@ pub fn expr_json(e: &Expr) -> String {
         Expr::Num(n) => format!("{{\"num\":{n}}}"),
         Expr::Bool(b) => format!("{{\"bool\":{b}}}"),
         Expr::Null => "{\"null\":true}".into(),
+        Expr::List(xs) => format!("{{\"list\":[{}]}}", xs.iter().map(expr_json).collect::<Vec<_>>().join(",")),
+        Expr::Obj(fs) => {
+            let fields = fs.iter().map(|(k, v)| format!("{{\"key\":{},\"value\":{}}}", jstr(k), expr_json(v))).collect::<Vec<_>>().join(",");
+            format!("{{\"obj\":[{fields}]}}")
+        }
         Expr::Not(inner) => format!("{{\"not\":{}}}", expr_json(inner)),
         Expr::Bin(op, a, b) => {
             let op = match op {
@@ -641,6 +659,9 @@ mod tests {
         assert_eq!(site_path("#here"), None);
         assert!(matches_route("/blog/{slug}", "/blog/notes"));
         assert!(!matches_route("/blog/{slug}", "/blog/notes/extra"));
+        assert!(matches_route("/work/{slug}/chapter/{id}", "/work/one/chapter/2"));
+        assert!(matches_route("/docs/{*path}", "/docs/a/b"));
+        assert!(!matches_route("/docs/{*path}", "/docs"));
         assert!(matches_route("/", "/"));
         assert!(!matches_route("/queue", "/reader"));
     }

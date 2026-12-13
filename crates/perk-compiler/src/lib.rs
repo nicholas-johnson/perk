@@ -31,7 +31,7 @@ mod tailwind;
 
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use codegen::Options;
 /// The `perk.toml` schema (shared with the runtime and the CLI).
@@ -160,6 +160,77 @@ fn module_stem(rel: &std::path::Path) -> String {
 }
 
 /// 64-bit FNV-1a, used for content-addressed asset names and CSS scope ids.
+/// A package import or a TypeScript file has to be bundled for the browser.
+/// Relative JavaScript, including the runtime, is already a module.
+pub(crate) fn needs_browser_bundle(js: &str) -> bool {
+    import_specifiers(js).into_iter().any(|spec| {
+        let bare = !spec.starts_with('.') && !spec.starts_with('/') && !spec.contains("://");
+        bare || spec.ends_with(".ts") || spec.ends_with(".tsx")
+    })
+}
+
+fn import_specifiers(js: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for marker in ["from \"", "from '", "import \"", "import '"] {
+        let mut rest = js;
+        let quote = marker.ends_with('"');
+        while let Some(i) = rest.find(marker) {
+            let body = &rest[i + marker.len()..];
+            let end = if quote { body.find('"') } else { body.find('\'') };
+            let Some(end) = end else { break };
+            out.push(&body[..end]);
+            rest = &body[end + 1..];
+        }
+    }
+    out
+}
+
+/// Runs `esbuild` when the page imports a package or a TypeScript file.
+/// The server never executes the result. Without `esbuild` on `PATH`, the
+/// module is left as the compiler wrote it.
+fn bundle_browser(js: &str, runtime_name: &str, runtime: &str, project: &Path) -> String {
+    if !needs_browser_bundle(js) {
+        return js.to_owned();
+    }
+    let dir = std::env::temp_dir().join(format!("perk-bundle-{}", hash(js)));
+    let _ = fs::remove_dir_all(&dir);
+    if fs::create_dir_all(&dir).is_err() {
+        return js.to_owned();
+    }
+    let runtime_path = dir.join(runtime_name);
+    if fs::write(&runtime_path, runtime).is_err() {
+        return js.to_owned();
+    }
+    let entry = js.replace(&format!("./{runtime_name}"), &runtime_path.display().to_string());
+    let out = dir.join("out.mjs");
+    let source = project.join("perk-page.mjs");
+    let result = std::process::Command::new("esbuild")
+        .arg("--bundle")
+        .arg("--format=esm")
+        .arg("--platform=browser")
+        .arg(format!("--outfile={}", out.display()))
+        .arg(format!("--sourcefile={}", source.display()))
+        .current_dir(project)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write;
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(entry.as_bytes());
+            }
+            child.wait_with_output()
+        });
+    match result {
+        Ok(output) if output.status.success() => fs::read_to_string(&out).unwrap_or(entry),
+        _ => {
+            eprintln!("perk: a page imports a package or a TypeScript file. Install esbuild and put it on PATH to bundle it for the browser.");
+            js.to_owned()
+        }
+    }
+}
+
 pub(crate) fn hash(s: &str) -> String {
     hash_bytes(s.as_bytes())
 }
@@ -302,6 +373,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         stem: String,
         pattern: String,
         params: Vec<String>,
+        optional: Vec<String>,
         has_data: bool,
         paired: bool,
     }
@@ -336,7 +408,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
                 native_not_found = format!("Some(native_{stem}::DOCUMENT)");
                 continue;
             }
-            pending.push(PendingNative { stem, pattern: file.pattern.clone(), params: file.params.clone(), has_data: page.has_data, paired: false });
+            pending.push(PendingNative { stem, pattern: file.pattern.clone(), params: file.params.clone(), optional: file.optional.clone(), has_data: page.has_data, paired: false });
             continue;
         }
         let page = match codegen::generate_routed(&file.page, &opts, &file.params, file.markdown.as_ref()) {
@@ -365,6 +437,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         let js_url = page.js.as_ref().map(|js| {
             runtime_used = true;
             let js = js.replace("__RUNTIME__", &runtime_name);
+            let js = bundle_browser(&js, &runtime_name, &runtime, &cfg.crate_dir);
             let name = format!("{stem}.{}.js", hash(&js));
             js_bytes = js.len() + runtime.len();
             assets.push((name.clone(), "text/javascript; charset=utf-8", js));
@@ -402,6 +475,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             continue;
         }
         let params = &file.params;
+        let optional = &file.optional;
         let data = if page.has_data { format!("Some(page_{stem}::data_boxed)") } else { "None".into() };
         let native_data = match pending.iter_mut().find(|n| n.pattern == path) {
             Some(n) => {
@@ -411,15 +485,16 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             None => "None".into(),
         };
         let has_native = native_data != "None" || pending.iter().any(|n| n.pattern == path && n.paired);
-        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, native_data: {native_data}, js_bytes: {js_bytes}, css_bytes: {css_bytes} }},");
+        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, native_data: {native_data}, optional: &{optional:?}, js_bytes: {js_bytes}, css_bytes: {css_bytes} }},");
         summaries.push(RouteSummary { path, prerender, web: true, native: has_native, js_bytes, css_bytes });
     }
     for n in &pending {
         let params = &n.params;
-        let _ = writeln!(screens, "            ::perk::Screen {{ path: {:?}, params: &{params:?}, document: native_{}::DOCUMENT }},", n.pattern, n.stem);
+        let optional = &n.optional;
+        let _ = writeln!(screens, "            ::perk::Screen {{ path: {:?}, params: &{params:?}, optional: &{optional:?}, document: native_{}::DOCUMENT }},", n.pattern, n.stem);
         if !n.paired {
             if n.has_data {
-                let _ = writeln!(native_only, "            ::perk::NativeData {{ path: {:?}, params: &{params:?}, data: native_{}::data_boxed }},", n.pattern, n.stem);
+                let _ = writeln!(native_only, "            ::perk::NativeData {{ path: {:?}, params: &{params:?}, optional: &{optional:?}, data: native_{}::data_boxed }},", n.pattern, n.stem);
             }
             summaries.push(RouteSummary { path: n.pattern.clone(), prerender: false, web: false, native: true, js_bytes: 0, css_bytes: 0 });
         }

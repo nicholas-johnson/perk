@@ -140,12 +140,10 @@ If a condition reads `$state`, the whole `{#if}` becomes a block that the browse
 </DataSource>
 ```
 
-- The syntax is `{#each list as item}` or `{#each list as item, index}`. The index starts at 0.
-- `list` must be a field path such as `data.items` or `item.children`. It cannot be a literal or a comparison.
-- On the server, the Rust field must be something you can iterate by reference, such as a `Vec<T>`.
-- Looping over `$state` is not supported, because state is limited to primitive values in this release. The compiler says so.
+- The syntax is `{#each list as item}`, `{#each list as item, index}`, or `{#each list as item (item.id)}`. The index starts at 0. The key is how the browser finds the same row after an update, so a focused field inside it keeps its place.
+- `list` is a field path such as `data.items` or `item.children`, or a `$state` array.
+- On the server, a source field must be something you can iterate by reference, such as a `Vec<T>`. A `$state` array is a list of values.
 - There is no `{:else}` branch for empty lists; check `.length` with `{#if}` as above.
-- There are no keys. When the browser re-renders a list, it re-renders the whole block. See the [roadmap](/docs/roadmap/).
 
 ## DataSource
 

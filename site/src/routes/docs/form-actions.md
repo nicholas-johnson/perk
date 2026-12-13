@@ -73,13 +73,15 @@ An action path can be the same as a page path. In the demo, `GET /login` renders
 
 ## Reading fields with `Form`
 
-`Form` wraps the decoded `application/x-www-form-urlencoded` body as a `HashMap<String, String>`. Use `form.get(name)`, which returns `Option<&str>`:
+`Form` holds the text fields and any uploaded files. Use `form.get(name)`, which returns `Option<&str>`, and `form.file(name)` for one file:
 
 ```rust
 let name = form.get("name").unwrap_or("").trim();
 ```
 
-Each field name holds one value. The hidden `_csrf` field is still present in the map; ignore it. File uploads (`multipart/form-data`) are not supported. A body that cannot be decoded as a URL-encoded form is rejected by the underlying router before your action runs, with a plain-text error rather than a Perk error page.
+Each text field holds one value. The hidden `_csrf` field is still present; ignore it. A `multipart/form-data` body may include files. The whole body, text and files together, is limited to 8 MiB. Anything that is not a URL-encoded form or a multipart body is a 400 before the action runs.
+
+Return `Ok(Outcome::Invalid(Invalid::field("name", "required")))` to show the form again. The page that posted, read from `Referer`, renders with `feedback.name` and `values.name` in scope. A `Perk-Client: native` post gets `{errors, values}` as JSON instead.
 
 ## Redirecting with `Redirect::to`
 

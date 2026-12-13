@@ -112,7 +112,7 @@ A tag that starts with an uppercase letter is a component. `<DataSource>` is bui
 | `` `<X>` needs a `prop` prop `` | The component template reads `prop` and the tag does not pass it. | Write `prop="…"` or `prop={expr}`. |
 | `` `<X>` has no prop `name` `` | The tag sets a name the template does not read. | Remove it, or read `{name}` in the component. |
 | `` prop `name` must be a string or one `{expression}` `` | A bare attribute, or text mixed with an expression. | Write `name="…"` or `name={expr}`. |
-| `` `<X>` does not take `onclick` `` | An event attribute on a component tag. | Write the handler inside the component. |
+| `` `<X>` has no element to receive an event `` | An event attribute on a component whose template has no element. | Put an element in the component; the event is placed on its root. |
 | `` `<X>` has no `<slot>` for its contents `` | The tag has children and the component has no `<slot />`. | Add a slot, or remove the children. |
 | `` a component can have only one `<slot>` `` | Two slots in one component file. | Keep one. |
 | `component cycle: …` | A component imports itself, directly or through another file. | Break the cycle. |
@@ -172,9 +172,8 @@ The script is tokenized as JavaScript, so comments, strings, template literals a
 | `` expected `$state(…)` to be the whole initialiser `` | `let n = $state(0) + 1`. | Assign the call alone. |
 | `` `$state` `name` is declared twice `` | Two declarations of one name in a script. | Rename one. |
 | `` `$state` takes one initial value `` | `$state(1, 2)`. | Pass one value. |
-| `` an array in `$state` is not supported yet ``, `` an object in `$state` is not supported yet `` | `$state([])` or `$state({})`. | Keep lists and records in a source, or use one `$state` per value. |
 | `initial state cannot be a template literal` | `` $state(`hi`) ``. | Use a quoted string. |
-| `initial state must be a literal string, number, boolean or null` | `$state(other)`: a name or expression. | Use a literal. |
+| `initial state must be a literal string, number, boolean, null, array or object` | `$state(other)`: a name or expression. | Use a literal, including `[]` and `{ name: "Ada" }`. |
 
 ## Scope and generation
 
@@ -183,8 +182,7 @@ These come from the code generator, which knows where each name comes from and w
 | Message | Cause | Fix |
 |---|---|---|
 | `` `X` is not defined here `` | A template name that is not a `$state` variable, a `<DataSource>` binding in scope, or an `{#each}` item or index. Script `const`s and functions are not visible to templates. | Read a field from a source, or declare state. |
-| `state values are primitives and have no fields` | `{open.label}` where `open` is state. | Read the state value itself. |
-| `` `{#each}` over `$state` is not supported yet `` | State holds only primitives. | Iterate over a source field. |
+| `an object key in `$state` is a name or a string` | A computed key in an object literal. | Write `name: value`. |
 | `` a `load="server"` source cannot appear inside a region the browser renders `` | A server source inside `{#if}` or `{#each}` that depends on state, or inside a client source. | Load it with `load="client"`, or move it outside the region. |
 | `` `X` comes from a server-rendered `{#each}`, so the browser cannot see it here `` | A handler or state-dependent region inside a server-rendered loop reads the loop item. | See below. |
 

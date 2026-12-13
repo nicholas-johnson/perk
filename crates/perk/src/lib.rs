@@ -7,22 +7,26 @@
 
 mod app;
 mod context;
+mod socket;
 mod data;
 pub mod dev;
 mod error;
 mod head;
+mod host;
 pub mod js;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 mod session;
 mod site;
 
-pub use app::{App, Asset, BoxFut, BuildReport, DataFn, FileContext, Form, Manifest, NativeData, Page, Prerendered, PublicFile, Redirect, RenderFn, Route, RouteParams, Screen, data_path, document, document_with};
+pub use app::{ActionReply, App, Asset, BoxFut, BuildReport, DataFn, FileContext, Form, Invalid, Manifest, NativeData, Outcome, Page, Prerendered, PublicFile, Redirect, RenderFn, Route, RouteParams, Screen, Upload, by_host, data_path, document, document_with};
+pub use socket::{LiveSocket, SocketHub};
+pub use host::{compose, html as host_html, swiftui};
 pub use head::Head;
 pub use data::{Args, Client, Data, ONLY, Resolver, RouteInput, Shape, arg_value, defaults as data_defaults, project, resolve};
 pub use context::{RequestContext, User};
 pub use error::Error;
-pub use session::{BackendError, DEFAULT_IDLE_TIMEOUT, SessionBackend, SessionData, SessionStore, constant_time_eq, random_token};
+pub use session::{BackendError, CookiePolicy, DEFAULT_IDLE_TIMEOUT, SessionBackend, SessionData, SessionStore, check_values, constant_time_eq, random_token};
 #[cfg(feature = "redis")]
 pub use session::RedisSessions;
 

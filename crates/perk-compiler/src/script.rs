@@ -40,6 +40,8 @@ pub struct Script {
     pub components: Vec<ComponentImport>,
     /// `let name = $state(literal)`, in declaration order.
     pub state: Vec<(String, Expr)>,
+    /// `let name = literal` at the top level. A component uses these as prop defaults.
+    pub defaults: Vec<(String, Expr)>,
     /// Everything else, untouched apart from the removed statements.
     pub rest: String,
 }
@@ -382,6 +384,11 @@ impl<'s> Parser<'s> {
                 i = self.state_decl(i)?;
                 continue;
             }
+            if top && t.ident(self.src, "let") && self.tok(i + 1).is_some_and(|n| n.kind == Kind::Ident) && self.punct(i + 2, "=") {
+                if let Some(expr) = self.literal_at(i + 3) {
+                    self.script.defaults.push((self.text(i + 1).to_owned(), expr));
+                }
+            }
             if t.ident(self.src, "$state") && !self.after_dot(i) {
                 return Err(Diag::new(self.at(i), "`$state(…)` can only initialise a top-level `let`").help(STATE_HELP));
             }
@@ -586,34 +593,112 @@ impl<'s> Parser<'s> {
     /// The initial value between `$state(` at `open` and `)` at `close`.
     fn literal(&self, open: usize, close: usize) -> Result<Expr, Diag> {
         let args = &self.toks[open + 1..close];
-        let Some(first) = args.first() else { return Ok(Expr::Null) };
-        let first_pos = self.base + first.start;
-        let d = first.depth;
+        if args.is_empty() {
+            return Ok(Expr::Null);
+        }
+        let d = args[0].depth;
         if let Some(comma) = args.iter().find(|t| t.depth == d && t.punct(self.src, ",")) {
             return Err(Diag::new(self.base + comma.start, "`$state` takes one initial value"));
         }
-        let unsupported = |what: &str| Diag::new(first_pos, format!("{what} in `$state` is not supported yet")).help("initial state is a string, number, boolean or null for now. Keep lists and records in a source, or use one `$state` per value");
-        if first.punct(self.src, "[") {
-            return Err(unsupported("an array"));
+        self.parse_value(args)
+    }
+
+    /// A literal at `i` when the statement ends immediately after it.
+    /// `None` when the initialiser is not a literal, which is ordinary page JavaScript.
+    fn literal_at(&self, i: usize) -> Option<Expr> {
+        let t = self.tok(i)?;
+        if t.depth != 0 {
+            return None;
         }
-        if first.punct(self.src, "{") {
-            return Err(unsupported("an object"));
+        if t.punct(self.src, "[") || t.punct(self.src, "{") {
+            let close = if t.punct(self.src, "[") { "]" } else { "}" };
+            let mut j = i + 1;
+            while let Some(n) = self.tok(j) {
+                if n.depth == 0 && n.punct(self.src, close) {
+                    return self.ends_statement(j + 1).then(|| self.parse_value(&self.toks[i..=j]).ok()).flatten();
+                }
+                j += 1;
+            }
+            return None;
+        }
+        self.ends_statement(i + 1).then(|| self.parse_value(&self.toks[i..i + 1]).ok()).flatten()
+    }
+
+    fn ends_statement(&self, i: usize) -> bool {
+        match self.tok(i) {
+            None => true,
+            Some(t) if t.punct(self.src, ";") => true,
+            Some(t) if t.nl_before && t.depth == 0 => true,
+            _ => false,
+        }
+    }
+
+    fn parse_value(&self, toks: &[Tok]) -> Result<Expr, Diag> {
+        let Some(first) = toks.first() else { return Ok(Expr::Null) };
+        let pos = self.base + first.start;
+        if first.punct(self.src, "[") || first.punct(self.src, "{") {
+            let array = first.punct(self.src, "[");
+            let close = if array { "]" } else { "}" };
+            if toks.last().is_none_or(|t| !t.punct(self.src, close)) {
+                return Err(Diag::new(pos, format!("unclosed `{}` in `$state`", if array { "[" } else { "{" })));
+            }
+            let inner = &toks[1..toks.len() - 1];
+            let parts = split_commas(inner, first.depth + 1, self.src);
+            if array {
+                let mut xs = Vec::new();
+                for part in parts {
+                    if part.is_empty() {
+                        continue;
+                    }
+                    xs.push(self.parse_value(part)?);
+                }
+                return Ok(Expr::List(xs));
+            }
+            let mut fields = Vec::new();
+            for part in parts {
+                if part.is_empty() {
+                    continue;
+                }
+                let Some(colon) = part.iter().position(|t| t.depth == first.depth + 1 && t.punct(self.src, ":")) else {
+                    return Err(Diag::new(self.base + part[0].start, "an object in `$state` is written `name: value`").help("shorthand and methods are not initial state"));
+                };
+                let key = match &part[..colon] {
+                    [t] if t.kind == Kind::Ident => t.text(self.src).to_owned(),
+                    [t] if t.kind == Kind::Str => unquote(t.text(self.src)),
+                    _ => return Err(Diag::new(self.base + part[0].start, "an object key in `$state` is a name or a string")),
+                };
+                fields.push((key, self.parse_value(&part[colon + 1..])?));
+            }
+            return Ok(Expr::Obj(fields));
         }
         let text = |t: &Tok| t.text(self.src);
-        match args {
+        match toks {
             [t] if t.kind == Kind::Str => return expr::parse(text(t), self.base + t.start),
-            [t] if t.kind == Kind::Num => return number(text(t)).map(Expr::Num).ok_or_else(|| Diag::new(first_pos, format!("invalid number `{}`", text(t)))),
+            [t] if t.kind == Kind::Num => return number(text(t)).map(Expr::Num).ok_or_else(|| Diag::new(pos, format!("invalid number `{}`", text(t)))),
             [m, t] if m.punct(self.src, "-") && t.kind == Kind::Num => return number(text(t)).map(|n| Expr::Num(-n)).ok_or_else(|| Diag::new(self.base + t.start, format!("invalid number `{}`", text(t)))),
             [t] if t.ident(self.src, "true") => return Ok(Expr::Bool(true)),
             [t] if t.ident(self.src, "false") => return Ok(Expr::Bool(false)),
             [t] if t.ident(self.src, "null") => return Ok(Expr::Null),
             [t] if t.kind == Kind::Template && text(t).ends_with('`') => {
-                return Err(Diag::new(first_pos, "initial state cannot be a template literal").help("use a quoted string, `$state(\"text\")`"));
+                return Err(Diag::new(pos, "initial state cannot be a template literal").help("use a quoted string, `$state(\"text\")`"));
             }
             _ => {}
         }
-        Err(Diag::new(first_pos, "initial state must be a literal string, number, boolean or null").help("the server renders the page with this initial value, so it must mean the same thing in Rust and JavaScript"))
+        Err(Diag::new(pos, "initial state must be a literal string, number, boolean, null, array or object").help("the server renders the page with this initial value, so it must mean the same thing in Rust and JavaScript"))
     }
+}
+
+fn split_commas<'a>(toks: &'a [Tok], depth: usize, src: &str) -> Vec<&'a [Tok]> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, t) in toks.iter().enumerate() {
+        if t.depth == depth && t.punct(src, ",") {
+            out.push(&toks[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&toks[start..]);
+    out
 }
 
 fn number(s: &str) -> Option<f64> {
@@ -727,6 +812,26 @@ pub fn rewrite_state(js: &str, state: &[String]) -> String {
         } else {
             out.push_str("$s.");
             out.push_str(&u.name);
+        }
+        last = u.end;
+    }
+    out.push_str(&js[last..]);
+    out
+}
+
+/// Replaces a free identifier. Property names and object keys stay.
+pub fn rename_free(js: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(js.len());
+    let mut last = 0;
+    for u in idents(js) {
+        if u.is_property || u.name != from {
+            continue;
+        }
+        out.push_str(&js[last..u.start]);
+        if u.shorthand {
+            out.push_str(&format!("{}: {to}", u.name));
+        } else {
+            out.push_str(to);
         }
         last = u.end;
     }

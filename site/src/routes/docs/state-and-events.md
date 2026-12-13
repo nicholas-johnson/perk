@@ -29,18 +29,16 @@ The rules:
 
 - Each declaration is `let name = $state(initial)` at the **top level** of the script, not inside a function or block. Declarations can share a line, span lines, and leave out semicolons; `let a = $state(0), b = $state(1);` declares two.
 - Use `let`. `const x = $state(…)` and `var x = $state(…)` are compile errors, because state is reassigned.
-- The initial value must be a literal **string, number, boolean or `null`**. `$state()` with nothing inside means `null`.
-- Arrays, objects and computed initial values are not supported yet:
+- The initial value must be a literal: a **string, number, boolean, `null`, array or object**. `$state()` with nothing inside means `null`. Arrays and objects may nest, and every element is itself a literal.
+- A name or an expression is still rejected. The server renders the initial value, so it has to mean the same thing in Rust and JavaScript:
 
 ```perk title=todos.perk fail
 <script>
-  let todos = $state([]);
+  let todos = $state(items);
 </script>
 
 <p>Nothing to do.</p>
 ```
-
-Why literals only? Rust renders the page with the initial value, and the browser starts from the same value. A literal is the only thing guaranteed to mean the same in both languages. Array and object state, and the keyed lists that go with them, are on the [roadmap](/docs/roadmap/).
 
 ## Reading state in the template
 

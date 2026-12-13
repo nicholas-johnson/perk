@@ -7,7 +7,7 @@ order: 703
 
 ## Is Perk ready for production?
 
-Not yet, for most teams. Version 0.4 builds on 0.3, the first milestone of a [design proposal](/docs/design/). The code is tested and its security defaults are deliberate, but sessions are kept by a single process unless you use the Redis store, a component's `$state` is shared by every use on the page, and a route can take only one parameter. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists every gap.
+Version 0.4 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
 
 ## Do I need Node.js or a bundler?
 
@@ -64,15 +64,15 @@ Only what browser code reads. If a block or handler the browser runs reads `data
 
 ## Can I use TypeScript?
 
-Not in this release. Page scripts and handlers are copied into the browser module as written, without a compile step, so they must be JavaScript the browser understands.
+A page script is still JavaScript. A `.ts` or `.tsx` file it imports is bundled with `esbuild` when that program is on `PATH`. The server does not run the bundle.
 
 ## Can I import npm packages or other modules in a page script?
 
-No. `import { … } from "$sources"` names a data source, and `import Name from "$lib/….perk"` inlines a [component](/docs/pages-and-routes/#components). Other imports are not resolved or bundled.
+`import { … } from "$sources"` names a data source, and `import Name from "$lib/….perk"` inlines a [component](/docs/pages-and-routes/#components). A package import or a `.ts` file in the page script is bundled for the browser with `esbuild`, when that program is on `PATH`. The server does not run it.
 
-## Why are arrays not allowed in `$state`?
+## What can `$state` hold?
 
-The server renders the page with each state variable's initial value, so that value must mean the same thing in Rust and JavaScript. Primitive literals do. Arrays and objects need more design (and keyed list updates to be pleasant), which is on the [roadmap](/docs/roadmap/).
+A literal string, number, boolean, `null`, array or object. Arrays and objects may nest. A name or an expression such as `1 + 2` is rejected, because the server renders the initial value.
 
 ## Do my view fields need camelCase?
 
@@ -80,11 +80,11 @@ No. Templates read JSON-style names like `data.displayName`. The Rust renderer c
 
 ## Can a page read the URL or query string?
 
-A route can take one parameter. `blog/[slug].perk` is `/blog/{slug}` and `{slug}` is in the template. See [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment). Sources can read both the parameter and the query string, through an args struct; see [Arguments](/docs/data-sources/#arguments). A template cannot read the query string directly, so a value like `?next=` must come through a source's view. Rest parameters, optional segments and a second dynamic segment are on the [roadmap](/docs/roadmap/).
+A route can take several `[param]` segments, a rest segment (`[...path]`) and optional segments (`[[slug]]`). `{slug}` is in the template. See [Pages and routes](/docs/pages-and-routes/). Sources can read the parameters and the query string through an args struct. A template cannot read the query string directly.
 
 ## Why did I lose focus while typing?
 
-The input is inside a block that re-renders on every keystroke, usually because its `value` reads the state its own handler sets. Leave the input uncontrolled. See [Blocks and updates](/docs/blocks-and-updates/#granularity-and-its-costs).
+The input is inside a block that re-renders on every keystroke. A keyed `{#each}` restores focus on the row with that key. Otherwise leave the input uncontrolled. See [Blocks and updates](/docs/blocks-and-updates/).
 
 ## Can I add my own axum routes or middleware?
 
@@ -92,7 +92,7 @@ Yes. `App::into_router()` returns a normal `axum::Router`. Merge it with your ow
 
 ## Does Perk have authentication?
 
-Yes. A server-side session sits behind the `perk_session` cookie. You verify the visitor, then call `ctx.login(id)`. `ctx.require_user()` rejects an anonymous request. The login path, the `Secure` flag, the store (memory, file, or Redis), and the idle timeout are set in `perk.toml`. The cookie name, domain, and lifetime stay fixed. See [Authentication](/docs/security/#authentication).
+Yes. A server-side session sits behind an opaque cookie. You verify the visitor, then call `ctx.login(id)`. `ctx.require_user()` rejects an anonymous request. The login path, the `Secure` flag, the store, the idle timeout, the cookie name, the domain and the lifetime are set in `perk.toml`. See [Authentication](/docs/security/#authentication).
 
 ## Where do sessions live?
 

@@ -1,11 +1,11 @@
 ---
 title: Sessions
-description: The opaque perk_session cookie, the session store, signing users in and out, and how reading the session changes caching.
+description: The opaque session cookie, the session store, signing users in and out, and how reading the session changes caching.
 section: Server
 order: 402
 ---
 
-Perk keeps session state on the server. The browser holds only a random identifier in a cookie called `perk_session`. Everything else, the signed-in user and the CSRF token, lives in a session store inside your process.
+Perk keeps session state on the server. The browser holds only a random identifier. The default cookie name is `perk_session`. `[sessions] cookie`, `domain` and `max_age_minutes` change the primary cookie, and `[sessions] cookies` adds more named cookies such as an admin session. The signed-in user, the CSRF token and a string bag (`ctx.insert` / `ctx.get`) live in the store.
 
 You interact with sessions through the `RequestContext` your resolvers, pages and actions receive. There is no session object to pass around and no way for a page template to read the session directly.
 
@@ -25,7 +25,7 @@ set-cookie: perk_session=5f0c…e91a; Path=/; HttpOnly; SameSite=Lax; Secure
 | `SameSite=Lax` | Browsers do not send it on cross-site POSTs, sub-resource requests or `fetch` calls. Top-level links from other sites still work. |
 | `Secure` | Sent only over HTTPS. Controlled by `App::secure_cookies`; see below. |
 
-There is no `Max-Age` or `Expires`, so it is a browser-session cookie. How long the session stays valid is decided on the server.
+Without `max_age_minutes` there is no `Max-Age`, so it is a browser-session cookie. The idle timeout still decides how long the server keeps the session. `ctx.logout_user(id)` deletes every session for that user and closes their WebSockets.
 
 ## The session store
 

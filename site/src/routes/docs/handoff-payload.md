@@ -134,7 +134,7 @@ In v0.4 you have two options:
 1. **Load the source on the client.** Inside a `load="client"` region, the browser renders the loop, and every handler and block in it can read `item`.
 2. **Move the interaction out of the loop.** For example, one button outside the list that acts on the whole view.
 
-The diagnostic's help text also suggests making the loop depend on state. That does not help yet: wrapping the loop in a state-dependent `{#if}` still gives the same error, because the server renders the block's first version, and `{#each}` over `$state` is not supported.
+A `{#each}` over `$state` is rendered by the browser, so a handler inside it can read the item. A loop over a server-loaded source cannot, unless that source loads on the client.
 
 Handlers in server-rendered loops that can read their item are on the [roadmap](/docs/roadmap/).
 

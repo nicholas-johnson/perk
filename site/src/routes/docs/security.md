@@ -142,7 +142,7 @@ idle_minutes = 720
 
 `memory` drops every session when the process exits. `file` keeps them for one process. `redis` shares them across processes and needs the `perk` crate's `redis` feature.
 
-The cookie name (`perk_session`), its domain, and its lifetime stay fixed. The idle timeout is the lifetime, and the server enforces it. A session holds the user id and the CSRF token only, and there is no call that signs out every session for one user. See [Sessions](/docs/sessions/#not-available-yet).
+The cookie name, domain and lifetime come from `[sessions]`. The idle timeout is enforced by the server. A session holds the user id, the CSRF token and a string bag the app writes. `ctx.logout_user(id)` deletes every session for that user. See [Sessions](/docs/sessions/).
 
 ## Cache isolation
 

@@ -19,7 +19,7 @@ A node becomes a block if **its own expressions** read `$state`, or if it loads 
 | An element | One of its bound or mixed attributes reads state | The whole element, including its children |
 | `{#if}` … `{/if}` | Any condition in the chain reads state | The whole `{#if}`/`{:else}` chain |
 | `<DataSource load="client">` | Always | Its contents, when the data arrives |
-| `{#each}` | Never: looping over state is not supported | — |
+| `{#each}` | The list is `$state` | The loop. A `(key)` keeps the focused control. |
 | Text, static elements | Never | — |
 
 "Its own expressions" matters. In `<p>Clicked {count} times</p>`, the `<p>` has no state-reading attributes, so it is not a block. Only the `{count}` text is.

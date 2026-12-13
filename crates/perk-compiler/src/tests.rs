@@ -357,11 +357,31 @@ fn projection_follows_loops_layouts_and_length() {
 }
 
 #[test]
-fn route_files_that_are_not_one_parameter_are_rejected() {
+fn several_dynamic_segments_rest_and_optional_are_routes() {
+    let tree = compile_tree(
+        "many",
+        &[
+            ("work/[slug]/chapter/[id].perk", "<p>{slug} {id}</p>\n"),
+            ("docs/[...path].perk", "<p>{path}</p>\n"),
+            ("blog/[[slug]].perk", "<p>{slug}</p>\n"),
+            ("index.perk", "<p>Home</p>\n"),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let r = &tree.rust;
+    assert!(r.contains("path: \"/work/{slug}/chapter/{id}\", params: &[\"slug\", \"id\"]"), "{r}");
+    assert!(r.contains("pub slug: ::std::string::String"), "{r}");
+    assert!(r.contains("pub id: ::std::string::String"), "{r}");
+    assert!(r.contains("path: \"/docs/{*path}\", params: &[\"path\"]"), "{r}");
+    assert!(r.contains("path: \"/blog/{slug}\", params: &[\"slug\"]"), "{r}");
+    assert!(r.contains("optional: &[\"slug\"]"), "{r}");
+}
+
+#[test]
+fn route_files_that_are_not_parameters_are_rejected() {
     let cases = [
-        ("blog/[slug]/[id].perk", "only one `[param]`"),
-        ("blog/[...slug].perk", "rest parameters"),
-        ("blog/[[slug]].perk", "optional segments"),
+        ("blog/[...slug]/edit.perk", "rest parameter has to be the last"),
+        ("blog/[slug]/[slug].perk", "already a parameter"),
         ("blog/[slug-name].perk", "not a valid parameter name"),
         ("blog/[self].perk", "not a valid parameter name"),
         ("layout.perk", "`layout.perk` needs a `<slot>`"),
@@ -510,7 +530,7 @@ fn components_are_inlined_into_pages_and_layouts() {
     assert!(built.js.contains("ticks") && built.js.contains("$s.ticks"), "component state is the page's state: {}", built.js);
     // Two uses share one declaration.
     let twice = compile_tree("twice", &[("lib/Ticks.perk", "<script>\nlet ticks = $state(0);\n</script>\n<output>{ticks}</output>\n"), ("index.perk", "<script>\nimport Ticks from \"$lib/Ticks.perk\";\n</script>\n<Ticks /><Ticks />\n")]).unwrap();
-    assert_eq!(twice.js.matches("\"ticks\":").count(), 1, "two uses share the component's $state: {}", twice.js);
+    assert!(twice.js.contains("\"ticks\":") && twice.js.contains("\"__ticks_1\":"), "each use has its own $state: {}", twice.js);
 }
 
 #[test]
@@ -866,6 +886,49 @@ fn native_views_reject_what_the_phone_cannot_run() {
     assert!(native_only.contains("native screen and has no web page"), "{native_only}");
     // A route that exists on both clients can be linked from either.
     compile_tree("link-both", &[("work.perk", "<a href=\"/work\">Work</a>\n"), ("work.native.perk", "<Screen><Row href=\"/work\"><Text>Work</Text></Row></Screen>\n")]).unwrap();
+}
+
+#[test]
+fn state_lists_objects_keys_and_component_instances() {
+    let src = "<script>\nlet items = $state([{ id: \"a\", name: \"Ada\" }]);\nlet user = $state({ name: \"Bea\" });\n</script>\n<p>{user.name}</p>\n{#each items as item (item.id)}<input name=\"n\" value={item.name} />{/each}\n<button onclick={() => reload(\"feed\")}>Refresh</button>\n";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("s.perk", src)));
+    let js = p.js.expect("state and a handler produce a module");
+    assert!(p.rust.contains("Val::List") && p.rust.contains("Val::Obj"), "{}", p.rust);
+    assert!(p.rust.contains(".get(\"name\")"), "{}", p.rust);
+    assert!(js.contains("data-perk-key"), "{js}");
+    assert!(js.contains("__perkReload"), "{js}");
+
+    let built = compile_tree(
+        "inst",
+        &[
+            ("lib/Greet.perk", "<script>\nlet label = \"Hello\";\nlet n = $state(0);\n</script>\n<button onclick={() => n = n + 1}>{label}</button>\n"),
+            ("index.perk", "<script>\nimport Greet from \"$lib/Greet.perk\";\nlet saved = $state(0);\n</script>\n<Greet /><Greet onclick={() => saved = saved + 1} />\n"),
+        ],
+    )
+    .unwrap();
+    assert!(built.rust.contains("Hello"), "a default prop fills an omitted attribute: {}", built.rust);
+    assert!(built.js.contains("\"n\":") && built.js.contains("\"__n_1\":"), "the second tag has its own state: {}", built.js);
+    assert!(built.rust.contains("data-perk-on"), "an event on the tag reaches the root element: {}", built.rust);
+}
+
+#[test]
+fn navigate_loads_the_client_router_and_packages_need_a_bundle() {
+    let src = "<script context=\"module\">export const navigate = true;</script>\n<main data-perk-outlet><a href=\"/next\">Next</a></main>\n";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("n.perk", src)));
+    let js = p.js.expect("navigate ships a module");
+    assert!(js.contains("startNav()"), "{js}");
+    assert!(!crate::needs_browser_bundle(&js));
+    assert!(crate::needs_browser_bundle("import { loadStripe } from \"@stripe/stripe-js\";\n"));
+    assert!(crate::needs_browser_bundle("import { chart } from \"./chart.ts\";\n"));
+    assert!(!crate::needs_browser_bundle("import { state } from \"./runtime.js\";\n"));
+}
+
+#[test]
+fn form_feedback_and_values_are_server_fields() {
+    let src = "<form method=\"post\" action=\"/save\"><input name=\"name\" value={values.name} />{#if feedback.name}<p>{feedback.name}</p>{/if}</form>\n";
+    let p = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("f.perk", src)));
+    assert!(p.rust.contains("ctx.form_field(\"value\", \"name\")"), "{}", p.rust);
+    assert!(p.rust.contains("ctx.form_field(\"error\", \"name\")"), "{}", p.rust);
 }
 
 #[test]

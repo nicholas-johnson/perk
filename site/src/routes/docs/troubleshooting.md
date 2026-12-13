@@ -44,17 +44,9 @@ error: `formatDate(…)` cannot be rendered by the Rust server renderer
 
 **Fix.** Use `===` or `!==`. Loose equality is not implemented on the server.
 
-### Negative numbers and arrays are rejected
+### A computed initial value is rejected
 
-`$state(-1)` fails with `` `-` is not supported `` and `$state([])` with `` `[` is not supported ``. State holds only string, number, boolean and `null` literals, and the language has no minus operator. Use `null` or another sentinel, and keep lists in a source.
-
-### `{#each}` over state
-
-```text
-error: `{#each}` over `$state` is not supported yet
-```
-
-State is limited to primitives, so there is nothing to iterate. Iterate over a field of a source, such as `data.items`.
+`$state(items)` and `$state(1 + 2)` fail because the server renders the initial value. Use a literal string, number, boolean, `null`, array or object. `$state(-1)` is a negative number and is allowed.
 
 ### A handler cannot see the loop item
 
