@@ -502,7 +502,7 @@ dialog.search::backdrop { background: rgba(10, 8, 6, 0.55); backdrop-filter: blu
 @media (max-width: 860px) {
   .landing .nav-toggle, .page-index .nav-toggle { display: none; }
   .landing .primary, .page-index .primary { display: flex; }
-  .landing .primary a:nth-child(3), .page-index .primary a:nth-child(3) { display: none; }
+  .landing .primary a.nav-design, .page-index .primary a.nav-design { display: none; }
 }
 @media (max-width: 600px) {
   .wordmark { white-space: nowrap; }
