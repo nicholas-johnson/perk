@@ -122,7 +122,7 @@ pub fn render() -> LandingView {
         ("", "One resolver, two paths", "Write a data source once in Rust. Server rendering calls it directly; client loading gets a generated endpoint that runs the same code with the same session.", "/docs/data-sources/"),
         ("", "Secure by default", "Opaque session cookies, rotation at sign-in, CSRF tokens injected into every POST form, origin checks, escaping everywhere, private caching.", "/docs/security/"),
         (" b", "A boundary you can trust", "Template expressions mean the same thing in Rust and JavaScript. Anything that can't is a build error that tells you what to do instead.", "/docs/expressions/"),
-        (" b", "Measured, not claimed", "Every server-rendered page carries Server-Timing that separates upstream latency from render time, and builds report JavaScript bytes per route.", "/docs/performance/"),
+        (" b", "Measured, not claimed", "A one-core run compares a cached page and a 100-row catalog with Axum, Actix, Go, Node, Fastify, Express, SvelteKit and Next.js. Server-Timing still splits upstream time from render time on every page.", "/benchmark/"),
     ];
     LandingView {
         showcase: code("perk", "src/routes/account.perk", SHOWCASE),

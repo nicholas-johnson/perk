@@ -99,4 +99,4 @@ A useful first release would support one public article and the account page abo
 3. Opening activity issues one same-origin request. Two signed-in users receive only their own data through both the HTML and API paths.
 4. Saving a profile works through an ordinary form action and the next page response reflects the upstream change.
 
-Measure render CPU time separately from REST latency, and measure browser JavaScript bytes per route. Native code is an architectural choice, not yet a performance result. The first milestone succeeds when the page reads correctly before JavaScript, responds correctly afterwards, and the developer has written each data resolver and each piece of markup once.
+Measure render CPU time separately from REST latency, and measure browser JavaScript bytes per route. Native code is an architectural choice. A one-core comparison recorded after this proposal, with the method written beside the figures, is at [Compared](/benchmark/). The first milestone succeeds when the page reads correctly before JavaScript, responds correctly afterwards, and the developer has written each data resolver and each piece of markup once.
