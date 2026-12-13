@@ -82,3 +82,11 @@ fn the_same_page_is_a_phone_screen() {
     );
     assert!(doc.starts_with(r#"{"v":1,"#), "{doc}");
 }
+
+/// The screens a debug app reads from `perk dev` are the ones `perk native`
+/// puts inside the app: the compiler's file, byte for byte.
+#[test]
+fn the_server_and_the_app_hold_the_same_screens() {
+    let shipped = include_str!(concat!(env!("OUT_DIR"), "/perk_native/screens.json"));
+    assert_eq!(hello::app(false).native_screens(), shipped);
+}

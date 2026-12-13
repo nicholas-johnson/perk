@@ -1,0 +1,311 @@
+package dev.perk.core
+
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * One screen on the navigation stack while the app runs: its `$state`, the
+ * data its sources loaded, and the widget tree those two resolve to.
+ *
+ * Arriving at a screen starts it from its initial `$state` and loads its
+ * data again. Nothing is kept from an earlier visit.
+ *
+ * Every method is called on the main thread.
+ */
+class ScreenSession internal constructor(
+    private val document: Json?,
+    /** The path this screen was opened with, such as `/blog/first`. */
+    val path: String,
+    private val params: Map<String, String>,
+    val query: List<Field>,
+    private val client: Client,
+    private val app: AppModel?,
+    private val scope: CoroutineScope,
+) {
+    sealed class Phase {
+        /** The `load="server"` sources are on their way. Nothing is drawn yet. */
+        object Loading : Phase()
+
+        object Ready : Phase()
+
+        /** The first load failed. The screen offers Retry. */
+        data class Failed(val message: String) : Phase()
+
+        /** The server has nothing at this path, or the app has no such screen. */
+        object NotFound : Phase()
+    }
+
+    /** What the screen shows now. */
+    data class View(
+        val phase: Phase,
+        val resolved: Resolved,
+        /** True while a `<Button action>` on this screen waits for its answer. */
+        val posting: Boolean,
+    ) {
+        /** The `<Screen title>`, for the top bar. */
+        val title: String?
+            get() = resolved.tree.firstNotNullOfOrNull { node -> (node as? ResolvedNode.Widget)?.takeIf { it.widget == "Screen" } }?.attr("title")
+    }
+
+    val id: String = UUID.randomUUID().toString()
+
+    /**
+     * True when the document holds a `<List>` or a `<Scroll>`, which scroll
+     * themselves. Otherwise the screen scrolls as a whole.
+     */
+    val scrollsItself: Boolean
+
+    /** True when the document holds a `<List>`. */
+    val holdsList: Boolean
+
+    /** True when the document has a `<DataSource>`, so there is something to load again. */
+    val loadsData: Boolean
+
+    private val hasServerSources: Boolean
+    private var screen: Screen? = null
+    private var entries = ArrayList<DataEntry>()
+
+    /** Server sources that arrived and have not met their `<DataSource>` yet. */
+    private var arrived = HashMap<String, Json>()
+    private var inFlight = HashSet<String>()
+
+    /** Counts loads, so an answer to an earlier load is dropped. */
+    private var generation = 0
+
+    private val state = MutableStateFlow(View(Phase.Loading, Resolved.EMPTY, false))
+    val view: StateFlow<View> get() = state
+
+    private var phase: Phase
+        get() = state.value.phase
+        set(value) {
+            state.value = state.value.copy(phase = value)
+        }
+
+    internal var posting: Boolean
+        get() = state.value.posting
+        set(value) {
+            state.value = state.value.copy(posting = value)
+        }
+
+    init {
+        var server = false
+        var sources = false
+        var scrolls = false
+        var list = false
+        scan(document?.get("tree")) { node ->
+            if (node["source"] != null) {
+                sources = true
+                if (node["load"]?.string == "server") server = true
+            }
+            val widget = node["widget"]?.string
+            if (widget == "List") list = true
+            if (widget == "List" || widget == "Scroll") scrolls = true
+        }
+        hasServerSources = server
+        loadsData = sources
+        scrollsItself = scrolls
+        holdsList = list
+        if (document == null) {
+            showNotFound()
+        } else {
+            try {
+                screen = Screen(document, params)
+            } catch (e: ScreenError) {
+                phase = Phase.Failed(e.message ?: "This screen could not be opened.")
+            }
+        }
+    }
+
+    /** Every node of a document, top down. */
+    private fun scan(nodes: Json?, visit: (Json) -> Unit) {
+        for (node in nodes?.array ?: emptyList()) {
+            visit(node)
+            scan(node["children"], visit)
+            scan(node["body"], visit)
+            scan(node["else"], visit)
+            for (arm in node["if"]?.array ?: emptyList()) scan(arm["then"], visit)
+        }
+    }
+
+    /**
+     * Loads the screen for the first time. The app calls this once, when the
+     * screen is opened.
+     */
+    fun start() {
+        if (screen == null || phase != Phase.Loading) return
+        load(resetState = false, quiet = false)
+    }
+
+    /** Loads the first data again after it failed. */
+    fun retry() {
+        if (screen == null || phase !is Phase.Failed) return
+        phase = Phase.Loading
+        load(resetState = false, quiet = false)
+    }
+
+    /**
+     * Loads the data again and keeps what is on screen until it arrives.
+     * With [resetState], every `$state` goes back to its initial value too,
+     * which is what a browser does when a form redirects to its own page.
+     */
+    fun reload(resetState: Boolean) {
+        if (screen == null) return
+        when (phase) {
+            Phase.Ready -> load(resetState, quiet = true)
+            is Phase.Failed -> retry()
+            Phase.Loading, Phase.NotFound -> {}
+        }
+    }
+
+    /** The same as [reload], for pull-to-refresh: it returns when the data is in. */
+    suspend fun refresh() {
+        if (screen == null || phase != Phase.Ready) return
+        fetch(resetState = false, quiet = true)
+    }
+
+    private fun load(resetState: Boolean, quiet: Boolean) {
+        scope.launch { fetch(resetState, quiet) }
+    }
+
+    private suspend fun fetch(resetState: Boolean, quiet: Boolean) {
+        generation++
+        val mine = generation
+        var values: Map<String, Json> = emptyMap()
+        if (hasServerSources) {
+            when (val answer = client.data(path, query)) {
+                is Answer.Ok -> {
+                    if (mine != generation) return
+                    values = answer.value
+                }
+                is Answer.Failed -> {
+                    if (mine != generation) return
+                    fail(answer.failure, quiet)
+                    return
+                }
+            }
+        }
+        if (resetState && document != null) {
+            try {
+                screen = Screen(document, params)
+            } catch (e: ScreenError) {
+                // The document opened once, so it opens again.
+            }
+        }
+        entries = ArrayList()
+        inFlight = HashSet()
+        arrived = HashMap(values)
+        phase = Phase.Ready
+        rebuild()
+    }
+
+    private fun fail(failure: Failure, quiet: Boolean) {
+        if (failure === Failure.NotFound) {
+            showNotFound()
+            return
+        }
+        if (app != null && app.handle(failure, this)) return
+        // A refresh that fails leaves the screen as it was.
+        if (!quiet) phase = Phase.Failed(failure.text)
+    }
+
+    private fun showNotFound() {
+        entries = ArrayList()
+        arrived = HashMap()
+        screen = app?.manifest?.notFound?.let {
+            try {
+                Screen(it, emptyMap())
+            } catch (e: ScreenError) {
+                null
+            }
+        }
+        phase = Phase.NotFound
+        rebuild()
+    }
+
+    /** Runs the handler for [event] on the widget [id], and draws the result. */
+    fun send(id: String, event: String, value: String? = null) {
+        val s = screen ?: return
+        if (s.dispatch(state.value.resolved, id, event, value)) rebuild()
+    }
+
+    /** Loads a source again after it failed. */
+    fun retry(source: String) {
+        entries.removeAll { it.source == source && it.loaded is Loaded.Failed }
+        rebuild()
+    }
+
+    private fun has(request: SourceRequest): Boolean = entries.any { it.source == request.name && it.args == request.args }
+
+    private fun key(request: SourceRequest): String = request.name + "?" + Routes.formEncode(request.args.map { Field(it.name, it.text ?: "\u0000") })
+
+    private fun keep(entry: DataEntry) {
+        entries.add(entry)
+        val same = entries.indices.filter { entries[it].source == entry.source }
+        if (same.size > KEPT_PER_SOURCE) entries.removeAt(same[0])
+    }
+
+    /** Resolves the tree, and asks for any source the tree now needs. */
+    private fun rebuild() {
+        val s = screen
+        if (s == null) {
+            state.value = state.value.copy(resolved = Resolved.EMPTY)
+            return
+        }
+        var next = s.resolve(entries)
+        // A server source's answer belongs to the arguments its
+        // `<DataSource>` has when it is first reached. One source can sit
+        // inside another, so this repeats until nothing new is reached.
+        while (true) {
+            val reached = next.sources.filter { arrived.containsKey(it.name) && !has(it) }
+            if (reached.isEmpty()) break
+            for (request in reached) {
+                val value = arrived.remove(request.name) ?: continue
+                keep(DataEntry(request.name, request.args, Loaded.Value(Val.of(value))))
+            }
+            next = s.resolve(entries)
+        }
+        state.value = state.value.copy(resolved = next)
+        if (phase != Phase.Ready) return
+        for (request in next.sources) {
+            if (!has(request) && key(request) !in inFlight) fetch(request)
+        }
+    }
+
+    private fun fetch(request: SourceRequest) {
+        val k = key(request)
+        inFlight.add(k)
+        val mine = generation
+        scope.launch {
+            val answer = client.data(path, query, request)
+            if (mine != generation) return@launch
+            inFlight.remove(k)
+            when (answer) {
+                is Answer.Ok -> {
+                    val value = answer.value[request.name]
+                    val loaded = if (value != null) Loaded.Value(Val.of(value)) else Loaded.Failed("The server sent no data for this part of the screen.")
+                    keep(DataEntry(request.name, request.args, loaded))
+                }
+                is Answer.Failed -> {
+                    if (answer.failure === Failure.NotFound) {
+                        showNotFound()
+                        return@launch
+                    }
+                    if (app != null && app.handle(answer.failure, this@ScreenSession)) return@launch
+                    keep(DataEntry(request.name, request.args, Loaded.Failed(answer.failure.text)))
+                }
+            }
+            rebuild()
+        }
+    }
+
+    private companion object {
+        /**
+         * The most answers kept for one source. Going back to earlier
+         * arguments, as when a search is shortened, shows at once.
+         */
+        const val KEPT_PER_SOURCE = 8
+    }
+}

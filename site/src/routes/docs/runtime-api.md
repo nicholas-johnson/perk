@@ -305,12 +305,12 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool;
 
 | Item | Signature | Purpose |
 |---|---|---|
-| `Val<'a>` | `enum { Undefined, Null, Bool(bool), Num(f64), Str(Cow<'a, str>) }` | A JavaScript primitive. |
+| `Val<'a>` | `enum { Undefined, Null, Bool(bool), Num(f64), Str(Cow<'a, str>), List(Vec<Val<'a>>), Obj(Vec<(Cow<'a, str>, Val<'a>)>) }` | A JavaScript primitive, list, or object. |
 | `Val::str` | `fn str(s: &'a str) -> Val<'a>` | Borrowed string value. |
 | `Val::from_len` | `fn from_len(n: usize) -> Val<'static>` | A length as a number. |
 | `Val::truthy` | `fn truthy(&self) -> bool` | JavaScript `Boolean(v)`. |
-| `Val::to_number` | `fn to_number(&self) -> f64` | JavaScript `Number(v)` for primitives. |
-| `Val::to_text` | `fn to_text(&self) -> Cow<'_, str>` | Interpolated text; `null` and `undefined` are empty. |
+| `Val::to_number` | `fn to_number(&self) -> f64` | JavaScript `Number(v)`. Lists and objects are NaN. |
+| `Val::to_text` | `fn to_text(&self) -> Cow<'_, str>` | Interpolated text. `null` and `undefined` are empty, lists join with a comma, and objects are `[object Object]`. |
 | `ToJs` | `trait ToJs { fn to_js(&self) -> Val<'_>; }` | Implemented for `str`, `String`, `bool`, all integer and float types, `Option<T>`, `&T`, `Box<T>` and `Val`. |
 | `JsLength` | `trait JsLength { fn js_length(&self) -> usize; }` | `str` and `String` count UTF-16 units; `Vec<T>` and `[T]` count elements. |
 | `length` | `fn length<T: JsLength + ?Sized>(v: &T) -> Val<'static>` | `.length`. |

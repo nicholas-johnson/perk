@@ -129,8 +129,8 @@ The compiler inlines the component into the page, the same way it inlines a layo
 
 What gets merged into the page, once per component file:
 
-- `$state` declarations. Two `<Card>` tags share that state. A `$state` name cannot also be declared in the page, a layout, or another component on the same page.
-- `import { … } from "$sources"` lines. A source imported by a component counts as an import from every page and layout that uses the component. The [one-parameter rule](#one-dynamic-segment) still applies.
+- `$state` declarations. The first use of a component keeps its `$state` names; each further use on the page gets its own copy. A `$state` name cannot also be declared in the page, a layout, or another component file on the same page when the first use keeps the original name.
+- `import { … } from "$sources"` lines. A source imported by a component counts as an import from every page and layout that uses the component. Routes can take several `[param]` segments, a rest segment, and optional segments; see [Dynamic segments](#dynamic-segments).
 - Any other script, copied into the page module.
 - `<style>`, concatenated ahead of the importing file, nested components first, and [scoped to that file](/docs/styling/#styles-are-scoped-to-the-file). Layout composition still puts the outer layout first and the page last. Slot children stay in the parent's scope.
 
@@ -143,7 +143,7 @@ A component can add to the [document head](#the-document-head), with tags that r
 > [!NOTE]
 > A layout and a page under it cannot both import the same component; the second import is reported as `already imported`. Import it in only one of them, or wrap it in a second component.
 
-## One dynamic segment
+## Dynamic segments
 
 A directory or file named `[param]` is one URL segment. `blog/[slug].perk` and `blog/[slug]/index.perk` are both `/blog/{slug}`; do not create both. The name must be a Rust identifier, and not `self`, `super`, `crate` or `Self`.
 

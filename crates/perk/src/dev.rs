@@ -1,8 +1,9 @@
 //! Development mode. `perk dev` turns it on by starting the application
 //! with these environment variables:
 //!
-//! - `PERK_DEV=1`: serve the dev client and its event stream, and stop
-//!   browsers from caching prerendered pages.
+//! - `PERK_DEV=1`: serve the dev client and its event stream, serve the
+//!   phone screens to a debug app, and stop browsers from caching
+//!   prerendered pages.
 //! - `PERK_DEV_BUILD`: a number that changes with every rebuild. Pages
 //!   carry it; the dev client reloads when the server reports a different one.
 //! - `PERK_DEV_LISTEN_FD`: a listening socket the dev process owns, so
@@ -14,6 +15,10 @@
 //! `{"status":"idle"}`). They are forwarded to every open page.
 //! `{"status":"restarting"}` comes just before the application is stopped;
 //! it ends every event stream cleanly so browsers reconnect without errors.
+//!
+//! A phone app built by `perk native run` listens to the same event stream
+//! at `/_perk/dev/events`. When the build it names changes, the app reads
+//! `/_perk/dev/native/screens.json` and draws its screens again.
 
 use std::convert::Infallible;
 use std::io::BufRead;
@@ -117,7 +122,8 @@ impl futures_core::Stream for Events {
 }
 
 /// Adds the dev routes and starts reading status lines from stdin.
-pub(crate) fn install(router: Router) -> Router {
+/// `screens` is every phone screen of this build, as `screens.json`.
+pub(crate) fn install(router: Router, screens: String) -> Router {
     let hub = Arc::new(Hub::default());
     let reader = hub.clone();
     std::thread::spawn(move || {
@@ -134,6 +140,19 @@ pub(crate) fn install(router: Router) -> Router {
         }
     });
     router
+        .route(
+            "/_perk/dev/native/screens.json",
+            get(move || {
+                let screens = screens.clone();
+                async move {
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header(header::CACHE_CONTROL, "no-store")
+                        .body(Body::from(screens))
+                        .unwrap()
+                }
+            }),
+        )
         .route(
             "/_perk/dev.js",
             get(|| async {

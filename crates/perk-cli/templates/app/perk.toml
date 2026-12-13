@@ -30,3 +30,12 @@ output = "{{output}}"
 # "memory" forgets everyone on restart; "file" keeps them in `path`.
 store = "file"
 # path = "sessions.json"
+
+# The phone app that `perk native` builds from `.native.perk` screens.
+# https://perk-rs.com/tutorials/phone-app/
+[native]
+# name = "{{name}}"
+# id = "com.example.app"
+# version = "1.0.0"
+# build = 1
+# server = "https://example.com"

@@ -22,9 +22,13 @@ component and tests. `--tailwind` turns on Tailwind.
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then prerenders into `dist/` |
 | `perk serve [addr]` | Runs a release build |
+| `perk native doctor` | Checks that this machine can build the phone app |
+| `perk native run ios` | Builds the app's `.native.perk` screens into a debug app and opens it in a simulator; also `run android` |
+| `perk native build ios` | Builds the signed `.ipa` for the App Store; `build android` builds the `.aab` for Google Play |
 
 - CLI reference: <https://perk-rs.com/docs/cli/>
 - Getting started: <https://perk-rs.com/docs/getting-started/>
+- Ship a phone app: <https://perk-rs.com/tutorials/phone-app/>
 - Source: <https://github.com/nicholas-johnson/perk>
 
 Licensed under either of MIT or Apache-2.0, at your option.

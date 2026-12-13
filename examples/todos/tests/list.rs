@@ -331,3 +331,109 @@ async fn an_empty_task_is_rejected() {
         too_long.body
     );
 }
+
+/// What the phone app sends: no cookie, no CSRF token, and a bearer token
+/// once an action has given it one.
+fn phone(method: &str, path: &str, token: Option<&str>, form: &str) -> Request<Body> {
+    let mut b = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, "localhost")
+        .header("perk-client", "native")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(token) = token {
+        b = b.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    b.body(Body::from(form.to_owned())).unwrap()
+}
+
+async fn phone_list(router: &Router, token: Option<&str>) -> serde_json::Value {
+    let res = send(
+        router,
+        phone("GET", "/__data.json?__client=native", token, ""),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    serde_json::from_str::<serde_json::Value>(&res.body).unwrap()["s"]["list"].clone()
+}
+
+#[tokio::test]
+async fn a_phone_keeps_its_list_with_the_token_from_its_first_action() {
+    let router = boot().await;
+
+    // Before it has added anything, the phone has no session and no tasks,
+    // and looking at the empty list does not open one.
+    let first = send(
+        &router,
+        phone("GET", "/__data.json?__client=native", None, ""),
+    )
+    .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert!(first.cookie().is_none(), "an empty list opened a session");
+    let list = phone_list(&router, None).await;
+    assert_eq!(list["items"], serde_json::json!([]));
+    assert_eq!(list["emptyLabel"], "Nothing on the list yet.");
+
+    // The first action opens the session and hands its id back.
+    let added = send(&router, phone("POST", "/add", None, "text=Buy+milk")).await;
+    assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+    let answer: serde_json::Value = serde_json::from_str(&added.body).unwrap();
+    assert_eq!(answer["redirect"], "/");
+    let token = answer["token"].as_str().expect("a token").to_owned();
+
+    let again = send(
+        &router,
+        phone("POST", "/add", Some(&token), "text=Walk+the+dog"),
+    )
+    .await;
+    let answer: serde_json::Value = serde_json::from_str(&again.body).unwrap();
+    assert_eq!(answer["token"], token.as_str(), "the session is kept");
+
+    let list = phone_list(&router, Some(&token)).await;
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{list}");
+    assert_eq!(items[0]["text"], "Buy milk");
+    assert_eq!(items[0]["done"], false);
+    assert_eq!(items[0]["toggleLabel"], "Mark done: Buy milk");
+    assert_eq!(list["leftLabel"], "2 left");
+    assert_eq!(list["hasDone"], false);
+    // Only what the screen reads is sent: the web page's class names are not.
+    assert!(items[0].get("checkClass").is_none(), "{list}");
+
+    let id = items[0]["id"].as_str().unwrap().to_owned();
+    let toggled = send(
+        &router,
+        phone("POST", "/toggle", Some(&token), &format!("id={id}")),
+    )
+    .await;
+    assert_eq!(toggled.status, StatusCode::OK, "{}", toggled.body);
+    let list = phone_list(&router, Some(&token)).await;
+    assert_eq!(list["items"][0]["done"], true);
+    assert_eq!(list["leftLabel"], "1 left");
+    assert_eq!(list["hasDone"], true);
+
+    let cleared = send(&router, phone("POST", "/clear", Some(&token), "")).await;
+    assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.body);
+    let list = phone_list(&router, Some(&token)).await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list["items"][0]["text"], "Walk the dog");
+
+    let id = list["items"][0]["id"].as_str().unwrap().to_owned();
+    send(
+        &router,
+        phone("POST", "/delete", Some(&token), &format!("id={id}")),
+    )
+    .await;
+    let list = phone_list(&router, Some(&token)).await;
+    assert_eq!(list["items"], serde_json::json!([]));
+    assert_eq!(list["leftLabel"], "Nothing to do");
+
+    // Another phone has a list of its own.
+    assert_eq!(
+        phone_list(&router, None).await["items"],
+        serde_json::json!([])
+    );
+    let bad = send(&router, phone("POST", "/add", Some(&token), "text=")).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert!(bad.body.contains("1 to 200 characters"), "{}", bad.body);
+}

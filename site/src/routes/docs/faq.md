@@ -44,7 +44,7 @@ The authoring model is inspired by Svelte: a template, a script and a style in o
 
 ## Can one route have a phone screen?
 
-Yes. `account.native.perk` is the phone screen for the same URL as `account.perk`. The web page stays one template compiled to HTML and a browser module. The screen is a separate file, checked against the portable subset, with its own field projection. Android and iOS share that file. This release emits the screen as data; it does not draw it. See [Native screens](/docs/native-screens/).
+Yes. `account.native.perk` is the phone screen for the same URL as `account.perk`. The web page stays one template compiled to HTML and a browser module. The screen is a separate file, checked against the portable subset, with its own field projection. Android and iOS share that file. `perk native` builds the screens into an iOS app and an Android app, and every widget in them is a SwiftUI or Jetpack Compose view. A web reader stays a web page. See [Native screens](/docs/native-screens/) and the [phone app tutorial](/tutorials/phone-app/).
 
 ## How is this different from htmx or Leptos?
 

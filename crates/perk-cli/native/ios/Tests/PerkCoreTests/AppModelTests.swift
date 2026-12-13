@@ -1,0 +1,299 @@
+import Foundation
+import XCTest
+
+@testable import PerkCore
+
+/// Answers requests from memory, and remembers what was asked.
+final class FakeServer: Transport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [HTTPRequest] = []
+    private var answer: (HTTPRequest) -> (Int, String) = { _ in (404, #"{"error":"Not found."}"#) }
+
+    var requests: [HTTPRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return log
+    }
+
+    /// `GET /todos/__data.json?__client=native`, without the server's name.
+    var lines: [String] {
+        requests.map { "\($0.method) \($0.url.replacingOccurrences(of: "https://app.test", with: ""))" }
+    }
+
+    func answer(_ with: @escaping (HTTPRequest) -> (Int, String)) {
+        lock.lock()
+        answer = with
+        lock.unlock()
+    }
+
+    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        let answer = lock.withLock {
+            log.append(request)
+            return self.answer
+        }
+        let (status, body) = answer(request)
+        if status == 0 { throw URLError(.notConnectedToInternet) }
+        return HTTPResponse(status: status, body: Data(body.utf8))
+    }
+}
+
+@MainActor
+final class AppModelTests: XCTestCase {
+    /// The screens the vectors were compiled from, as an app.
+    func manifest() throws -> Manifest {
+        let here = URL(fileURLWithPath: #filePath)
+        let file = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("vectors/screens.json")
+        let cases = try JSON.parse(try Data(contentsOf: file))["cases"]?.array ?? []
+        func document(_ name: String) -> JSON {
+            cases.first { $0["name"]?.string == name }?["document"] ?? .null
+        }
+        func screen(_ path: String, _ name: String, params: [String] = []) -> JSON {
+            .object(["path": .string(path), "params": .array(params.map(JSON.string)), "optional": .array([]), "document": document(name)])
+        }
+        return try Manifest(json: .object([
+            "v": .number(1),
+            "screens": .array([
+                screen("/", "counter"),
+                screen("/todos", "todos"),
+                screen("/search", "search"),
+                screen("/blog/{slug}", "blog post", params: ["slug"]),
+                screen("/login", "counter"),
+            ]),
+            "not_found": .null,
+        ]))
+    }
+
+    func app(_ server: FakeServer, token: String? = nil) throws -> (AppModel, MemoryTokenStore) {
+        let tokens = MemoryTokenStore(token: token)
+        let config = try AppConfig(server: "https://app.test/", version: "1.2.0")
+        return (AppModel(config: config, manifest: try manifest(), tokens: tokens, transport: server), tokens)
+    }
+
+    /// Lets the tasks the model started run to their end.
+    func settle() async {
+        for _ in 0..<50 { await Task.yield() }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        for _ in 0..<50 { await Task.yield() }
+    }
+
+    func widgets(_ nodes: [ResolvedNode], named name: String) -> [ResolvedWidget] {
+        var out: [ResolvedWidget] = []
+        for node in nodes {
+            if case .widget(let w) = node {
+                if w.widget == name { out.append(w) }
+                out += widgets(w.children, named: name)
+            }
+        }
+        return out
+    }
+
+    func texts(_ nodes: [ResolvedNode]) -> [String] {
+        var out: [String] = []
+        for node in nodes {
+            switch node {
+            case .text(let t): out.append(t)
+            case .widget(let w): out += texts(w.children)
+            case .loading(let source, _): out.append("loading \(source)")
+            case .failed(_, let message, _): out.append("failed: \(message)")
+            }
+        }
+        return out
+    }
+
+    let tasks = #"{"s":{"list":{"show":"all","showAll":true,"showOpen":false,"showDone":false,"emptyLabel":"Nothing to do.","leftLabel":"1 task left","hasDone":false,"items":[{"id":"t1","text":"Buy milk","done":false,"textClass":"open","toggleLabel":"Finish Buy milk","note":null}]}}}"#
+
+    func testAScreenWithNoSourcesAsksTheServerForNothing() async throws {
+        let server = FakeServer()
+        let (app, _) = try app(server)
+        await settle()
+        XCTAssertEqual(app.stack.count, 1)
+        XCTAssertEqual(app.stack[0].phase, .ready)
+        XCTAssertEqual(app.stack[0].title, "Hello")
+        XCTAssertEqual(server.lines, [])
+    }
+
+    func testAConfigRefusesPlainHttpOutsideADebugBuild() throws {
+        XCTAssertThrowsError(try AppConfig(server: "http://example.com", version: "1"))
+        XCTAssertThrowsError(try AppConfig(server: "http://localhost:3000", version: "1"))
+        XCTAssertThrowsError(try AppConfig(server: "http://example.com", version: "1", dev: true))
+        XCTAssertThrowsError(try AppConfig(server: "example.com", version: "1"))
+        XCTAssertEqual(try AppConfig(server: "http://localhost:3000/", version: "1", dev: true).server, "http://localhost:3000")
+        XCTAssertEqual(try AppConfig(server: "https://example.com", version: "1").server, "https://example.com")
+    }
+
+    func testServerDataLoadsBeforeTheScreenShowsAndAnActionStartsItAgain() async throws {
+        let server = FakeServer()
+        server.answer { request in
+            if request.method == "POST" { return (200, #"{"redirect":"/todos","token":"tok-1"}"#) }
+            return (200, self.tasks)
+        }
+        let (app, tokens) = try app(server)
+        await settle()
+        app.open("/todos", from: app.stack[0])
+        let todos = app.stack[1]
+        XCTAssertEqual(todos.phase, .loading)
+        await settle()
+        XCTAssertEqual(todos.phase, .ready)
+        XCTAssertEqual(server.lines, ["GET /todos/__data.json?__client=native"])
+        XCTAssertTrue(texts(todos.resolved.tree).contains("0. Buy milk"))
+
+        // Typing fills `draft`, and the Add button posts it.
+        let field = widgets(todos.resolved.tree, named: "TextField")[0]
+        todos.send(id: field.id, event: "input", value: "Walk the dog")
+        let add = widgets(todos.resolved.tree, named: "Button")[0]
+        XCTAssertEqual(add.attr("action"), "/add")
+        XCTAssertFalse(add.has("disabled"))
+        await app.post(action: "/add", fields: add.fields ?? [], from: todos)
+        await settle()
+
+        let post = server.requests[1]
+        XCTAssertEqual(post.method, "POST")
+        XCTAssertEqual(post.url, "https://app.test/add")
+        XCTAssertEqual(post.headers["Perk-Client"], "native")
+        XCTAssertEqual(post.headers["Perk-App-Version"], "1.2.0")
+        XCTAssertNil(post.headers["Authorization"])
+        XCTAssertEqual(String(decoding: post.body ?? Data(), as: UTF8.self), "text=Walk+the+dog&show=all")
+
+        // The token is kept and sent from then on. The same screen stays in
+        // front, back at its initial state, with data loaded again.
+        XCTAssertEqual(tokens.token, "tok-1")
+        XCTAssertEqual(app.stack.count, 2)
+        XCTAssertTrue(app.stack[1] === todos)
+        XCTAssertEqual(server.lines.last, "GET /todos/__data.json?__client=native")
+        XCTAssertEqual(server.requests.last?.headers["Authorization"], "Bearer tok-1")
+        XCTAssertEqual(widgets(todos.resolved.tree, named: "TextField")[0].attr("value"), "")
+        XCTAssertTrue(widgets(todos.resolved.tree, named: "Button")[0].has("disabled"))
+    }
+
+    func testA401OpensTheLoginScreenInPlaceOfTheOneThatNeededAUser() async throws {
+        let server = FakeServer()
+        server.answer { _ in (401, #"{"error":"Please sign in."}"#) }
+        let (app, tokens) = try app(server, token: "stale")
+        await settle()
+        app.open("/todos", from: app.stack[0])
+        await settle()
+        XCTAssertEqual(app.stack.map(\.path), ["/", "/login"])
+        XCTAssertNil(tokens.token, "a token the server refused is forgotten")
+
+        // Signing in goes where the action says, and login is not left behind.
+        server.answer { request in
+            request.method == "POST" ? (200, #"{"redirect":"/todos","token":"fresh"}"#) : (200, self.tasks)
+        }
+        await app.post(action: "/login", fields: [Pair("email", "a@b.c"), Pair("skip", nil)], from: app.stack[1])
+        await settle()
+        XCTAssertEqual(app.stack.map(\.path), ["/", "/todos"])
+        XCTAssertEqual(tokens.token, "fresh")
+        XCTAssertEqual(app.stack[1].phase, .ready)
+        let post = server.requests.first { $0.method == "POST" }
+        XCTAssertEqual(String(decoding: post?.body ?? Data(), as: UTF8.self), "email=a%40b.c")
+
+        // Signing out answers with no token, and the stored one is cleared.
+        server.answer { request in
+            request.method == "POST" ? (200, #"{"redirect":"/login","token":null}"#) : (200, self.tasks)
+        }
+        await app.post(action: "/logout", fields: [], from: app.stack[1])
+        await settle()
+        XCTAssertEqual(app.stack.map(\.path), ["/", "/login"])
+        XCTAssertNil(tokens.token)
+    }
+
+    func testAnOldBuildIsToldToUpdate() async throws {
+        let server = FakeServer()
+        server.answer { _ in (426, #"{"error":"Update Todos to keep using it.","min_version":"2.0.0"}"#) }
+        let (app, _) = try app(server)
+        app.open("/todos", from: app.stack[0])
+        await settle()
+        XCTAssertEqual(app.updateRequired, "Update Todos to keep using it.")
+    }
+
+    func testAFailedLoadOffersRetryAndAFailedActionSaysWhy() async throws {
+        let server = FakeServer()
+        server.answer { _ in (0, "") }
+        let (app, _) = try app(server)
+        app.open("/todos", from: app.stack[0])
+        let todos = app.stack[1]
+        await settle()
+        guard case .failed(let message) = todos.phase else { return XCTFail("\(todos.phase)") }
+        XCTAssertTrue(message.contains("could not be reached"), message)
+
+        server.answer { request in
+            request.method == "POST" ? (400, #"{"errors":{"text":"Write something first."},"values":{}}"#) : (200, self.tasks)
+        }
+        todos.retry()
+        await settle()
+        XCTAssertEqual(todos.phase, .ready)
+        await app.post(action: "/add", fields: [Pair("text", "")], from: todos)
+        XCTAssertEqual(app.alert, "Write something first.")
+        XCTAssertEqual(app.stack.count, 2)
+    }
+
+    func testAClientSourceLoadsWhenItIsReachedAndAgainWhenItsArgumentsChange() async throws {
+        let server = FakeServer()
+        server.answer { request in
+            request.url.contains("q=rust") ? (200, #"{"s":{"results":{"total":1,"hits":[{"slug":"rust","title":"Rust"}]}}}"#) : (200, #"{"s":{"results":{"total":0,"hits":[]}}}"#)
+        }
+        let (app, _) = try app(server)
+        app.open("/search", from: app.stack[0])
+        let search = app.stack[1]
+        await settle()
+        XCTAssertEqual(search.phase, .ready)
+        XCTAssertEqual(server.lines, [], "nothing loads until the source is on screen")
+
+        let buttons = widgets(search.resolved.tree, named: "Button")
+        search.send(id: buttons[0].id, event: "click")
+        XCTAssertTrue(texts(search.resolved.tree).contains("loading results"))
+        await settle()
+        XCTAssertEqual(server.lines, ["GET /search/__data.json?q=&kind=post&__client=native&__only=results"])
+        XCTAssertTrue(texts(search.resolved.tree).contains("0 of 0"))
+
+        let field = widgets(search.resolved.tree, named: "TextField")[0]
+        search.send(id: field.id, event: "input", value: "rust")
+        XCTAssertTrue(texts(search.resolved.tree).contains("loading results"))
+        await settle()
+        XCTAssertEqual(server.lines.last, "GET /search/__data.json?q=rust&kind=post&__client=native&__only=results")
+        XCTAssertTrue(texts(search.resolved.tree).contains("1 of 1"))
+
+        // Going back to arguments already loaded asks for nothing.
+        let count = server.requests.count
+        search.send(id: field.id, event: "input", value: "")
+        XCTAssertTrue(texts(search.resolved.tree).contains("0 of 0"))
+        await settle()
+        XCTAssertEqual(server.requests.count, count)
+
+        // A row's link opens the screen for that path, with its parameter.
+        search.send(id: field.id, event: "input", value: "rust")
+        let row = widgets(search.resolved.tree, named: "Row")[0]
+        server.answer { _ in (200, #"{"s":{"post":{"title":"Rust","next":"go"}}}"#) }
+        app.open(row.attr("href") ?? "", from: search)
+        await settle()
+        XCTAssertEqual(app.stack.map(\.path), ["/", "/search", "/blog/rust"])
+        XCTAssertEqual(app.stack[2].title, "rust")
+        XCTAssertEqual(server.lines.last, "GET /blog/rust/__data.json?__client=native")
+
+        // Going back loads the screen in front again and keeps its state.
+        app.pop(to: 2)
+        XCTAssertEqual(app.stack.count, 2)
+        XCTAssertEqual(widgets(search.resolved.tree, named: "TextField")[0].attr("value"), "rust")
+    }
+
+    func testLinksLeaveTheAppWhenThereIsNoScreenForThem() async throws {
+        let server = FakeServer()
+        let (app, _) = try app(server)
+        var opened: [String] = []
+        app.openURL = { opened.append($0.absoluteString) }
+        app.open("/pricing?plan=pro", from: app.stack[0])
+        app.open("https://example.com/x", from: app.stack[0])
+        app.open("mailto:a@b.c", from: app.stack[0])
+        app.open("#top", from: app.stack[0])
+        XCTAssertEqual(opened, ["https://app.test/pricing?plan=pro", "https://example.com/x", "mailto:a@b.c"])
+        XCTAssertEqual(app.stack.count, 1)
+    }
+
+    func testAPathTheServerDoesNotHaveIsNotFound() async throws {
+        let server = FakeServer()
+        let (app, _) = try app(server)
+        app.open("/blog/missing", from: app.stack[0])
+        await settle()
+        XCTAssertEqual(app.stack[1].phase, .notFound)
+    }
+}

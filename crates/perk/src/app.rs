@@ -59,6 +59,11 @@ pub struct Route<S> {
     pub css_bytes: usize,
 }
 
+/// The schema version of a native document and of `screens.json`. The
+/// compiler writes it into every document, and a phone app refuses one it
+/// was not built for.
+const NATIVE_VERSION: u32 = 1;
+
 /// A phone screen compiled from `.native.perk`. The document is the widget
 /// tree, initial state and style as JSON. It is not HTML.
 pub struct Screen {
@@ -260,6 +265,10 @@ pub struct App<S> {
     /// `[build] base`. `None` leaves root paths. `Some("")` writes relative
     /// URLs. `Some("/docs")` prefixes them. Applied by [`App::build`] only.
     base: Option<String>,
+    /// `[native] min_version`: the oldest phone app this server answers.
+    native_min_version: Option<String>,
+    /// `[native] name`, for the message an older app shows.
+    native_name: Option<String>,
 }
 
 #[cfg(test)]
@@ -273,6 +282,7 @@ struct SetByCode {
     sessions: bool,
     cookies: bool,
     base: bool,
+    native_min_version: bool,
 }
 
 struct Shared<S> {
@@ -371,11 +381,14 @@ impl<S: Send + Sync + 'static> App<S> {
             files: Vec::new(),
             allow_broken_links: false,
             base: None,
+            native_min_version: None,
+            native_name: None,
         }
     }
 
-    /// Applies `perk.toml`: `[server]` and `[sessions]` for the running app,
-    /// and `[build] base` for [`App::build`]. Usually from
+    /// Applies `perk.toml`: `[server]`, `[sessions]` and `[native]
+    /// min_version` for the running app, and `[build] base` for
+    /// [`App::build`]. Usually from
     /// [`config!`](crate::config!). A builder call such as
     /// [`App::secure_cookies`] wins over the file, whether it comes before
     /// or after this.
@@ -400,6 +413,10 @@ impl<S: Send + Sync + 'static> App<S> {
         if !self.set_by_code.cookies {
             self.cookies = policies_from(&config.sessions);
         }
+        if !self.set_by_code.native_min_version {
+            self.native_min_version = config.native.min_version.clone();
+        }
+        self.native_name = config.native.name.clone();
         if !self.set_by_code.sessions && crate::dev::session_file().is_none() {
             let store = match config.sessions.store {
                 crate::config::StoreKind::Memory => SessionStore::default(),
@@ -425,6 +442,40 @@ impl<S: Send + Sync + 'static> App<S> {
         self.login_path = path.into();
         self.set_by_code.login_path = true;
         self
+    }
+
+    /// The oldest phone app this server answers, such as `"1.2.0"`. An
+    /// older app gets `426` with a message, and shows "update required"
+    /// in place of every screen. Browsers are not affected.
+    ///
+    /// Raise it when a release changes what an action or a source means
+    /// in a way an app already on a phone would get wrong. This is
+    /// `[native] min_version` in `perk.toml`.
+    ///
+    /// # Panics
+    ///
+    /// When `version` is not one to three numbers joined by dots.
+    pub fn native_min_version(mut self, version: impl Into<String>) -> Self {
+        let version = version.into();
+        assert!(crate::config::parse_version(&version).is_some(), "native_min_version takes one to three numbers joined by dots, such as \"1.2.0\", and got {version:?}");
+        self.native_min_version = Some(version);
+        self.set_by_code.native_min_version = true;
+        self
+    }
+
+    /// Every phone screen as one JSON document: what `perk native` puts
+    /// inside the app, and what a debug app reads again from `perk dev`
+    /// after a rebuild. The compiler writes the same text to
+    /// `perk_native/screens.json` in the build's output directory.
+    pub fn native_screens(&self) -> String {
+        let names = |list: &[&str]| serde_json::to_string(list).expect("names are text");
+        let screens: Vec<String> = self
+            .manifest
+            .screens
+            .iter()
+            .map(|s| format!("{{\"path\":{},\"params\":{},\"optional\":{},\"document\":{}}}", serde_json::Value::from(s.path), names(s.params), names(s.optional), s.document))
+            .collect();
+        format!("{{\"v\":{NATIVE_VERSION},\"screens\":[{}],\"not_found\":{}}}\n", screens.join(","), self.manifest.native_not_found.unwrap_or("null"))
     }
 
     /// Replaces the in-memory session store. [`SessionStore::persistent`](crate::SessionStore::persistent)
@@ -798,6 +849,8 @@ impl<S: Send + Sync + 'static> App<S> {
         for b in &site.broken_links {
             eprintln!("perk: warning: {b}");
         }
+        let native_screens = self.native_screens();
+        let gate = self.native_min_version.take().map(|min| Arc::new(NativeGate::new(min, self.native_name.as_deref())));
         let pages: HashMap<String, String> = site.pages.into_iter().collect();
         let page_data: HashMap<String, String> = site.data.into_iter().collect();
         let pages = Arc::new(pages);
@@ -1047,11 +1100,8 @@ impl<S: Send + Sync + 'static> App<S> {
         }
 
         router = router.layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD));
-        if crate::dev::enabled() {
-            router = crate::dev::install(router);
-        }
         let fallback = shared.clone();
-        Ok(router.fallback(move |uri: axum::http::Uri| async move {
+        router = router.fallback(move |uri: axum::http::Uri| async move {
             // `/docs/caching/` is the page at `/docs/caching`, as on a static host.
             let path = uri.path();
             if path.len() > 1 && path.ends_with('/') {
@@ -1065,7 +1115,68 @@ impl<S: Send + Sync + 'static> App<S> {
                 return Response::builder().status(StatusCode::PERMANENT_REDIRECT).header(header::LOCATION, HeaderValue::from_str(&to).unwrap_or(HeaderValue::from_static("/"))).body(Body::empty()).unwrap();
             }
             fallback.error(&Error::NotFound)
-        }))
+        });
+        // An app older than `[native] min_version` is turned away before
+        // anything else looks at its request.
+        if let Some(gate) = gate {
+            router = router.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let gate = gate.clone();
+                async move {
+                    match gate.refuse(&request) {
+                        Some(response) => response,
+                        None => next.run(request).await,
+                    }
+                }
+            }));
+        }
+        // The dev routes come last, so the gate does not cover them: a
+        // debug app always gets its screens.
+        if crate::dev::enabled() {
+            router = crate::dev::install(router, native_screens);
+        }
+        Ok(router)
+    }
+}
+
+/// Turns away phone apps older than `[native] min_version`.
+struct NativeGate {
+    min: [u64; 3],
+    body: String,
+}
+
+impl NativeGate {
+    fn new(min_version: String, name: Option<&str>) -> Self {
+        let min = crate::config::parse_version(&min_version).unwrap_or_else(|| panic!("error: perk.toml: [native] min_version is {min_version:?}, and should be one to three numbers joined by dots"));
+        let error = match name {
+            Some(name) => format!("Update {name} to keep using it."),
+            None => "This version of the app is no longer supported. Update it to continue.".to_owned(),
+        };
+        Self { min, body: serde_json::json!({ "error": error, "min_version": min_version }).to_string() }
+    }
+
+    /// `426` for a request from a phone app that is too old, and `None`
+    /// for every other request.
+    ///
+    /// The app sends its version as `Perk-App-Version`. One that sends
+    /// none, or one that is not a version, is older than any minimum.
+    fn refuse(&self, request: &axum::extract::Request) -> Option<Response<Body>> {
+        let headers = request.headers();
+        let asks_as_native = request.uri().query().is_some_and(|q| query_pairs(q).iter().any(|(k, v)| k == crate::data::defaults::CLIENT && v == "native"));
+        if !is_native_client(headers) && !asks_as_native {
+            return None;
+        }
+        let version = headers.get("perk-app-version").and_then(|v| v.to_str().ok()).and_then(|v| crate::config::parse_version(v.trim()));
+        if version.is_some_and(|v| v >= self.min) {
+            return None;
+        }
+        Some(
+            Response::builder()
+                .status(StatusCode::UPGRADE_REQUIRED)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Body::from(self.body.clone()))
+                .unwrap(),
+        )
     }
 }
 
@@ -1637,6 +1748,77 @@ mod form_tests {
         assert_eq!(post.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
         assert!(String::from_utf8(bytes.to_vec()).unwrap().contains("hi"));
+    }
+
+    /// `GET` or `POST` as a phone app would send it.
+    async fn native_request(router: &Router, method: &str, uri: &str, version: Option<&str>) -> (StatusCode, String) {
+        let mut request = Request::builder().method(method).uri(uri).header("host", "example.com").header("perk-client", "native");
+        if let Some(version) = version {
+            request = request.header("perk-app-version", version);
+        }
+        if method == "POST" {
+            request = request.header("content-type", "application/x-www-form-urlencoded");
+        }
+        let response = router.clone().oneshot(request.body(Body::from(if method == "POST" { "name=ok" } else { "" })).unwrap()).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn an_app_older_than_the_minimum_is_told_to_update() {
+        let config = crate::Config::parse("[native]\nname = \"Todos\"\nmin_version = \"1.2.0\"\n", "perk.toml").unwrap();
+        let router = app().configure(&config).into_router().await.unwrap();
+
+        for old in [Some("1.1.9"), Some("1.1"), Some("0.9.0"), Some("soon"), None] {
+            let (status, body) = native_request(&router, "POST", "/save", old).await;
+            assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{old:?}");
+            let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(json["error"], "Update Todos to keep using it.");
+            assert_eq!(json["min_version"], "1.2.0");
+        }
+        for new in ["1.2.0", "1.2", "1.10.0", "2"] {
+            let (status, body) = native_request(&router, "POST", "/save", Some(new)).await;
+            assert_eq!(status, StatusCode::OK, "{new}: {body}");
+            assert!(body.contains("/saved"), "{body}");
+        }
+
+        // Data asked for as the phone, with or without the header, is gated too.
+        let (status, _) = native_request(&router, "GET", "/edit/__data.json?__client=native", Some("1.0.0")).await;
+        assert_eq!(status, StatusCode::UPGRADE_REQUIRED);
+        let no_header = Request::builder().uri("/nowhere/__data.json?a=1&__client=native").header("host", "example.com").body(Body::empty()).unwrap();
+        assert_eq!(router.clone().oneshot(no_header).await.unwrap().status(), StatusCode::UPGRADE_REQUIRED);
+
+        // A browser is never asked for a version.
+        let page = router.oneshot(Request::builder().uri("/edit").header("host", "example.com").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn without_a_minimum_every_app_is_answered() {
+        let router = app().into_router().await.unwrap();
+        let (status, _) = native_request(&router, "POST", "/save", None).await;
+        assert_eq!(status, StatusCode::OK);
+        // The builder call wins over the file, before or after it.
+        let config = crate::Config::parse("[native]\nmin_version = \"3.0.0\"\n", "perk.toml").unwrap();
+        let router = app().native_min_version("1.0").configure(&config).into_router().await.unwrap();
+        let (status, _) = native_request(&router, "POST", "/save", Some("1.0.0")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = native_request(&router, "POST", "/save", Some("0.9")).await;
+        assert_eq!(status, StatusCode::UPGRADE_REQUIRED);
+        assert!(body.contains("no longer supported"), "{body}");
+    }
+
+    #[test]
+    fn native_screens_lists_every_screen() {
+        let mut app = app();
+        assert_eq!(app.native_screens(), "{\"v\":1,\"screens\":[],\"not_found\":null}\n");
+        app.manifest.screens.push(Screen { path: "/blog/{slug}", params: &["slug"], optional: &[], document: r#"{"v":1,"state":{},"style":[],"tree":[]}"# });
+        app.manifest.native_not_found = Some(r#"{"v":1,"state":{},"style":[],"tree":[{"text":"gone"}]}"#);
+        assert_eq!(
+            app.native_screens(),
+            r#"{"v":1,"screens":[{"path":"/blog/{slug}","params":["slug"],"optional":[],"document":{"v":1,"state":{},"style":[],"tree":[]}}],"not_found":{"v":1,"state":{},"style":[],"tree":[{"text":"gone"}]}}"#.to_owned() + "\n"
+        );
     }
 
     #[tokio::test]

@@ -121,7 +121,7 @@ One per path `perk routes` prints. A path with both views is one summary. A phon
 | `docs/index.perk` | `/docs` | `docs_index` |
 | `docs/getting-started.perk` | `/docs/getting-started` | `docs_getting_started` |
 
-The stem replaces every character that is not an ASCII letter or digit with `_`, and is used for the generated module name (`page_<stem>`) and asset names. Dynamic segments such as `[id].perk` are not supported yet; a file with that name becomes a literal path. See the [roadmap](/docs/roadmap/).
+The stem replaces every character that is not an ASCII letter or digit with `_`, and is used for the generated module name (`page_<stem>`) and asset names. `[param]`, `[...rest]`, and `[[optional]]` are routes. See [Pages and routes](/docs/pages-and-routes/#dynamic-segments) for the pattern rules.
 
 ## Output files
 

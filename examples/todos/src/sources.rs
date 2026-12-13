@@ -1,5 +1,6 @@
-//! The list for the current browser. Calling `csrf_token` opens an anonymous
-//! session on the first visit, which is also the key for that browser's tasks.
+//! The list for the current browser or phone. Its session is the key for its
+//! tasks. A first visit has no session yet, and so no tasks: the page's forms
+//! open one for a browser, and a phone gets one from its first action.
 
 use perk::Error;
 use serde::{Deserialize, Serialize};
@@ -45,10 +46,11 @@ fn normalize(show: Option<&str>) -> &'static str {
 }
 
 pub async fn list(ctx: &Ctx, args: ListArgs) -> Result<ListView, Error> {
-    let _token = ctx.csrf_token();
-    let key = ctx.session_id().expect("csrf_token opens a session");
     let show = normalize(args.show.as_deref());
-    let tasks = ctx.board.tasks(&key);
+    let tasks = ctx
+        .session_id()
+        .map(|key| ctx.board.tasks(&key))
+        .unwrap_or_default();
     let open = tasks.iter().filter(|t| !t.done).count();
     let has_done = tasks.iter().any(|t| t.done);
     let items = tasks

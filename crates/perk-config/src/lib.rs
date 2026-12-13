@@ -1,7 +1,8 @@
 //! `perk.toml`: the one configuration file of a Perk app.
 //!
 //! The compiler reads `[build]` at build time, the runtime reads `[server]`
-//! and `[sessions]` at start-up, and the `perk` command reads all of it.
+//! and `[sessions]` at start-up, `perk native` reads `[native]`, and the
+//! `perk` command reads all of it.
 //! Every key is optional, and a missing file means the defaults:
 //!
 //! ```toml
@@ -21,6 +22,19 @@
 //! [sessions]
 //! store = "memory"                # or "file"
 //! path = "sessions.json"          # the file for store = "file"
+//!
+//! [native]                        # the phone app `perk native` builds
+//! name = "Todos"                  # under the icon
+//! id = "com.example.todos"        # the app's id in both stores
+//! version = "1.0.0"               # what the stores show
+//! build = 1                       # counts up with every upload
+//! server = "https://example.com"  # where a released app finds this server
+//! icon = "icon.png"               # a 1024 by 1024 PNG
+//! accent = "#3366ff"
+//! min_version = "1.0.0"           # the server turns older apps away
+//! apple_team = "ABCDE12345"       # signs the iOS app
+//! android_keystore = "upload.jks" # signs the Android app
+//! android_key_alias = "upload"
 //! ```
 //!
 //! Runtime keys can be overridden with environment variables named
@@ -46,7 +60,7 @@ pub const CONFIG_ENV: &str = "PERK_CONFIG";
 
 /// Sections whose keys the environment can override, as
 /// `PERK_<SECTION>_<KEY>`. Section names must not contain `_`.
-pub const RUNTIME_SECTIONS: &[&str] = &["server", "sessions"];
+pub const RUNTIME_SECTIONS: &[&str] = &["server", "sessions", "native"];
 
 /// Everything in `perk.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -55,6 +69,7 @@ pub struct Config {
     pub build: BuildConfig,
     pub server: ServerConfig,
     pub sessions: SessionsConfig,
+    pub native: NativeConfig,
 }
 
 /// `[build]`: read by the compiler from `build.rs`, and by `perk`.
@@ -198,6 +213,161 @@ pub enum StoreKind {
     Redis,
 }
 
+/// `[native]`: the phone app that `perk native` builds for iOS and Android.
+/// The running server reads `min_version` and `name`.
+///
+/// The passwords of `android_keystore` are not here. `perk native build
+/// android` takes them from the environment, so they are never in a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NativeConfig {
+    /// The name under the app's icon. Default: the crate's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The app's id in both stores, such as `com.example.todos`: the bundle
+    /// identifier on iOS and the application id on Android. It cannot
+    /// change once the app is published.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The version the stores show, and the one the app sends as
+    /// `Perk-App-Version`. One to three numbers. Default: `1.0.0`.
+    pub version: String,
+    /// Counts up with every upload to a store. Default: 1.
+    pub build: u64,
+    /// Where a released app finds this server: `https://example.com`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// The app's icon: a 1024 by 1024 PNG, relative to the crate root.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<PathBuf>,
+    /// The colour of buttons and links, as `#rrggbb`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    /// The oldest app version the server still answers. An older app gets
+    /// `426` and shows "update required".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_version: Option<String>,
+    /// The Apple developer team that signs the iOS app, such as `ABCDE12345`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apple_team: Option<String>,
+    /// The keystore that signs the Android app, relative to the crate root.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub android_keystore: Option<PathBuf>,
+    /// The key in `android_keystore`. Default: `upload`.
+    pub android_key_alias: String,
+}
+
+impl Default for NativeConfig {
+    fn default() -> Self {
+        Self {
+            name: None,
+            id: None,
+            version: "1.0.0".into(),
+            build: 1,
+            server: None,
+            icon: None,
+            accent: None,
+            min_version: None,
+            apple_team: None,
+            android_keystore: None,
+            android_key_alias: "upload".into(),
+        }
+    }
+}
+
+impl NativeConfig {
+    /// What is wrong with a key, as `(key, message)`.
+    fn problem(&self) -> Option<(&'static str, String)> {
+        if let Some(name) = &self.name
+            && (name.trim().is_empty() || name.chars().any(char::is_control))
+        {
+            return Some(("name", "`name` is the text under the app's icon, such as \"Todos\"".into()));
+        }
+        if let Some(id) = &self.id
+            && !valid_app_id(id)
+        {
+            return Some((
+                "id",
+                "`id` is written like \"com.example.todos\": two or more parts joined by dots, each starting with a letter, with letters and digits only".into(),
+            ));
+        }
+        if parse_version(&self.version).is_none() {
+            return Some(("version", "`version` is one to three numbers joined by dots, such as \"1.2.0\"".into()));
+        }
+        if self.build == 0 {
+            return Some(("build", "`build` starts at 1 and counts up with every upload".into()));
+        }
+        if let Some(server) = &self.server
+            && !valid_server(server)
+        {
+            return Some(("server", "`server` is where the app finds this server, such as \"https://example.com\". It has no path".into()));
+        }
+        if let Some(accent) = &self.accent
+            && parse_color(accent).is_none()
+        {
+            return Some(("accent", "`accent` is a colour written as \"#rrggbb\", such as \"#3366ff\"".into()));
+        }
+        if let Some(min) = &self.min_version
+            && parse_version(min).is_none()
+        {
+            return Some(("min_version", "`min_version` is one to three numbers joined by dots, such as \"1.2.0\"".into()));
+        }
+        if let Some(team) = &self.apple_team
+            && !(team.len() == 10 && team.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+        {
+            return Some(("apple_team", "`apple_team` is the ten letters and digits of your Apple developer team, such as \"ABCDE12345\"".into()));
+        }
+        if self.android_key_alias.trim().is_empty() {
+            return Some(("android_key_alias", "`android_key_alias` names the key in the keystore, such as \"upload\"".into()));
+        }
+        None
+    }
+}
+
+/// `1.2.0` as `[1, 2, 0]`: one to three numbers joined by dots. A part that
+/// is left out is 0, so `1.2` is `[1, 2, 0]`.
+pub fn parse_version(text: &str) -> Option<[u64; 3]> {
+    let mut out = [0u64; 3];
+    for (i, part) in text.split('.').enumerate() {
+        if i == 3 || part.is_empty() || part.len() > 9 || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        out[i] = part.parse().ok()?;
+    }
+    Some(out)
+}
+
+/// `#rrggbb` or `#rgb` as red, green and blue.
+pub fn parse_color(text: &str) -> Option<[u8; 3]> {
+    let hex = text.strip_prefix('#')?;
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let digit = |i: usize| u8::from_str_radix(&hex[i..=i], 16).ok();
+    match hex.len() {
+        3 => Some([digit(0)? * 17, digit(1)? * 17, digit(2)? * 17]),
+        6 => Some([digit(0)? * 16 + digit(1)?, digit(2)? * 16 + digit(3)?, digit(4)? * 16 + digit(5)?]),
+        _ => None,
+    }
+}
+
+/// An id both stores accept. iOS allows a hyphen and Android an underscore,
+/// and neither allows the other's, so an id here has neither.
+fn valid_app_id(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('.').collect();
+    parts.len() >= 2 && parts.iter().all(|p| p.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// `https://example.com` or `http://localhost:3000`: a scheme, a host and
+/// perhaps a port. Whether `http` is allowed is decided when the app is built.
+fn valid_server(server: &str) -> bool {
+    let Some(host) = server.strip_prefix("https://").or_else(|| server.strip_prefix("http://")) else {
+        return false;
+    };
+    let host = host.strip_suffix('/').unwrap_or(host);
+    !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+}
+
 /// A bad `perk.toml` or environment override. Displays as
 /// `error: <where>: <what>`.
 #[derive(Debug, Clone, PartialEq)]
@@ -224,7 +394,7 @@ impl Config {
         // carry line and column.
         if !table.contains_key("css_scope") {
             let config: Config = toml::from_str(text).map_err(|e: toml::de::Error| from_toml(&e, text, origin))?;
-            return config.check_base(text, origin);
+            return config.check(text, origin);
         }
         if let Some(v) = table.remove("css_scope") {
             let build = table.entry("build").or_insert_with(|| toml::Value::Table(toml::Table::new()));
@@ -246,11 +416,17 @@ impl Config {
                 let line = e.message().split('`').nth(1).and_then(|key| line_of_key(text, key));
                 ConfigError { origin: line.map_or_else(|| origin.to_owned(), |l| format!("{origin}:{l}")), message }
             })
-            .and_then(|config| config.check_base(text, origin))
+            .and_then(|config| config.check(text, origin))
     }
 
-    /// `[build] base` is either absent, `""`, or a prefix such as `/docs`.
-    fn check_base(self, text: &str, origin: &str) -> Result<Config, ConfigError> {
+    /// Checks the values serde cannot: `[build] base` is either absent,
+    /// `""`, or a prefix such as `/docs`, and `[native]` holds what the
+    /// stores accept.
+    fn check(self, text: &str, origin: &str) -> Result<Config, ConfigError> {
+        if let Some((key, message)) = self.native.problem() {
+            let at = line_of_key(text, key).map_or_else(|| origin.to_owned(), |l| format!("{origin}:{l}"));
+            return Err(ConfigError { origin: at, message });
+        }
         if let Some(base) = &self.build.base
             && !valid_base(base)
         {
@@ -350,6 +526,9 @@ impl Config {
             }
             if let Some(e) = last {
                 return Err(err(describe(&e)));
+            }
+            if let Some((_, message)) = self.native.problem() {
+                return Err(err(message));
             }
         }
         Ok(())
@@ -601,6 +780,93 @@ mod tests {
         let mut c = parse("[server]\nsecure_cookies = true\n").unwrap();
         let e = c.apply_env(env(&[("PERK_SERVER_SECURE_COOKIES", "maybe")])).unwrap_err();
         assert!(e.message.contains("true or false"), "{e}");
+    }
+
+    #[test]
+    fn native_describes_the_phone_app() {
+        let d = Config::default().native;
+        assert_eq!((d.version.as_str(), d.build, d.android_key_alias.as_str()), ("1.0.0", 1, "upload"));
+        assert_eq!((d.name, d.id, d.server, d.min_version), (None, None, None, None));
+        let c = parse(
+            r##"
+            [native]
+            name = "Todos"
+            id = "com.example.todos"
+            version = "1.4"
+            build = 12
+            server = "https://todos.example.com"
+            icon = "art/icon.png"
+            accent = "#3366ff"
+            min_version = "1.2.0"
+            apple_team = "ABCDE12345"
+            android_keystore = "keys/upload.jks"
+            android_key_alias = "todos"
+            "##,
+        )
+        .unwrap()
+        .native;
+        assert_eq!(c.name.as_deref(), Some("Todos"));
+        assert_eq!(c.id.as_deref(), Some("com.example.todos"));
+        assert_eq!((c.version.as_str(), c.build), ("1.4", 12));
+        assert_eq!(c.server.as_deref(), Some("https://todos.example.com"));
+        assert_eq!(c.icon.as_deref(), Some(Path::new("art/icon.png")));
+        assert_eq!(c.accent.as_deref(), Some("#3366ff"));
+        assert_eq!(c.min_version.as_deref(), Some("1.2.0"));
+        assert_eq!(c.apple_team.as_deref(), Some("ABCDE12345"));
+        assert_eq!(c.android_keystore.as_deref(), Some(Path::new("keys/upload.jks")));
+        assert_eq!(c.android_key_alias, "todos");
+    }
+
+    #[test]
+    fn native_values_the_stores_refuse_are_errors() {
+        for (text, key, says) in [
+            ("id = \"todos\"", "id", "com.example.todos"),
+            ("id = \"com.example.my-app\"", "id", "letters and digits"),
+            ("id = \"com.1example.app\"", "id", "starting with a letter"),
+            ("version = \"1.0.0-beta\"", "version", "numbers"),
+            ("version = \"1.2.3.4\"", "version", "one to three"),
+            ("build = 0", "build", "starts at 1"),
+            ("server = \"example.com\"", "server", "https://example.com"),
+            ("server = \"https://example.com/app\"", "server", "no path"),
+            ("accent = \"blue\"", "accent", "#rrggbb"),
+            ("min_version = \"latest\"", "min_version", "numbers"),
+            ("apple_team = \"my team\"", "apple_team", "ten letters and digits"),
+            ("name = \"\"", "name", "under the app's icon"),
+        ] {
+            let e = parse(&format!("[native]\n{text}\n")).unwrap_err();
+            assert_eq!(e.origin, "perk.toml:2", "{text}");
+            assert!(e.message.contains(&format!("`{key}`")) && e.message.contains(says), "{text}: {e}");
+        }
+        let e = parse("[native]\nkeystore_password = \"hunter2\"\n").unwrap_err();
+        assert!(e.message.contains("unknown key `keystore_password` in [native]"), "{e}");
+        // A server on this machine is fine here: only a release build refuses it.
+        assert!(parse("[native]\nserver = \"http://localhost:3000\"\n").is_ok());
+    }
+
+    #[test]
+    fn versions_and_colours_are_read() {
+        assert_eq!(parse_version("1.2.3"), Some([1, 2, 3]));
+        assert_eq!(parse_version("2"), Some([2, 0, 0]));
+        assert_eq!(parse_version("1.10"), Some([1, 10, 0]));
+        assert!(parse_version("1.10") > parse_version("1.9.9"));
+        for bad in ["", "1.", ".1", "1..2", "1.2.3.4", "v1", "1.2-rc", " 1", "1 "] {
+            assert_eq!(parse_version(bad), None, "{bad:?}");
+        }
+        assert_eq!(parse_color("#3366ff"), Some([0x33, 0x66, 0xff]));
+        assert_eq!(parse_color("#FA0"), Some([0xff, 0xaa, 0x00]));
+        for bad in ["3366ff", "#3366f", "#gggggg", "#", "blue"] {
+            assert_eq!(parse_color(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_environment_raises_the_minimum_version() {
+        let mut c = Config::default();
+        c.apply_env(env(&[("PERK_NATIVE_MIN_VERSION", "2.1.0")])).unwrap();
+        assert_eq!(c.native.min_version.as_deref(), Some("2.1.0"));
+        let e = c.apply_env(env(&[("PERK_NATIVE_MIN_VERSION", "soon")])).unwrap_err();
+        assert_eq!(e.origin, "environment variable PERK_NATIVE_MIN_VERSION");
+        assert!(e.message.contains("`min_version`"), "{e}");
     }
 
     #[test]

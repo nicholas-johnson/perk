@@ -34,6 +34,9 @@ struct Style {
         self.values = values
     }
 
+    /// No declarations at all.
+    static let none = Style(values: [:])
+
     /// The style with some declarations left out, for a widget that reads
     /// them its own way.
     func without(_ names: String...) -> Style {

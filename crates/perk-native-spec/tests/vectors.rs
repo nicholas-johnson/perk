@@ -568,7 +568,7 @@ fn routes() {
         targets.push(json!({ "current": current, "href": href, "target": target_json(&no_rest, &route::target(&no_rest, current, href)), "with_rest": target_json(&routes, &route::target(&routes, current, href)) }));
     }
 
-    let queries: Vec<Value> = ["", "?", "a=1", "a=1&b=2", "a=1&a=2", "a", "a=", "=b", "a=b=c", "a=two+words", "a=%C3%A9&b=%E2%9C%93", "a=100%", "a=%zz", "a=%2", "&&a=1&&", "a%20b=c%26d", "a=%FF", "q=%F0%9F%98%80"]
+    let queries: Vec<Value> = ["", "?", "a=1", "a=1&b=2", "a=1&a=2", "a", "a=", "=b", "a=b=c", "a=two+words", "a=%C3%A9&b=%E2%9C%93", "a=100%", "a=%zz", "a=%2", "&&a=1&&", "a%20b=c%26d", "a=%FF", "q=%F0%9F%98%80", "a=%E2%82", "a=%E2%82%41", "a=%F0%9F%98", "a=%C0%80", "a=%ED%A0%80", "a=%F4%90%80%80", "a=x%80y%BFz"]
         .iter()
         .map(|raw| json!({ "raw": raw, "pairs": route::parse_query(raw).iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() }))
         .collect();

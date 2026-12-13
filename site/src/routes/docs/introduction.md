@@ -81,7 +81,7 @@ What works today:
 - Server-loaded and client-loaded data sources, with a minimal handoff payload.
 - Server-side sessions, with a file store that keeps a sign-in across a restart, CSRF-checked form actions, and sensible cache headers.
 - Prerendering of public pages to static HTML.
-- A `.native.perk` phone screen beside a web page: the same route and the same resolvers, a separate projection, and a session token for the phone. Nothing draws that screen on a device yet. See [Native screens](/docs/native-screens/).
+- A `.native.perk` phone screen beside a web page: the same route and the same resolvers, a separate projection, and a session token for the phone. `perk native` builds the screens into an iOS app and an Android app, and every widget in them is a SwiftUI or Jetpack Compose view. A web reader stays a web page. See [Native screens](/docs/native-screens/) and the [phone app tutorial](/tutorials/phone-app/).
 
 See [Pages and routes](/docs/pages-and-routes/) for layouts, path segments and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. What is still open is listed on the [roadmap](/docs/roadmap/).
 

@@ -1,0 +1,12 @@
+<Screen title="Perk demo">
+  <Text class="title">Perk demo</Text>
+  <Text class="lead">The account screen is for a signed-in user. Open it signed out and the app shows the sign-in screen instead.</Text>
+  <Button class="go" href="/account">Your account</Button>
+</Screen>
+
+<style>
+  Screen { padding: 24; gap: 16; }
+  Text.title { role: title; }
+  Text.lead { color: secondary; }
+  Button.go { background: accent; }
+</style>

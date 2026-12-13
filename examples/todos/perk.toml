@@ -2,3 +2,9 @@
 
 [server]
 addr = "127.0.0.1:3011"
+
+# The phone app. `perk native run ios` and `perk native run android` open it.
+[native]
+name = "Todos"
+id = "dev.perk.todos"
+accent = "#0f6e56"

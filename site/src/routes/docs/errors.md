@@ -112,7 +112,7 @@ perk::App::new(generated::manifest(), state)
     .login_path("/sign-in")
 ```
 
-Perk does not read `next` for you. If you want visitors to return to the page they asked for, your sign-in page has to carry `next` through to the action, and the action has to redirect to it. `next` is a query parameter, and pages and sources cannot read the query string, so there is no built-in way to read it in a template. A route parameter is available; see [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment).
+Perk does not read `next` for you. If you want visitors to return to the page they asked for, your sign-in page has to carry `next` through to the action, and the action has to redirect to it. `next` is a query parameter, and pages and sources cannot read the query string, so there is no built-in way to read it in a template. A route parameter is available; see [Pages and routes](/docs/pages-and-routes/#dynamic-segments).
 
 > [!WARNING]
 > If you do redirect to `next`, check that it is a local path (starts with `/` and not `//`). Otherwise your sign-in page becomes an open redirect.

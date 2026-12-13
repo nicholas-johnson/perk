@@ -164,7 +164,7 @@ Keep the favicon `<link>` and the `<style>` block the scaffold wrote, if you wan
 
 There is no `export const prerender = true`. That line is for a mixed app, where some pages render per request and others do not. A static site prerenders all of them.
 
-This tutorial gives each post its own file. The folder becomes part of the URL: `src/routes/posts/hello-world.perk` is served at `/posts/hello-world`. One `[slug]` segment is also available; see [Pages and routes](/docs/pages-and-routes/#one-dynamic-segment).
+This tutorial gives each post its own file. The folder becomes part of the URL: `src/routes/posts/hello-world.perk` is served at `/posts/hello-world`. One `[slug]` segment is also available; see [Pages and routes](/docs/pages-and-routes/#dynamic-segments).
 
 ```perk title=posts/hello-world.perk
 <title>Hello, world · My blog</title>

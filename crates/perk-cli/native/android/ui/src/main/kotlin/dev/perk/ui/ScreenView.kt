@@ -1,0 +1,139 @@
+package dev.perk.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.perk.core.ResolvedNode
+import dev.perk.core.ScreenSession
+import kotlinx.coroutines.launch
+
+/** One screen of the navigation stack, under its top bar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ScreenView(session: ScreenSession, canGoBack: Boolean, onBack: () -> Unit) {
+    val view by session.view.collectAsState()
+    val title = view.title
+    Scaffold(
+        topBar = {
+            if (title != null || canGoBack) {
+                TopAppBar(
+                    title = { Text(title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        if (canGoBack) {
+                            IconButton(onClick = onBack) { Icon(BackArrow, contentDescription = "Back") }
+                        }
+                    },
+                )
+            }
+        },
+    ) { inner ->
+        Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner).imePadding()) {
+            CompositionLocalProvider(LocalSession provides session, LocalPosting provides view.posting) {
+                when (val phase = view.phase) {
+                    ScreenSession.Phase.Loading -> Box(Modifier.fillMaxSize().semantics { contentDescription = "Loading" }, contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    is ScreenSession.Phase.Failed -> Notice("Something went wrong", phase.message, "Retry") { session.retry() }
+                    ScreenSession.Phase.NotFound -> if (view.resolved.tree.isEmpty()) Notice("Not found", "This screen does not exist.") else ScreenBody(session, view)
+                    ScreenSession.Phase.Ready -> ScreenBody(session, view)
+                }
+            }
+        }
+    }
+}
+
+/** A message that takes the whole screen, with one thing to do about it. */
+@Composable
+internal fun Notice(title: String, message: String, action: String? = null, onAction: () -> Unit = {}) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (action != null) Button(onClick = onAction) { Text(action) }
+    }
+}
+
+/**
+ * The `<Screen>` widget: a column that fills the screen.
+ *
+ * A screen scrolls as a whole. One that holds a `<List>` or a `<Scroll>`
+ * does not, because those scroll themselves and take the room that is left.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScreenBody(session: ScreenSession, view: ScreenSession.View) {
+    val tree = view.resolved.tree
+    // The `<Screen>` at the top of the tree, when it is the only thing there.
+    val screen = (tree.singleOrNull() as? ResolvedNode.Widget)?.takeIf { it.widget == "Screen" }
+    val style = screen?.let { Style(it) } ?: Style.NONE
+    val align = style.word("align") ?: "stretch"
+    val column: @Composable (Modifier) -> Unit = { modifier ->
+        WithText(style) {
+            Flex(vertical = true, gap = style.gap, align = align, justify = style.word("justify") ?: "start", modifier = modifier.padding(style.padding)) {
+                CompositionLocalProvider(LocalVertical provides true) {
+                    Nodes(screen?.children ?: tree)
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(style.background() ?: MaterialTheme.colorScheme.surface)) {
+        if (session.scrollsItself) {
+            column(Modifier.fillMaxSize())
+        } else if (session.loadsData) {
+            val scope = rememberCoroutineScope()
+            var refreshing by remember { mutableStateOf(false) }
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    scope.launch {
+                        refreshing = true
+                        session.refresh()
+                        refreshing = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { column(Modifier.fillMaxWidth()) }
+            }
+        } else {
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { column(Modifier.fillMaxWidth()) }
+        }
+    }
+}

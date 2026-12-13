@@ -67,10 +67,13 @@ public struct AppConfig: Sendable {
         self.dev = dev
     }
 
-    public init(json: JSON) throws {
+    /// Reads `perk.json`. With `allowDev` false, `dev` in the file is
+    /// ignored: a release build is never a debug build, whatever the file
+    /// says.
+    public init(json: JSON, allowDev: Bool = true) throws {
         guard let server = json["server"]?.string, !server.isEmpty else {
             throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
         }
-        try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: json["dev"]?.bool ?? false)
+        try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: allowDev && (json["dev"]?.bool ?? false))
     }
 }

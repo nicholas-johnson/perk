@@ -26,6 +26,11 @@ public final class ScreenSession: Identifiable {
     /// True when the document holds a `<List>` or a `<Scroll>`, which scroll
     /// themselves. Otherwise the screen scrolls as a whole.
     public let scrollsItself: Bool
+    /// True when the document holds a `<List>`.
+    public let holdsList: Bool
+    /// True when the document has a `<DataSource>`, so there is something
+    /// to load again.
+    public let loadsData: Bool
 
     public private(set) var phase: Phase = .loading
     public private(set) var resolved = Resolved()
@@ -57,13 +62,23 @@ public final class ScreenSession: Identifiable {
         self.client = client
         self.app = app
         var server = false
+        var sources = false
         var scrolls = false
+        var list = false
         Self.scan(document?["tree"]) { node in
-            if node["source"] != nil, node["load"]?.string == "server" { server = true }
-            if let widget = node["widget"]?.string, widget == "List" || widget == "Scroll" { scrolls = true }
+            if node["source"] != nil {
+                sources = true
+                if node["load"]?.string == "server" { server = true }
+            }
+            if let widget = node["widget"]?.string {
+                if widget == "List" { list = true }
+                if widget == "List" || widget == "Scroll" { scrolls = true }
+            }
         }
         hasServerSources = server
+        loadsData = sources
         scrollsItself = scrolls
+        holdsList = list
         guard let document else {
             showNotFound()
             return

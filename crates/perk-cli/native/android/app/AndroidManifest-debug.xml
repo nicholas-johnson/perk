@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- A debug build may talk to `perk dev` on this machine over http. A release build has no such file. -->
+    <application android:networkSecurityConfig="@xml/perk_network" />
+
+</manifest>

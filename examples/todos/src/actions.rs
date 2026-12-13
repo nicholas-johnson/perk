@@ -13,7 +13,11 @@ fn back(form: &Form) -> Redirect {
     Redirect::to(path)
 }
 
+/// The session that owns the list. A browser always has one here: its form
+/// carried the session's CSRF token. A phone's first action has none, so
+/// one is opened, and the phone is sent its id to keep as a token.
 fn owner(ctx: &Ctx) -> Result<String, Error> {
+    let _token = ctx.csrf_token();
     ctx.session_id()
         .ok_or_else(|| Error::BadRequest("Open the list and try again.".into()))
 }

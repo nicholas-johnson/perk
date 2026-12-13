@@ -13,10 +13,11 @@ correctly before any JavaScript runs.
 ```
 crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
 crates/perk            request context, sessions, CSRF, router, JS value semantics
-crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve
-examples/account-demo     the proposal's static article and account page
+crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve, native
+crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
+examples/account-demo     the proposal's static article and account page, with phone screens that sign in
 examples/hello            a greeting and a counter, as a page and a phone screen
-examples/todos            a to-do list stored per browser, with no page JavaScript
+examples/todos            a to-do list stored per browser, with no page JavaScript, and as a phone screen
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for perk-rs.com (docs, tutorials, landing page)
 ```
@@ -51,6 +52,7 @@ the crates by path). The other commands:
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
 | `perk serve [addr]` | Release build, then the app's own `serve` |
+| `perk native run ios` | Builds the `.native.perk` screens into an iOS or Android app and opens it; `native build` makes the file a store takes |
 
 From a checkout, `cargo run -p perk-cli -- <command>` runs it without
 installing. See [CLI](https://perk-rs.com/docs/cli/) for every option.

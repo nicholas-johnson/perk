@@ -325,9 +325,36 @@ async fn a_native_client_signs_in_with_a_bearer_token() {
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("Alice Liddell"), "{}", page.body);
 
-    let missing = send(&router, get("/account/__data.json?__client=native", None)).await;
-    assert_eq!(missing.status, StatusCode::BAD_REQUEST);
-    assert!(missing.body.contains("no native view"), "{}", missing.body);
+    // The phone's account screen reads the same source with the same token.
+    let native = |token: Option<&str>| {
+        let mut req = Request::get("/account/__data.json?__client=native").header(header::HOST, "localhost").header("perk-client", "native");
+        if let Some(token) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        req.body(Body::empty()).unwrap()
+    };
+    let data = send(&router, native(Some(token))).await;
+    assert_eq!(data.status, StatusCode::OK, "{}", data.body);
+    let json: serde_json::Value = serde_json::from_str(&data.body).unwrap();
+    assert_eq!(json["s"]["account"], serde_json::json!({ "displayName": "Alice Liddell" }), "only what the screen reads is sent");
+    // Signed out, it is told so, and opens `[server] login_path`.
+    let signed_out = send(&router, native(None)).await;
+    assert_eq!(signed_out.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(signed_out.header("content-type"), "application/json");
+
+    // Signing out ends the session the token named.
+    let out = Request::post("/logout")
+        .header(header::HOST, "localhost")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("perk-client", "native")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let out = send(&router, out).await;
+    assert_eq!(out.status, StatusCode::OK, "{}", out.body);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&out.body).unwrap()["redirect"], "/");
+    assert_eq!(send(&router, native(Some(token))).await.status, StatusCode::UNAUTHORIZED);
+
     let unknown = send(&router, get("/account/__data.json?__client=phone", None)).await;
     assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
     assert!(unknown.body.contains("unknown client"), "{}", unknown.body);

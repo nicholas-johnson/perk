@@ -1,0 +1,41 @@
+<script>
+  import { account, activity } from "$sources";
+  let name = $state("");
+  let showActivity = $state(false);
+</script>
+
+<Screen title="Your account">
+  <Scroll>
+    <Stack class="page">
+      <DataSource source={account} load="server" let:data>
+        <Text class="title">Hello, {data.displayName}</Text>
+        <Row class="edit">
+          <TextField value={name} oninput={(text) => name = text} placeholder={data.displayName} label="Display name" />
+          <Button action="/account/profile" fields={{ name }} disabled={name === ""}>Save</Button>
+        </Row>
+      </DataSource>
+
+      {#if showActivity}
+        <Text class="heading">Recent activity</Text>
+        <DataSource source={activity} load="client" let:data>
+          {#each data.items as item}
+            <Text>{item.description}</Text>
+          {/each}
+        </DataSource>
+      {:else}
+        <Button onclick={() => showActivity = true}>Show recent activity</Button>
+      {/if}
+
+      <Button class="out" action="/logout">Sign out</Button>
+    </Stack>
+  </Scroll>
+</Screen>
+
+<style>
+  Stack.page { padding: 24; gap: 16; }
+  Text.title { role: title; }
+  Text.heading { role: heading; }
+  Row.edit { gap: 8; align: center; }
+  TextField { grow: 1; }
+  Button.out { background: none; color: danger; }
+</style>

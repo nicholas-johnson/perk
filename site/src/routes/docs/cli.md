@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: The perk command — new, add, dev, check, routes, build and serve — and the serve and build commands every app has.
+description: The perk command — new, add, dev, check, routes, build, serve and native — and the serve and build commands every app has.
 section: Reference
 order: 606
 ---
@@ -30,6 +30,7 @@ Inside a checkout of the repository you can also run it without installing, as `
 | `perk routes` | Lists every route, which clients it has, how it is served, and the JavaScript and CSS it ships. |
 | `perk build [dir]` | Runs the app's own `build` command from a release build. |
 | `perk serve [addr]` | Runs the app's own `serve` command from a release build. |
+| `perk native <command>` | Builds the app's [phone screens](/docs/native-screens/) into an iOS app and an Android app: `doctor`, `run` and `build`. |
 
 `perk --help` lists them, and `perk <command> --help` shows a command's options. Every command that acts on an app takes `-p <package>`. Without it, the command uses the only binary package in the workspace that depends on `perk`, or the one whose directory you are in.
 
@@ -130,6 +131,39 @@ perk serve 0.0.0.0:8080
 ```
 
 These build the app with `--release` and run its own `build [dir]` and `serve [addr]` commands. Without an argument, the directory is `[build] dist` and the address is `[server] addr` from [`perk.toml`](/docs/configuration/) (after `PERK_SERVER_ADDR`), defaulting to `dist` and `127.0.0.1:3000`. Pass `--debug` to skip the release profile. They work with any app whose `main` has those two commands, which includes apps made by `perk new` and the account demo.
+
+### perk native
+
+```bash
+perk native doctor           # can this machine build the apps?
+perk native run ios          # a debug app in the iPhone simulator
+perk native run android      # a debug app in the Android emulator
+perk native build ios        # a signed .ipa for App Store Connect
+perk native build android    # a signed .aab for Google Play
+```
+
+`perk native` turns the app's `.native.perk` screens into a phone app. There is no Xcode or Gradle project to keep: each run writes one under `target/perk-native/<package>/`, from templates built into the command, holding the screens and the settings from [`[native]` in `perk.toml`](/docs/configuration/#native). The [phone app tutorial](/tutorials/phone-app/) walks through all of it.
+
+`doctor` checks for what the two builds need and says how to get what is missing: Xcode 15 or newer and an iPhone simulator on iOS 17 or newer, which need a Mac, and a JDK (17 or newer), the Android SDK and a device or emulator. Android Studio brings all of the Android side. It exits with status 1 when neither platform can be built.
+
+`run` builds a debug app, starts a simulator or emulator when none is open, installs the app and opens it. Then it runs `perk dev`, unless the server is already listening, and the app redraws when you save a screen. A debug app talks to `[server] addr` on this machine. On Android that also works on a phone plugged in over USB.
+
+| Option | Meaning |
+|---|---|
+| `--device <name>` | The simulator, emulator or connected phone to use, such as `"iPhone 16"`. The default is one that is already open, or else the newest. |
+| `--no-dev` | Do not start `perk dev` when the server is not running. |
+| `--offline` | Pass `--offline` to Cargo. |
+
+`build` makes the file a store takes, from a release build of the app, and prints where it wrote it: `target/perk-native/<package>/<package>.ipa` or `.aab`. Uploading it is yours to do, with Transporter or Xcode for the App Store and in the Play Console for Google Play. `build` needs more of `[native]` than `run` does:
+
+| | `build ios` | `build android` |
+|---|---|---|
+| `id` | required | required |
+| `server` | required, `https://` | required, `https://` |
+| Signing | `apple_team`, and that team signed in under Xcode > Settings > Accounts | `android_keystore`, and its password in `PERK_ANDROID_KEYSTORE_PASSWORD` |
+| `icon` | required, with no transparency | optional |
+
+The keystore's passwords are read from the environment and are never written to a file. Set `PERK_ANDROID_KEY_PASSWORD` too when the key has a password of its own.
 
 ## The app's own serve and build
 

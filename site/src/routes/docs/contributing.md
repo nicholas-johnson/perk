@@ -21,7 +21,7 @@ perk/
 │   │       ├── expr.rs            template expression parser and its diagnostics
 │   │       ├── script.rs          page script: $sources imports, component imports, $state, JS identifier scanner
 │   │       ├── component.rs       load and inline imported .perk components
-│   │       ├── route.rs           layouts, the one dynamic segment, component composition
+│   │       ├── route.rs           layouts, path patterns, and component composition
 │   │       ├── codegen.rs         Rust and JavaScript generation, blocks, handoff payload
 │   │       ├── runtime.js         the shared browser runtime
 │   │       └── tests.rs           compiler tests
