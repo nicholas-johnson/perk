@@ -6,7 +6,7 @@
 <title>Compared</title>
 <Seo title="Compared · Perk" description="One core, nine servers. Throughput and memory for a cached page and a 100-row catalog, measured 13 December 2026." path="/benchmark/" />
 <body class="landing" />
-<Header active="" />
+<Header active="benchmark" />
 <main id="main">
 <section class="bench-hero"><div class="grid-bg"></div><div class="hero-inner bench-hero-inner">
 <div>

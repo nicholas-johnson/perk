@@ -55,7 +55,8 @@ async fn the_site_serves_and_builds() {
     let (_, home, _) = get(&router, "/").await;
     assert!(home.contains("<title>Perk</title>"));
     assert!(home.contains("generated · render()"), "the landing page shows the compiler's output");
-    assert!(home.contains("href=\"/benchmark/\""), "the landing page links the comparison");
+    assert!(home.contains("href=\"/benchmark/\">Benchmark</a>"), "the header links the benchmark");
+    assert!(page.contains("href=\"/benchmark/\">Benchmark</a>"), "docs pages share that header");
 
     let (status, bench, _) = get(&router, "/benchmark").await;
     assert_eq!(status, StatusCode::OK);
@@ -66,4 +67,5 @@ async fn the_site_serves_and_builds() {
     assert!(bench.contains("Next.js") && bench.contains(">272<"), "next catalog throughput");
     assert!(bench.contains("270.4 MB"), "next resident memory");
     assert!(bench.contains("href=\"/docs/performance/\""));
+    assert!(bench.contains("href=\"/benchmark/\" aria-current=\"page\">Benchmark</a>"), "the benchmark page marks its header link");
 }
