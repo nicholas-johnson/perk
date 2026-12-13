@@ -7,7 +7,7 @@ order: 703
 
 ## Is Perk ready for production?
 
-Version 0.4 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
+Version 0.5 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
 
 ## Do I need Node.js or a bundler?
 
@@ -33,7 +33,7 @@ In Perk templates, `&&` and `||` produce booleans in both renderers. Use `{#if n
 
 The authoring model is inspired by Svelte: a template, a script and a style in one file, with `$state` and `{#if}`/`{#each}` blocks. The differences are where code runs and how much ships:
 
-| | SvelteKit | Perk 0.4 |
+| | SvelteKit | Perk 0.5 |
 | --- | --- | --- |
 | Server rendering | JavaScript on Node or an edge runtime | Native Rust, compiled from the template |
 | Data loading | JavaScript `load` functions | Rust resolvers in `crate::sources` |
@@ -56,7 +56,7 @@ No. The browser does not re-render the page on load. It finds the `<!--perk:…-
 
 ## How much JavaScript does a page ship?
 
-A page with no state, handlers or page script ships none: not even a `<script>` tag. An interactive page loads its own module (the account demo's is 685 bytes gzipped) plus the shared runtime (about 3.2 KB gzipped, cached across pages).
+A page with no state, handlers or page script ships none: not even a `<script>` tag. An interactive page loads its own module (the account demo's is 685 bytes gzipped) plus the shared runtime (about 4.7 KB gzipped, cached across pages).
 
 ## What does the browser learn about my data?
 

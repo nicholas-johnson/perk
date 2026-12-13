@@ -11,7 +11,7 @@ Perk is small on purpose, and the whole codebase is readable in an afternoon. Th
 
 ```text
 perk/
-├── Cargo.toml                     workspace: edition 2024, version 0.4.0
+├── Cargo.toml                     workspace: edition 2024, version 0.5.0
 ├── README.md
 ├── crates/
 │   ├── perk-compiler/          build-time compiler

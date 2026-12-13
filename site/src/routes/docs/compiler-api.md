@@ -9,7 +9,7 @@ order: 603
 
 ```toml
 [build-dependencies]
-perk-compiler = "0.4"
+perk-compiler = "0.5"
 ```
 
 The crate exposes three functions for builds (`build_script`, `compile`, `runtime_js`), one for compiling a single page in isolation (`compile_page`), and the types they use.
@@ -220,7 +220,7 @@ error: `nope` is not defined here
 pub fn runtime_js() -> &'static str
 ```
 
-The browser runtime source, exactly as shipped in `runtime.<hash>.js`. It is 7,993 bytes unminified and about 3.2 KB gzipped in the current version. Use it if you need to serve or measure the runtime yourself; `compile` already writes it out when a page needs it.
+The browser runtime source, exactly as shipped in `runtime.<hash>.js`. It is 13,121 bytes unminified and about 4.7 KB gzipped in the current version. Use it if you need to serve or measure the runtime yourself; `compile` already writes it out when a page needs it.
 
 ## Not available
 

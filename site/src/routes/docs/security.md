@@ -5,7 +5,7 @@ section: Server
 order: 403
 ---
 
-Perk's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.4 leaves for you to fill.
+Perk's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.5 leaves for you to fill.
 
 ## At a glance
 
@@ -154,10 +154,10 @@ Error pages and JSON errors show only `Error::public_message()`. For `Upstream` 
 
 ## What is not covered
 
-These are your responsibility in v0.4, or not available yet:
+These are your responsibility in v0.5, or not available yet:
 
 - **Passwords and identity providers.** The session stores the id from `ctx.login`. Verifying a password or completing an identity-provider flow is the action's job. See [Authentication](#authentication). The demo signs in without a password.
-- **Authorization beyond "signed in".** `require_user` only says someone is signed in. Whether that user may see a record is your resolver's job. A resolver may receive the route's one parameter, which is caller-controlled, so do not treat it as proof of access. Upstream calls must still be scoped to `user.id`.
+- **Authorization beyond "signed in".** `require_user` only says someone is signed in. Whether that user may see a record is your resolver's job. A resolver may receive the route's parameters, which are caller-controlled, so do not treat them as proof of access. Upstream calls must still be scoped to `user.id`.
 - **Rate limiting and brute-force protection.** There is none. Add it in front of the app or around your actions.
 - **Session store limits.** Each visit to a page with a form creates an anonymous session, and expired sessions are only removed when presented again. A flood of requests can grow the map and, with a file store, the file. Put the app behind something that limits request rates. On Unix the file is mode `0600`. It holds session ids, user ids and CSRF tokens.
 - **Security headers.** The runtime does not set `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options` or similar. Add them at your proxy or with an axum layer on the router from `App::into_router`.

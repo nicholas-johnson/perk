@@ -11,13 +11,13 @@ This page lists what exists, what does not exist yet, and the rough edges in wha
 
 ## What exists today
 
-| Area | Available in 0.4 |
+| Area | Available in 0.5 |
 | --- | --- |
-| Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, one `[param]` segment. A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path: checked, projected, and emitted as a widget document. No phone shell draws it yet |
-| Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props and one `<slot />` |
-| Template | Text, `{expr}`, static/bound/mixed attributes, `{#if}`/`{:else if}`/`{:else}`, `{#each list as item, i}`, comments |
+| Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...slug]`) and optional segments (`[[slug]]`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path: checked, projected, and emitted as a widget document. No phone shell draws it yet |
+| Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with props, default props, and one `<slot />` |
+| Template | Text, `{expr}`, static/bound/mixed attributes, `{#if}`/`{:else if}`/`{:else}`, `{#each list as item, i}`, a keyed `{#each list as item (key)}`, comments |
 | Expressions | Field reads, `.length`, literals, `!`, `&&`, `\|\|`, `===`, `!==`, `<`, `<=`, `>`, `>=`, evaluated with JavaScript semantics in Rust |
-| Interactivity | `$state` with primitive literals, `on<event>` handlers with any JavaScript, page script code, delegated events |
+| Interactivity | `$state` with literal strings, numbers, booleans, `null`, arrays and objects, `on<event>` handlers with any JavaScript, page script code, delegated events |
 | Updates | Block-level re-rendering with batched microtask updates |
 | Data | `<DataSource>` with `load="server"` (concurrent, once per request) and `load="client"` (fetched once per page load, with Retry) |
 | Handoff | A minimal, HTML-safe JSON payload with only the fields browser code reads |
@@ -53,8 +53,7 @@ The authoring model and the data plane exist. See [Native screens](/docs/native-
 ### Routing and data
 
 - **Structured source arguments.** Args are flat text values, as in a query string, and a page loads each source with one set of `args`. A route can take several `[param]` segments, a rest segment (`[...slug]`) and optional segments (`[[slug]]`). A Markdown file is still a static page.
-- **Generated types.** `__data.json` has no generated TypeScript types. A page can call `reload("source")` from a handler, and `App::command` accepts a JSON body.
-- **Renamed imports.** `import { account as acct } from "$sources"` is rejected.
+- **Generated types.** `__data.json` has no generated TypeScript types. A page can call `reload("source")` from a handler, and `App::command` accepts a JSON body. A page can rename a source on import, `import { account as me } from "$sources"`.
 
 ### Server and operations
 

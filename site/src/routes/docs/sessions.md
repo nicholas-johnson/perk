@@ -56,7 +56,7 @@ The JSON is a map from session id to `user_id` (a string, or `null` for an anony
 
 The account demo's `serve` command stores sessions in `sessions.json` in the working directory. `perk dev` uses `target/perk-dev/<package>/sessions.json` instead, and ignores `session_store` and `[sessions]`, so a rebuild keeps the dev session.
 
-`SessionStore::new(idle_timeout)` builds an in-memory store with a different timeout, and `.with_idle_timeout(duration)` changes it on any store. The cookie name stays `perk_session`.
+`SessionStore::new(idle_timeout)` builds an in-memory store with a different timeout, and `.with_idle_timeout(duration)` changes it on any store. The cookie name, domain and lifetime come from `[sessions]`, not from the store.
 
 > [!IMPORTANT]
 > Point one process at the file. A second process writing the same path can overwrite the first process's sessions. To run several instances, use the Redis store.
@@ -188,11 +188,3 @@ When a page render finishes, the router checks the flag:
 - **not personalised** → `Cache-Control: no-cache`.
 
 This is automatic. You cannot forget to mark a page private, because the same call that reads the user marks it. One consequence: any page with a POST form is personalised, because it renders a CSRF token. [Caching](/docs/caching/) lists every header the runtime sets.
-
-## Not available yet
-
-- Storing your own values in the session. `SessionData` holds only the user id and CSRF token.
-- Configuring the cookie name, domain or lifetime.
-- Signing out all of a user's sessions.
-
-See the [roadmap](/docs/roadmap/).

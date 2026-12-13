@@ -57,7 +57,7 @@ Leave it on in production. The app never sees TLS itself, so it cannot tell whet
 
 The router adds none of these. Configure them in the proxy, or add axum or tower middleware to the router returned by `into_router` before you serve it:
 
-- **Compression.** Responses are not compressed. The runtime is 7,993 bytes uncompressed and about 3.2 KB gzipped.
+- **Compression.** Responses are not compressed. The runtime is 13,121 bytes uncompressed and about 4.7 KB gzipped.
 - **Access logs.** The app logs nothing per request. It prints `perk: upstream error: …` or `perk: internal error: …` to stderr when a page, source or action fails with `Upstream` or `Internal`; other errors are not logged.
 - **Request size limits and timeouts.** Not configured by Perk.
 - **Graceful shutdown.** The demo calls `axum::serve(listener, router)` without a shutdown signal. Add axum's `with_graceful_shutdown` in your own `main` if in-flight requests should finish.

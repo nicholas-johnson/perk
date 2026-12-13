@@ -191,7 +191,7 @@ exactly as written. For that page the compiler emits:
   `/account/__data.json?__only=activity` when the activity region first
   appears, and again on Retry.
 - **Assets**: a content-hashed page module (685 B gzipped for the account page),
-  the shared runtime (3.2 KB gzipped), and a stylesheet. A page with no state
+  the shared runtime (4.7 KB gzipped), and a stylesheet. A page with no state
   and no handlers gets no module and no `<script>` tag.
 
 ## Page data (`__data.json`)
@@ -414,7 +414,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.4", features = ["redis"] }
+perk = { version = "0.5", features = ["redis"] }
 ```
 
 ```rust
@@ -488,7 +488,7 @@ Sessions expire after 12 hours without use, whatever the backend. To change
 that, use `SessionStore::new(idle)` for memory or `.with_idle_timeout(idle)`
 on any store.
 
-### Layouts and one route parameter
+### Layouts and route parameters
 
 `layout.perk` in a folder wraps the pages in that folder and is not itself a
 URL. Nested folders nest layouts, outermost first. The layout marks where the
@@ -496,11 +496,13 @@ page goes with `<slot />`. Its `<style>` is concatenated ahead of the page's
 and scoped to the layout. The document title is the page's, or the nearest
 layout's when the page has none.
 
-`blog/[slug].perk` is `/blog/{slug}`. The parameter is part of the page: the
-generated module has `struct Params { slug: String }`, `{slug}` is in scope,
-and every source the page loads gets `slug` as an argument (a resolver reads
-it with an args struct, as in [Arguments](#arguments)). One `[param]` per
-route. A dynamic page cannot be prerendered.
+`blog/[slug].perk` is `/blog/{slug}`. A route may contain several `[param]`
+segments, a rest segment (`[...path]`, which has to be last) and optional
+segments (`[[slug]]`). Each parameter is part of the page: the generated
+module has a `Params` struct, `{slug}` is in scope, and every source the page
+loads gets those parameters as arguments (a resolver reads them with an args
+struct, as in [Arguments](#arguments)). A dynamic page is prerendered for the
+values `App::entries` lists, and for any a prerendered page links to.
 
 ### Components
 
@@ -524,18 +526,19 @@ another. The import is one line. The name starts with an uppercase letter, and
 that name is the tag.
 
 The compiler inlines the component, the same way it inlines a layout. Rust and
-the browser walk one tree. The component's `$state`, its `$sources` imports and
-the rest of its script are merged into the page once, so two uses share that
-`$state`. Its `<style>` is concatenated ahead of the importer's, nested
-components first, and scoped to that file. Layout composition still puts the
-outer layout first and the page last, so the page's rules win when they match
-the same element. Slot children stay in the parent's scope.
+the browser walk one tree. The first use keeps the component's `$state` names;
+further uses on the page get their own. Its `<style>` is concatenated ahead of
+the importer's, nested components first, and scoped to that file. Layout
+composition still puts the outer layout first and the page last, so the page's
+rules win when they match the same element. Slot children stay in the parent's
+scope.
 
-A prop is a name the component template reads. It is required, and it is a
-static string or one `{expr}`. There are no defaults and no event handlers on
-the tag. One `<slot />` receives the tag's children, which stay in the parent's
+A prop is a name the component template reads. It is a static string or one
+`{expr}`. Props have no fields: pass `name={data.name}`. A `let name = "…"`
+in the component is a default, and an event on the tag lands on the root
+element. One `<slot />` receives the tag's children, which stay in the parent's
 scope. A component cannot set `<title>` or `prerender`. A source imported by a
-component follows the pages that use it, under the same one-parameter rule.
+component follows the pages that use it.
 
 ### CSS scoping
 
@@ -639,21 +642,19 @@ and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
   The compiler reads only top-level `import` and `let x = $state(literal)`
   statements; `$state` anywhere else is an error, and the rest of the script is
   passed to the browser without being checked.
-- **State**: only primitive literals (string, number, boolean, null), so no
-  arrays. `{#each}` over state is diagnosed.
+- **State**: an initial value is a literal string, number, boolean, `null`,
+  array or object. A name or an expression is rejected, because the server
+  renders that value.
 - **Granularity**: an update re-renders a whole block. There are no
-  per-attribute patches and no keyed lists, so focus inside a re-rendered block
-  is lost.
+  per-attribute patches. A keyed `{#each}` restores focus and the selection
+  on the matching control.
 - **Handlers in server-rendered loops**: a handler inside a server-rendered
   `{#each}` can't read the loop item yet. This is diagnosed.
 - **Sources**: arguments are flat (form-style) values; a nested args struct
-  or a list argument is not supported. A page loads each source once, so two
-  `<DataSource>`s of one source must pass the same `args`. There are no JSON
-  mutation commands (forms stay the way to write) and no generated TypeScript
-  types. A failed client load shows a Retry button.
-- **Components**: a page or a layout can import one. Two uses share its
-  `$state`. Props have no defaults and no fields. The tag takes no event
-  handlers. See [Components](#components) above.
-- **Not built yet**: rest parameters (`[...slug]`), optional
-  segments (`[[slug]]`), more than one `[param]` per route, and content
-  collections.
+  or a list argument is not supported. A page loads each source with one set
+  of `args`. A handler can call `reload("source")`, and `App::command` accepts
+  a JSON body. There are no generated TypeScript types for `__data.json`. A
+  failed client load shows a Retry button.
+- **Components**: props have no fields. The first use keeps its `$state`
+  names; further uses on the page get their own. See [Components](#components)
+  above.

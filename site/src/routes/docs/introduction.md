@@ -71,13 +71,13 @@ Perk is aimed at teams who:
 
 It is probably not what you want today if you need a large single-page application, a rich component library, or a mature ecosystem. See the [FAQ](/docs/faq/) for more on fit.
 
-## Status: v0.4
+## Status: v0.5
 
-This is version 0.4. Version 0.3 was the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
+This is version 0.5. Version 0.3 was the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
 
 What works today:
 
-- `.perk` pages with `{expr}`, `{#if}`, `{#each}`, `<DataSource>`, event handlers, `$state`, a per-page stylesheet scoped to the file that wrote it, layouts, one `[param]` segment, and components imported from `src/lib`.
+- `.perk` pages with `{expr}`, `{#if}`, `{#each}`, `<DataSource>`, event handlers, `$state`, a per-page stylesheet scoped to the file that wrote it, layouts, `[param]`, `[...rest]` and `[[optional]]` segments, and components imported from `src/lib`.
 - Server-loaded and client-loaded data sources, with a minimal handoff payload.
 - Server-side sessions, with a file store that keeps a sign-in across a restart, CSRF-checked form actions, and sensible cache headers.
 - Prerendering of public pages to static HTML.
@@ -86,7 +86,7 @@ What works today:
 See [Pages and routes](/docs/pages-and-routes/) for layouts, path segments and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. What is still open is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
-> Perk is at 0.4. Until 1.0, a new minor version (0.5, 0.6) may change the API; patch releases (0.4.x) do not.
+> Perk is at 0.5. Until 1.0, a new minor version (0.6, 0.7) may change the API; patch releases (0.5.x) do not.
 
 ## Where to go next
 

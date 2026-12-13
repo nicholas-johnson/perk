@@ -66,7 +66,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.4.x writes `perk = "0.4"` and `perk-compiler = "0.4"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.5.x writes `perk = "0.5"` and `perk-compiler = "0.5"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -79,7 +79,7 @@ perk add layout blog          # src/routes/blog/layout.perk
 perk add component UserCard   # src/lib/UserCard.perk
 ```
 
-`add page /` creates the home page, and `add layout /` the app-wide layout. Routes follow the same rules as the compiler (see [Pages and routes](/docs/pages-and-routes/)): at most one `[param]` segment, and `layout` is not a page name. `add` refuses to overwrite a file, and refuses a page whose route an `index.perk` already serves. Component names are PascalCase.
+`add page /` creates the home page, and `add layout /` the app-wide layout. Routes follow the same rules as the compiler (see [Pages and routes](/docs/pages-and-routes/)): several `[param]` segments, a rest segment (`[...slug]`) in last place, and optional segments (`[[slug]]`). `layout` is not a page name. `add` refuses to overwrite a file, and refuses a page whose route an `index.perk` already serves. Component names are PascalCase.
 
 ### perk dev
 

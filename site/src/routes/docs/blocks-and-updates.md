@@ -75,9 +75,9 @@ Event handlers inside a re-rendered block keep working without being re-attached
 
 ## Granularity and its costs
 
-An update replaces a block's DOM nodes wholesale. There are no per-attribute patches and no keyed lists in this release. That is simple and predictable, but it has consequences for anything inside a re-rendered block:
+An update replaces a block's DOM nodes wholesale. There are no per-attribute patches in this release. A keyed `{#each}` restores focus and the selection on the matching row. Every other update has these costs:
 
-- **Focus is lost.** If the focused element is inside the block, the new copy is not focused.
+- **Focus is lost.** If the focused element is inside the block, and it is not a keyed row, the new copy is not focused.
 - **Uncommitted input is lost.** Text typed into an `<input>` inside the block, a checkbox the visitor ticked, a `<details>` they opened: all revert to what the template says.
 - **Scroll position, selection, and running CSS transitions** inside the block reset.
 - **DOM changes you made by hand** inside the block disappear.
@@ -107,7 +107,7 @@ Here the `<input>` is a block, because `value` reads `query`. Every keystroke re
 
 Larger blocks cost more to re-render and lose more local DOM state. If an `{#if}` wraps a large region but only a small part depends on fast-changing state, the nested part becomes its own block and updates alone; the outer `{#if}` re-renders only when its own condition's state changes.
 
-Finer-grained updates and keyed lists are on the [roadmap](/docs/roadmap/).
+Finer-grained updates are on the [roadmap](/docs/roadmap/).
 
 ## Client-loaded data blocks
 
@@ -143,7 +143,7 @@ Either load it outside the `{#if}` and read it inside, or switch to `load="clien
 
 ## Looking at the runtime
 
-The browser runtime is about 220 lines of plain JavaScript, shipped once and shared by every interactive page (roughly 3.2 KB gzipped). At a user level it does five things:
+The browser runtime is about 370 lines of plain JavaScript, shipped once and shared by every interactive page (roughly 4.7 KB gzipped). At a user level it does five things:
 
 1. `state(init)` wraps your initial values in a `Proxy` that reports assignments.
 2. `start()` reads the payload, registers one delegated listener per event type, and adopts the server-rendered blocks.
