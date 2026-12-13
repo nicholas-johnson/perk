@@ -11,9 +11,9 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div>
-  <a class="badge" href="/docs/roadmap/"><b>v0.1</b> First milestone of the design proposal →</a>
-  <h1><span class="r">Rust renders.</span><br><span class="b">The browser responds.</span></h1>
-  <p class="sub">Write a page as a template, a script and a stylesheet. Perk compiles it into a native Rust renderer for the first response and just enough JavaScript for the parts that move.</p>
+  <a class="badge" href="/docs/roadmap/"><b>v0.5</b> Current release →</a>
+  <h1><span class="r">Proper Frontend DX with the speed of Rust.</span><br><span class="b">The browser sees clean HTML, CSS and JS.</span></h1>
+  <p class="sub">Write a page as a template, a script and a stylesheet. Perk compiles it into a native Rust renderer for the first response, tidy JavaScript for the client, Swift for iOS and Java for Android.
   <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="/tutorials/">Take the tutorials</a></div>
   <div class="install"><span>$</span> cargo run -p account-demo -- serve</div>
 </div>

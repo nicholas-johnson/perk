@@ -5,7 +5,7 @@
 <footer class="site-footer">
   <div class="footer-inner">
     <div class="footer-brand"><a class="brand" href="/"><Mark /><span class="wordmark">Per<span>k</span></span></a>
-      <p>Rust renders. The browser responds.</p></div>
+      <p>proper frontend DX with the speed of Rust. The browser sees clean HTML, CSS and JS.</p></div>
     <div class="footer-cols">
       <div><h2>Learn</h2><a href="/docs/getting-started/">Getting started</a><a href="/tutorials/">Tutorials</a><a href="/docs/">Documentation</a></div>
       <div><h2>Reference</h2><a href="/docs/template-syntax/">Template syntax</a><a href="/docs/diagnostics/">Diagnostics</a><a href="/docs/runtime-api/">Runtime API</a></div>
