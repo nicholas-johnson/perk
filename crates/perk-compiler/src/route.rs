@@ -1090,7 +1090,8 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
                                 }
                             }
                         }
-                        AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
+                        AttrValue::Object { entries } => entries.iter_mut().for_each(|(_, e)| shift_expr(e, delta)),
+                        AttrValue::Bare | AttrValue::Static(_) => {}
                     }
                 }
                 shift_nodes(children, delta);
@@ -1108,7 +1109,8 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
                                 }
                             }
                         }
-                        AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
+                        AttrValue::Object { entries } => entries.iter_mut().for_each(|(_, e)| shift_expr(e, delta)),
+                        AttrValue::Bare | AttrValue::Static(_) => {}
                     }
                 }
                 shift_nodes(&mut e.children, delta);

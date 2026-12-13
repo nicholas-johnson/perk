@@ -1,0 +1,18 @@
+<script>
+  import { list } from "$sources";
+  let picked = $state("");
+  let seen = $state(0);
+</script>
+
+<Screen>
+  <DataSource source={list} load="server" let:data>
+    {#each data.items as item (item.id)}
+      <Button onclick={() => picked = item.id} disabled={picked === item.id}>{item.text}</Button>
+    {/each}
+    {#each data.items as item}
+      {#if picked === item.id}<Text class="picked">{item.text} ({item.text.length})</Text>{/if}
+    {/each}
+    <Button onclick={() => seen += data.items.length}>Count</Button>
+  </DataSource>
+  <Text>{seen}</Text>
+</Screen>

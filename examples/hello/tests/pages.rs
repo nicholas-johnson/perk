@@ -75,4 +75,10 @@ fn the_same_page_is_a_phone_screen() {
     assert!(doc.contains("\"widget\":\"Button\""), "{doc}");
     assert!(doc.contains("\"set\":\"count\""), "{doc}");
     assert!(doc.contains("Press + to count."), "{doc}");
+    // Typing in the name field assigns `name`: the value the event passes.
+    assert!(
+        doc.contains(r#""input":{"set":"name","op":"=","expr":{"path":["text"]},"param":"text"}"#),
+        "{doc}"
+    );
+    assert!(doc.starts_with(r#"{"v":1,"#), "{doc}");
 }

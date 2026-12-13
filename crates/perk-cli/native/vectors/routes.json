@@ -1,0 +1,1480 @@
+{
+  "data_urls": [
+    {
+      "path": "/",
+      "query": [],
+      "source": null,
+      "url": "/__data.json?__client=native"
+    },
+    {
+      "path": "/todos",
+      "query": [],
+      "source": null,
+      "url": "/todos/__data.json?__client=native"
+    },
+    {
+      "path": "/todos/",
+      "query": [
+        [
+          "show",
+          "open"
+        ]
+      ],
+      "source": null,
+      "url": "/todos/__data.json?show=open&__client=native"
+    },
+    {
+      "path": "/todos",
+      "query": [
+        [
+          "show",
+          "open"
+        ],
+        [
+          "__client",
+          "web"
+        ],
+        [
+          "__only",
+          "x"
+        ]
+      ],
+      "source": null,
+      "url": "/todos/__data.json?show=open&__client=native"
+    },
+    {
+      "path": "/blog/a%20b",
+      "query": [
+        [
+          "from",
+          "home page"
+        ]
+      ],
+      "source": null,
+      "url": "/blog/a%20b/__data.json?from=home+page&__client=native"
+    },
+    {
+      "path": "/search",
+      "query": [],
+      "source": {
+        "args": [
+          [
+            "q",
+            ""
+          ],
+          [
+            "page",
+            null
+          ],
+          [
+            "kind",
+            "post"
+          ]
+        ],
+        "name": "results"
+      },
+      "url": "/search/__data.json?q=&kind=post&__client=native&__only=results"
+    },
+    {
+      "path": "/search",
+      "query": [
+        [
+          "q",
+          "old"
+        ],
+        [
+          "page",
+          "9"
+        ],
+        [
+          "keep",
+          "1"
+        ]
+      ],
+      "source": {
+        "args": [
+          [
+            "q",
+            "rust & go"
+          ],
+          [
+            "page",
+            null
+          ],
+          [
+            "kind",
+            "post"
+          ]
+        ],
+        "name": "results"
+      },
+      "url": "/search/__data.json?keep=1&q=rust+%26+go&kind=post&__client=native&__only=results"
+    },
+    {
+      "path": "/",
+      "query": [
+        [
+          "a",
+          "1"
+        ]
+      ],
+      "source": {
+        "args": [],
+        "name": "feed"
+      },
+      "url": "/__data.json?a=1&__client=native&__only=feed"
+    }
+  ],
+  "encoded": [
+    {
+      "pairs": [],
+      "text": ""
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "1"
+        ]
+      ],
+      "text": "a=1"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "1"
+        ],
+        [
+          "b",
+          "two words"
+        ]
+      ],
+      "text": "a=1&b=two+words"
+    },
+    {
+      "pairs": [
+        [
+          "text",
+          "Buy milk & eggs"
+        ]
+      ],
+      "text": "text=Buy+milk+%26+eggs"
+    },
+    {
+      "pairs": [
+        [
+          "q",
+          "é ✓ 😀"
+        ]
+      ],
+      "text": "q=%C3%A9+%E2%9C%93+%F0%9F%98%80"
+    },
+    {
+      "pairs": [
+        [
+          "safe",
+          "AZaz09*-._"
+        ],
+        [
+          "unsafe",
+          "~!'()+=/?#[]@$,;:%\"<>\\^`{|}"
+        ]
+      ],
+      "text": "safe=AZaz09*-._&unsafe=%7E%21%27%28%29%2B%3D%2F%3F%23%5B%5D%40%24%2C%3B%3A%25%22%3C%3E%5C%5E%60%7B%7C%7D"
+    },
+    {
+      "pairs": [
+        [
+          "empty",
+          ""
+        ],
+        [
+          "",
+          "noname"
+        ]
+      ],
+      "text": "empty=&=noname"
+    },
+    {
+      "pairs": [
+        [
+          "line",
+          "a\nb\tc\r\n"
+        ]
+      ],
+      "text": "line=a%0Ab%09c%0D%0A"
+    }
+  ],
+  "queries": [
+    {
+      "pairs": [],
+      "raw": ""
+    },
+    {
+      "pairs": [],
+      "raw": "?"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "1"
+        ]
+      ],
+      "raw": "a=1"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "1"
+        ],
+        [
+          "b",
+          "2"
+        ]
+      ],
+      "raw": "a=1&b=2"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "1"
+        ],
+        [
+          "a",
+          "2"
+        ]
+      ],
+      "raw": "a=1&a=2"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          ""
+        ]
+      ],
+      "raw": "a"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          ""
+        ]
+      ],
+      "raw": "a="
+    },
+    {
+      "pairs": [
+        [
+          "",
+          "b"
+        ]
+      ],
+      "raw": "=b"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "b=c"
+        ]
+      ],
+      "raw": "a=b=c"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "two words"
+        ]
+      ],
+      "raw": "a=two+words"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "é"
+        ],
+        [
+          "b",
+          "✓"
+        ]
+      ],
+      "raw": "a=%C3%A9&b=%E2%9C%93"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "100%"
+        ]
+      ],
+      "raw": "a=100%"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "%zz"
+        ]
+      ],
+      "raw": "a=%zz"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "%2"
+        ]
+      ],
+      "raw": "a=%2"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "1"
+        ]
+      ],
+      "raw": "&&a=1&&"
+    },
+    {
+      "pairs": [
+        [
+          "a b",
+          "c&d"
+        ]
+      ],
+      "raw": "a%20b=c%26d"
+    },
+    {
+      "pairs": [
+        [
+          "a",
+          "�"
+        ]
+      ],
+      "raw": "a=%FF"
+    },
+    {
+      "pairs": [
+        [
+          "q",
+          "😀"
+        ]
+      ],
+      "raw": "q=%F0%9F%98%80"
+    }
+  ],
+  "routes": [
+    {
+      "optional": [],
+      "params": [],
+      "path": "/"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/todos"
+    },
+    {
+      "optional": [],
+      "params": [
+        "slug"
+      ],
+      "path": "/blog/{slug}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/blog/new"
+    },
+    {
+      "optional": [],
+      "params": [
+        "slug",
+        "id"
+      ],
+      "path": "/blog/{slug}/comments/{id}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "path"
+      ],
+      "path": "/docs/{*path}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/docs/intro"
+    },
+    {
+      "optional": [
+        "lang"
+      ],
+      "params": [
+        "lang"
+      ],
+      "path": "/{lang}/about"
+    },
+    {
+      "optional": [
+        "category",
+        "item"
+      ],
+      "params": [
+        "category",
+        "item"
+      ],
+      "path": "/shop/{category}/{item}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/login"
+    }
+  ],
+  "routes_with_rest": [
+    {
+      "optional": [],
+      "params": [],
+      "path": "/"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/todos"
+    },
+    {
+      "optional": [],
+      "params": [
+        "slug"
+      ],
+      "path": "/blog/{slug}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/blog/new"
+    },
+    {
+      "optional": [],
+      "params": [
+        "slug",
+        "id"
+      ],
+      "path": "/blog/{slug}/comments/{id}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "path"
+      ],
+      "path": "/docs/{*path}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/docs/intro"
+    },
+    {
+      "optional": [
+        "lang"
+      ],
+      "params": [
+        "lang"
+      ],
+      "path": "/{lang}/about"
+    },
+    {
+      "optional": [
+        "category",
+        "item"
+      ],
+      "params": [
+        "category",
+        "item"
+      ],
+      "path": "/shop/{category}/{item}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "rest"
+      ],
+      "path": "/{*rest}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/login"
+    }
+  ],
+  "targets": [
+    {
+      "current": "/",
+      "href": "/",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/",
+        "query": [],
+        "route": "/"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/",
+        "query": [],
+        "route": "/"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/todos",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/todos/",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/todos?show=open",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "open"
+          ]
+        ],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "open"
+          ]
+        ],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/todos?show=open&__client=web&x=a+b&y=%C3%A9&z",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "open"
+          ],
+          [
+            "x",
+            "a b"
+          ],
+          [
+            "y",
+            "é"
+          ],
+          [
+            "z",
+            ""
+          ]
+        ],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "open"
+          ],
+          [
+            "x",
+            "a b"
+          ],
+          [
+            "y",
+            "é"
+          ],
+          [
+            "z",
+            ""
+          ]
+        ],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/todos#list",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/todos/?show=done#list",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "done"
+          ]
+        ],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "done"
+          ]
+        ],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/todos",
+      "href": "?show=done",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "done"
+          ]
+        ],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [
+          [
+            "show",
+            "done"
+          ]
+        ],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/todos",
+      "href": "?",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/blog/first",
+      "href": "?page=2&page=3",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "first"
+          ]
+        ],
+        "path": "/blog/first",
+        "query": [
+          [
+            "page",
+            "2"
+          ],
+          [
+            "page",
+            "3"
+          ]
+        ],
+        "route": "/blog/{slug}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "first"
+          ]
+        ],
+        "path": "/blog/first",
+        "query": [
+          [
+            "page",
+            "2"
+          ],
+          [
+            "page",
+            "3"
+          ]
+        ],
+        "route": "/blog/{slug}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/first",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "first"
+          ]
+        ],
+        "path": "/blog/first",
+        "query": [],
+        "route": "/blog/{slug}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "first"
+          ]
+        ],
+        "path": "/blog/first",
+        "query": [],
+        "route": "/blog/{slug}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/new",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/blog/new",
+        "query": [],
+        "route": "/blog/new"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/blog/new",
+        "query": [],
+        "route": "/blog/new"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/a%20b",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "a b"
+          ]
+        ],
+        "path": "/blog/a%20b",
+        "query": [],
+        "route": "/blog/{slug}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "a b"
+          ]
+        ],
+        "path": "/blog/a%20b",
+        "query": [],
+        "route": "/blog/{slug}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/a%2Fb",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "a/b"
+          ]
+        ],
+        "path": "/blog/a%2Fb",
+        "query": [],
+        "route": "/blog/{slug}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "a/b"
+          ]
+        ],
+        "path": "/blog/a%2Fb",
+        "query": [],
+        "route": "/blog/{slug}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/caf%C3%A9",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "café"
+          ]
+        ],
+        "path": "/blog/caf%C3%A9",
+        "query": [],
+        "route": "/blog/{slug}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "café"
+          ]
+        ],
+        "path": "/blog/caf%C3%A9",
+        "query": [],
+        "route": "/blog/{slug}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/100%",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "100%"
+          ]
+        ],
+        "path": "/blog/100%",
+        "query": [],
+        "route": "/blog/{slug}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "100%"
+          ]
+        ],
+        "path": "/blog/100%",
+        "query": [],
+        "route": "/blog/{slug}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/first/comments/7",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "first"
+          ],
+          [
+            "id",
+            "7"
+          ]
+        ],
+        "path": "/blog/first/comments/7",
+        "query": [],
+        "route": "/blog/{slug}/comments/{id}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "first"
+          ],
+          [
+            "id",
+            "7"
+          ]
+        ],
+        "path": "/blog/first/comments/7",
+        "query": [],
+        "route": "/blog/{slug}/comments/{id}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog/first/comments",
+      "target": {
+        "kind": "web",
+        "url": "/blog/first/comments"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "rest",
+            "blog/first/comments"
+          ]
+        ],
+        "path": "/blog/first/comments",
+        "query": [],
+        "route": "/{*rest}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/blog",
+      "target": {
+        "kind": "web",
+        "url": "/blog"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "rest",
+            "blog"
+          ]
+        ],
+        "path": "/blog",
+        "query": [],
+        "route": "/{*rest}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/docs/intro",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/docs/intro",
+        "query": [],
+        "route": "/docs/intro"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/docs/intro",
+        "query": [],
+        "route": "/docs/intro"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/docs/a/b/c",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "path",
+            "a/b/c"
+          ]
+        ],
+        "path": "/docs/a/b/c",
+        "query": [],
+        "route": "/docs/{*path}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "path",
+            "a/b/c"
+          ]
+        ],
+        "path": "/docs/a/b/c",
+        "query": [],
+        "route": "/docs/{*path}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/docs",
+      "target": {
+        "kind": "web",
+        "url": "/docs"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "rest",
+            "docs"
+          ]
+        ],
+        "path": "/docs",
+        "query": [],
+        "route": "/{*rest}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/about",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "lang",
+            ""
+          ]
+        ],
+        "path": "/about",
+        "query": [],
+        "route": "/{lang}/about"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "lang",
+            ""
+          ]
+        ],
+        "path": "/about",
+        "query": [],
+        "route": "/{lang}/about"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/fr/about",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "lang",
+            "fr"
+          ]
+        ],
+        "path": "/fr/about",
+        "query": [],
+        "route": "/{lang}/about"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "lang",
+            "fr"
+          ]
+        ],
+        "path": "/fr/about",
+        "query": [],
+        "route": "/{lang}/about"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/shop",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "category",
+            ""
+          ],
+          [
+            "item",
+            ""
+          ]
+        ],
+        "path": "/shop",
+        "query": [],
+        "route": "/shop/{category}/{item}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "category",
+            ""
+          ],
+          [
+            "item",
+            ""
+          ]
+        ],
+        "path": "/shop",
+        "query": [],
+        "route": "/shop/{category}/{item}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/shop/books",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "category",
+            "books"
+          ],
+          [
+            "item",
+            ""
+          ]
+        ],
+        "path": "/shop/books",
+        "query": [],
+        "route": "/shop/{category}/{item}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "category",
+            "books"
+          ],
+          [
+            "item",
+            ""
+          ]
+        ],
+        "path": "/shop/books",
+        "query": [],
+        "route": "/shop/{category}/{item}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/shop/books/dune",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "category",
+            "books"
+          ],
+          [
+            "item",
+            "dune"
+          ]
+        ],
+        "path": "/shop/books/dune",
+        "query": [],
+        "route": "/shop/{category}/{item}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "category",
+            "books"
+          ],
+          [
+            "item",
+            "dune"
+          ]
+        ],
+        "path": "/shop/books/dune",
+        "query": [],
+        "route": "/shop/{category}/{item}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/shop/books/dune/extra",
+      "target": {
+        "kind": "web",
+        "url": "/shop/books/dune/extra"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "rest",
+            "shop/books/dune/extra"
+          ]
+        ],
+        "path": "/shop/books/dune/extra",
+        "query": [],
+        "route": "/{*rest}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/pricing",
+      "target": {
+        "kind": "web",
+        "url": "/pricing"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "rest",
+            "pricing"
+          ]
+        ],
+        "path": "/pricing",
+        "query": [],
+        "route": "/{*rest}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/pricing?plan=pro#faq",
+      "target": {
+        "kind": "web",
+        "url": "/pricing?plan=pro#faq"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "rest",
+            "pricing"
+          ]
+        ],
+        "path": "/pricing",
+        "query": [
+          [
+            "plan",
+            "pro"
+          ]
+        ],
+        "route": "/{*rest}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/login",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/login",
+        "query": [],
+        "route": "/login"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/login",
+        "query": [],
+        "route": "/login"
+      }
+    },
+    {
+      "current": "/",
+      "href": "//cdn.example.com/a.png",
+      "target": {
+        "kind": "external",
+        "url": "https://cdn.example.com/a.png"
+      },
+      "with_rest": {
+        "kind": "external",
+        "url": "https://cdn.example.com/a.png"
+      }
+    },
+    {
+      "current": "/",
+      "href": "https://example.com/a?b=c#d",
+      "target": {
+        "kind": "external",
+        "url": "https://example.com/a?b=c#d"
+      },
+      "with_rest": {
+        "kind": "external",
+        "url": "https://example.com/a?b=c#d"
+      }
+    },
+    {
+      "current": "/",
+      "href": "http://example.com",
+      "target": {
+        "kind": "external",
+        "url": "http://example.com"
+      },
+      "with_rest": {
+        "kind": "external",
+        "url": "http://example.com"
+      }
+    },
+    {
+      "current": "/",
+      "href": "mailto:someone@example.com",
+      "target": {
+        "kind": "external",
+        "url": "mailto:someone@example.com"
+      },
+      "with_rest": {
+        "kind": "external",
+        "url": "mailto:someone@example.com"
+      }
+    },
+    {
+      "current": "/",
+      "href": "tel:+15551234567",
+      "target": {
+        "kind": "external",
+        "url": "tel:+15551234567"
+      },
+      "with_rest": {
+        "kind": "external",
+        "url": "tel:+15551234567"
+      }
+    },
+    {
+      "current": "/",
+      "href": "#top",
+      "target": {
+        "kind": "none"
+      },
+      "with_rest": {
+        "kind": "none"
+      }
+    },
+    {
+      "current": "/",
+      "href": "",
+      "target": {
+        "kind": "none"
+      },
+      "with_rest": {
+        "kind": "none"
+      }
+    },
+    {
+      "current": "/",
+      "href": "   ",
+      "target": {
+        "kind": "none"
+      },
+      "with_rest": {
+        "kind": "none"
+      }
+    },
+    {
+      "current": "/",
+      "href": "  /todos  ",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/todos",
+        "query": [],
+        "route": "/todos"
+      }
+    },
+    {
+      "current": "/",
+      "href": "next",
+      "target": {
+        "kind": "none"
+      },
+      "with_rest": {
+        "kind": "none"
+      }
+    },
+    {
+      "current": "/",
+      "href": "./next",
+      "target": {
+        "kind": "none"
+      },
+      "with_rest": {
+        "kind": "none"
+      }
+    },
+    {
+      "current": "/",
+      "href": "../up",
+      "target": {
+        "kind": "none"
+      },
+      "with_rest": {
+        "kind": "none"
+      }
+    }
+  ],
+  "v": 1
+}

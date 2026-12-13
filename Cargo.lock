@@ -739,6 +739,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "perk-native-spec"
+version = "0.5.0"
+dependencies = [
+ "perk",
+ "perk-compiler",
+ "serde_json",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"

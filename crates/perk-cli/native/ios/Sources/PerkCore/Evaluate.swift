@@ -1,0 +1,94 @@
+import Foundation
+
+/// The names an expression can read.
+///
+/// A path's first name is looked up in `bindings`, innermost first: an
+/// `{#each}` item and index, a `<DataSource let:…>` binding, and the value
+/// an event passes to its handler. Then the route's parameters, then
+/// `$state`. A name found nowhere is `undefined`.
+public struct Scope {
+    public var state: [String: Val]
+    public var params: [String: String]
+    public var bindings: [(String, Val)]
+
+    public init(state: [String: Val], params: [String: String], bindings: [(String, Val)] = []) {
+        self.state = state
+        self.params = params
+        self.bindings = bindings
+    }
+
+    func lookup(_ name: String) -> Val {
+        if let found = bindings.last(where: { $0.0 == name }) { return found.1 }
+        if let param = params[name] { return .str(param) }
+        return state[name] ?? .undefined
+    }
+}
+
+public enum Evaluate {
+    /// Evaluates one expression from a document.
+    public static func eval(_ expr: JSON?, _ scope: Scope) -> Val {
+        guard let e = expr?.object else { return .undefined }
+        if let s = e["lit"]?.string { return .str(s) }
+        if let n = e["num"]?.number { return .num(n) }
+        if let b = e["bool"]?.bool { return .bool(b) }
+        if e["null"] != nil { return .null }
+        if let items = e["list"]?.array { return .list(items.map { eval($0, scope) }) }
+        if let fields = e["obj"]?.array {
+            var out: [String: Val] = [:]
+            for field in fields {
+                out[field["key"]?.string ?? ""] = eval(field["value"], scope)
+            }
+            return .obj(out)
+        }
+        if let inner = e["not"] { return .bool(!eval(inner, scope).truthy) }
+        if let op = e["op"]?.string {
+            let a = eval(e["left"], scope)
+            let b = eval(e["right"], scope)
+            switch op {
+            case "&&": return .bool(a.truthy && b.truthy)
+            case "||": return .bool(a.truthy || b.truthy)
+            case "===": return .bool(Val.strictEquals(a, b))
+            case "!==": return .bool(!Val.strictEquals(a, b))
+            case "<": return .bool(Val.compare(a, b) == .less)
+            case "<=": return .bool(Val.compare(a, b).map { $0 != .greater } ?? false)
+            case ">": return .bool(Val.compare(a, b) == .greater)
+            case ">=": return .bool(Val.compare(a, b).map { $0 != .less } ?? false)
+            default: return .bool(false)
+            }
+        }
+        if let path = e["path"]?.array {
+            let names = path.compactMap(\.string)
+            guard let root = names.first else { return .undefined }
+            var v = scope.lookup(root)
+            for seg in names.dropFirst() {
+                v = seg == "length" ? .num(Double(v.length)) : v.get(seg)
+            }
+            return v
+        }
+        return .undefined
+    }
+
+    /// What a handler leaves in the `$state` it assigns.
+    ///
+    /// `handler` is `{"set","op","expr","param"}` from a document. `value` is
+    /// what the event passes: the text of a `<TextField>`, and nothing for a press.
+    public static func assign(_ handler: JSON, _ scope: Scope, value: String?) -> (name: String, value: Val)? {
+        guard let name = handler["set"]?.string, let op = handler["op"]?.string else { return nil }
+        let current = scope.state[name] ?? .undefined
+        var inner = scope
+        if let param = handler["param"]?.string, let value {
+            inner.bindings.append((param, .str(value)))
+        }
+        func rhs() -> Val { eval(handler["expr"], inner) }
+        switch op {
+        case "=": return (name, rhs())
+        case "+=": return (name, Val.add(current, rhs()))
+        case "-=": return (name, .num(current.number - rhs().number))
+        case "*=": return (name, .num(current.number * rhs().number))
+        case "/=": return (name, .num(current.number / rhs().number))
+        case "++": return (name, .num(current.number + 1))
+        case "--": return (name, .num(current.number - 1))
+        default: return nil
+        }
+    }
+}

@@ -103,7 +103,8 @@ pub enum AttrValue {
         js: String,
         pos: usize,
     },
-    /// `{{ name: expr, … }}`. Only `<DataSource args>` takes one.
+    /// `{{ name: expr, … }}`. `<DataSource args>` takes one, and so does a
+    /// native `<Button fields>`.
     Object {
         entries: Vec<(String, Expr)>,
     },
@@ -520,8 +521,10 @@ impl<'a> Parser<'a> {
             return Ok(Some(Node::Slot { pos }));
         }
         if tag != "DataSource" {
-            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. })) {
-                return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and only `<DataSource args>` takes one", a.name)));
+            // A native `<Button fields={{ … }}>` is the other place an object goes.
+            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. }) && !(tag == "Button" && a.name == "fields")) {
+                let takers = if crate::native::is_widget(&tag) { "only `<Button fields>` and `<DataSource args>` take one" } else { "only `<DataSource args>` takes one" };
+                return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and {takers}", a.name)));
             }
         }
         if component {

@@ -1,0 +1,4609 @@
+{
+  "cases": [
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": -1,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": -1,
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": "0!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": 0.2,
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": 0
+      }
+    },
+    {
+      "after": 2.5,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": 0.5,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": 3,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": 0.75,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": {
+        "$num": "Infinity"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": 2.5,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": 0.5,
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": 2.5,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": "1.5!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": 1.7,
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": 1.5
+      }
+    },
+    {
+      "after": "a1",
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": "a!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": "a0.2",
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": "a"
+      }
+    },
+    {
+      "after": "51",
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": 4,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": 10,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": 2.5,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": {
+        "$num": "Infinity"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": 6,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": 4,
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": 6,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": "5!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": "50.2",
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": "5"
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": -1,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": -1,
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": "null!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": 0.2,
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": null
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": "undefined!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": {
+          "$undefined": true
+        }
+      }
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": 0.5,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": {
+        "$num": "Infinity"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": "true!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": 1.2,
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": true
+      }
+    },
+    {
+      "after": "1,21",
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": "1,2!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": "1,20.2",
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "after": "[object Object]1",
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": "[object Object]!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": "[object Object]0.2",
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": {}
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": "NaN!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": {
+          "$num": "NaN"
+        }
+      }
+    },
+    {
+      "after": 1.1,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 1",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": -0.9,
+      "handler": {
+        "expr": {
+          "num": 1
+        },
+        "op": "-=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count -= 1",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": 0.2,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "*=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count *= 2",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": 0.05,
+      "handler": {
+        "expr": {
+          "num": 2
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 2",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": {
+        "$num": "Infinity"
+      },
+      "handler": {
+        "expr": {
+          "num": 0
+        },
+        "op": "/=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count /= 0",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": 1.1,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count++",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": -0.9,
+      "handler": {
+        "expr": null,
+        "op": "--",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count--",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": 1.1,
+      "handler": {
+        "expr": null,
+        "op": "++",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "count++",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": "0.1!",
+      "handler": {
+        "expr": {
+          "lit": "!"
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += \"!\"",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": 0.30000000000000004,
+      "handler": {
+        "expr": {
+          "num": 0.2
+        },
+        "op": "+=",
+        "set": "count"
+      },
+      "set": "count",
+      "source": "() => count += 0.2",
+      "state": {
+        "count": 0.1
+      }
+    },
+    {
+      "after": "11",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": 1,
+        "b": "1",
+        "flag": false
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": 1,
+        "b": "1",
+        "flag": false
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": 1,
+        "b": "1",
+        "flag": false
+      }
+    },
+    {
+      "after": "1",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": 1,
+        "b": "1",
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": 1,
+        "b": "1",
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": 1,
+        "b": "1",
+        "flag": false
+      }
+    },
+    {
+      "after": "11",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": "1",
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": "1",
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": "1",
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": "1",
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": "1",
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": "1",
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": 1,
+        "b": true,
+        "flag": false
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": 1,
+        "b": true,
+        "flag": false
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": 1,
+        "b": true,
+        "flag": false
+      }
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": 1,
+        "b": true,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": 1,
+        "b": true,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": 1,
+        "b": true,
+        "flag": false
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": 1,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": 1,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": 1,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": null,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": 1,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": 1,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": 1,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": 1,
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": 1,
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": 1,
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$undefined": true
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": 1,
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": 1,
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": 1,
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": "xnull",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": "x",
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": "x",
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": "x",
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": null,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": "x",
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": "x",
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": "x",
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": "xundefined",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": "x",
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": "x",
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": "x",
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$undefined": true
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": "x",
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": "x",
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": "x",
+        "b": {
+          "$undefined": true
+        },
+        "flag": false
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": null,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": null,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": null,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": null,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": null,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": null,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": null,
+        "b": null,
+        "flag": false
+      }
+    },
+    {
+      "after": "1,,2",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": [
+          1,
+          null
+        ],
+        "b": [
+          {
+            "$undefined": true
+          },
+          2
+        ],
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": [
+          1,
+          null
+        ],
+        "b": [
+          {
+            "$undefined": true
+          },
+          2
+        ],
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": [
+          1,
+          null
+        ],
+        "b": [
+          {
+            "$undefined": true
+          },
+          2
+        ],
+        "flag": false
+      }
+    },
+    {
+      "after": [
+        {
+          "$undefined": true
+        },
+        2
+      ],
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": [
+          1,
+          null
+        ],
+        "b": [
+          {
+            "$undefined": true
+          },
+          2
+        ],
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": [
+          1,
+          null
+        ],
+        "b": [
+          {
+            "$undefined": true
+          },
+          2
+        ],
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": [
+          1,
+          null
+        ],
+        "b": [
+          {
+            "$undefined": true
+          },
+          2
+        ],
+        "flag": false
+      }
+    },
+    {
+      "after": "23",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": 2,
+        "b": "3",
+        "flag": false
+      }
+    },
+    {
+      "after": -1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": 2,
+        "b": "3",
+        "flag": false
+      }
+    },
+    {
+      "after": 6,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": 2,
+        "b": "3",
+        "flag": false
+      }
+    },
+    {
+      "after": "3",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": 2,
+        "b": "3",
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": 2,
+        "b": "3",
+        "flag": false
+      }
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": 2,
+        "b": "3",
+        "flag": false
+      }
+    },
+    {
+      "after": 1e+21,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": 1e+21,
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": 1e+21,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": 1e+21,
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": 1e+21,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": 1e+21,
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": 1e+21,
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": 1e+21,
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": 1e+21,
+        "b": 1,
+        "flag": false
+      }
+    },
+    {
+      "after": "a[object Object]",
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "+=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a += b",
+      "state": {
+        "a": "a",
+        "b": {},
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "-=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a -= b",
+      "state": {
+        "a": "a",
+        "b": {},
+        "flag": false
+      }
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "*=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a *= b",
+      "state": {
+        "a": "a",
+        "b": {},
+        "flag": false
+      }
+    },
+    {
+      "after": {},
+      "handler": {
+        "expr": {
+          "path": [
+            "b"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = b",
+      "state": {
+        "a": "a",
+        "b": {},
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = a === b",
+      "state": {
+        "a": "a",
+        "b": {},
+        "flag": false
+      }
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "<",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = a < b",
+      "state": {
+        "a": "a",
+        "b": {},
+        "flag": false
+      }
+    },
+    {
+      "after": "Ada",
+      "handler": {
+        "expr": {
+          "lit": "Ada"
+        },
+        "op": "=",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "() => name = \"Ada\"",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "not": {
+            "path": [
+              "flag"
+            ]
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = !flag",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": {
+        "id": "x",
+        "tags": [
+          "one",
+          "two"
+        ]
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "obj"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = obj",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": [
+        "one",
+        "two"
+      ],
+      "handler": {
+        "expr": {
+          "path": [
+            "obj",
+            "tags"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = obj.tags",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": {
+          "path": [
+            "obj",
+            "tags",
+            "length"
+          ]
+        },
+        "op": "=",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "() => n = obj.tags.length",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": {
+        "$undefined": true
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "obj",
+            "missing"
+          ]
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = obj.missing",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": "x",
+      "handler": {
+        "expr": {
+          "path": [
+            "obj",
+            "id"
+          ]
+        },
+        "op": "=",
+        "set": "s"
+      },
+      "set": "s",
+      "source": "() => s = obj.id",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": null,
+      "handler": {
+        "expr": {
+          "null": true
+        },
+        "op": "=",
+        "set": "a"
+      },
+      "set": "a",
+      "source": "() => a = null",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "left": {
+            "left": {
+              "path": [
+                "name"
+              ]
+            },
+            "op": "===",
+            "right": {
+              "lit": ""
+            }
+          },
+          "op": "||",
+          "right": {
+            "left": {
+              "path": [
+                "n"
+              ]
+            },
+            "op": ">",
+            "right": {
+              "num": 2
+            }
+          }
+        },
+        "op": "=",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "() => flag = name === \"\" || n > 2",
+      "state": {
+        "a": 1,
+        "flag": false,
+        "n": 3,
+        "name": "",
+        "obj": {
+          "id": "x",
+          "tags": [
+            "one",
+            "two"
+          ]
+        },
+        "s": ""
+      }
+    },
+    {
+      "after": "",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name = text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": "héllo",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": 0,
+      "handler": {
+        "expr": {
+          "path": [
+            "text",
+            "length"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n = text.length",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "text",
+              "length"
+            ]
+          },
+          "op": ">",
+          "right": {
+            "num": 3
+          }
+        },
+        "op": "=",
+        "param": "text",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(text) => flag = text.length > 3",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": "1",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": 1,
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "-=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n -= text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "value"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "name"
+            ]
+          }
+        },
+        "op": "=",
+        "param": "value",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(value) => flag = value === name",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": "fixed",
+      "handler": {
+        "expr": {
+          "lit": "fixed"
+        },
+        "op": "=",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "() => name = \"fixed\"",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": ""
+    },
+    {
+      "after": "héllo",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name = text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": "héllohéllo",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": 5,
+      "handler": {
+        "expr": {
+          "path": [
+            "text",
+            "length"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n = text.length",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "text",
+              "length"
+            ]
+          },
+          "op": ">",
+          "right": {
+            "num": 3
+          }
+        },
+        "op": "=",
+        "param": "text",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(text) => flag = text.length > 3",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": "1héllo",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "-=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n -= text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "value"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "name"
+            ]
+          }
+        },
+        "op": "=",
+        "param": "value",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(value) => flag = value === name",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": "fixed",
+      "handler": {
+        "expr": {
+          "lit": "fixed"
+        },
+        "op": "=",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "() => name = \"fixed\"",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "héllo"
+    },
+    {
+      "after": "  spaced  ",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name = text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": "héllo  spaced  ",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": 10,
+      "handler": {
+        "expr": {
+          "path": [
+            "text",
+            "length"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n = text.length",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": true,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "text",
+              "length"
+            ]
+          },
+          "op": ">",
+          "right": {
+            "num": 3
+          }
+        },
+        "op": "=",
+        "param": "text",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(text) => flag = text.length > 3",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": "1  spaced  ",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "-=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n -= text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "value"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "name"
+            ]
+          }
+        },
+        "op": "=",
+        "param": "value",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(value) => flag = value === name",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": "fixed",
+      "handler": {
+        "expr": {
+          "lit": "fixed"
+        },
+        "op": "=",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "() => name = \"fixed\"",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "  spaced  "
+    },
+    {
+      "after": "12",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name = text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": "héllo12",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": {
+          "path": [
+            "text",
+            "length"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n = text.length",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "text",
+              "length"
+            ]
+          },
+          "op": ">",
+          "right": {
+            "num": 3
+          }
+        },
+        "op": "=",
+        "param": "text",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(text) => flag = text.length > 3",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": "112",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": -11,
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "-=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n -= text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "value"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "name"
+            ]
+          }
+        },
+        "op": "=",
+        "param": "value",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(value) => flag = value === name",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": "fixed",
+      "handler": {
+        "expr": {
+          "lit": "fixed"
+        },
+        "op": "=",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "() => name = \"fixed\"",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "12"
+    },
+    {
+      "after": "😀",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name = text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    },
+    {
+      "after": "héllo😀",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "(text) => name += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    },
+    {
+      "after": 2,
+      "handler": {
+        "expr": {
+          "path": [
+            "text",
+            "length"
+          ]
+        },
+        "op": "=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n = text.length",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "text",
+              "length"
+            ]
+          },
+          "op": ">",
+          "right": {
+            "num": 3
+          }
+        },
+        "op": "=",
+        "param": "text",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(text) => flag = text.length > 3",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    },
+    {
+      "after": "1😀",
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "+=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n += text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    },
+    {
+      "after": {
+        "$num": "NaN"
+      },
+      "handler": {
+        "expr": {
+          "path": [
+            "text"
+          ]
+        },
+        "op": "-=",
+        "param": "text",
+        "set": "n"
+      },
+      "set": "n",
+      "source": "(text) => n -= text",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    },
+    {
+      "after": false,
+      "handler": {
+        "expr": {
+          "left": {
+            "path": [
+              "value"
+            ]
+          },
+          "op": "===",
+          "right": {
+            "path": [
+              "name"
+            ]
+          }
+        },
+        "op": "=",
+        "param": "value",
+        "set": "flag"
+      },
+      "set": "flag",
+      "source": "(value) => flag = value === name",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    },
+    {
+      "after": "fixed",
+      "handler": {
+        "expr": {
+          "lit": "fixed"
+        },
+        "op": "=",
+        "set": "name"
+      },
+      "set": "name",
+      "source": "() => name = \"fixed\"",
+      "state": {
+        "flag": false,
+        "n": 1,
+        "name": "héllo"
+      },
+      "value": "😀"
+    }
+  ],
+  "v": 1
+}

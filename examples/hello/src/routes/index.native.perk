@@ -3,32 +3,36 @@
   let count = $state(0);
 </script>
 
-<Screen>
-  <Stack>
+<Screen title="Hello">
+  <Stack class="page">
     {#if name}
       <Text class="title">Hello, {name}.</Text>
     {:else}
       <Text class="title">Hello, world.</Text>
     {/if}
-    <TextField value={name} placeholder="world" />
-    <Row>
-      <Button onclick={() => count -= 1} disabled={count <= 0}>−</Button>
+    <TextField value={name} oninput={(text) => name = text} placeholder="world" label="Your name" />
+    <Row class="counter">
+      <Button onclick={() => count -= 1} disabled={count <= 0} label="One less">−</Button>
       <Text class="count">{count}</Text>
-      <Button onclick={() => count += 1}>+</Button>
+      <Button onclick={() => count += 1} label="One more">+</Button>
     </Row>
     <Button onclick={() => count = 0} disabled={count === 0}>Reset</Button>
     {#if count === 0}
-      <Text>Press + to count.</Text>
+      <Text class="note">Press + to count.</Text>
     {:else if count === 1}
-      <Text>That's one.</Text>
+      <Text class="note">That's one.</Text>
     {:else}
-      <Text>That's {count}.</Text>
+      <Text class="note">That's {count}.</Text>
     {/if}
   </Stack>
 </Screen>
 
 <style>
   Screen { padding: 24; }
+  Stack.page { gap: 16; align: center; }
+  Row.counter { gap: 24; align: center; justify: center; }
   Text.title { role: title; }
   Text.count { role: title; }
+  Text.note { role: caption; color: secondary; }
+  TextField { width: 240; }
 </style>

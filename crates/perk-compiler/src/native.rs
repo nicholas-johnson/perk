@@ -76,6 +76,8 @@ pub struct Assign {
     pub name: String,
     pub op: &'static str,
     pub expr: Option<Expr>,
+    /// `(text) => draft = text`: the name the event's value is bound to.
+    pub param: Option<String>,
 }
 
 /// `onclick={() => sort = "title"}` and `() => count += 1`.
@@ -83,10 +85,18 @@ pub struct Assign {
 /// Anything else is free JavaScript, which a phone screen cannot run.
 pub fn parse_handler(js: &str, pos: usize) -> Result<Assign, Diag> {
     let js = js.trim();
+    let mut param = None;
     let body = if let Some(arrow) = js.find("=>") {
         let params = js[..arrow].trim();
-        if params != "()" && !is_param_list(params) {
+        let Some(inner) = params.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
             return Err(handler_diag(pos));
+        };
+        let inner = inner.trim();
+        if !inner.is_empty() {
+            if !is_ident(inner) {
+                return Err(handler_diag(pos));
+            }
+            param = Some(inner.to_owned());
         }
         js[arrow + 2..].trim()
     } else {
@@ -100,7 +110,7 @@ pub fn parse_handler(js: &str, pos: usize) -> Result<Assign, Diag> {
         if let Some(name) = body.strip_suffix(op) {
             let name = name.trim();
             if is_ident(name) && !name.contains('.') {
-                return Ok(Assign { name: name.to_owned(), op, expr: None });
+                return Ok(Assign { name: name.to_owned(), op, expr: None, param });
             }
         }
     }
@@ -116,19 +126,11 @@ pub fn parse_handler(js: &str, pos: usize) -> Result<Assign, Diag> {
         return Err(handler_diag(pos));
     }
     let expr = expr::parse(rhs, pos).map_err(|_| handler_diag(pos))?;
-    Ok(Assign { name, op, expr: Some(expr) })
+    Ok(Assign { name, op, expr: Some(expr), param })
 }
 
 fn handler_diag(pos: usize) -> Diag {
     Diag::new(pos, "a native handler can only assign `$state`").help("write `onclick={() => sort = \"title\"}`. The right-hand side uses the template expression language; a function body is web-only")
-}
-
-fn is_param_list(params: &str) -> bool {
-    let Some(inner) = params.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
-        return false;
-    };
-    let inner = inner.trim();
-    inner.is_empty() || is_ident(inner)
 }
 
 fn is_ident(name: &str) -> bool {
@@ -196,7 +198,203 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
     }
     let state = state_names(page)?;
     let mut known: Vec<String> = params.iter().chain(state.iter()).cloned().collect();
-    walk(&page.nodes, &state, &mut known)
+    walk(&page.nodes, &state, &mut known, &mut Vec::new())
+}
+
+/// What a widget may hold between its tags.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Content {
+    /// Nothing: `<Image />`, `<TextField />`.
+    None,
+    /// Text and expressions only.
+    Text,
+    /// Other widgets.
+    Any,
+}
+
+/// One widget: the attributes and events it takes. The set is closed, so a
+/// screen that compiles is a screen both phones can draw.
+struct Widget {
+    name: &'static str,
+    attrs: &'static [&'static str],
+    events: &'static [&'static str],
+    content: Content,
+}
+
+const SPECS: &[Widget] = &[
+    Widget { name: "Button", attrs: &["action", "class", "disabled", "fields", "href", "label"], events: &["onclick"], content: Content::Any },
+    Widget { name: "Image", attrs: &["alt", "class", "src"], events: &[], content: Content::None },
+    Widget { name: "List", attrs: &["class"], events: &[], content: Content::Any },
+    Widget { name: "Row", attrs: &["class", "href"], events: &[], content: Content::Any },
+    Widget { name: "Screen", attrs: &["class", "title"], events: &[], content: Content::Any },
+    Widget { name: "Scroll", attrs: &["class"], events: &[], content: Content::Any },
+    Widget { name: "Stack", attrs: &["class"], events: &[], content: Content::Any },
+    Widget { name: "Text", attrs: &["class"], events: &[], content: Content::Text },
+    Widget { name: "TextField", attrs: &["class", "kind", "label", "placeholder", "value"], events: &["oninput"], content: Content::None },
+];
+
+/// Keyboards and entry modes a `<TextField kind>` can ask for.
+pub const FIELD_KINDS: &[&str] = &["text", "email", "number", "password", "url"];
+
+/// Widgets that cannot sit inside a `<Button>`: a press has one target.
+const NOT_IN_BUTTON: &[&str] = &["Button", "List", "Scroll", "TextField"];
+
+fn spec(tag: &str) -> Option<&'static Widget> {
+    SPECS.iter().find(|w| w.name == tag)
+}
+
+/// `a`, `a and b`, `a, b and c`, each in backticks.
+fn listed(names: &[&str]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    match quoted.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+    }
+}
+
+fn takes(w: &Widget) -> String {
+    let all: Vec<&str> = w.attrs.iter().chain(w.events.iter()).copied().collect();
+    format!("`<{}>` takes {}", w.name, listed(&all))
+}
+
+fn is_blank(nodes: &[Node]) -> bool {
+    nodes.iter().all(|n| matches!(n, Node::Text(t) if t.trim().is_empty()))
+}
+
+/// The first widget in `nodes`, looking through `{#if}`, `{#each}` and `<DataSource>`.
+fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
+    for n in nodes {
+        let found = match n {
+            Node::Element(e) => Some(e),
+            Node::If { branches, els, .. } => branches.iter().find_map(|(_, body)| first_widget(body)).or_else(|| els.as_ref().and_then(|body| first_widget(body))),
+            Node::Each { body, .. } | Node::Source { body, .. } => first_widget(body),
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+/// Checks one widget against its closed attribute set.
+///
+/// `inside` names the widgets around it, outermost first.
+fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
+    let Some(w) = spec(&e.tag) else {
+        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, TextField and Scroll"));
+    };
+    let tag = w.name;
+    if tag == "Screen"
+        && let Some(outer) = inside.last()
+    {
+        return Err(Diag::new(e.pos, format!("`<Screen>` is the whole screen, so it cannot go inside `<{outer}>`")).help("a view has one `<Screen>`, around everything else"));
+    }
+    if inside.contains(&"Button") && NOT_IN_BUTTON.contains(&tag) {
+        return Err(Diag::new(e.pos, format!("`<{tag}>` cannot go inside a `<Button>`")).help("a press has one target. Put them side by side in a `<Row>`"));
+    }
+    match w.content {
+        Content::None if !is_blank(&e.children) => {
+            let example = if tag == "Image" { "<Image src=\"/logo.png\" alt=\"Perk\" />" } else { "<TextField value={name} oninput={(text) => name = text} />" };
+            return Err(Diag::new(e.pos, format!("`<{tag}>` takes no content")).help(format!("write `{example}`")));
+        }
+        Content::Text => {
+            if let Some(child) = first_widget(&e.children) {
+                return Err(Diag::new(child.pos, format!("`<Text>` holds text, not `<{}>`", child.tag)).help("close the `<Text>` first, or put both in a `<Row>`"));
+            }
+        }
+        _ => {}
+    }
+
+    let mut seen: Vec<&str> = Vec::new();
+    for a in &e.attrs {
+        let name = a.name.as_str();
+        if seen.contains(&name) {
+            return Err(Diag::new(e.pos, format!("`{name}` is set twice on `<{tag}>`")));
+        }
+        seen.push(name);
+        if let AttrValue::Handler { js, pos } = &a.value {
+            if !w.events.contains(&name) {
+                let help = match name {
+                    "onclick" => "`<Button onclick={() => count += 1}>` is the widget that takes a press".to_owned(),
+                    "oninput" => "`<TextField oninput={(text) => name = text}>` is the widget that takes typing".to_owned(),
+                    _ => "native widgets have two events: `onclick` on `<Button>` and `oninput` on `<TextField>`".to_owned(),
+                };
+                return Err(Diag::new(*pos, format!("`<{tag}>` has no `{name}` event")).help(help));
+            }
+            let assign = check_assign(js, *pos, state, known)?;
+            if name == "onclick"
+                && let Some(param) = &assign.param
+            {
+                return Err(Diag::new(*pos, format!("`onclick` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. Only `oninput` passes a value: the text in the field"));
+            }
+            continue;
+        }
+        if !w.attrs.contains(&name) {
+            return Err(Diag::new(e.pos, format!("`<{tag}>` has no `{name}` attribute")).help(takes(w)));
+        }
+        check_attr(tag, name, &a.value, e.pos)?;
+    }
+
+    let has = |n: &str| e.attrs.iter().any(|a| a.name == n);
+    match tag {
+        "Button" => {
+            let does: Vec<&str> = ["onclick", "href", "action"].into_iter().filter(|n| has(n)).collect();
+            if does.len() > 1 {
+                return Err(Diag::new(e.pos, format!("a `<Button>` does one thing, and this one has {}", listed(&does))).help("`onclick` assigns `$state`, `href` opens a screen, and `action` posts to the server. Use one"));
+            }
+            if has("fields") && !has("action") {
+                return Err(Diag::new(e.pos, "`fields` are sent with an `action`, and this `<Button>` has none").help("write `<Button action=\"/add\" fields={{ text: draft }}>`"));
+            }
+        }
+        "Image" if !has("src") => {
+            return Err(Diag::new(e.pos, "`<Image>` needs `src`").help("write `<Image src=\"/logo.png\" alt=\"Perk\" />`"));
+        }
+        _ => {}
+    }
+    Ok(w)
+}
+
+fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<(), Diag> {
+    let one_expr = |v: &AttrValue| matches!(v, AttrValue::Parts(parts) if matches!(parts.as_slice(), [Part::Expr(_)]));
+    match name {
+        "fields" => {
+            if !matches!(value, AttrValue::Object { .. }) {
+                return Err(Diag::new(pos, "`fields` takes an object").help("write `fields={{ id: item.id, text: draft }}`. Each name is a form field the action reads"));
+            }
+        }
+        "disabled" => {
+            if !matches!(value, AttrValue::Bare) && !one_expr(value) {
+                return Err(Diag::new(pos, "`disabled` is written bare or as one expression").help("write `disabled` or `disabled={count === 0}`"));
+            }
+        }
+        "class" => match value {
+            AttrValue::Static(s) if is_ident(s) && !s.contains('$') => {}
+            v if one_expr(v) => {}
+            _ => {
+                return Err(Diag::new(pos, "`class` is one name, or one expression that gives a name").help("write `class=\"title\"` or `class={item.textClass}`, and style it with `Text.title { role: title; }`"));
+            }
+        },
+        "kind" => match value {
+            AttrValue::Static(s) if FIELD_KINDS.contains(&s.as_str()) => {}
+            _ => {
+                return Err(Diag::new(pos, "`kind` is `text`, `email`, `number`, `password` or `url`").help("write `kind=\"email\"`. It picks the keyboard, and `password` hides what is typed"));
+            }
+        },
+        _ => {
+            if matches!(value, AttrValue::Bare) {
+                return Err(Diag::new(pos, format!("`{name}` on `<{tag}>` needs a value")).help(format!("write `{name}=\"…\"` or `{name}={{expr}}`")));
+            }
+            if name == "action"
+                && let Some(path) = static_value(value)
+                && (!path.starts_with('/') || path.starts_with("//"))
+            {
+                return Err(Diag::new(pos, format!("`action=\"{path}\"` is not a path on this server")).help("an action is one of this app's own routes, such as `action=\"/add\"`"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn state_names(page: &PageFile) -> Result<Vec<String>, Diag> {
@@ -206,7 +404,7 @@ fn state_names(page: &PageFile) -> Result<Vec<String>, Diag> {
     Ok(script::parse(src, *base)?.state.into_iter().map(|(n, _)| n).collect())
 }
 
-fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>) -> Result<(), Diag> {
+fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut Vec<&'static str>) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
@@ -223,22 +421,18 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>) -> Result<(),
             }
             Node::Use { .. } => {}
             Node::Element(e) => {
-                if !is_widget(&e.tag) {
-                    return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, TextField and Scroll"));
-                }
-                for a in &e.attrs {
-                    if let AttrValue::Handler { js, pos } = &a.value {
-                        check_assign(js, *pos, state, known)?;
-                    }
-                }
-                walk(&e.children, state, known)?;
+                let w = check_widget(e, state, known, inside)?;
+                inside.push(w.name);
+                let walked = walk(&e.children, state, known, inside);
+                inside.pop();
+                walked?;
             }
             Node::If { branches, els, .. } => {
                 for (_, body) in branches {
-                    walk(body, state, known)?;
+                    walk(body, state, known, inside)?;
                 }
                 if let Some(body) = els {
-                    walk(body, state, known)?;
+                    walk(body, state, known, inside)?;
                 }
             }
             Node::Each { item, index, body, .. } => {
@@ -247,13 +441,13 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>) -> Result<(),
                 if let Some(i) = index {
                     known.push(i.clone());
                 }
-                walk(body, state, known)?;
+                walk(body, state, known, inside)?;
                 known.truncate(n);
             }
             Node::Source { bind, body, .. } => {
                 let n = known.len();
                 known.push(bind.clone());
-                walk(body, state, known)?;
+                walk(body, state, known, inside)?;
                 known.truncate(n);
             }
         }
@@ -261,19 +455,24 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>) -> Result<(),
     Ok(())
 }
 
-fn check_assign(js: &str, pos: usize, state: &[String], known: &[String]) -> Result<(), Diag> {
+fn check_assign(js: &str, pos: usize, state: &[String], known: &[String]) -> Result<Assign, Diag> {
     let assign = parse_handler(js, pos)?;
     if !state.iter().any(|n| n == &assign.name) {
         return Err(Diag::new(pos, format!("`{}` is not `$state`", assign.name)).help("a native handler can only assign a `$state` variable declared in this view"));
     }
+    if let Some(param) = &assign.param
+        && state.iter().any(|n| n == param)
+    {
+        return Err(Diag::new(pos, format!("`({param})` has the same name as `$state` `{param}`")).help("give the handler's value another name, such as `(text) => name = text`"));
+    }
     if let Some(expr) = &assign.expr {
         for root in expr.roots() {
-            if !known.iter().any(|n| n == &root) {
-                return Err(Diag::new(pos, format!("`{root}` is not defined here")).help("a native handler's expression can read `$state`, the route's `[param]`, or a `<DataSource let:…>` binding"));
+            if assign.param.as_deref() != Some(root.as_str()) && !known.iter().any(|n| n == &root) {
+                return Err(Diag::new(pos, format!("`{root}` is not defined here")).help("a native handler's expression can read `$state`, the route's `[param]`, a `<DataSource let:…>` binding, or the value the event passes: `(text) => name = text`"));
             }
         }
     }
-    Ok(())
+    Ok(assign)
 }
 
 fn expr_pos(e: &Expr) -> usize {
@@ -285,9 +484,51 @@ fn expr_pos(e: &Expr) -> usize {
     }
 }
 
+/// A value in a native style rule.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StyleValue {
+    /// A length in points (iOS) or density-independent pixels (Android), or a `grow` share.
+    Num(f64),
+    /// `padding`: top, right, bottom, left.
+    Edges([f64; 4]),
+    /// One of a property's named values.
+    Word(&'static str),
+}
+
+/// `Text.title { role: title; }`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleRule {
+    pub widget: &'static str,
+    pub class: Option<String>,
+    /// In written order. A property written twice keeps its last value.
+    pub decls: Vec<(&'static str, StyleValue)>,
+}
+
+/// Properties whose value is one of a fixed set of words.
+const STYLE_WORDS: &[(&str, &[&str])] = &[
+    ("align", &["start", "center", "end", "stretch"]),
+    ("justify", &["start", "center", "end", "between"]),
+    ("role", &["title", "heading", "body", "caption"]),
+    ("color", &["primary", "secondary", "accent", "danger", "success", "inverse"]),
+    ("background", &["none", "surface", "raised", "accent", "danger", "success"]),
+    ("weight", &["regular", "medium", "bold"]),
+    ("decoration", &["none", "strikethrough", "underline"]),
+];
+
+/// Properties whose value is one number.
+const STYLE_SIZES: &[&str] = &["gap", "grow", "radius", "width", "height"];
+
+const STYLE_HELP: &str = "native styles take `padding`, `gap`, `align`, `justify`, `grow`, `width`, `height`, `role`, `color`, `background`, `weight`, `decoration` and `radius`";
+
 /// Native `<style>`: one widget, or a widget plus a class. Not CSS.
 pub fn check_style(css: &str, base: usize) -> Result<(), Diag> {
-    let css = strip_comments(css).map_err(|at| Diag::new(base + at, "unclosed comment in a native style").help("native styles have no selectors to comment out; delete the `/*`"))?;
+    parse_style(css, base).map(|_| ())
+}
+
+/// Parses a native `<style>` body. `base` is its byte offset in the file.
+pub fn parse_style(css: &str, base: usize) -> Result<Vec<StyleRule>, Diag> {
+    let css = blank_comments(css).map_err(|at| Diag::new(base + at, "unclosed comment in a native style").help("native styles have no selectors to comment out; delete the `/*`"))?;
+    let mut rules = Vec::new();
     let mut rest = css.as_str();
     let mut at = 0usize;
     while !rest.is_empty() {
@@ -300,56 +541,109 @@ pub fn check_style(css: &str, base: usize) -> Result<(), Diag> {
         let Some(brace) = rest.find('{') else {
             return Err(style_diag(base + at));
         };
-        let selector = rest[..brace].trim();
-        if !widget_selector(selector) {
+        let Some((widget, class)) = widget_selector(rest[..brace].trim()) else {
             return Err(style_diag(base + at));
-        }
+        };
         let body_at = at + brace + 1;
         rest = &rest[brace + 1..];
         let Some(end) = rest.find('}') else {
             return Err(Diag::new(base + body_at, "unclosed `{` in a native style"));
         };
-        check_decls(&rest[..end], base + body_at)?;
+        let decls = parse_decls(&rest[..end], base + body_at)?;
+        rules.push(StyleRule { widget, class, decls });
         rest = &rest[end + 1..];
         at = body_at + end + 1;
     }
-    Ok(())
+    Ok(rules)
 }
 
 fn style_diag(pos: usize) -> Diag {
     Diag::new(pos, "a native style selector is a widget, or a widget and a class").help("write `Screen { padding: 16; }` or `Text.title { role: title; }`. Combinators, pseudo-classes and `@media` are web CSS")
 }
 
-fn widget_selector(selector: &str) -> bool {
-    let Some((widget, class)) = selector.split_once('.') else {
-        return is_widget(selector);
+fn widget_selector(selector: &str) -> Option<(&'static str, Option<String>)> {
+    let (widget, class) = match selector.split_once('.') {
+        Some((w, c)) => (w, Some(c)),
+        None => (selector, None),
     };
-    is_widget(widget) && !class.is_empty() && !class.contains('.') && is_ident(class)
+    let widget = spec(widget)?.name;
+    match class {
+        None => Some((widget, None)),
+        Some(c) if is_ident(c) && !c.contains('$') => Some((widget, Some(c.to_owned()))),
+        Some(_) => None,
+    }
 }
 
-fn check_decls(body: &str, base: usize) -> Result<(), Diag> {
-    for decl in body.split(';') {
-        let decl = decl.trim();
+fn parse_decls(body: &str, base: usize) -> Result<Vec<(&'static str, StyleValue)>, Diag> {
+    let syntax = |at: usize| Diag::new(at, "a native style declaration is `name: value;`").help("write `padding: 16;`");
+    let mut out: Vec<(&'static str, StyleValue)> = Vec::new();
+    let pieces: Vec<&str> = body.split(';').collect();
+    let mut start = 0usize;
+    for (i, piece) in pieces.iter().enumerate() {
+        let at = base + start + (piece.len() - piece.trim_start().len());
+        start += piece.len() + 1;
+        let decl = piece.trim();
         if decl.is_empty() {
             continue;
         }
+        if i + 1 == pieces.len() {
+            return Err(Diag::new(at, "a native style declaration ends with `;`").help("write `padding: 16;`"));
+        }
         let Some((name, value)) = decl.split_once(':') else {
-            return Err(Diag::new(base, "a native style declaration is `name: value;`").help("write `padding: 16;`"));
+            return Err(syntax(at));
         };
         let name = name.trim();
         let value = value.trim();
-        if !is_ident(name) || value.is_empty() || value.contains('{') || value.contains('}') {
-            return Err(Diag::new(base, "a native style declaration is `name: value;`").help("write `padding: 16;`"));
+        let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !named || value.is_empty() || value.contains('{') || value.contains('}') {
+            return Err(syntax(at));
         }
+        let (prop, parsed) = style_value(name, value, at)?;
+        out.retain(|(n, _)| *n != prop);
+        out.push((prop, parsed));
     }
-    let trimmed = body.trim();
-    if !trimmed.is_empty() && !trimmed.ends_with(';') {
-        return Err(Diag::new(base, "a native style declaration ends with `;`").help("write `padding: 16;`"));
-    }
-    Ok(())
+    Ok(out)
 }
 
-fn strip_comments(css: &str) -> Result<String, usize> {
+fn style_number(prop: &str, value: &str, at: usize) -> Result<f64, Diag> {
+    let plain = !value.is_empty() && value.chars().all(|c| c.is_ascii_digit() || c == '.') && value.chars().filter(|c| *c == '.').count() <= 1 && value.chars().any(|c| c.is_ascii_digit());
+    match value.parse::<f64>() {
+        Ok(n) if plain && n.is_finite() => Ok(n),
+        _ => Err(Diag::new(at, format!("`{prop}: {value}` is not a number")).help(format!("native sizes are plain numbers: points on iOS, density-independent pixels on Android. Write `{prop}: 16;`, with no `px` or `rem`"))),
+    }
+}
+
+fn style_value(name: &str, value: &str, at: usize) -> Result<(&'static str, StyleValue), Diag> {
+    if name == "padding" {
+        let nums = value.split_whitespace().map(|v| style_number(name, v, at)).collect::<Result<Vec<f64>, Diag>>()?;
+        let edges = match nums.as_slice() {
+            [all] => [*all; 4],
+            [block, inline] => [*block, *inline, *block, *inline],
+            [top, right, bottom, left] => [*top, *right, *bottom, *left],
+            _ => {
+                return Err(Diag::new(at, "`padding` takes one, two or four numbers").help("`padding: 16;` is every side, `padding: 8 16;` is top and bottom then left and right, and `padding: 8 16 24 16;` is top, right, bottom, left"));
+            }
+        };
+        return Ok(("padding", StyleValue::Edges(edges)));
+    }
+    if let Some(prop) = STYLE_SIZES.iter().find(|p| **p == name) {
+        return Ok((prop, StyleValue::Num(style_number(name, value, at)?)));
+    }
+    let Some((prop, words)) = STYLE_WORDS.iter().find(|(p, _)| *p == name) else {
+        return Err(Diag::new(at, format!("`{name}` is not a native style property")).help(STYLE_HELP));
+    };
+    match words.iter().find(|w| **w == value) {
+        Some(word) => Ok((prop, StyleValue::Word(word))),
+        None => {
+            let what = if matches!(*prop, "color" | "background") { format!("`{prop}` takes a named colour, not `{value}`") } else { format!("`{prop}: {value}` is not a value `{prop}` takes") };
+            let why = if matches!(*prop, "color" | "background") { " Each phone gives a name its own light and dark colour" } else { "" };
+            Err(Diag::new(at, what).help(format!("`{prop}` is {}.{why}", listed(words).replace(" and ", " or "))))
+        }
+    }
+}
+
+/// Replaces comments with spaces, so byte offsets still point into the file.
+fn blank_comments(css: &str) -> Result<String, usize> {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
     let mut base = 0usize;
@@ -359,8 +653,8 @@ fn strip_comments(css: &str) -> Result<String, usize> {
         let Some(end) = rest[after..].find("*/") else {
             return Err(base + start);
         };
-        out.push(' ');
         let next = after + end + 2;
+        out.extend(std::iter::repeat_n(' ', next - start));
         base += next;
         rest = &rest[next..];
     }
@@ -457,19 +751,138 @@ fn static_value(v: &AttrValue) -> Option<String> {
     }
 }
 
+/// The schema version of a native document and of `screens.json`. A phone
+/// runtime refuses a version it does not know.
+pub const DOCUMENT_VERSION: u32 = 1;
+
 /// The widget tree, initial state and style, as one JSON document.
 pub fn document(nodes: &[Node], state: &[(String, Expr)], style: Option<&str>) -> Result<String, Diag> {
     let mut fields = Vec::new();
     for (name, expr) in state {
         fields.push(format!("{}:{}", jstr(name), expr_json(expr)));
     }
-    let tree = nodes_json(nodes)?;
-    Ok(format!("{{\"state\":{{{}}},\"style\":{},\"tree\":{tree}}}", fields.join(","), jstr(style.unwrap_or(""))))
+    let rules = match style {
+        Some(css) => parse_style(css, 0)?,
+        None => Vec::new(),
+    };
+    let rules: Vec<String> = rules.iter().map(style_json).collect();
+    let tree = nodes_json(nodes, true)?;
+    Ok(format!("{{\"v\":{DOCUMENT_VERSION},\"state\":{{{}}},\"style\":[{}],\"tree\":{tree}}}", fields.join(","), rules.join(",")))
 }
 
-fn nodes_json(nodes: &[Node]) -> Result<String, Diag> {
+fn style_json(rule: &StyleRule) -> String {
+    let class = rule.class.as_deref().map_or_else(|| "null".to_owned(), jstr);
+    let decls: Vec<String> = rule
+        .decls
+        .iter()
+        .map(|(name, value)| {
+            let value = match value {
+                StyleValue::Num(n) => format!("{n}"),
+                StyleValue::Edges(e) => format!("[{},{},{},{}]", e[0], e[1], e[2], e[3]),
+                StyleValue::Word(w) => jstr(w),
+            };
+            format!("{}:{value}", jstr(name))
+        })
+        .collect();
+    format!("{{\"widget\":{},\"class\":{class},\"decls\":{{{}}}}}", jstr(rule.widget), decls.join(","))
+}
+
+/// The whitespace a template collapses: what an author types to lay a file
+/// out. A no-break space is not in this set, so `&nbsp;` survives.
+fn is_layout_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C')
+}
+
+/// Runs of layout whitespace become one space, as in HTML.
+fn collapse(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_space = false;
+    for c in text.chars() {
+        if is_layout_space(c) {
+            if !in_space {
+                out.push(' ');
+            }
+            in_space = true;
+        } else {
+            out.push(c);
+            in_space = false;
+        }
+    }
+    out
+}
+
+/// Character references an author may write in template text. A phone shows
+/// text, not HTML, so the compiler resolves them.
+fn decode_entities(text: &str) -> String {
+    const NAMED: &[(&str, char)] = &[
+        ("amp", '&'),
+        ("lt", '<'),
+        ("gt", '>'),
+        ("quot", '"'),
+        ("apos", '\''),
+        ("nbsp", '\u{a0}'),
+        ("copy", '©'),
+        ("hellip", '…'),
+        ("mdash", '—'),
+        ("ndash", '–'),
+        ("minus", '−'),
+        ("times", '×'),
+        ("middot", '·'),
+        ("larr", '←'),
+        ("rarr", '→'),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let tail = &rest[amp + 1..];
+        let decoded = tail.find(';').filter(|end| *end <= 10).and_then(|end| {
+            let name = &tail[..end];
+            let c = if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
+                u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+            } else if let Some(dec) = name.strip_prefix('#') {
+                dec.parse::<u32>().ok().and_then(char::from_u32)
+            } else {
+                NAMED.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+            };
+            c.map(|c| (c, end))
+        });
+        match decoded {
+            Some((c, end)) => {
+                out.push(c);
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `edges` is true for a widget's own children, where space at either end
+/// is only file layout. The body of an `{#if}` or `{#each}` keeps its ends:
+/// they may separate words once the body is placed among its neighbours.
+fn nodes_json(nodes: &[Node], edges: bool) -> Result<String, Diag> {
     let mut parts = Vec::new();
-    for n in nodes {
+    for (i, n) in nodes.iter().enumerate() {
+        if let Node::Text(t) = n {
+            let text = collapse(&decode_entities(t));
+            if text.chars().all(is_layout_space) {
+                // Space between two pieces of text separates words. Space
+                // beside a widget never shows, so it is left out.
+                let widget = |n: Option<&Node>| matches!(n, Some(Node::Element(_)));
+                let first = i == 0;
+                let last = i + 1 == nodes.len();
+                if text.is_empty() || (edges && (first || last)) || (!first && widget(nodes.get(i - 1))) || widget(nodes.get(i + 1)) {
+                    continue;
+                }
+            }
+            parts.push(format!("{{\"text\":{}}}", jstr(&text)));
+            continue;
+        }
         if let Some(part) = node_json(n)? {
             parts.push(part);
         }
@@ -477,11 +890,15 @@ fn nodes_json(nodes: &[Node]) -> Result<String, Diag> {
     Ok(format!("[{}]", parts.join(",")))
 }
 
+fn handler_json(assign: &Assign) -> String {
+    let expr = assign.expr.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
+    let param = assign.param.as_deref().map(|p| format!(",\"param\":{}", jstr(p))).unwrap_or_default();
+    format!("{{\"set\":{},\"op\":{},\"expr\":{expr}{param}}}", jstr(&assign.name), jstr(assign.op))
+}
+
 fn node_json(n: &Node) -> Result<Option<String>, Diag> {
     Ok(match n {
-        Node::Text(t) if t.trim().is_empty() => None,
-        Node::Text(t) => Some(format!("{{\"text\":{}}}", jstr(t))),
-        Node::Html(_) => None,
+        Node::Text(_) | Node::Html(_) => None,
         Node::Expr { expr, raw: false, .. } => Some(format!("{{\"expr\":{}}}", expr_json(expr))),
         Node::Expr { raw: true, expr, .. } => {
             return Err(Diag::new(expr_pos(expr), "`{@html}` is web-only"));
@@ -490,13 +907,17 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
         Node::Element(e) => {
             let mut attrs = Vec::new();
             let mut on = Vec::new();
+            let mut fields = String::new();
             for a in &e.attrs {
                 match &a.value {
                     AttrValue::Handler { js, pos } => {
                         let assign = parse_handler(js, *pos)?;
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
-                        let expr = assign.expr.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
-                        on.push(format!("{}:{{\"set\":{},\"op\":{},\"expr\":{expr}}}", jstr(event), jstr(&assign.name), jstr(assign.op)));
+                        on.push(format!("{}:{}", jstr(event), handler_json(&assign)));
+                    }
+                    AttrValue::Object { entries } => {
+                        let entries: Vec<String> = entries.iter().map(|(name, expr)| format!("{{\"name\":{},\"value\":{}}}", jstr(name), expr_json(expr))).collect();
+                        fields = format!(",\"fields\":[{}]", entries.join(","));
                     }
                     _ => {
                         if let Some(v) = attr_json(&a.value) {
@@ -505,23 +926,24 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                     }
                 }
             }
-            let children = nodes_json(&e.children)?;
-            Some(format!("{{\"widget\":{},\"attrs\":{{{}}},\"on\":{{{}}},\"children\":{children}}}", jstr(&e.tag), attrs.join(","), on.join(",")))
+            let children = nodes_json(&e.children, true)?;
+            Some(format!("{{\"widget\":{},\"attrs\":{{{}}},\"on\":{{{}}}{fields},\"children\":{children}}}", jstr(&e.tag), attrs.join(","), on.join(",")))
         }
         Node::If { branches, els, .. } => {
             let mut arms = Vec::new();
             for (cond, body) in branches {
-                arms.push(format!("{{\"when\":{},\"then\":{}}}", expr_json(cond), nodes_json(body)?));
+                arms.push(format!("{{\"when\":{},\"then\":{}}}", expr_json(cond), nodes_json(body, false)?));
             }
             let else_json = match els {
-                Some(body) => format!(",\"else\":{}", nodes_json(body)?),
+                Some(body) => format!(",\"else\":{}", nodes_json(body, false)?),
                 None => String::new(),
             };
             Some(format!("{{\"if\":[{}]{else_json}}}", arms.join(",")))
         }
-        Node::Each { expr, item, index, body, .. } => {
+        Node::Each { expr, item, index, key, body, .. } => {
             let index = index.as_ref().map(|i| jstr(i)).unwrap_or_else(|| "null".into());
-            Some(format!("{{\"each\":{},\"item\":{},\"index\":{index},\"body\":{}}}", expr_json(expr), jstr(item), nodes_json(body)?))
+            let key = key.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
+            Some(format!("{{\"each\":{},\"item\":{},\"index\":{index},\"key\":{key},\"body\":{}}}", expr_json(expr), jstr(item), nodes_json(body, false)?))
         }
         Node::Source { source, load, bind, args, body, .. } => {
             let load = match load {
@@ -530,15 +952,15 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
             };
             let mut arg_fields = Vec::new();
             for (name, expr) in args {
-                arg_fields.push(format!("{}:{}", jstr(name), expr_json(expr)));
+                arg_fields.push(format!("{{\"name\":{},\"value\":{}}}", jstr(name), expr_json(expr)));
             }
             Some(format!(
-                "{{\"source\":{},\"load\":{},\"bind\":{},\"args\":{{{}}},\"children\":{}}}",
+                "{{\"source\":{},\"load\":{},\"bind\":{},\"args\":[{}],\"children\":{}}}",
                 jstr(source),
                 jstr(load),
                 jstr(bind),
                 arg_fields.join(","),
-                nodes_json(body)?
+                nodes_json(body, false)?
             ))
         }
     })
@@ -547,7 +969,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
 fn attr_json(v: &AttrValue) -> Option<String> {
     match v {
         AttrValue::Bare => Some("true".into()),
-        AttrValue::Static(s) => Some(format!("{{\"lit\":{}}}", jstr(s))),
+        AttrValue::Static(s) => Some(format!("{{\"lit\":{}}}", jstr(&decode_entities(s)))),
         AttrValue::Parts(parts) => {
             if let [Part::Expr(e)] = parts.as_slice() {
                 Some(expr_json(e))
@@ -555,7 +977,7 @@ fn attr_json(v: &AttrValue) -> Option<String> {
                 let mut bits = Vec::new();
                 for p in parts {
                     match p {
-                        Part::Text(t) => bits.push(format!("{{\"text\":{}}}", jstr(t))),
+                        Part::Text(t) => bits.push(format!("{{\"text\":{}}}", jstr(&decode_entities(t)))),
                         Part::Expr(e) => bits.push(format!("{{\"expr\":{}}}", expr_json(e))),
                     }
                 }
@@ -599,7 +1021,7 @@ pub fn expr_json(e: &Expr) -> String {
     }
 }
 
-fn jstr(s: &str) -> String {
+pub(crate) fn jstr(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -638,6 +1060,11 @@ mod tests {
         assert_eq!(ok.op, "=");
         assert!(parse_handler("() => count += 1", 0).is_ok());
         assert!(parse_handler("count++", 0).is_ok());
+        let typed = parse_handler("(text) => draft = text", 0).unwrap();
+        assert_eq!((typed.name.as_str(), typed.param.as_deref()), ("draft", Some("text")));
+        assert_eq!(ok.param, None);
+        assert!(parse_handler("(a, b) => draft = a", 0).is_err());
+        assert!(parse_handler("text => draft = text", 0).is_err());
         let err = parse_handler("() => { sort = \"title\"; }", 0).unwrap_err();
         assert!(err.msg.contains("assign `$state`"), "{}", err.msg);
         assert!(parse_handler("() => formatDate(sort)", 0).is_err());
@@ -646,10 +1073,23 @@ mod tests {
     #[test]
     fn style_accepts_a_widget_and_rejects_css() {
         check_style("Screen { padding: 16; }\nText.title { role: title; }\n", 0).unwrap();
+        let rules = parse_style("/* note */ Row { gap: 8; padding: 4 8; }\nText.done { decoration: strikethrough; }\n", 0).unwrap();
+        assert_eq!(rules[0], StyleRule { widget: "Row", class: None, decls: vec![("gap", StyleValue::Num(8.0)), ("padding", StyleValue::Edges([4.0, 8.0, 4.0, 8.0]))] });
+        assert_eq!(rules[1], StyleRule { widget: "Text", class: Some("done".into()), decls: vec![("decoration", StyleValue::Word("strikethrough"))] });
+        // A comment does not move the position a later diagnostic reports.
+        assert_eq!(parse_style("/* note */ Row { gap: x; }", 0).unwrap_err().pos, 17);
         let err = check_style("h1 { color: red; }\n", 0).unwrap_err();
         assert!(err.msg.contains("widget"), "{}", err.msg);
         assert!(check_style("Text Row { gap: 8; }\n", 0).is_err());
         assert!(check_style("Text { padding: 16 }\n", 0).is_err());
+    }
+
+    #[test]
+    fn text_collapses_layout_space_and_resolves_references() {
+        assert_eq!(collapse("\n  That's \t one.\n"), " That's one. ");
+        assert_eq!(decode_entities("a &amp; b &lt;3 &#8722; &#x2212; &nbsp; &unknown; & done"), "a & b <3 − − \u{a0} &unknown; & done");
+        // A no-break space is not layout, so it survives.
+        assert_eq!(collapse("a\u{a0}\u{a0}b"), "a\u{a0}\u{a0}b");
     }
 
     #[test]

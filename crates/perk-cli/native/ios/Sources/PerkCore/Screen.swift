@@ -1,0 +1,359 @@
+import Foundation
+
+/// The document schema this runtime reads.
+public let documentVersion = 1
+
+/// What a `<DataSource>` has to show.
+public enum Loaded: Sendable {
+    case value(Val)
+    /// The request failed. The message is shown beside a Retry button.
+    case failed(String)
+}
+
+/// A named value with optional text: one argument of a source.
+public struct Pair: Equatable, Sendable {
+    public let name: String
+    /// `nil` for a value that is `null` or `undefined`.
+    public let text: String?
+
+    public init(_ name: String, _ text: String?) {
+        self.name = name
+        self.text = text
+    }
+
+    public static func == (a: Pair, b: Pair) -> Bool {
+        guard sameText(a.name, b.name) else { return false }
+        switch (a.text, b.text) {
+        case (nil, nil): return true
+        case (let x?, let y?): return sameText(x, y)
+        default: return false
+        }
+    }
+}
+
+/// One source's answer, for the arguments it was asked with. A source whose
+/// arguments have since changed has no entry, and shows as loading.
+public struct DataEntry: Sendable {
+    public let source: String
+    public let args: [Pair]
+    public let loaded: Loaded
+
+    public init(source: String, args: [Pair], loaded: Loaded) {
+        self.source = source
+        self.args = args
+        self.loaded = loaded
+    }
+}
+
+/// A `<DataSource>` the screen reached, with the arguments it has now.
+public struct SourceRequest: Equatable, Sendable {
+    public let name: String
+    /// `server` or `client`.
+    public let load: String
+    public let args: [Pair]
+
+    public init(name: String, load: String, args: [Pair]) {
+        self.name = name
+        self.load = load
+        self.args = args
+    }
+}
+
+/// A widget as it is drawn now.
+public struct ResolvedWidget: Sendable {
+    /// `Button`, `Text`, and so on.
+    public let widget: String
+    /// The widget's position in the document. It is the same from one
+    /// resolve to the next, so a view keeps its focus and scroll position.
+    public let id: String
+    /// `.bool(true)` for a bare attribute, `.string` for any other.
+    public let attrs: [String: JSON]
+    public let style: [String: JSON]
+    /// The events this widget handles, sorted: `click`, `input`.
+    public let on: [String]
+    /// What a `<Button action>` posts. `nil` when it wrote no `fields`.
+    public let fields: [Pair]?
+    public let children: [ResolvedNode]
+
+    /// An attribute's text. A bare attribute has none.
+    public func attr(_ name: String) -> String? {
+        attrs[name]?.string
+    }
+
+    /// True when the attribute is present at all.
+    public func has(_ name: String) -> Bool {
+        attrs[name] != nil
+    }
+
+    public func handles(_ event: String) -> Bool {
+        on.contains(event)
+    }
+}
+
+public enum ResolvedNode: Sendable {
+    case text(String)
+    case widget(ResolvedWidget)
+    /// A source that has not answered yet.
+    case loading(source: String, id: String)
+    /// A source that failed.
+    case failed(source: String, message: String, id: String)
+}
+
+/// A screen as it is drawn now.
+public struct Resolved: Sendable {
+    /// Widgets and text, top down.
+    public var tree: [ResolvedNode] = []
+    /// Every `<DataSource>` the tree reached, sorted by name.
+    public var sources: [SourceRequest] = []
+    var handlers: [String: Bound] = [:]
+
+    public init() {}
+}
+
+/// A handler attached to a resolved widget, with the names around it.
+struct Bound: Sendable {
+    let handler: JSON
+    let bindings: [(String, Val)]
+}
+
+public struct ScreenError: Error, CustomStringConvertible {
+    public let description: String
+}
+
+/// The whitespace a template collapses. A no-break space is not in the set.
+func isLayoutSpace(_ c: Unicode.Scalar) -> Bool {
+    c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{0C}"
+}
+
+/// Runs of layout whitespace become one space, and the ends are trimmed,
+/// as a browser lays out text.
+func collapse(_ run: String) -> String {
+    var out = String.UnicodeScalarView()
+    var pending = false
+    for c in run.unicodeScalars {
+        if isLayoutSpace(c) {
+            pending = !out.isEmpty
+        } else {
+            if pending {
+                out.append(" ")
+                pending = false
+            }
+            out.append(c)
+        }
+    }
+    return String(out)
+}
+
+/// One screen on the navigation stack: a document, its `$state` and the
+/// route parameters it was opened with.
+public struct Screen {
+    public let document: JSON
+    public private(set) var state: [String: Val]
+    public let params: [String: String]
+
+    /// A screen as it is when the app arrives at it: every `$state` at its
+    /// initial value.
+    public init(document: JSON, params: [String: String]) throws {
+        let v = document["v"]?.number
+        if v != Double(documentVersion) {
+            let found = v.map { Val.numberToString($0) } ?? "none"
+            throw ScreenError(description: "this screen is document version \(found), and this runtime reads version \(documentVersion)")
+        }
+        let scope = Scope(state: [:], params: params)
+        var state: [String: Val] = [:]
+        for (name, expr) in document["state"]?.object ?? [:] {
+            state[name] = Evaluate.eval(expr, scope)
+        }
+        self.document = document
+        self.state = state
+        self.params = params
+    }
+
+    /// The widget tree for the current state and the data loaded so far.
+    public func resolve(_ data: [DataEntry]) -> Resolved {
+        var resolver = Resolver(screen: self, data: data)
+        var bindings: [(String, Val)] = []
+        let tree = resolver.children(document["tree"], &bindings, "")
+        resolver.out.tree = tree
+        resolver.out.sources.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+        return resolver.out
+    }
+
+    /// Runs the handler for `event` on the widget `id` of `resolved`.
+    /// Returns false when that widget has no such handler.
+    public mutating func dispatch(_ resolved: Resolved, id: String, event: String, value: String? = nil) -> Bool {
+        guard let bound = resolved.handlers[id + " " + event] else { return false }
+        let scope = Scope(state: state, params: params, bindings: bound.bindings)
+        guard let (name, next) = Evaluate.assign(bound.handler, scope, value: value) else { return false }
+        state[name] = next
+        return true
+    }
+}
+
+private enum Piece {
+    case text(String)
+    case node(ResolvedNode)
+}
+
+private struct Resolver {
+    let screen: Screen
+    let data: [DataEntry]
+    var out = Resolved()
+
+    func eval(_ expr: JSON?, _ bindings: [(String, Val)]) -> Val {
+        Evaluate.eval(expr, Scope(state: screen.state, params: screen.params, bindings: bindings))
+    }
+
+    /// The entries of `args` and `fields`, each with its text.
+    func pairs(_ entries: JSON?, _ bindings: [(String, Val)]) -> [Pair] {
+        (entries?.array ?? []).map { entry in
+            let v = eval(entry["value"], bindings)
+            let text: String?
+            switch v {
+            case .null, .undefined: text = nil
+            default: text = v.text
+            }
+            return Pair(entry["name"]?.string ?? "", text)
+        }
+    }
+
+    /// Resolves a list of nodes and joins the text between widgets.
+    mutating func children(_ nodes: JSON?, _ bindings: inout [(String, Val)], _ prefix: String) -> [ResolvedNode] {
+        var pieces: [Piece] = []
+        self.nodes(nodes, &bindings, prefix, &pieces)
+        var out: [ResolvedNode] = []
+        var run = ""
+        func flush() {
+            let text = collapse(run)
+            if !text.isEmpty { out.append(.text(text)) }
+            run = ""
+        }
+        for piece in pieces {
+            switch piece {
+            case .text(let t): run += t
+            case .node(let n):
+                flush()
+                out.append(n)
+            }
+        }
+        flush()
+        return out
+    }
+
+    private mutating func nodes(_ nodes: JSON?, _ bindings: inout [(String, Val)], _ prefix: String, _ out: inout [Piece]) {
+        for (i, node) in (nodes?.array ?? []).enumerated() {
+            let path = prefix.isEmpty ? String(i) : "\(prefix).\(i)"
+            self.node(node, &bindings, path, &out)
+        }
+    }
+
+    private mutating func node(_ node: JSON, _ bindings: inout [(String, Val)], _ path: String, _ out: inout [Piece]) {
+        if let t = node["text"]?.string {
+            out.append(.text(t))
+        } else if let expr = node["expr"] {
+            out.append(.text(eval(expr, bindings).text))
+        } else if let arms = node["if"]?.array {
+            for (n, arm) in arms.enumerated() where eval(arm["when"], bindings).truthy {
+                nodes(arm["then"], &bindings, "\(path):\(n)", &out)
+                return
+            }
+            if let otherwise = node["else"] {
+                nodes(otherwise, &bindings, "\(path):\(arms.count)", &out)
+            }
+        } else if let list = node["each"] {
+            guard case .list(let items) = eval(list, bindings) else { return }
+            let depth = bindings.count
+            for (n, item) in items.enumerated() {
+                bindings.append((node["item"]?.string ?? "", item))
+                if let index = node["index"]?.string {
+                    bindings.append((index, .num(Double(n))))
+                }
+                var key = String(n)
+                if let k = node["key"], !k.isNull {
+                    key = eval(k, bindings).text
+                }
+                nodes(node["body"], &bindings, "\(path)[\(key)]", &out)
+                bindings.removeLast(bindings.count - depth)
+            }
+        } else if let source = node["source"]?.string {
+            let args = pairs(node["args"], bindings)
+            if !self.out.sources.contains(where: { sameText($0.name, source) }) {
+                self.out.sources.append(SourceRequest(name: source, load: node["load"]?.string ?? "server", args: args))
+            }
+            switch data.first(where: { sameText($0.source, source) && $0.args == args })?.loaded {
+            case .value(let v):
+                bindings.append((node["bind"]?.string ?? "data", v))
+                nodes(node["children"], &bindings, path, &out)
+                bindings.removeLast()
+            case .failed(let message):
+                out.append(.node(.failed(source: source, message: message, id: path)))
+            case nil:
+                out.append(.node(.loading(source: source, id: path)))
+            }
+        } else if let widget = node["widget"]?.string {
+            out.append(.node(.widget(self.widget(widget, node, &bindings, path))))
+        }
+    }
+
+    private mutating func widget(_ widget: String, _ node: JSON, _ bindings: inout [(String, Val)], _ path: String) -> ResolvedWidget {
+        var attrs: [String: JSON] = [:]
+        for (name, value) in node["attrs"]?.object ?? [:] {
+            if value == .bool(true) {
+                attrs[name] = .bool(true)
+            } else if let parts = value["parts"]?.array {
+                var s = ""
+                for part in parts {
+                    if let t = part["text"]?.string {
+                        s += t
+                    } else {
+                        s += eval(part["expr"], bindings).text
+                    }
+                }
+                attrs[name] = .string(s)
+            } else {
+                let v = eval(value, bindings)
+                switch v {
+                case .null, .undefined, .bool(false): break
+                case .bool(true): attrs[name] = .bool(true)
+                default: attrs[name] = .string(v.text)
+                }
+            }
+        }
+
+        // Rules that name only the widget, then rules that name its class.
+        let cls = attrs["class"]?.string
+        var style: [String: JSON] = [:]
+        let rules = screen.document["style"]?.array ?? []
+        for withClass in [false, true] {
+            for rule in rules where rule["widget"]?.string == widget {
+                let ruleClass = rule["class"]?.string
+                let applies: Bool
+                if withClass {
+                    applies = cls.flatMap { c in ruleClass.map { sameText($0, c) } } ?? false
+                } else {
+                    applies = ruleClass == nil
+                }
+                if applies {
+                    for (k, v) in rule["decls"]?.object ?? [:] {
+                        style[k] = v
+                    }
+                }
+            }
+        }
+
+        var on: [String] = []
+        for (event, handler) in node["on"]?.object ?? [:] {
+            on.append(event)
+            out.handlers[path + " " + event] = Bound(handler: handler, bindings: bindings)
+        }
+        on.sort()
+
+        var fields: [Pair]?
+        if node["fields"] != nil {
+            // A form has no way to send `null`, so such a field is left out.
+            fields = pairs(node["fields"], bindings).filter { $0.text != nil }
+        }
+        let children = self.children(node["children"], &bindings, path)
+        return ResolvedWidget(widget: widget, id: path, attrs: attrs, style: style, on: on, fields: fields, children: children)
+    }
+}

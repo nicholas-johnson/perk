@@ -47,6 +47,14 @@ pub use tailwind::{TAILWIND_ENV, Tailwind};
 
 const RUNTIME_JS: &str = include_str!("runtime.js");
 
+/// Every native screen of the app, as one JSON file under the output
+/// directory: `{"v":1,"screens":[{"path","params","optional","document"}],"not_found"}`.
+/// `perk native` puts it inside the phone app.
+pub const NATIVE_SCREENS: &str = "perk_native/screens.json";
+
+/// The schema version of [`NATIVE_SCREENS`] and of each screen's document.
+pub use native::DOCUMENT_VERSION as NATIVE_VERSION;
+
 /// The browser runtime. Lines between `// dev:start` and `// dev:end` are
 /// hooks for the `perk dev` client; production builds leave them out.
 pub fn runtime_js(dev: bool) -> String {
@@ -376,8 +384,10 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         optional: Vec<String>,
         has_data: bool,
         paired: bool,
+        document: String,
     }
     let mut pending: Vec<PendingNative> = Vec::new();
+    let mut native_not_found_document: Option<String> = None;
 
     for file in &prepared.pages {
         let stem = module_stem(&file.rel);
@@ -406,9 +416,10 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             );
             if file.not_found {
                 native_not_found = format!("Some(native_{stem}::DOCUMENT)");
+                native_not_found_document = Some(page.document);
                 continue;
             }
-            pending.push(PendingNative { stem, pattern: file.pattern.clone(), params: file.params.clone(), optional: file.optional.clone(), has_data: page.has_data, paired: false });
+            pending.push(PendingNative { stem, pattern: file.pattern.clone(), params: file.params.clone(), optional: file.optional.clone(), has_data: page.has_data, paired: false, document: page.document });
             continue;
         }
         let page = match codegen::generate_routed(&file.page, &opts, &file.params, file.markdown.as_ref()) {
@@ -505,6 +516,15 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     if runtime_used {
         assets.push((runtime_name, "text/javascript; charset=utf-8", runtime));
     }
+
+    // Every native screen in one file: what `perk native` puts inside the app.
+    let screens_path = cfg.out_dir.join(NATIVE_SCREENS);
+    fs::create_dir_all(screens_path.parent().unwrap()).map_err(|e| e.to_string())?;
+    let names = |list: &[String]| list.iter().map(|n| native::jstr(n)).collect::<Vec<_>>().join(",");
+    let screen_list: Vec<String> =
+        pending.iter().map(|n| format!("{{\"path\":{},\"params\":[{}],\"optional\":[{}],\"document\":{}}}", native::jstr(&n.pattern), names(&n.params), names(&n.optional), n.document)).collect();
+    let screens_json = format!("{{\"v\":{},\"screens\":[{}],\"not_found\":{}}}\n", native::DOCUMENT_VERSION, screen_list.join(","), native_not_found_document.as_deref().unwrap_or("null"));
+    fs::write(&screens_path, screens_json).map_err(|e| e.to_string())?;
 
     // `public/`: copied as it is, at the same paths.
     let public = public_files(&cfg.crate_dir.join("public"))?;

@@ -537,6 +537,7 @@ fn rename_attrs(attrs: &mut [crate::parse::Attr], map: &BTreeMap<String, String>
                 }
             }
             AttrValue::Handler { js, .. } => *js = rename_handler(js, map, bound),
+            AttrValue::Object { entries } => entries.iter_mut().for_each(|(_, e)| rename_expr(e, map, bound)),
             _ => {}
         }
     }
@@ -599,7 +600,12 @@ fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &B
                         AttrValue::Handler { js, pos } => {
                             *js = rewrite_handler(js, props, *pos)?;
                         }
-                        AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
+                        AttrValue::Object { entries } => {
+                            for (_, e) in entries.iter_mut() {
+                                subst_expr(e, props, protected, bound)?;
+                            }
+                        }
+                        AttrValue::Bare | AttrValue::Static(_) => {}
                     }
                 }
                 subst_nodes(&mut e.children, props, protected, bound)?;
@@ -827,7 +833,12 @@ fn walk_attrs(attrs: &[crate::parse::Attr], state: &BTreeSet<String>, bound: &[S
                     }
                 }
             }
-            AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
+            AttrValue::Object { entries } => {
+                for (_, e) in entries {
+                    expr_roots(e, state, bound, props);
+                }
+            }
+            AttrValue::Bare | AttrValue::Static(_) => {}
         }
     }
 }

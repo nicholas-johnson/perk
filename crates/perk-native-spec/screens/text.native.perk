@@ -1,0 +1,54 @@
+<script>
+  let n = $state(3);
+  let who = $state("");
+  let items = $state(["a", "b"]);
+  let rows = $state([{ id: "x", tags: ["one", "two"] }, { id: "y", tags: [] }]);
+  let flag = $state(true);
+  let nothing = $state(null);
+</script>
+
+<Screen title="Text &amp; {n} more">
+  <Text>
+    Hello,
+    {#if who}{who}{:else}world{/if}.
+  </Text>
+  <Text>  {n}  items  </Text>
+  <Text>{nothing}</Text>
+  <Text>a&nbsp;b &lt;c&gt; {flag} {items} &nbsp;</Text>
+  <Stack>
+    loose text
+    <Text class="a">one</Text>
+    between
+    {#each items as item, i}
+      {i}:{item}
+    {/each}
+    <Text class="b">two</Text>
+  </Stack>
+  {#each rows as row (row.id)}
+    <Row class={row.id}>
+      {#each row.tags as tag, j}
+        <Text class="tag">{j} {tag}</Text>
+      {/each}
+      {#if row.tags.length === 0}<Text>none</Text>{/if}
+    </Row>
+  {/each}
+  <Button disabled>Off</Button>
+  <Button disabled={flag}>Flag</Button>
+  <Button disabled={nothing}>Nothing</Button>
+  <Button disabled={n}>Number</Button>
+  <Image src="/img/{n}.png" alt={who} />
+  <Button onclick={() => n += 1}>More</Button>
+  <Button onclick={() => who = "Ada"}>Name</Button>
+  <Button onclick={() => flag = !flag}>Flip</Button>
+  <Button onclick={() => items = rows}>Swap</Button>
+</Screen>
+
+<style>
+  Text { role: body; color: primary; }
+  Text.a { color: accent; weight: bold; }
+  Text { padding: 4; }
+  Text.a { role: heading; }
+  Row.x { gap: 8; }
+  Row { gap: 2; align: center; }
+  Stack { gap: 12; }
+</style>

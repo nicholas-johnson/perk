@@ -160,7 +160,7 @@ fn reads(nodes: &[Node], aliases: &mut Aliases, out: &mut BTreeMap<String, Shape
                     reads(body, aliases, out);
                 }
             }
-            Node::Each { expr, item, index, body, .. } => {
+            Node::Each { expr, item, index, key, body, .. } => {
                 let n = aliases.len();
                 let target = match expr {
                     Expr::Path { root, segs, .. } => match alias(aliases, root) {
@@ -180,6 +180,9 @@ fn reads(nodes: &[Node], aliases: &mut Aliases, out: &mut BTreeMap<String, Shape
                 aliases.push((item.clone(), target));
                 if let Some(i) = index {
                     aliases.push((i.clone(), None));
+                }
+                if let Some(k) = key {
+                    expr_reads(k, aliases, out);
                 }
                 reads(body, aliases, out);
                 aliases.truncate(n);
@@ -233,7 +236,9 @@ fn attr_reads(attrs: &[crate::parse::Attr], aliases: &Aliases, out: &mut BTreeMa
                 }
             }
             AttrValue::Handler { js, .. } => handler_reads(js, aliases, out),
-            AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
+            // A native `<Button fields>` posts these values, so the screen's data must hold them.
+            AttrValue::Object { entries } => entries.iter().for_each(|(_, e)| expr_reads(e, aliases, out)),
+            AttrValue::Bare | AttrValue::Static(_) => {}
         }
     }
 }
@@ -383,6 +388,8 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
 pub struct NativeOutput {
     pub rust: String,
     pub has_data: bool,
+    /// The screen's document, as JSON. Also `DOCUMENT` in `rust`.
+    pub document: String,
 }
 
 pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]) -> Result<NativeOutput, Diag> {
@@ -422,16 +429,16 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
     for name in params {
         scope.push((name.clone(), Binding::Param));
     }
-    // The HTML walk is how sources, arguments and unknown names are checked.
-    // Its text is thrown away: a phone screen is not an HTML document.
-    let mut discarded = String::new();
-    g.rs_nodes(&nodes, &scope, &mut discarded)?;
+    // Sources, arguments and names are checked here. Nothing is rendered: a
+    // phone screen is not an HTML document, and the phone holds all of its
+    // data, so the web's rules about what the browser can see do not apply.
+    g.native_nodes(&nodes, &scope)?;
 
     let mut data_shapes = BTreeMap::new();
     reads(&nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
     let document = crate::native::document(&nodes, &script.state, page.style.as_deref())?;
     let rust = g.native_module(&script.state, &document, &data_shapes)?;
-    Ok(NativeOutput { rust, has_data: !g.uses.is_empty() })
+    Ok(NativeOutput { rust, has_data: !g.uses.is_empty(), document })
 }
 
 fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Result<(), Diag> {
@@ -918,6 +925,88 @@ impl Gen<'_> {
         })
     }
 
+    /// Checks a native screen: every name an expression reads is in scope,
+    /// and every `<DataSource>` is imported and takes arguments it can have.
+    fn native_nodes(&mut self, nodes: &[Node], scope: &Scope) -> Result<(), Diag> {
+        for node in nodes {
+            match node {
+                Node::Text(_) | Node::Html(_) => {}
+                Node::Slot { pos } => return Err(Diag::new(*pos, "`<slot>` belongs in `layout.native.perk` or a native component")),
+                Node::Use { name, pos, .. } => return Err(self.unknown_component(name, *pos)),
+                Node::Expr { expr, .. } => {
+                    self.rs_val(expr, scope)?;
+                }
+                Node::Element(e) => {
+                    for a in &e.attrs {
+                        match &a.value {
+                            AttrValue::Parts(parts) => {
+                                for p in parts {
+                                    if let Part::Expr(x) = p {
+                                        self.rs_val(x, scope)?;
+                                    }
+                                }
+                            }
+                            AttrValue::Object { entries } => {
+                                for (_, x) in entries {
+                                    self.rs_val(x, scope)?;
+                                }
+                            }
+                            // `native::check_view` checked the assignment and its names.
+                            AttrValue::Handler { .. } | AttrValue::Bare | AttrValue::Static(_) => {}
+                        }
+                    }
+                    self.native_nodes(&e.children, scope)?;
+                }
+                Node::If { branches, els, .. } => {
+                    for (cond, body) in branches {
+                        self.rs_val(cond, scope)?;
+                        self.native_nodes(body, scope)?;
+                    }
+                    if let Some(body) = els {
+                        self.native_nodes(body, scope)?;
+                    }
+                }
+                Node::Each { expr, item, index, key, body, pos, .. } => {
+                    let Expr::Path { root, pos: ppos, .. } = expr else {
+                        return Err(Diag::new(*pos, "`{#each}` needs a list field, such as `data.items`"));
+                    };
+                    let from_state = self.is_state(root, scope);
+                    if !from_state && lookup(scope, root).is_none() {
+                        return Err(self.unknown(root, *ppos));
+                    }
+                    let mut inner = scope.clone();
+                    inner.push((item.clone(), if from_state { Binding::StateItem } else { Binding::Loop }));
+                    if let Some(i) = index {
+                        inner.push((i.clone(), Binding::Loop));
+                    }
+                    if let Some(k) = key {
+                        self.rs_val(k, &inner)?;
+                    }
+                    self.native_nodes(body, &inner)?;
+                }
+                Node::Source { source, load, bind, body, pos, args, .. } => {
+                    self.use_source(source, *load, args, *pos, scope)?;
+                    let binding = match load {
+                        Load::Server => {
+                            if !self.server_sources.contains(source) {
+                                self.server_sources.push(source.clone());
+                            }
+                            Binding::ServerSource(source.clone())
+                        }
+                        Load::Client => {
+                            self.client_sources.insert(source.clone());
+                            Binding::ClientSource(source.clone())
+                        }
+                    };
+                    let mut inner = scope.clone();
+                    inner.push((bind.clone(), binding));
+                    self.native_nodes(body, &inner)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn rs_nodes(&mut self, nodes: &[Node], scope: &Scope, out: &mut String) -> Result<(), Diag> {
         for n in nodes {
             self.rs_node(n, scope, out)?;
@@ -1116,7 +1205,8 @@ impl Gen<'_> {
                 }
             }
             AttrValue::Handler { pos, .. } => return Err(Diag::new(*pos, format!("`{name}` cannot go here"))),
-            AttrValue::Object { .. } => unreachable!("rejected by the parser"),
+            // Only a native `<Button fields>` reaches here, and a web page cannot use one.
+            AttrValue::Object { .. } => {}
         }
         Ok(())
     }
@@ -1617,7 +1707,7 @@ impl Gen<'_> {
                     let key = self.handler(e.id, ai, &a.name, js, *pos, scope)?;
                     handlers.push(format!("r.on({}, \"{key}\", {cvar})", js_str(&a.name[2..])));
                 }
-                AttrValue::Object { .. } => unreachable!("rejected by the parser"),
+                AttrValue::Object { .. } => {}
             }
         }
         if !handlers.is_empty() {

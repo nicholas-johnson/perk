@@ -1,0 +1,622 @@
+//! The vectors every phone runtime must reproduce.
+//!
+//! Each test compiles real `.native.perk` source with the Perk compiler,
+//! runs the reference evaluator over the result, and compares the answers to
+//! the files in `crates/perk-cli/native/vectors/`. The Swift and Kotlin
+//! runtimes read the same files in their own tests.
+//!
+//! After a deliberate change to the evaluator or to a case here, write the
+//! files again and read the diff:
+//!
+//! ```text
+//! PERK_BLESS=1 cargo test -p perk-native-spec
+//! ```
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use perk_native_spec::route::{self, Route, Target};
+use perk_native_spec::{DataEntry, Loaded, Scope, Screen, Val, assign, eval, from_json, from_tagged, to_tagged};
+use serde_json::{Value, json};
+
+fn vectors_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../perk-cli/native/vectors")
+}
+
+/// Compares `value` with the committed file, or writes it under `PERK_BLESS=1`.
+fn check(name: &str, value: &Value) {
+    let path = vectors_dir().join(name);
+    let text = serde_json::to_string_pretty(value).unwrap() + "\n";
+    if std::env::var_os("PERK_BLESS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(committed == text, "{} is out of date. Run `PERK_BLESS=1 cargo test -p perk-native-spec`, read the diff, and make the Swift and Kotlin runtimes agree.", path.display());
+}
+
+/// Compiles screen files and returns `screens.json`.
+fn compile(label: &str, files: &[(String, String)]) -> Value {
+    let dir = std::env::temp_dir().join(format!("perk-native-spec-{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (rel, src) in files {
+        let path = dir.join("routes").join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, src).unwrap();
+    }
+    let cfg = perk_compiler::Config {
+        routes_dir: dir.join("routes"),
+        out_dir: dir.join("out"),
+        crate_dir: dir.clone(),
+        state_type: "crate::AppState".into(),
+        sources_module: "crate::sources".into(),
+        dev: false,
+        tailwind: None,
+        css_scope: true,
+        static_output: false,
+        render_markdown: None,
+    };
+    perk_compiler::compile_quiet(&cfg).unwrap_or_else(|e| panic!("{e}"));
+    let text = std::fs::read_to_string(dir.join("out").join(perk_compiler::NATIVE_SCREENS)).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    serde_json::from_str(&text).unwrap()
+}
+
+fn document<'a>(screens: &'a Value, path: &str) -> &'a Value {
+    screens["screens"].as_array().unwrap().iter().find(|s| s["path"] == path).map(|s| &s["document"]).unwrap_or_else(|| panic!("no screen at {path}"))
+}
+
+fn state_of(tagged: &Value) -> BTreeMap<String, Val> {
+    tagged.as_object().unwrap().iter().map(|(k, v)| (k.clone(), from_tagged(v))).collect()
+}
+
+const NAMES: &[&str] = &["a", "b", "c", "n", "s", "flag", "name", "count", "items", "obj"];
+
+fn script() -> String {
+    let lets: String = NAMES.iter().map(|n| format!("  let {n} = $state(null);\n")).collect();
+    format!("<script>\n{lets}</script>\n")
+}
+
+/// `(expression, scope)`. The scope is written in the tagged form, so a case
+/// can hold `undefined` and `NaN`.
+fn expression_cases() -> Vec<(&'static str, Value)> {
+    let undefined = json!({ "$undefined": true });
+    let nan = json!({ "$num": "NaN" });
+    let inf = json!({ "$num": "Infinity" });
+    let ninf = json!({ "$num": "-Infinity" });
+    let mut cases: Vec<(&'static str, Value)> = vec![
+        // Literals.
+        ("\"text\"", json!({})),
+        ("'single'", json!({})),
+        ("1", json!({})),
+        ("1.5", json!({})),
+        ("true", json!({})),
+        ("false", json!({})),
+        ("null", json!({})),
+        ("undefined", json!({})),
+        ("c.missing", json!({})),
+        ("c", json!({})),
+    ];
+    // How a number reads as text.
+    for n in [
+        json!(0),
+        json!(-0.0),
+        json!(7),
+        json!(-7),
+        json!(0.1),
+        json!(0.30000000000000004),
+        json!(4.35),
+        json!(100),
+        json!(123456789),
+        json!(0.000001),
+        json!(0.0000001),
+        json!(1.5e-7),
+        json!(1e21),
+        json!(1e20),
+        json!(123456789012345680000.0),
+        json!(1.2345e25),
+        json!(1e300),
+        json!(5e-324),
+        json!(1.7976931348623157e308),
+        json!(9007199254740992.0),
+        json!(9007199254740993.0),
+        json!(0.3333333333333333),
+        json!(-1e-7),
+        json!(2.5e-5),
+        json!(123.456),
+        nan.clone(),
+        inf.clone(),
+        ninf.clone(),
+    ] {
+        cases.push(("n", json!({ "n": n })));
+    }
+    // Truthiness.
+    for a in [json!(""), json!("0"), json!(" "), json!(0), json!(-0.0), json!(1), nan.clone(), json!(null), undefined.clone(), json!([]), json!({}), json!(false), json!(true), inf.clone()] {
+        cases.push(("!a", json!({ "a": a })));
+    }
+    for (a, b) in [(json!(1), json!("")), (json!("x"), json!([])), (json!(0), json!(null)), (json!(null), json!("y"))] {
+        cases.push(("a && b", json!({ "a": a, "b": b })));
+        cases.push(("a || b", json!({ "a": a, "b": b })));
+    }
+    cases.push(("!(a === b) || c", json!({ "a": 1, "b": 1, "c": 0 })));
+    cases.push(("!a && !b", json!({ "a": "", "b": 0 })));
+    cases.push(("(a || b) && c", json!({ "a": 0, "b": "x", "c": [] })));
+    // Strict equality never converts.
+    for (a, b) in [
+        (json!(1), json!(1)),
+        (json!(1), json!("1")),
+        (json!("a"), json!("a")),
+        (json!("a"), json!("A")),
+        (json!(null), json!(null)),
+        (json!(null), undefined.clone()),
+        (undefined.clone(), undefined.clone()),
+        (nan.clone(), nan.clone()),
+        (json!(0), json!(-0.0)),
+        (json!(true), json!(1)),
+        (json!(true), json!(true)),
+        (json!([]), json!([])),
+        (json!({}), json!({})),
+        (json!(""), json!(0)),
+        (json!(""), json!(null)),
+        (inf.clone(), inf.clone()),
+        (json!("é"), json!("e\u{301}")),
+    ] {
+        cases.push(("a === b", json!({ "a": a, "b": b })));
+        cases.push(("a !== b", json!({ "a": a, "b": b })));
+    }
+    // Two strings compare by UTF-16 code unit. Anything else compares as numbers.
+    for (a, b) in [
+        (json!(2), json!(10)),
+        (json!("2"), json!("10")),
+        (json!("10"), json!(9)),
+        (json!("a"), json!("b")),
+        (json!("Z"), json!("a")),
+        (json!("abc"), json!("abd")),
+        (json!("ab"), json!("abc")),
+        (json!(""), json!("a")),
+        (json!("a"), json!("a")),
+        (json!("😀"), json!("～")),
+        (json!("é"), json!("z")),
+        (json!(null), json!(1)),
+        (undefined.clone(), json!(1)),
+        (json!(true), json!(0)),
+        (json!(false), json!(true)),
+        (json!(" 12 "), json!(13)),
+        (json!("\u{a0}12"), json!(13)),
+        (json!("\u{feff}12"), json!(13)),
+        (json!("1e3"), json!(999)),
+        (json!("1E3"), json!(999)),
+        (json!("0x10"), json!(17)),
+        (json!("abc"), json!(1)),
+        (json!("Infinity"), json!(1e308)),
+        (json!("+Infinity"), json!(1e308)),
+        (json!("-Infinity"), json!(0)),
+        (json!("infinity"), json!(0)),
+        (json!("inf"), json!(0)),
+        (json!("NaN"), json!(0)),
+        (json!("nan"), json!(0)),
+        (json!(""), json!(1)),
+        (json!("1_000"), json!(2000)),
+        (json!(".5"), json!(1)),
+        (json!("5."), json!(6)),
+        (json!("+5"), json!(6)),
+        (json!("-5"), json!(-4)),
+        (json!("--5"), json!(0)),
+        (json!("1e"), json!(5)),
+        (json!("e5"), json!(5)),
+        (json!("1e+2"), json!(101)),
+        (json!("1.5.2"), json!(2)),
+        (json!("."), json!(1)),
+        (json!("1 2"), json!(13)),
+        (json!("٣"), json!(4)),
+        (json!("1e400"), json!(1e308)),
+        (json!("0.1"), json!(0.1)),
+        (json!([]), json!(1)),
+        (json!([5]), json!(6)),
+        (json!({}), json!(1)),
+        (nan.clone(), json!(1)),
+        (json!(1), nan.clone()),
+        (inf.clone(), ninf.clone()),
+        (json!(1), json!(1)),
+    ] {
+        for op in ["a < b", "a <= b", "a > b", "a >= b"] {
+            cases.push((op, json!({ "a": a, "b": b })));
+        }
+    }
+    // Fields and `.length`.
+    let obj = json!({ "name": "Ada", "tags": ["x", "y", "z"], "inner": { "deep": { "n": 4 } }, "none": null });
+    for expr in ["obj.name", "obj.tags", "obj.tags.length", "obj.inner.deep.n", "obj.inner.missing", "obj.inner.missing.more", "obj.none", "obj.none.x", "obj.length", "obj.name.length", "obj.name.first", "obj.tags.first", "obj.inner", "obj.inner.deep.n.length"] {
+        cases.push((expr, json!({ "obj": obj })));
+    }
+    for s in [json!(""), json!("héllo"), json!("😀"), json!("e\u{301}"), json!(12345), json!(null), undefined.clone(), json!(true), json!([1, [2, 3]]), json!({ "a": 1, "b": 2 })] {
+        cases.push(("s.length", json!({ "s": s })));
+    }
+    // How a value reads as text.
+    for s in [json!([1, null, "a", [2, 3], true]), json!([]), json!([[]]), json!({ "a": 1 }), json!(true), json!(false), json!(null), undefined.clone(), json!("  kept  "), json!([nan.clone(), undefined.clone(), 1.5])] {
+        cases.push(("s", json!({ "s": s })));
+    }
+    cases
+}
+
+#[test]
+fn expressions() {
+    let cases = expression_cases();
+    let body: String = cases.iter().map(|(expr, _)| format!("<Text>{{{expr}}}</Text>\n")).collect();
+    let screens = compile("expr", &[("index.native.perk".into(), format!("{}<Screen>\n{body}</Screen>\n", script()))]);
+    let texts = document(&screens, "/")["tree"][0]["children"].as_array().unwrap().clone();
+    assert_eq!(texts.len(), cases.len());
+    let params = BTreeMap::new();
+    let mut out = Vec::new();
+    for ((source, scope), node) in cases.iter().zip(&texts) {
+        let expr = &node["children"][0]["expr"];
+        let state = state_of(scope);
+        let value = eval(expr, &Scope { state: &state, params: &params, bindings: Vec::new() });
+        out.push(json!({
+            "source": source,
+            "expr": expr,
+            "scope": scope,
+            "value": to_tagged(&value),
+            "text": value.to_text(),
+            "truthy": value.truthy(),
+        }));
+    }
+    check("expressions.json", &json!({ "v": 1, "cases": out }));
+}
+
+/// `(handler, state, the value the event passes)`.
+fn handler_cases() -> Vec<(&'static str, Value, Option<&'static str>)> {
+    let undefined = json!({ "$undefined": true });
+    let nan = json!({ "$num": "NaN" });
+    let mut cases = Vec::new();
+    for count in [json!(0), json!(1.5), json!("a"), json!("5"), json!(null), undefined.clone(), json!(true), json!([1, 2]), json!({}), nan.clone(), json!(0.1)] {
+        for handler in ["() => count += 1", "() => count -= 1", "() => count *= 2", "() => count /= 2", "() => count /= 0", "() => count++", "() => count--", "count++", "() => count += \"!\"", "() => count += 0.2"] {
+            cases.push((handler, json!({ "count": count }), None));
+        }
+    }
+    for (a, b) in [(json!(1), json!("1")), (json!("1"), json!(1)), (json!(1), json!(true)), (json!(1), json!(null)), (json!(1), undefined.clone()), (json!("x"), json!(null)), (json!("x"), undefined.clone()), (json!(null), json!(null)), (json!([1, null]), json!([undefined.clone(), 2])), (json!(2), json!("3")), (json!(1e21), json!(1)), (json!("a"), json!({}))] {
+        for handler in ["() => a += b", "() => a -= b", "() => a *= b", "() => a = b", "() => a = a === b", "() => flag = a < b"] {
+            cases.push((handler, json!({ "a": a, "b": b, "flag": false }), None));
+        }
+    }
+    let obj = json!({ "id": "x", "tags": ["one", "two"] });
+    for handler in ["() => name = \"Ada\"", "() => flag = !flag", "() => a = obj", "() => a = obj.tags", "() => n = obj.tags.length", "() => a = obj.missing", "() => s = obj.id", "() => a = null", "() => flag = name === \"\" || n > 2"] {
+        cases.push((handler, json!({ "name": "", "flag": false, "obj": obj, "n": 3, "a": 1, "s": "" }), None));
+    }
+    for value in ["", "héllo", "  spaced  ", "12", "😀"] {
+        for handler in ["(text) => name = text", "(text) => name += text", "(text) => n = text.length", "(text) => flag = text.length > 3", "(text) => n += text", "(text) => n -= text", "(value) => flag = value === name", "() => name = \"fixed\""] {
+            cases.push((handler, json!({ "name": "héllo", "n": 1, "flag": false }), Some(value)));
+        }
+    }
+    cases
+}
+
+#[test]
+fn handlers() {
+    let cases = handler_cases();
+    let body: String = cases.iter().map(|(handler, _, value)| if value.is_some() { format!("<TextField oninput={{{handler}}} />\n") } else { format!("<Button onclick={{{handler}}}>x</Button>\n") }).collect();
+    let screens = compile("handlers", &[("index.native.perk".into(), format!("{}<Screen>\n{body}</Screen>\n", script()))]);
+    let widgets = document(&screens, "/")["tree"][0]["children"].as_array().unwrap().clone();
+    assert_eq!(widgets.len(), cases.len());
+    let params = BTreeMap::new();
+    let mut out = Vec::new();
+    for ((source, state_json, value), widget) in cases.iter().zip(&widgets) {
+        let handler = widget["on"].as_object().unwrap().values().next().unwrap();
+        let state = state_of(state_json);
+        let (set, after) = assign(handler, &Scope { state: &state, params: &params, bindings: Vec::new() }, *value).unwrap();
+        let mut case = json!({ "source": source, "handler": handler, "state": state_json, "set": set, "after": to_tagged(&after) });
+        if let Some(v) = value {
+            case["value"] = json!(v);
+        }
+        out.push(case);
+    }
+    check("handlers.json", &json!({ "v": 1, "cases": out }));
+}
+
+/// One thing that happens to a screen.
+enum Step {
+    /// The data the screen now holds. Each entry is one source's answer.
+    Data(Vec<DataEntry>),
+    /// An event on the widget at this index path of the resolved tree.
+    Event(&'static [usize], &'static str, Option<&'static str>),
+}
+
+fn loaded(source: &str, args: &[(&str, Option<&str>)], value: Value) -> DataEntry {
+    DataEntry { source: source.into(), args: args.iter().map(|(k, v)| (k.to_string(), v.map(str::to_owned))).collect(), loaded: Loaded::Value(from_json(&value)) }
+}
+
+fn failed(source: &str, args: &[(&str, Option<&str>)], message: &str) -> DataEntry {
+    DataEntry { source: source.into(), args: args.iter().map(|(k, v)| (k.to_string(), v.map(str::to_owned))).collect(), loaded: Loaded::Failed(message.into()) }
+}
+
+fn data_json(data: &[DataEntry]) -> Value {
+    Value::Array(
+        data.iter()
+            .map(|d| {
+                let args: Vec<Value> = d.args.iter().map(|(k, v)| json!([k, v])).collect();
+                match &d.loaded {
+                    Loaded::Value(v) => json!({ "source": d.source, "args": args, "value": to_tagged(v) }),
+                    Loaded::Failed(m) => json!({ "source": d.source, "args": args, "error": m }),
+                }
+            })
+            .collect(),
+    )
+}
+
+fn widget_id(tree: &[Value], path: &[usize]) -> String {
+    let mut node = &tree[path[0]];
+    for i in &path[1..] {
+        node = &node["children"][*i];
+    }
+    node["id"].as_str().unwrap_or_else(|| panic!("no widget at {path:?}: {node}")).to_owned()
+}
+
+fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) -> Value {
+    let params: BTreeMap<String, String> = params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut screen = Screen::open(document, &params).unwrap();
+    let mut data: Vec<DataEntry> = Vec::new();
+    let mut resolved = screen.resolve(&data);
+    let mut out = vec![json!({ "do": "open", "state": screen.state_json(), "resolved": resolved.to_json() })];
+    for step in steps {
+        let mut record = match step {
+            Step::Data(next) => {
+                data = next;
+                json!({ "do": "data", "data": data_json(&data) })
+            }
+            Step::Event(path, event, value) => {
+                let id = widget_id(&resolved.tree, path);
+                assert!(screen.dispatch(&resolved, &id, event, value), "{name}: no `{event}` handler on {id}");
+                let mut record = json!({ "do": "event", "id": id, "event": event });
+                if let Some(v) = value {
+                    record["value"] = json!(v);
+                }
+                record
+            }
+        };
+        resolved = screen.resolve(&data);
+        record["state"] = screen.state_json();
+        record["resolved"] = resolved.to_json();
+        out.push(record);
+    }
+    json!({ "name": name, "document": document, "params": params, "steps": out })
+}
+
+#[test]
+fn screens() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("screens");
+    let files: Vec<(String, String)> = ["counter", "todos", "search", "text", "picker", "blog/[slug]"]
+        .iter()
+        .map(|name| {
+            let rel = format!("{name}.native.perk");
+            let src = std::fs::read_to_string(dir.join(&rel)).unwrap();
+            (rel, src)
+        })
+        .collect();
+    let compiled = compile("screens", &files);
+
+    let two_tasks = json!({
+        "show": "all", "showAll": true, "showOpen": false, "showDone": false, "emptyLabel": "Nothing to do.", "leftLabel": "1 task left", "hasDone": true,
+        "items": [
+            { "id": "t1", "text": "Buy milk", "done": false, "textClass": "open", "toggleLabel": "Finish Buy milk", "note": null },
+            { "id": "t2", "text": "Write & ship", "done": true, "textClass": "done", "toggleLabel": "Reopen Write & ship", "note": "kept" },
+        ],
+    });
+    let reordered = json!({
+        "show": "done", "showAll": false, "showOpen": false, "showDone": true, "emptyLabel": "Nothing finished yet.", "leftLabel": "0 tasks left", "hasDone": true,
+        "items": [
+            { "id": "t2", "text": "Write & ship", "done": true, "textClass": "done", "toggleLabel": "Reopen Write & ship", "note": "kept" },
+        ],
+    });
+    let no_tasks = json!({ "show": "all", "showAll": true, "showOpen": false, "showDone": false, "emptyLabel": "Nothing to do.", "leftLabel": "0 tasks left", "hasDone": false, "items": [] });
+    let hits = json!({ "total": 12, "hits": [{ "slug": "first", "title": "First" }, { "slug": "a b", "title": "Second" }] });
+    let rust_hits = json!({ "total": 1, "hits": [{ "slug": "rust", "title": "Rust" }] });
+    let q_empty: &[(&str, Option<&str>)] = &[("q", Some("")), ("page", None), ("kind", Some("post"))];
+    let q_rust: &[(&str, Option<&str>)] = &[("q", Some("rust")), ("page", None), ("kind", Some("post"))];
+    let q_rust_2: &[(&str, Option<&str>)] = &[("q", Some("rust")), ("page", Some("2")), ("kind", Some("post"))];
+    let picks = json!({ "items": [{ "id": "a", "text": "Ada" }, { "id": "b", "text": "Bea 😀" }] });
+
+    let cases = vec![
+        run(
+            "counter",
+            document(&compiled, "/counter"),
+            &[],
+            vec![
+                Step::Event(&[0, 0, 2, 2], "click", None),
+                Step::Event(&[0, 0, 2, 2], "click", None),
+                Step::Event(&[0, 0, 2, 0], "click", None),
+                Step::Event(&[0, 0, 1], "input", Some("Ada")),
+                Step::Event(&[0, 0, 1], "input", Some("")),
+                Step::Event(&[0, 0, 2, 2], "click", None),
+                Step::Event(&[0, 0, 3], "click", None),
+            ],
+        ),
+        run(
+            "todos",
+            document(&compiled, "/todos"),
+            &[],
+            vec![
+                Step::Data(vec![loaded("list", &[], two_tasks.clone())]),
+                Step::Event(&[0, 0, 0], "input", Some("Walk the dog")),
+                Step::Data(vec![loaded("list", &[], reordered)]),
+                Step::Data(vec![loaded("list", &[], no_tasks)]),
+                Step::Data(vec![failed("list", &[], "The server could not be reached.")]),
+                Step::Data(vec![]),
+            ],
+        ),
+        run(
+            "search",
+            document(&compiled, "/search"),
+            &[],
+            vec![
+                Step::Event(&[0, 1], "click", None),
+                Step::Data(vec![loaded("results", q_empty, hits.clone())]),
+                Step::Event(&[0, 0], "input", Some("rust")),
+                Step::Data(vec![loaded("results", q_empty, hits.clone()), loaded("results", q_rust, rust_hits.clone())]),
+                Step::Event(&[0, 2], "click", None),
+                Step::Data(vec![loaded("results", q_rust, rust_hits), failed("results", q_rust_2, "No more pages.")]),
+                Step::Event(&[0, 1], "click", None),
+            ],
+        ),
+        run(
+            "text",
+            document(&compiled, "/text"),
+            &[],
+            vec![
+                Step::Event(&[0, 12], "click", None),
+                Step::Event(&[0, 13], "click", None),
+                Step::Event(&[0, 14], "click", None),
+                Step::Event(&[0, 15], "click", None),
+            ],
+        ),
+        run(
+            "picker",
+            document(&compiled, "/picker"),
+            &[],
+            vec![Step::Data(vec![loaded("list", &[], picks)]), Step::Event(&[0, 1], "click", None), Step::Event(&[0, 3], "click", None), Step::Event(&[0, 0], "click", None)],
+        ),
+        run(
+            "blog post",
+            document(&compiled, "/blog/{slug}"),
+            &[("slug", "first")],
+            vec![Step::Data(vec![loaded("post", &[("slug", Some("first")), ("full", Some("true"))], json!({ "title": "The first post", "next": "second one" }))])],
+        ),
+    ];
+    check("screens.json", &json!({ "v": 1, "cases": cases }));
+}
+
+fn target_json(routes: &[Route], target: &Target) -> Value {
+    match target {
+        Target::Screen { route, path, params, query } => json!({
+            "kind": "screen",
+            "route": routes[*route].path,
+            "path": path,
+            "params": params.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+            "query": query.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+        }),
+        Target::Web { url } => json!({ "kind": "web", "url": url }),
+        Target::External { url } => json!({ "kind": "external", "url": url }),
+        Target::None => json!({ "kind": "none" }),
+    }
+}
+
+#[test]
+fn routes() {
+    let route = |path: &str, params: &[&str], optional: &[&str]| Route { path: path.into(), params: params.iter().map(|s| s.to_string()).collect(), optional: optional.iter().map(|s| s.to_string()).collect() };
+    let routes = vec![
+        route("/", &[], &[]),
+        route("/todos", &[], &[]),
+        route("/blog/{slug}", &["slug"], &[]),
+        route("/blog/new", &[], &[]),
+        route("/blog/{slug}/comments/{id}", &["slug", "id"], &[]),
+        route("/docs/{*path}", &["path"], &[]),
+        route("/docs/intro", &[], &[]),
+        route("/{lang}/about", &["lang"], &["lang"]),
+        route("/shop/{category}/{item}", &["category", "item"], &["category", "item"]),
+        route("/{*rest}", &["rest"], &[]),
+        route("/login", &[], &[]),
+    ];
+    // Without the catch-all, a path with no screen is a web page.
+    let no_rest: Vec<Route> = routes.iter().filter(|r| r.path != "/{*rest}").cloned().collect();
+
+    let hrefs = [
+        ("/", "/"),
+        ("/", "/todos"),
+        ("/", "/todos/"),
+        ("/", "/todos?show=open"),
+        ("/", "/todos?show=open&__client=web&x=a+b&y=%C3%A9&z"),
+        ("/", "/todos#list"),
+        ("/", "/todos/?show=done#list"),
+        ("/todos", "?show=done"),
+        ("/todos", "?"),
+        ("/blog/first", "?page=2&page=3"),
+        ("/", "/blog/first"),
+        ("/", "/blog/new"),
+        ("/", "/blog/a%20b"),
+        ("/", "/blog/a%2Fb"),
+        ("/", "/blog/caf%C3%A9"),
+        ("/", "/blog/100%"),
+        ("/", "/blog/first/comments/7"),
+        ("/", "/blog/first/comments"),
+        ("/", "/blog"),
+        ("/", "/docs/intro"),
+        ("/", "/docs/a/b/c"),
+        ("/", "/docs"),
+        ("/", "/about"),
+        ("/", "/fr/about"),
+        ("/", "/shop"),
+        ("/", "/shop/books"),
+        ("/", "/shop/books/dune"),
+        ("/", "/shop/books/dune/extra"),
+        ("/", "/pricing"),
+        ("/", "/pricing?plan=pro#faq"),
+        ("/", "/login"),
+        ("/", "//cdn.example.com/a.png"),
+        ("/", "https://example.com/a?b=c#d"),
+        ("/", "http://example.com"),
+        ("/", "mailto:someone@example.com"),
+        ("/", "tel:+15551234567"),
+        ("/", "#top"),
+        ("/", ""),
+        ("/", "   "),
+        ("/", "  /todos  "),
+        ("/", "next"),
+        ("/", "./next"),
+        ("/", "../up"),
+    ];
+    let mut targets = Vec::new();
+    for (current, href) in hrefs {
+        targets.push(json!({ "current": current, "href": href, "target": target_json(&no_rest, &route::target(&no_rest, current, href)), "with_rest": target_json(&routes, &route::target(&routes, current, href)) }));
+    }
+
+    let queries: Vec<Value> = ["", "?", "a=1", "a=1&b=2", "a=1&a=2", "a", "a=", "=b", "a=b=c", "a=two+words", "a=%C3%A9&b=%E2%9C%93", "a=100%", "a=%zz", "a=%2", "&&a=1&&", "a%20b=c%26d", "a=%FF", "q=%F0%9F%98%80"]
+        .iter()
+        .map(|raw| json!({ "raw": raw, "pairs": route::parse_query(raw).iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() }))
+        .collect();
+
+    let pair_sets: Vec<Vec<(&str, &str)>> = vec![
+        vec![],
+        vec![("a", "1")],
+        vec![("a", "1"), ("b", "two words")],
+        vec![("text", "Buy milk & eggs")],
+        vec![("q", "é ✓ 😀")],
+        vec![("safe", "AZaz09*-._"), ("unsafe", "~!'()+=/?#[]@$,;:%\"<>\\^`{|}")],
+        vec![("empty", ""), ("", "noname")],
+        vec![("line", "a\nb\tc\r\n")],
+    ];
+    let encoded: Vec<Value> = pair_sets
+        .iter()
+        .map(|pairs| {
+            let owned: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            json!({ "pairs": pairs.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(), "text": route::form_encode(&owned) })
+        })
+        .collect();
+
+    type Args = Vec<(&'static str, Option<&'static str>)>;
+    let url_cases: Vec<(&str, Vec<(&str, &str)>, Option<(&str, Args)>)> = vec![
+        ("/", vec![], None),
+        ("/todos", vec![], None),
+        ("/todos/", vec![("show", "open")], None),
+        ("/todos", vec![("show", "open"), ("__client", "web"), ("__only", "x")], None),
+        ("/blog/a%20b", vec![("from", "home page")], None),
+        ("/search", vec![], Some(("results", vec![("q", Some("")), ("page", None), ("kind", Some("post"))]))),
+        ("/search", vec![("q", "old"), ("page", "9"), ("keep", "1")], Some(("results", vec![("q", Some("rust & go")), ("page", None), ("kind", Some("post"))]))),
+        ("/", vec![("a", "1")], Some(("feed", vec![]))),
+    ];
+    let data_urls: Vec<Value> = url_cases
+        .iter()
+        .map(|(path, query, source)| {
+            let q: Vec<(String, String)> = query.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            let args: Option<(&str, Vec<(String, Option<String>)>)> = source.as_ref().map(|(name, args)| (*name, args.iter().map(|(k, v)| (k.to_string(), v.map(str::to_owned))).collect()));
+            let url = route::data_url(path, &q, args.as_ref().map(|(n, a)| (*n, a.as_slice())));
+            json!({
+                "path": path,
+                "query": query.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+                "source": source.as_ref().map(|(name, args)| json!({ "name": name, "args": args.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() })),
+                "url": url,
+            })
+        })
+        .collect();
+
+    let routes_json = |rs: &[Route]| rs.iter().map(|r| json!({ "path": r.path, "params": r.params, "optional": r.optional })).collect::<Vec<_>>();
+    check("routes.json", &json!({ "v": 1, "routes": routes_json(&no_rest), "routes_with_rest": routes_json(&routes), "targets": targets, "queries": queries, "encoded": encoded, "data_urls": data_urls }));
+}

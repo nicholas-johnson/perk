@@ -168,6 +168,8 @@ pub(crate) struct Tree {
     pub(crate) rust: String,
     pub(crate) js: String,
     pub(crate) css: String,
+    /// `perk_native/screens.json`: what a phone app ships.
+    pub(crate) screens: String,
 }
 
 /// `lib/…` files are written next to `routes/`, which is where `$lib` points.
@@ -217,7 +219,8 @@ fn compile_files(label: &str, files: &[(&str, &str)], css_scope: bool, config: O
                 }
             }
         }
-        Tree { rust, js, css }
+        let screens = std::fs::read_to_string(dir.join("out").join(super::NATIVE_SCREENS)).unwrap();
+        Tree { rust, js, css, screens }
     });
     let _ = std::fs::remove_dir_all(&dir);
     result
@@ -846,6 +849,7 @@ fn a_route_can_have_a_web_view_and_a_native_screen() {
     assert!(native.contains("pub struct State"), "{native}");
     assert!(native.contains("::perk::js::Val::str(\"new\")"), "{native}");
     assert!(native.contains(r#"\"widget\":\"Screen\""#), "{native}");
+    assert!(native.contains(r#"{\"v\":1,\"state\":{\"sort\":{\"lit\":\"new\"}},\"style\":[{\"widget\":\"Screen\",\"class\":null,\"decls\":{\"padding\":[16,16,16,16]}}]"#), "{native}");
     assert!(rust.contains("path: \"/work\"") && rust.contains("native_data: Some(native_work::data_boxed)"), "{rust}");
     assert!(rust.contains("path: \"/queue\"") && rust.contains("native_data: None"), "{rust}");
     assert!(!rust.contains("::perk::Route { path: \"/reader\""), "a native-only screen is not an HTML route:\n{rust}");
@@ -959,4 +963,149 @@ fn markdown_files_are_pages_wrapped_by_the_layout() {
     assert!(dynamic.contains("static page"), "{dynamic}");
     let both = compile_tree("md-both", &[("guide.md", "---\ntitle: G\n---\n\nHi\n"), ("guide.perk", "<p>Hi</p>\n")]).unwrap_err();
     assert!(both.contains("both serve"), "{both}");
+}
+
+const NATIVE_TODOS: &str = r#"<script>
+  import { list } from "$sources";
+  let draft = $state("");
+</script>
+
+<Screen title="Todos">
+  <DataSource source={list} load="server" let:data>
+    <Row>
+      <TextField value={draft} oninput={(text) => draft = text} placeholder="What needs doing?" kind="text" label="New task" />
+      <Button action="/add" fields={{ text: draft, show: data.show }} disabled={draft === ""}>Add</Button>
+    </Row>
+    <List>
+      {#each data.items as item (item.id)}
+        <Row>
+          <Button action="/toggle" fields={{ id: item.id }} label={item.toggleLabel}>✓</Button>
+          <Text class={item.textClass}>{item.text}</Text>
+        </Row>
+      {/each}
+    </List>
+    <Text class="count">
+      {data.leftLabel} &amp; counting
+    </Text>
+  </DataSource>
+</Screen>
+
+<style>
+  /* One rule per widget, or per widget and class. */
+  Screen { padding: 16 24; gap: 12; }
+  Row { gap: 8; align: center; }
+  Text.done { decoration: strikethrough; color: secondary; }
+  Text.count { role: caption; color: accent; color: secondary; }
+  TextField { grow: 1; }
+</style>
+"#;
+
+#[test]
+fn a_native_screen_takes_typing_and_posts_fields() {
+    let tree = compile_tree("native-todos", &[("index.native.perk", NATIVE_TODOS)]).unwrap_or_else(|e| panic!("{e}"));
+    let s = &tree.screens;
+    // One file holds every screen, with the schema version first.
+    assert!(s.starts_with(r#"{"v":1,"screens":[{"path":"/","params":[],"optional":[],"document":{"v":1,"state":{"draft":{"lit":""}}"#), "{s}");
+    assert!(s.trim_end().ends_with(r#""not_found":null}"#), "{s}");
+    // `(text) => draft = text`: the handler names the value the event passes.
+    assert!(s.contains(r#""on":{"input":{"set":"draft","op":"=","expr":{"path":["text"]},"param":"text"}}"#), "{s}");
+    // `fields` keep their written order, beside the action they are posted to.
+    assert!(s.contains(r#""attrs":{"action":{"lit":"/add"},"disabled":{"op":"===","left":{"path":["draft"]},"right":{"lit":""}}},"on":{},"fields":[{"name":"text","value":{"path":["draft"]}},{"name":"show","value":{"path":["data","show"]}}]"#), "{s}");
+    assert!(s.contains(r#""fields":[{"name":"id","value":{"path":["item","id"]}}]"#), "{s}");
+    // A keyed loop carries its key, and a class can be computed.
+    assert!(s.contains(r#"{"each":{"path":["data","items"]},"item":"item","index":null,"key":{"path":["item","id"]},"body":"#), "{s}");
+    assert!(s.contains(r#"{"widget":"Text","attrs":{"class":{"path":["item","textClass"]}}"#), "{s}");
+    // Styles are parsed: padding is four sides, and a property written twice keeps the last.
+    assert!(s.contains(r#"{"widget":"Screen","class":null,"decls":{"padding":[16,24,16,24],"gap":12}}"#), "{s}");
+    assert!(s.contains(r#"{"widget":"Text","class":"count","decls":{"role":"caption","color":"secondary"}}"#), "{s}");
+    // Layout whitespace collapses and character references are resolved.
+    assert!(s.contains(r#"{"text":" & counting "}"#), "{s}");
+    assert!(!s.contains("\\n"), "{s}");
+    // The server sends every field the screen reads or posts, and no other.
+    let native = tree.rust.split("pub mod native_index").nth(1).unwrap();
+    for field in ["show", "leftLabel", "items", "id", "text", "textClass", "toggleLabel"] {
+        assert!(native.contains(&format!("(\"{field}\",")), "{field} is missing from the projection:\n{native}");
+    }
+    assert!(native.contains(r#"pub const DOCUMENT: &str = "{\"v\":1,"#), "{native}");
+
+    // The not-found screen ships too.
+    let with_404 = compile_tree("native-404", &[("index.native.perk", "<Screen><Text>Home</Text></Screen>\n"), ("404.native.perk", "<Screen title=\"Not found\"><Text>Nothing here.</Text></Screen>\n")]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(with_404.screens.contains(r#""not_found":{"v":1,"state":{},"style":[],"tree":[{"widget":"Screen","attrs":{"title":{"lit":"Not found"}}"#), "{}", with_404.screens);
+    // A web-only app still writes the file, with no screens in it.
+    let web = compile_tree("native-none", &[("index.perk", "<p>Hi</p>\n")]).unwrap();
+    assert_eq!(web.screens.trim_end(), r#"{"v":1,"screens":[],"not_found":null}"#);
+}
+
+#[test]
+fn a_native_handler_can_read_a_loop_item() {
+    // On the web a handler cannot see an item the server rendered. A phone
+    // holds the screen's data, so it can.
+    let src = "<script>\nimport { list } from \"$sources\";\nlet picked = $state(\"\");\n</script>\n<Screen>\n<DataSource source={list} load=\"server\" let:data>\n{#each data.items as item}<Button onclick={() => picked = item.id}>{item.text}</Button>{/each}\n{#each data.items as item}{#if picked === item.id}<Text>{item.text}</Text>{/if}{/each}\n</DataSource>\n</Screen>\n";
+    let tree = compile_tree("native-loop-handler", &[("index.native.perk", src)]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(tree.screens.contains(r#""on":{"click":{"set":"picked","op":"=","expr":{"path":["item","id"]}}}"#), "{}", tree.screens);
+}
+
+#[test]
+fn native_widgets_take_a_closed_set_of_attributes() {
+    let state = "<script>\nlet n = $state(0);\nlet name = $state(\"\");\n</script>\n";
+    let cases: &[(&str, &str)] = &[
+        ("<Screen><Row id=\"x\"><Text>Hi</Text></Row></Screen>", "`<Row>` has no `id` attribute"),
+        ("<Screen><Text style=\"color: red\">Hi</Text></Screen>", "`<Text>` has no `style` attribute"),
+        ("<Screen><Text onclick={() => n += 1}>Hi</Text></Screen>", "`<Text>` has no `onclick` event"),
+        ("<Screen><Button oninput={(text) => name = text}>Hi</Button></Screen>", "`<Button>` has no `oninput` event"),
+        ("<Screen><Button onclick={(e) => n += 1}>Hi</Button></Screen>", "`onclick` passes no value"),
+        ("<Screen><TextField value={name} oninput={(name) => name = name} /></Screen>", "has the same name as `$state` `name`"),
+        ("<Screen><TextField value={name} oninput={(text) => name = other} /></Screen>", "`other` is not defined here"),
+        ("<Screen><TextField value={name} kind=\"phone\" /></Screen>", "`kind` is `text`, `email`, `number`, `password` or `url`"),
+        ("<Screen><TextField value={name}>hint</TextField></Screen>", "`<TextField>` takes no content"),
+        ("<Screen><Image alt=\"Logo\" /></Screen>", "`<Image>` needs `src`"),
+        ("<Screen><Image src=\"/a.png\" src=\"/b.png\" /></Screen>", "`src` is set twice on `<Image>`"),
+        ("<Screen><Text class=\"big title\">Hi</Text></Screen>", "`class` is one name"),
+        ("<Screen><Text><Button>Hi</Button></Text></Screen>", "`<Text>` holds text, not `<Button>`"),
+        ("<Screen><Stack><Screen><Text>Hi</Text></Screen></Stack></Screen>", "`<Screen>` is the whole screen"),
+        ("<Screen><Button><TextField value={name} /></Button></Screen>", "`<TextField>` cannot go inside a `<Button>`"),
+        ("<Screen><Button href=\"/\" onclick={() => n += 1}>Hi</Button></Screen>", "a `<Button>` does one thing"),
+        ("<Screen><Button fields={{ n }}>Hi</Button></Screen>", "`fields` are sent with an `action`"),
+        ("<Screen><Button action=\"/add\" fields=\"n\">Hi</Button></Screen>", "`fields` takes an object"),
+        ("<Screen><Button action=\"https://example.com/add\">Hi</Button></Screen>", "is not a path on this server"),
+        ("<Screen><Button action=\"/add\" fields={{ n: missing }}>Hi</Button></Screen>", "`missing` is not defined here"),
+        ("<Screen><Button disabled=\"yes\">Hi</Button></Screen>", "`disabled` is written bare or as one expression"),
+        ("<Screen><Row href><Text>Hi</Text></Row></Screen>", "`href` on `<Row>` needs a value"),
+        ("<Screen><Stack fields={{ n }}><Text>Hi</Text></Stack></Screen>", "only `<Button fields>` and `<DataSource args>` take one"),
+    ];
+    for (i, (body, want)) in cases.iter().enumerate() {
+        let src = format!("{state}{body}\n");
+        let err = compile_tree(&format!("native-attrs-{i}"), &[("index.native.perk", src.as_str())]).unwrap_err();
+        assert!(err.contains(want), "{body}\nwanted: {want}\n{err}");
+    }
+    // The unknown-attribute help lists what the widget does take.
+    let err = compile_tree("native-attrs-help", &[("index.native.perk", "<Screen><Row id=\"x\"><Text>Hi</Text></Row></Screen>\n")]).unwrap_err();
+    assert!(err.contains("`<Row>` takes `class` and `href`"), "{err}");
+}
+
+#[test]
+fn native_styles_take_a_closed_vocabulary() {
+    let cases: &[(&str, &str)] = &[
+        ("Text { margin: 8; }", "`margin` is not a native style property"),
+        ("Text { font-size: 20; }", "`font-size` is not a native style property"),
+        ("Text { color: #ff0000; }", "`color` takes a named colour, not `#ff0000`"),
+        ("Stack { background: white; }", "`background` takes a named colour, not `white`"),
+        ("Text { role: h1; }", "`role: h1` is not a value `role` takes"),
+        ("Stack { padding: 16px; }", "`padding: 16px` is not a number"),
+        ("Stack { padding: 1 2 3; }", "`padding` takes one, two or four numbers"),
+        ("Stack { gap: wide; }", "`gap: wide` is not a number"),
+        ("Stack { align: middle; }", "`align: middle` is not a value `align` takes"),
+        ("Card { padding: 8; }", "a native style selector is a widget"),
+        ("Text.a.b { role: title; }", "a native style selector is a widget"),
+        ("Text { role: title }", "ends with `;`"),
+    ];
+    for (i, (style, want)) in cases.iter().enumerate() {
+        let src = format!("<Screen><Text>Hi</Text></Screen>\n<style>\n{style}\n</style>\n");
+        let err = compile_tree(&format!("native-style-{i}"), &[("index.native.perk", src.as_str())]).unwrap_err();
+        assert!(err.contains(want), "{style}\nwanted: {want}\n{err}");
+    }
+    let err = compile_tree("native-style-help", &[("index.native.perk", "<Screen><Text>Hi</Text></Screen>\n<style>\nText { color: red; }\n</style>\n")]).unwrap_err();
+    assert!(err.contains("`color` is `primary`, `secondary`, `accent`, `danger`, `success` or `inverse`"), "{err}");
+    // The diagnostic points at the declaration, not at the top of the block.
+    assert!(err.contains("Text { color: red; }"), "{err}");
 }
