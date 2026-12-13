@@ -455,6 +455,8 @@ dialog.search::backdrop { background: rgba(10, 8, 6, 0.55); backdrop-filter: blu
 .cmp-row:nth-child(5) .cmp-fill { animation-delay: 0.16s; }
 .cmp-row:nth-child(6) .cmp-fill { animation-delay: 0.2s; }
 .cmp-row:nth-child(7) .cmp-fill { animation-delay: 0.24s; }
+.cmp-row:nth-child(8) .cmp-fill { animation-delay: 0.28s; }
+.cmp-row:nth-child(9) .cmp-fill { animation-delay: 0.32s; }
 @keyframes cmp-grow { to { transform: scaleX(1); } }
 .cmp-note { margin: 16px 0 28px; color: var(--muted); font-size: 15px; }
 .cmp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; }

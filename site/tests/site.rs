@@ -62,5 +62,8 @@ async fn the_site_serves_and_builds() {
     assert!(bench.contains("120,850"), "cached-page throughput");
     assert!(bench.contains("29,945"), "catalog throughput");
     assert!(bench.contains("5.4 MB"), "catalog memory");
+    assert!(bench.contains("SvelteKit") && bench.contains("22,060"), "sveltekit cached throughput");
+    assert!(bench.contains("Next.js") && bench.contains(">272<"), "next catalog throughput");
+    assert!(bench.contains("270.4 MB"), "next resident memory");
     assert!(bench.contains("href=\"/docs/performance/\""));
 }

@@ -29,7 +29,7 @@
 <div class="stat"><b class="g">1</b><span>upstream read per page view, asserted by the acceptance tests</span></div>
 </div></section>
 
-<section class="band reveal" id="compared"><div class="band-head"><p class="eyebrow">Compared</p><h2>One core. Seven servers. The numbers written down.</h2><p>On 13 December 2026 a cached page, a small render, and a 100-row catalog were measured against Axum, Actix Web, Go, Node, Fastify and Express. The server had one core. Perk's prerendered page did 120,850 requests per second. The catalog, rendered on every request, did 29,945, and the process stayed at 5.4 MB.</p></div>
+<section class="band reveal" id="compared"><div class="band-head"><p class="eyebrow">Compared</p><h2>One core. Nine servers. The numbers written down.</h2><p>On 13 December 2026 a cached page, a small render, and a 100-row catalog were measured against Axum, Actix Web, Go, Node, Fastify, Express, SvelteKit and Next.js. The server had one core. Perk's prerendered page did 120,850 requests per second. The catalog, rendered on every request, did 29,945, and the process stayed at 5.4 MB. SvelteKit's catalog did 2,459. Next.js did 272.</p></div>
 <div class="stats cmp-stats">
 <div class="stat"><b class="r">121k</b><span>requests per second, cached page, served from memory</span></div>
 <div class="stat"><b class="r">30k</b><span>requests per second, 100-row catalog, rendered every time</span></div>
