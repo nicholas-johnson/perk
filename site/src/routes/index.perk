@@ -11,7 +11,7 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div>
-  <a class="badge" href="/docs/roadmap/"><b>v0.5</b> Current release →</a>
+  <a class="badge" href="/docs/roadmap/"><b>v0.6</b> Current release →</a>
   <h1><span class="r">Proper Frontend DX with the speed of Rust.</span><br><span class="b">The browser sees clean HTML, CSS and JS.</span></h1>
   <p class="sub">Write a page as a template, a script and a stylesheet. Perk compiles it into a native Rust renderer for the first response, tidy JavaScript for the client, Swift for iOS and Java for Android.</p>
   <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="/tutorials/">Take the tutorials</a></div>
