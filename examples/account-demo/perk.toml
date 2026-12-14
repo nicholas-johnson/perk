@@ -9,3 +9,9 @@ login_path = "/login"
 # Keep everyone signed in across a restart.
 store = "file"
 path = "sessions.json"
+
+# The phone app. `perk native run ios` and `perk native run android` open it.
+# Signing in gives it a token, which it keeps in the Keychain or the Keystore.
+[native]
+name = "Account demo"
+id = "dev.perk.accountdemo"

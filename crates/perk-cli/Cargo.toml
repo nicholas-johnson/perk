@@ -9,12 +9,25 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["web", "framework", "cli", "dev-server", "frontend"]
 categories = ["web-programming", "command-line-utilities", "development-tools"]
+# The phone runtimes are built into the command. Their tests, the shared
+# vectors and anything their own builds leave behind stay out of the crate.
+exclude = [
+    "native/vectors",
+    "native/ios/Tests",
+    "native/ios/.build",
+    "native/ios/.swiftpm",
+    "native/android/core/src/test",
+    "native/android/core/build",
+    "native/android/build",
+    "native/android/.gradle",
+    "native/android/.kotlin",
+]
 
 [[bin]]
 name = "perk"
 path = "src/main.rs"
 
 [dependencies]
-perk-compiler = { path = "../perk-compiler", version = "0.1.0" }
+perk-compiler = { path = "../perk-compiler", version = "0.6.0" }
 serde_json = "1"
 libc = "0.2"

@@ -1,0 +1,445 @@
+package dev.perk.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.perk.core.AppModel
+import dev.perk.core.ResolvedNode
+import dev.perk.core.ScreenSession
+import kotlinx.coroutines.launch
+
+/** The screen the widgets being drawn belong to. */
+internal val LocalSession = staticCompositionLocalOf<ScreenSession> { error("no screen") }
+
+internal val LocalApp = staticCompositionLocalOf<AppModel> { error("no app") }
+
+/** True while a `<Button action>` on this screen waits for its answer. */
+internal val LocalPosting = compositionLocalOf { false }
+
+/** True for a row of a `<List>`, which the list itself makes pressable. */
+internal val LocalInList = compositionLocalOf { false }
+
+/** A node with a name that is its own among its siblings. */
+internal class Keyed(val key: String, val node: ResolvedNode)
+
+/**
+ * Names each node, so Compose keeps a widget's focus and scroll position
+ * from one resolve to the next.
+ */
+internal fun keyed(nodes: List<ResolvedNode>): List<Keyed> {
+    val seen = HashMap<String, Int>()
+    return nodes.mapIndexed { i, node ->
+        var key = when (node) {
+            is ResolvedNode.Text -> "text $i"
+            is ResolvedNode.Widget -> node.id
+            is ResolvedNode.Loading -> "loading ${node.id}"
+            is ResolvedNode.Failed -> "failed ${node.id}"
+        }
+        // Two items of an `{#each}` can share a key. Widgets cannot.
+        val count = seen[key] ?: 0
+        seen[key] = count + 1
+        if (count > 0) key += " again $count"
+        Keyed(key, node)
+    }
+}
+
+/** A list of nodes, one widget each. */
+@Composable
+internal fun Nodes(nodes: List<ResolvedNode>) {
+    for (item in keyed(nodes)) {
+        key(item.key) { NodeView(item.node) }
+    }
+}
+
+@Composable
+internal fun NodeView(node: ResolvedNode) {
+    when (node) {
+        is ResolvedNode.Text -> Text(node.text)
+        is ResolvedNode.Widget -> WidgetView(node)
+        is ResolvedNode.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = "Loading" }, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+        }
+        is ResolvedNode.Failed -> {
+            val session = LocalSession.current
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(node.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                OutlinedButton(onClick = { session.retry(node.source) }) { Text("Retry") }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WidgetView(w: ResolvedNode.Widget) {
+    when (w.widget) {
+        "Text" -> TextWidget(w)
+        "Button" -> ButtonWidget(w)
+        "TextField" -> FieldWidget(w)
+        "Image" -> ImageWidget(w)
+        "Row" -> RowWidget(w)
+        "List" -> ListWidget(w)
+        "Scroll" -> ScrollWidget(w)
+        else -> Line(w, vertical = true)
+    }
+}
+
+/** The text a widget holds, joined. `<Text>` takes text only. */
+private fun textOf(w: ResolvedNode.Widget): String = w.children.filterIsInstance<ResolvedNode.Text>().joinToString(" ") { it.text }
+
+/** `<Stack>` and `<Row>`: children in a line. */
+@Composable
+internal fun Line(w: ResolvedNode.Widget, vertical: Boolean, inside: Modifier = Modifier) {
+    val style = Style(w)
+    // A stack stretches its children across. A row centres them.
+    val align = style.word("align") ?: if (vertical) "stretch" else "center"
+    val modifier = Modifier.styled(style, inside = inside)
+    WithText(style) {
+        Flex(vertical, style.gap, align, style.word("justify") ?: "start", modifier) {
+            CompositionLocalProvider(LocalVertical provides vertical, LocalInList provides false) {
+                Nodes(w.children)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowWidget(w: ResolvedNode.Widget) {
+    val href = w.attr("href")
+    if (href == null || LocalInList.current) {
+        // A linked row of a list is pressed anywhere across the list.
+        Line(w, vertical = false)
+    } else {
+        val app = LocalApp.current
+        val session = LocalSession.current
+        Line(w, vertical = false, inside = Modifier.clickable(role = Role.Button) { app.open(href, session) })
+    }
+}
+
+@Composable
+private fun TextWidget(w: ResolvedNode.Widget) {
+    val style = Style(w)
+    val align = when (style.word("align")) {
+        "center" -> TextAlign.Center
+        "end" -> TextAlign.End
+        else -> TextAlign.Start
+    }
+    val modifier = Modifier.styled(style)
+    WithText(style) {
+        Text(textOf(w), modifier, textAlign = align)
+    }
+}
+
+/**
+ * A button's look, from its `background`:
+ *
+ * - none written: Material's tonal button
+ * - `none`: text only
+ * - `accent`, `danger`, `success`: Material's filled button, in that colour
+ * - `surface`, `raised`: the tonal button
+ *
+ * These are Material's own buttons, so a pressed, disabled or high-contrast
+ * button looks the way the platform draws one.
+ */
+@Composable
+private fun ButtonWidget(w: ResolvedNode.Widget) {
+    val app = LocalApp.current
+    val session = LocalSession.current
+    val style = Style(w)
+    val action = w.attr("action")
+    val enabled = !(w.has("disabled") || (action != null && LocalPosting.current))
+    val press: () -> Unit = {
+        val href = w.attr("href")
+        when {
+            w.handles("click") -> session.send(w.id, "click")
+            href != null -> app.open(href, session)
+            action != null -> app.submit(action, w.fields ?: emptyList(), session)
+        }
+    }
+
+    val width = style.number("width")
+    val height = style.number("height")
+    var modifier = Modifier.layoutId(FlexChild(style.grow, width != null, height != null))
+    if (width != null) modifier = modifier.width(width.dp)
+    if (height != null) modifier = modifier.height(height.dp)
+    val label = w.attr("label")
+    if (!label.isNullOrEmpty()) {
+        // The label is what a screen reader says in place of the button's text.
+        modifier = modifier.clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Button
+            if (enabled) onClick { press(); true } else disabled()
+        }
+    }
+
+    val shape = style.number("radius")?.let { RoundedCornerShape(it.dp) }
+    val color = style.color() ?: Color.Unspecified
+    val scheme = MaterialTheme.colorScheme
+    // The button's colour is its content colour, which the look applies.
+    val inner = style.without("color")
+    val content: @Composable () -> Unit = {
+        WithText(inner) {
+            val only = w.children.singleOrNull()
+            if (only is ResolvedNode.Text) {
+                Text(only.text)
+            } else {
+                Flex(vertical = false, gap = if (style.gap > 0.dp) style.gap else 6.dp, align = "center", justify = "start") {
+                    CompositionLocalProvider(LocalVertical provides false) { Nodes(w.children) }
+                }
+            }
+        }
+    }
+    when (val background = style.word("background")) {
+        "none" -> TextButton(
+            onClick = press,
+            modifier = modifier,
+            enabled = enabled,
+            shape = shape ?: ButtonDefaults.textShape,
+            colors = ButtonDefaults.textButtonColors(contentColor = color),
+            contentPadding = if (style.hasPadding) style.padding else ButtonDefaults.TextButtonContentPadding,
+        ) { content() }
+        "accent", "danger", "success" -> {
+            val fill = when (background) {
+                "danger" -> scheme.error
+                "success" -> successColor()
+                else -> scheme.primary
+            }
+            val on = when (background) {
+                "danger" -> scheme.onError
+                "success" -> scheme.surface
+                else -> scheme.onPrimary
+            }
+            Button(
+                onClick = press,
+                modifier = modifier,
+                enabled = enabled,
+                shape = shape ?: ButtonDefaults.shape,
+                colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = if (color == Color.Unspecified) on else color),
+                contentPadding = if (style.hasPadding) style.padding else ButtonDefaults.ContentPadding,
+            ) { content() }
+        }
+        else -> FilledTonalButton(
+            onClick = press,
+            modifier = modifier,
+            enabled = enabled,
+            shape = shape ?: ButtonDefaults.filledTonalShape,
+            colors = ButtonDefaults.filledTonalButtonColors(contentColor = color),
+            contentPadding = if (style.hasPadding) style.padding else ButtonDefaults.ContentPadding,
+        ) { content() }
+    }
+}
+
+@Composable
+private fun FieldWidget(w: ResolvedNode.Widget) {
+    val session = LocalSession.current
+    val value = w.attr("value") ?: ""
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    // What was typed and sent to the screen, and has not come back yet.
+    val sent = remember { ArrayList<String>() }
+    LaunchedEffect(value) {
+        val at = sent.indexOf(value)
+        if (at >= 0) {
+            // The screen caught up with the typing.
+            sent.subList(0, at + 1).clear()
+        } else if (value != field.text) {
+            // The screen changed the value: a handler, or a fresh start.
+            sent.clear()
+            field = TextFieldValue(value, TextRange(value.length))
+        }
+    }
+
+    val kind = w.attr("kind")
+    val keyboard = when (kind) {
+        "password" -> KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
+        "email" -> KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email)
+        "number" -> KeyboardOptions(keyboardType = KeyboardType.Decimal)
+        "url" -> KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)
+        else -> KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+    }
+    val placeholder = w.attr("placeholder") ?: ""
+    val label = w.attr("label") ?: placeholder
+    var modifier = Modifier.styled(Style(w))
+    if (label.isNotEmpty()) modifier = modifier.semantics { contentDescription = label }
+    OutlinedTextField(
+        value = field,
+        onValueChange = { now ->
+            val changed = now.text != field.text
+            field = now
+            if (changed && w.handles("input") && now.text != value) {
+                sent.add(now.text)
+                session.send(w.id, "input", now.text)
+            }
+        },
+        modifier = modifier,
+        placeholder = if (placeholder.isEmpty()) null else ({ Text(placeholder) }),
+        singleLine = true,
+        keyboardOptions = keyboard,
+        visualTransformation = if (kind == "password") PasswordVisualTransformation() else VisualTransformation.None,
+    )
+}
+
+@Composable
+private fun ImageWidget(w: ResolvedNode.Widget) {
+    val app = LocalApp.current
+    val style = Style(w)
+    val alt = w.attr("alt") ?: ""
+    val url = app.client.url(w.attr("src") ?: "")
+    val bitmap by produceState<ImageBitmap?>(null, url) { value = Images.load(url)?.asImageBitmap() }
+    val width = style.number("width")
+    val height = style.number("height")
+    var modifier = Modifier.styled(style).clip(RoundedCornerShape((style.number("radius") ?: 0f).dp))
+    val loaded = bitmap
+    if (loaded == null) {
+        // Nothing yet, or nothing at all. The room a size asks for is kept.
+        Box(modifier)
+        return
+    }
+    // The picture keeps its shape: it fits a box given whole, and fills
+    // the width when the height is left open.
+    if (height == null && loaded.height > 0) {
+        if (width == null) modifier = modifier.fillMaxWidth()
+        modifier = modifier.aspectRatio(loaded.width.toFloat() / loaded.height.toFloat())
+    }
+    // An image with no `alt` is decoration, and a screen reader skips it.
+    Image(loaded, contentDescription = alt.ifEmpty { null }, modifier = modifier, contentScale = ContentScale.Fit)
+}
+
+/**
+ * Gives a scrolling widget a height when nothing above it did, as when one
+ * is put inside another. Compose refuses to scroll in endless room.
+ */
+@Composable
+private fun Modifier.boundedHeight(): Modifier {
+    val fallback = LocalWindowInfo.current.containerSize.height
+    return layout { measurable, constraints ->
+        val limited = if (constraints.hasBoundedHeight) constraints else constraints.copy(maxHeight = maxOf(fallback, constraints.minHeight))
+        val placeable = measurable.measure(limited)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ListWidget(w: ResolvedNode.Widget) {
+    val app = LocalApp.current
+    val session = LocalSession.current
+    val style = Style(w)
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    val items = keyed(w.children)
+    val modifier = Modifier.styled(style.without("padding"), growsByDefault = true).boundedHeight()
+    // A list that was given its height fills it, so a pull anywhere in it
+    // is felt. One that was not is as tall as its rows.
+    val given = style.number("height") != null || style.grow > 0f || (LocalVertical.current && style.values["grow"] == null)
+    WithText(style) {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    session.refresh()
+                    refreshing = false
+                }
+            },
+            modifier = modifier,
+        ) {
+            LazyColumn(if (given) Modifier.fillMaxSize() else Modifier.fillMaxWidth(), contentPadding = style.padding) {
+                items(items, key = { it.key }) { item ->
+                    val node = item.node
+                    val href = (node as? ResolvedNode.Widget)?.takeIf { it.widget == "Row" }?.attr("href")
+                    var row = Modifier.fillMaxWidth()
+                    if (href != null) row = row.clickable(role = Role.Button) { app.open(href, session) }
+                    Column(Modifier.animateItem()) {
+                        Box(row.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart, propagateMinConstraints = true) {
+                            CompositionLocalProvider(LocalVertical provides true, LocalInList provides true) {
+                                NodeView(node)
+                            }
+                        }
+                        if (item !== items.last()) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollWidget(w: ResolvedNode.Widget) {
+    val style = Style(w)
+    val align = style.word("align") ?: "stretch"
+    // Padding sits inside the scrolling area, and `align` places the children.
+    val modifier = Modifier.styled(style.without("padding", "align"), growsByDefault = true).boundedHeight().verticalScroll(rememberScrollState())
+    WithText(style) {
+        Box(modifier) {
+            Flex(vertical = true, gap = style.gap, align = align, justify = "start", modifier = Modifier.fillMaxWidth().padding(style.padding)) {
+                CompositionLocalProvider(LocalVertical provides true, LocalInList provides false) {
+                    Nodes(w.children)
+                }
+            }
+        }
+    }
+}

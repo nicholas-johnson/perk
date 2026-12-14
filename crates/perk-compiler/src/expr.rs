@@ -16,6 +16,10 @@ pub enum Expr {
     Num(f64),
     Bool(bool),
     Null,
+    /// A literal array. Used as initial `$state`, not as a template expression.
+    List(Vec<Expr>),
+    /// A literal object. Used as initial `$state`.
+    Obj(Vec<(String, Expr)>),
     Not(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
 }
@@ -38,6 +42,8 @@ impl Expr {
         match self {
             Expr::Path { root, segs, .. } => out.push((root.clone(), segs.first().cloned())),
             Expr::Not(e) => e.paths(out),
+            Expr::List(xs) => xs.iter().for_each(|e| e.paths(out)),
+            Expr::Obj(fs) => fs.iter().for_each(|(_, e)| e.paths(out)),
             Expr::Bin(_, a, b) => {
                 a.paths(out);
                 b.paths(out);

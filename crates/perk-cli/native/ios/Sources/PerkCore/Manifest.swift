@@ -1,0 +1,79 @@
+import Foundation
+
+public struct ConfigError: Error, CustomStringConvertible {
+    public let description: String
+
+    public init(_ description: String) {
+        self.description = description
+    }
+}
+
+/// Every screen the app holds: `screens.json`, as the Perk compiler writes it.
+public struct Manifest: Sendable {
+    public let routes: [Route]
+    /// One document for each route, in the same order.
+    public let documents: [JSON]
+    /// `404.native.perk`, when the app has one.
+    public let notFound: JSON?
+
+    public init(json: JSON) throws {
+        guard json["v"]?.number == Double(documentVersion) else {
+            throw ConfigError("screens.json is for another version of the Perk runtime. Build the app again with `perk native`.")
+        }
+        var routes: [Route] = []
+        var documents: [JSON] = []
+        for screen in json["screens"]?.array ?? [] {
+            guard let path = screen["path"]?.string, let document = screen["document"] else { continue }
+            routes.append(Route(path: path, params: (screen["params"]?.array ?? []).compactMap(\.string), optional: (screen["optional"]?.array ?? []).compactMap(\.string)))
+            documents.append(document)
+        }
+        self.routes = routes
+        self.documents = documents
+        if let notFound = json["not_found"], !notFound.isNull {
+            self.notFound = notFound
+        } else {
+            self.notFound = nil
+        }
+    }
+}
+
+/// What `perk native` writes beside the screens: `perk.json`.
+public struct AppConfig: Sendable {
+    /// `https://example.com`, with no trailing slash.
+    public let server: String
+    /// The app's version, from `[native] version`.
+    public let version: String
+    /// `[server] login_path`. A `401` opens this screen.
+    public let loginPath: String
+    /// A debug build made by `perk native run`. It may talk to `localhost`
+    /// over http, and it redraws when `perk dev` rebuilds.
+    public let dev: Bool
+
+    public init(server: String, version: String, loginPath: String = "/login", dev: Bool = false) throws {
+        var server = server
+        while server.hasSuffix("/") { server.removeLast() }
+        guard let parts = URLComponents(string: server), let scheme = parts.scheme?.lowercased(), let host = parts.host, !host.isEmpty else {
+            throw ConfigError("`[native] server` in perk.toml is `\(server)`, which is not a URL. Write it as `https://example.com`.")
+        }
+        // A phone on a network it does not control must not send a session
+        // token in the clear. Only a debug build may, and only to this machine.
+        let local = ["localhost", "127.0.0.1", "::1"].contains(host.lowercased())
+        guard scheme == "https" || (scheme == "http" && dev && local) else {
+            throw ConfigError("`[native] server` in perk.toml is `\(server)`. A release build only talks to an `https://` server.")
+        }
+        self.server = server
+        self.version = version
+        self.loginPath = loginPath
+        self.dev = dev
+    }
+
+    /// Reads `perk.json`. With `allowDev` false, `dev` in the file is
+    /// ignored: a release build is never a debug build, whatever the file
+    /// says.
+    public init(json: JSON, allowDev: Bool = true) throws {
+        guard let server = json["server"]?.string, !server.isEmpty else {
+            throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
+        }
+        try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: allowDev && (json["dev"]?.bool ?? false))
+    }
+}

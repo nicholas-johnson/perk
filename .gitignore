@@ -4,3 +4,14 @@ site/dist*/
 sessions.json
 sessions.tmp
 .claude/worktrees/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Gradle and Kotlin, for the Android runtime
+.gradle/
+.kotlin/
+crates/perk-cli/native/android/build/
+crates/perk-cli/native/android/*/build/
+local.properties

@@ -17,6 +17,8 @@
     <input id="a-true" disabled={data.yes}>
     <input id="a-false" disabled={data.no}>
     <input id="a-null" disabled={data.nothing}>
+    <button id="a-pressed" aria-pressed={data.yes}>Yes</button>
+    <button id="a-unpressed" aria-pressed={data.no}>No</button>
     <input id="a-some" title={data.something}>
     <p id="a-mixed" class="tag {data.lower} tag-{data.count}">mixed</p>
     <p id="a-empty" data-value={data.empty}>empty string</p>

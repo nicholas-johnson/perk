@@ -1,4 +1,4 @@
-<p align="center"><img src="site/static/logo.svg" alt="Perk" width="360"></p>
+<p align="center"><img src="site/public/logo.svg" alt="Perk" width="360"></p>
 
 # Perk
 
@@ -13,8 +13,11 @@ correctly before any JavaScript runs.
 ```
 crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
 crates/perk            request context, sessions, CSRF, router, JS value semantics
-crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve
-examples/account-demo     the proposal's static article and account page
+crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve, native
+crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
+examples/account-demo     the proposal's static article and account page, with phone screens that sign in
+examples/hello            a greeting and a counter, as a page and a phone screen
+examples/todos            a to-do list stored per browser, with no page JavaScript, and as a phone screen
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for perk-rs.com (docs, tutorials, landing page)
 editors/vscode            syntax highlighting for .perk files in VS Code and Cursor
@@ -36,7 +39,9 @@ cd my-app && perk dev
 
 `perk new` writes a working app: a prerendered home page, a counter with
 browser state, a page that loads data from a Rust resolver, a layout, a
-component, and tests. `--tailwind` turns on Tailwind, and inside a Cargo
+component, and tests. `perk new --static` writes a static site instead:
+`output = "static"`, a `public/` directory, and a GitHub Pages workflow.
+`--tailwind` turns on Tailwind, and inside a Cargo
 workspace the app is added to `members` (inside this repository it depends on
 the crates by path). The other commands:
 
@@ -48,6 +53,7 @@ the crates by path). The other commands:
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
 | `perk serve [addr]` | Release build, then the app's own `serve` |
+| `perk native run ios` | Builds the `.native.perk` screens into an iOS or Android app and opens it; `native build` makes the file a store takes |
 
 From a checkout, `cargo run -p perk-cli -- <command>` runs it without
 installing. See [CLI](https://perk-rs.com/docs/cli/) for every option.
@@ -79,10 +85,11 @@ payload is JSON. Rust now renders non-finite floats as `null` too, and the
 
 ## The website
 
-`site/` turns `site/content/{docs,tutorials}/*.md` into perk-rs.com. Every
-`perk` code block is compiled by the real compiler during the build; the
-generated Rust and JavaScript appear under the sample, and a sample that stops
-compiling fails the build. Internal links and anchors are checked too.
+`site/` serves perk-rs.com. Docs and tutorials are Markdown files under
+`site/src/routes`, wrapped by the layout in that folder. Every `perk` code
+block is compiled by the real compiler during the build; the generated Rust
+and JavaScript appear under the sample, and a sample that stops compiling
+fails the build. Internal links and anchors are checked too.
 
 ```bash
 cargo run -p site -- build
@@ -102,8 +109,18 @@ cargo test
 ```
 
 ```bash
+cargo run -p hello
+```
+
+```bash
+cargo run -p todos
+```
+
+```bash
 cargo run -p account-demo -- serve 127.0.0.1:3000
 ```
+
+Hello listens on <http://127.0.0.1:3010>: a greeting and a counter, rendered as HTML before the page script runs. Todos listens on <http://127.0.0.1:3011>: adding, completing and deleting are form posts, so the page ships no JavaScript. Each browser has its own list, kept in memory until the process stops.
 
 ```bash
 cargo run -p account-demo -- build dist
@@ -176,8 +193,8 @@ exactly as written. For that page the compiler emits:
   [Page data](#page-data-__datajson) below). The browser fetches
   `/account/__data.json?__only=activity` when the activity region first
   appears, and again on Retry.
-- **Assets**: a content-hashed page module (662 B gzipped for the account page),
-  the shared runtime (3.0 KB gzipped), and a stylesheet. A page with no state
+- **Assets**: a content-hashed page module (685 B gzipped for the account page),
+  the shared runtime (4.7 KB gzipped), and a stylesheet. A page with no state
   and no handlers gets no module and no `<script>` tag.
 
 ## Page data (`__data.json`)
@@ -400,7 +417,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.1", features = ["redis"] }
+perk = { version = "0.6", features = ["redis"] }
 ```
 
 ```rust
@@ -474,7 +491,7 @@ Sessions expire after 12 hours without use, whatever the backend. To change
 that, use `SessionStore::new(idle)` for memory or `.with_idle_timeout(idle)`
 on any store.
 
-### Layouts and one route parameter
+### Layouts and route parameters
 
 `layout.perk` in a folder wraps the pages in that folder and is not itself a
 URL. Nested folders nest layouts, outermost first. The layout marks where the
@@ -482,11 +499,13 @@ page goes with `<slot />`. Its `<style>` is concatenated ahead of the page's
 and scoped to the layout. The document title is the page's, or the nearest
 layout's when the page has none.
 
-`blog/[slug].perk` is `/blog/{slug}`. The parameter is part of the page: the
-generated module has `struct Params { slug: String }`, `{slug}` is in scope,
-and every source the page loads gets `slug` as an argument (a resolver reads
-it with an args struct, as in [Arguments](#arguments)). One `[param]` per
-route. A dynamic page cannot be prerendered.
+`blog/[slug].perk` is `/blog/{slug}`. A route may contain several `[param]`
+segments, a rest segment (`[...path]`, which has to be last) and optional
+segments (`[[slug]]`). Each parameter is part of the page: the generated
+module has a `Params` struct, `{slug}` is in scope, and every source the page
+loads gets those parameters as arguments (a resolver reads them with an args
+struct, as in [Arguments](#arguments)). A dynamic page is prerendered for the
+values `App::entries` lists, and for any a prerendered page links to.
 
 ### Components
 
@@ -510,18 +529,21 @@ another. The import is one line. The name starts with an uppercase letter, and
 that name is the tag.
 
 The compiler inlines the component, the same way it inlines a layout. Rust and
-the browser walk one tree. The component's `$state`, its `$sources` imports and
-the rest of its script are merged into the page once, so two uses share that
-`$state`. Its `<style>` is concatenated ahead of the importer's, nested
-components first, and scoped to that file. Layout composition still puts the
-outer layout first and the page last, so the page's rules win when they match
-the same element. Slot children stay in the parent's scope.
+the browser walk one tree. The first use keeps the component's `$state` names;
+further uses on the page get their own. Its `<style>` is concatenated ahead of
+the importer's, nested components first, and scoped to that file. Layout
+composition still puts the outer layout first and the page last, so the page's
+rules win when they match the same element. Slot children stay in the parent's
+scope.
 
-A prop is a name the component template reads. It is required, and it is a
-static string or one `{expr}`. There are no defaults and no event handlers on
-the tag. One `<slot />` receives the tag's children, which stay in the parent's
+A prop is a name the component template reads. It is a static string or one
+`{expr}`. A path prop can be read by field (`user={data.author}`, then
+`{user.name}`). A `let name = "…"`
+in the component is a default, and an event on the tag lands on the root
+element. `<slot />` receives children with no `slot` attribute, and
+`<slot name="title" />` receives those marked `slot="title"`. Children stay in the parent's
 scope. A component cannot set `<title>` or `prerender`. A source imported by a
-component follows the pages that use it, under the same one-parameter rule.
+component follows the pages that use it.
 
 ### CSS scoping
 
@@ -625,21 +647,21 @@ and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
   The compiler reads only top-level `import` and `let x = $state(literal)`
   statements; `$state` anywhere else is an error, and the rest of the script is
   passed to the browser without being checked.
-- **State**: only primitive literals (string, number, boolean, null), so no
-  arrays. `{#each}` over state is diagnosed.
+- **State**: an initial value is a literal string, number, boolean, `null`,
+  array or object. A name or an expression is rejected, because the server
+  renders that value.
 - **Granularity**: an update re-renders a whole block. There are no
-  per-attribute patches and no keyed lists, so focus inside a re-rendered block
-  is lost.
-- **Handlers in server-rendered loops**: a handler inside a server-rendered
-  `{#each}` can't read the loop item yet. This is diagnosed.
+  per-attribute patches. A keyed `{#each}` restores focus and the selection
+  on the matching control.
+- **Blocks in server-rendered loops**: a handler inside a server-rendered
+  `{#each}` reads its row from `data-perk-row`. A region that depends on
+  `$state` inside that loop still cannot read the row, because one block is
+  shared by every row. This is diagnosed.
 - **Sources**: arguments are flat (form-style) values; a nested args struct
-  or a list argument is not supported. A page loads each source once, so two
-  `<DataSource>`s of one source must pass the same `args`. There are no JSON
-  mutation commands (forms stay the way to write) and no generated TypeScript
-  types. A failed client load shows a Retry button.
-- **Components**: a page or a layout can import one. Two uses share its
-  `$state`. Props have no defaults and no fields. The tag takes no event
-  handlers. See [Components](#components) above.
-- **Not built yet**: rest parameters (`[...slug]`), optional
-  segments (`[[slug]]`), more than one `[param]` per route, and content
-  collections.
+  or a list argument is not supported. A page loads each source with one set
+  of `args`. A handler can call `reload("source")`, and `App::command` accepts
+  a JSON body. There are no generated TypeScript types for `__data.json`. A
+  failed client load shows a Retry button.
+- **Components**: a prop that is not a path has no fields. The first use keeps its `$state`
+  names; further uses on the page get their own. See [Components](#components)
+  above.

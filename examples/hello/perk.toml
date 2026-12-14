@@ -1,0 +1,9 @@
+# A greeting and a counter. `cargo run -p hello` serves http://127.0.0.1:3010
+
+[server]
+addr = "127.0.0.1:3010"
+
+# The phone app. `perk native run ios` and `perk native run android` open it.
+[native]
+name = "Hello"
+id = "dev.perk.hello"

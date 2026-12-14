@@ -1,11 +1,12 @@
 //! The scoped context handed to resolvers, page renderers and actions.
 
+use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::error::Error;
-use crate::session::{COOKIE_NAME, SessionData, SessionStore};
+use crate::session::{CookiePolicy, SessionData, SessionStore, check_values};
 
 /// The signed-in user for the current request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,12 +17,20 @@ pub struct User {
 struct Inner<S> {
     app: Arc<S>,
     store: SessionStore,
-    session: Mutex<Option<(String, SessionData)>>,
+    /// Cookie 0 is the one [`RequestContext::user`] and [`RequestContext::login`] use.
+    policies: Vec<CookiePolicy>,
+    /// Parallel to `policies`.
+    slots: Mutex<Vec<Option<(String, SessionData)>>>,
     /// Set when anything about the response depends on the session.
     personalised: AtomicBool,
-    set_cookie: Mutex<Option<String>>,
+    set_cookie: Mutex<Vec<String>>,
+    /// Field errors and submitted text from an action that asked to re-render.
+    form_errors: Mutex<HashMap<String, String>>,
+    form_values: Mutex<HashMap<String, String>>,
     secure_cookies: bool,
     build_time: bool,
+    host: Option<String>,
+    hub: crate::socket::SocketHub,
 }
 
 /// Per-request context. Dereferences to the application state, so a resolver
@@ -48,20 +57,41 @@ impl<S> RequestContext<S> {
         app: Arc<S>,
         store: SessionStore,
         cookie_header: Option<&str>,
+        bearer: Option<&str>,
         secure_cookies: bool,
+        policies: &[CookiePolicy],
+        host: Option<String>,
+        hub: crate::socket::SocketHub,
     ) -> Self {
-        let session = cookie_header
-            .and_then(|h| cookie_value(h, COOKIE_NAME))
-            .and_then(|id| store.load(id).map(|data| (id.to_owned(), data)));
+        let policies = if policies.is_empty() { vec![CookiePolicy::default()] } else { policies.to_vec() };
+        let mut slots = Vec::with_capacity(policies.len());
+        for (i, policy) in policies.iter().enumerate() {
+            // A bearer token is the phone's session for the primary cookie.
+            // It wins over that cookie when both are sent.
+            let loaded = if i == 0 {
+                bearer
+                    .filter(|id| !id.is_empty())
+                    .and_then(|id| store.load(id).map(|data| (id.to_owned(), data)))
+                    .or_else(|| load_named(&store, cookie_header, &policy.name))
+            } else {
+                load_named(&store, cookie_header, &policy.name)
+            };
+            slots.push(loaded);
+        }
         Self {
             inner: Arc::new(Inner {
                 app,
                 store,
-                session: Mutex::new(session),
+                policies,
+                slots: Mutex::new(slots),
                 personalised: AtomicBool::new(false),
-                set_cookie: Mutex::new(None),
+                set_cookie: Mutex::new(Vec::new()),
+                form_errors: Mutex::new(HashMap::new()),
+                form_values: Mutex::new(HashMap::new()),
                 secure_cookies,
                 build_time: false,
+                host,
+                hub,
             }),
         }
     }
@@ -72,11 +102,16 @@ impl<S> RequestContext<S> {
             inner: Arc::new(Inner {
                 app,
                 store: SessionStore::default(),
-                session: Mutex::new(None),
+                policies: vec![CookiePolicy::default()],
+                slots: Mutex::new(vec![None]),
                 personalised: AtomicBool::new(false),
-                set_cookie: Mutex::new(None),
+                set_cookie: Mutex::new(Vec::new()),
+                form_errors: Mutex::new(HashMap::new()),
+                form_values: Mutex::new(HashMap::new()),
                 secure_cookies: false,
                 build_time: true,
+                host: None,
+                hub: crate::socket::SocketHub::default(),
             }),
         }
     }
@@ -90,10 +125,25 @@ impl<S> RequestContext<S> {
         self.inner.personalised.load(Ordering::Relaxed)
     }
 
+    /// The `Host` header without a port, when the request had one.
+    pub fn host(&self) -> Option<&str> {
+        self.inner.host.as_deref()
+    }
+
     pub fn user(&self) -> Option<User> {
+        self.user_at(0)
+    }
+
+    /// The signed-in user for a named cookie, such as an admin session.
+    pub fn user_cookie(&self, name: &str) -> Result<Option<User>, Error> {
+        let index = self.cookie_index(name)?;
+        Ok(self.user_at(index))
+    }
+
+    fn user_at(&self, index: usize) -> Option<User> {
         self.touch();
-        let s = self.inner.session.lock().unwrap();
-        s.as_ref().and_then(|(_, d)| d.user_id.clone()).map(|id| User { id })
+        let slots = self.inner.slots.lock().unwrap();
+        slots.get(index).and_then(|s| s.as_ref()).and_then(|(_, d)| d.user_id.clone()).map(|id| User { id })
     }
 
     pub fn require_user(&self) -> Result<User, Error> {
@@ -109,53 +159,181 @@ impl<S> RequestContext<S> {
     /// The session's CSRF token, creating an anonymous session if needed.
     pub fn csrf_token(&self) -> String {
         self.touch();
-        let mut s = self.inner.session.lock().unwrap();
-        if let Some((_, d)) = s.as_ref() {
+        let mut slots = self.inner.slots.lock().unwrap();
+        if let Some((_, d)) = slots[0].as_ref() {
             return d.csrf.clone();
         }
         let (id, data) = self.inner.store.create(None);
         let token = data.csrf.clone();
-        self.set_session_cookie(&id);
-        *s = Some((id, data));
+        self.queue_cookie(0, &self.inner.policies[0].header(&id, self.inner.secure_cookies));
+        slots[0] = Some((id, data));
         token
     }
 
     pub(crate) fn check_csrf(&self, submitted: Option<&str>) -> bool {
-        let s = self.inner.session.lock().unwrap();
-        match (s.as_ref(), submitted) {
+        let slots = self.inner.slots.lock().unwrap();
+        match (slots[0].as_ref(), submitted) {
             (Some((_, d)), Some(t)) => crate::session::constant_time_eq(&d.csrf, t),
             _ => false,
         }
     }
 
+    /// The session id, when this request has one. A native client stores this
+    /// and sends it back as `Authorization: Bearer`.
+    pub fn session_id(&self) -> Option<String> {
+        self.inner.slots.lock().unwrap()[0].as_ref().map(|(id, _)| id.clone())
+    }
+
+    /// A value stored in the primary session, such as the active profile.
+    pub fn get(&self, key: &str) -> Option<String> {
+        self.get_at(0, key)
+    }
+
+    /// Stores a value in the primary session. The session must already exist
+    /// (a visit that rendered a form, or a sign-in).
+    pub fn insert(&self, key: impl Into<String>, value: impl Into<String>) -> Result<(), Error> {
+        self.insert_at(0, key.into(), value.into())
+    }
+
+    pub fn get_cookie(&self, cookie: &str, key: &str) -> Result<Option<String>, Error> {
+        let index = self.cookie_index(cookie)?;
+        Ok(self.get_at(index, key))
+    }
+
+    pub fn insert_cookie(&self, cookie: &str, key: impl Into<String>, value: impl Into<String>) -> Result<(), Error> {
+        let index = self.cookie_index(cookie)?;
+        self.insert_at(index, key.into(), value.into())
+    }
+
     /// Signs a user in. The session id is replaced to prevent fixation.
     pub fn login(&self, user_id: impl Into<String>) {
-        self.touch();
-        let mut s = self.inner.session.lock().unwrap();
-        let old = s.take().map(|(old, _)| old);
-        let (id, data) = self.inner.store.rotate(old.as_deref(), Some(user_id.into()));
-        self.set_session_cookie(&id);
-        *s = Some((id, data));
+        self.login_at(0, user_id.into());
+    }
+
+    /// Signs a user in on a named cookie configured with [`App::add_session_cookie`](crate::App::add_session_cookie).
+    pub fn login_cookie(&self, name: &str, user_id: impl Into<String>) -> Result<(), Error> {
+        let index = self.cookie_index(name)?;
+        self.login_at(index, user_id.into());
+        Ok(())
     }
 
     pub fn logout(&self) {
+        self.logout_at(0);
+    }
+
+    pub fn logout_cookie(&self, name: &str) -> Result<(), Error> {
+        let index = self.cookie_index(name)?;
+        self.logout_at(index);
+        Ok(())
+    }
+
+    /// Destroys every session for `user_id` and clears any cookie on this
+    /// request that was that user.
+    pub fn logout_user(&self, user_id: &str) {
         self.touch();
-        if let Some((old, _)) = self.inner.session.lock().unwrap().take() {
+        self.inner.store.destroy_user(user_id);
+        self.inner.hub.close_user(user_id);
+        let mut slots = self.inner.slots.lock().unwrap();
+        for index in 0..slots.len() {
+            let matches = slots[index].as_ref().and_then(|(_, d)| d.user_id.as_deref()) == Some(user_id);
+            if matches {
+                slots[index] = None;
+                self.queue_cookie(index, &self.inner.policies[index].clear());
+            }
+        }
+    }
+
+    fn cookie_index(&self, name: &str) -> Result<usize, Error> {
+        self.inner
+            .policies
+            .iter()
+            .position(|p| p.name == name)
+            .ok_or_else(|| Error::BadRequest(format!("unknown session cookie `{name}`")))
+    }
+
+    fn login_at(&self, index: usize, user_id: String) {
+        self.touch();
+        let mut slots = self.inner.slots.lock().unwrap();
+        let old = slots[index].take().map(|(old, _)| old);
+        let (id, data) = self.inner.store.rotate(old.as_deref(), Some(user_id));
+        self.queue_cookie(index, &self.inner.policies[index].header(&id, self.inner.secure_cookies));
+        slots[index] = Some((id, data));
+    }
+
+    fn logout_at(&self, index: usize) {
+        self.touch();
+        if let Some((old, _)) = self.inner.slots.lock().unwrap()[index].take() {
             self.inner.store.destroy(&old);
         }
-        *self.inner.set_cookie.lock().unwrap() =
-            Some(format!("{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"));
+        self.queue_cookie(index, &self.inner.policies[index].clear());
     }
 
-    fn set_session_cookie(&self, id: &str) {
-        let secure = if self.inner.secure_cookies { "; Secure" } else { "" };
-        *self.inner.set_cookie.lock().unwrap() =
-            Some(format!("{COOKIE_NAME}={id}; Path=/; HttpOnly; SameSite=Lax{secure}"));
+    fn get_at(&self, index: usize, key: &str) -> Option<String> {
+        self.touch();
+        self.inner.slots.lock().unwrap().get(index).and_then(|s| s.as_ref()).and_then(|(_, d)| d.values.get(key).cloned())
     }
 
-    pub(crate) fn take_set_cookie(&self) -> Option<String> {
-        self.inner.set_cookie.lock().unwrap().take()
+    fn insert_at(&self, index: usize, key: String, value: String) -> Result<(), Error> {
+        self.touch();
+        if key.is_empty() || key.len() > 64 {
+            return Err(Error::BadRequest("invalid session key".into()));
+        }
+        let mut slots = self.inner.slots.lock().unwrap();
+        let Some((id, data)) = slots.get_mut(index).and_then(|s| s.as_mut()) else {
+            return Err(Error::BadRequest("there is no session to store that in".into()));
+        };
+        let mut trial = data.values.clone();
+        trial.insert(key, value);
+        if let Err(msg) = check_values(&trial) {
+            return Err(Error::BadRequest(msg.into()));
+        }
+        data.values = trial;
+        let (id, saved) = (id.clone(), data.clone());
+        drop(slots);
+        self.inner.store.update(&id, &saved);
+        Ok(())
     }
+
+    fn queue_cookie(&self, _index: usize, header: &str) {
+        let name = header.split('=').next().unwrap_or("");
+        let mut queued = self.inner.set_cookie.lock().unwrap();
+        let prefix = format!("{name}=");
+        queued.retain(|h| !h.starts_with(&prefix));
+        queued.push(header.to_owned());
+    }
+
+    pub(crate) fn set_form_feedback(&self, errors: Vec<(String, String)>, values: HashMap<String, String>) {
+        self.touch();
+        *self.inner.form_errors.lock().unwrap() = errors.into_iter().collect();
+        *self.inner.form_values.lock().unwrap() = values;
+    }
+
+    /// One submitted value or field error. `which` is `error` or `value`.
+    /// Missing keys are empty, so `{#if feedback.email}` is false until an
+    /// action sends that field back.
+    pub fn form_field(&self, which: &str, key: &str) -> String {
+        self.touch();
+        let map = if which == "error" { &self.inner.form_errors } else { &self.inner.form_values };
+        map.lock().unwrap().get(key).cloned().unwrap_or_default()
+    }
+
+    pub fn form_errors(&self) -> HashMap<String, String> {
+        self.touch();
+        self.inner.form_errors.lock().unwrap().clone()
+    }
+
+    pub fn form_values(&self) -> HashMap<String, String> {
+        self.touch();
+        self.inner.form_values.lock().unwrap().clone()
+    }
+
+    pub(crate) fn take_set_cookies(&self) -> Vec<String> {
+        std::mem::take(&mut *self.inner.set_cookie.lock().unwrap())
+    }
+}
+
+fn load_named(store: &SessionStore, header: Option<&str>, name: &str) -> Option<(String, SessionData)> {
+    header.and_then(|h| cookie_value(h, name)).and_then(|id| store.load(id).map(|data| (id.to_owned(), data)))
 }
 
 fn cookie_value<'a>(header: &'a str, name: &str) -> Option<&'a str> {

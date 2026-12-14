@@ -1,0 +1,7437 @@
+{
+  "cases": [
+    {
+      "expr": {
+        "lit": "text"
+      },
+      "scope": {},
+      "source": "\"text\"",
+      "text": "text",
+      "truthy": true,
+      "value": "text"
+    },
+    {
+      "expr": {
+        "lit": "single"
+      },
+      "scope": {},
+      "source": "'single'",
+      "text": "single",
+      "truthy": true,
+      "value": "single"
+    },
+    {
+      "expr": {
+        "num": 1
+      },
+      "scope": {},
+      "source": "1",
+      "text": "1",
+      "truthy": true,
+      "value": 1
+    },
+    {
+      "expr": {
+        "num": 1.5
+      },
+      "scope": {},
+      "source": "1.5",
+      "text": "1.5",
+      "truthy": true,
+      "value": 1.5
+    },
+    {
+      "expr": {
+        "bool": true
+      },
+      "scope": {},
+      "source": "true",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "bool": false
+      },
+      "scope": {},
+      "source": "false",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "null": true
+      },
+      "scope": {},
+      "source": "null",
+      "text": "",
+      "truthy": false,
+      "value": null
+    },
+    {
+      "expr": {
+        "null": true
+      },
+      "scope": {},
+      "source": "undefined",
+      "text": "",
+      "truthy": false,
+      "value": null
+    },
+    {
+      "expr": {
+        "path": [
+          "c",
+          "missing"
+        ]
+      },
+      "scope": {},
+      "source": "c.missing",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "c"
+        ]
+      },
+      "scope": {},
+      "source": "c",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 0
+      },
+      "source": "n",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": -0.0
+      },
+      "source": "n",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 7
+      },
+      "source": "n",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": -7
+      },
+      "source": "n",
+      "text": "-7",
+      "truthy": true,
+      "value": -7
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 0.1
+      },
+      "source": "n",
+      "text": "0.1",
+      "truthy": true,
+      "value": 0.1
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 0.30000000000000004
+      },
+      "source": "n",
+      "text": "0.30000000000000004",
+      "truthy": true,
+      "value": 0.30000000000000004
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 4.35
+      },
+      "source": "n",
+      "text": "4.35",
+      "truthy": true,
+      "value": 4.35
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 100
+      },
+      "source": "n",
+      "text": "100",
+      "truthy": true,
+      "value": 100
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 123456789
+      },
+      "source": "n",
+      "text": "123456789",
+      "truthy": true,
+      "value": 123456789
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1e-6
+      },
+      "source": "n",
+      "text": "0.000001",
+      "truthy": true,
+      "value": 1e-6
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1e-7
+      },
+      "source": "n",
+      "text": "1e-7",
+      "truthy": true,
+      "value": 1e-7
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1.5e-7
+      },
+      "source": "n",
+      "text": "1.5e-7",
+      "truthy": true,
+      "value": 1.5e-7
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1e+21
+      },
+      "source": "n",
+      "text": "1e+21",
+      "truthy": true,
+      "value": 1e+21
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1e+20
+      },
+      "source": "n",
+      "text": "100000000000000000000",
+      "truthy": true,
+      "value": 1e+20
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1.2345678901234568e+20
+      },
+      "source": "n",
+      "text": "123456789012345680000",
+      "truthy": true,
+      "value": 1.2345678901234568e+20
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1.2345e+25
+      },
+      "source": "n",
+      "text": "1.2345e+25",
+      "truthy": true,
+      "value": 1.2345e+25
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1e+300
+      },
+      "source": "n",
+      "text": "1e+300",
+      "truthy": true,
+      "value": 1e+300
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 5e-324
+      },
+      "source": "n",
+      "text": "5e-324",
+      "truthy": true,
+      "value": 5e-324
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 1.7976931348623157e+308
+      },
+      "source": "n",
+      "text": "1.7976931348623157e+308",
+      "truthy": true,
+      "value": 1.7976931348623157e+308
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 9007199254740992.0
+      },
+      "source": "n",
+      "text": "9007199254740992",
+      "truthy": true,
+      "value": 9007199254740992.0
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 9007199254740992.0
+      },
+      "source": "n",
+      "text": "9007199254740992",
+      "truthy": true,
+      "value": 9007199254740992.0
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 0.3333333333333333
+      },
+      "source": "n",
+      "text": "0.3333333333333333",
+      "truthy": true,
+      "value": 0.3333333333333333
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": -1e-7
+      },
+      "source": "n",
+      "text": "-1e-7",
+      "truthy": true,
+      "value": -1e-7
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 0.000025
+      },
+      "source": "n",
+      "text": "0.000025",
+      "truthy": true,
+      "value": 0.000025
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": 123.456
+      },
+      "source": "n",
+      "text": "123.456",
+      "truthy": true,
+      "value": 123.456
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": {
+          "$num": "NaN"
+        }
+      },
+      "source": "n",
+      "text": "NaN",
+      "truthy": false,
+      "value": {
+        "$num": "NaN"
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": {
+          "$num": "Infinity"
+        }
+      },
+      "source": "n",
+      "text": "Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "Infinity"
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "n"
+        ]
+      },
+      "scope": {
+        "n": {
+          "$num": "-Infinity"
+        }
+      },
+      "source": "n",
+      "text": "-Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "-Infinity"
+      }
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": ""
+      },
+      "source": "!a",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0"
+      },
+      "source": "!a",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": " "
+      },
+      "source": "!a",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": 0
+      },
+      "source": "!a",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": -0.0
+      },
+      "source": "!a",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1
+      },
+      "source": "!a",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "NaN"
+        }
+      },
+      "source": "!a",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": null
+      },
+      "source": "!a",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        }
+      },
+      "source": "!a",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": []
+      },
+      "source": "!a",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": {}
+      },
+      "source": "!a",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": false
+      },
+      "source": "!a",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": true
+      },
+      "source": "!a",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "not": {
+          "path": [
+            "a"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "Infinity"
+        }
+      },
+      "source": "!a",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "&&",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": ""
+      },
+      "source": "a && b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "||",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": ""
+      },
+      "source": "a || b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "&&",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "x",
+        "b": []
+      },
+      "source": "a && b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "||",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "x",
+        "b": []
+      },
+      "source": "a || b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "&&",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 0,
+        "b": null
+      },
+      "source": "a && b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "||",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 0,
+        "b": null
+      },
+      "source": "a || b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "&&",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": "y"
+      },
+      "source": "a && b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "||",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": "y"
+      },
+      "source": "a || b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "not": {
+            "left": {
+              "path": [
+                "a"
+              ]
+            },
+            "op": "===",
+            "right": {
+              "path": [
+                "b"
+              ]
+            }
+          }
+        },
+        "op": "||",
+        "right": {
+          "path": [
+            "c"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": 1,
+        "c": 0
+      },
+      "source": "!(a === b) || c",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "not": {
+            "path": [
+              "a"
+            ]
+          }
+        },
+        "op": "&&",
+        "right": {
+          "not": {
+            "path": [
+              "b"
+            ]
+          }
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": 0
+      },
+      "source": "!a && !b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "left": {
+            "path": [
+              "a"
+            ]
+          },
+          "op": "||",
+          "right": {
+            "path": [
+              "b"
+            ]
+          }
+        },
+        "op": "&&",
+        "right": {
+          "path": [
+            "c"
+          ]
+        }
+      },
+      "scope": {
+        "a": 0,
+        "b": "x",
+        "c": []
+      },
+      "source": "(a || b) && c",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": 1
+      },
+      "source": "a === b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": 1
+      },
+      "source": "a !== b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": "1"
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": "1"
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "a"
+      },
+      "source": "a === b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "a"
+      },
+      "source": "a !== b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "A"
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "A"
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": null
+      },
+      "source": "a === b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": null
+      },
+      "source": "a !== b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": {
+          "$undefined": true
+        }
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": {
+          "$undefined": true
+        }
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        },
+        "b": {
+          "$undefined": true
+        }
+      },
+      "source": "a === b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        },
+        "b": {
+          "$undefined": true
+        }
+      },
+      "source": "a !== b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "NaN"
+        },
+        "b": {
+          "$num": "NaN"
+        }
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "NaN"
+        },
+        "b": {
+          "$num": "NaN"
+        }
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 0,
+        "b": -0.0
+      },
+      "source": "a === b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 0,
+        "b": -0.0
+      },
+      "source": "a !== b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": 1
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": 1
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": true
+      },
+      "source": "a === b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": true
+      },
+      "source": "a !== b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [],
+        "b": []
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [],
+        "b": []
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {},
+        "b": {}
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {},
+        "b": {}
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": 0
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": 0
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": null
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": null
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "Infinity"
+        },
+        "b": {
+          "$num": "Infinity"
+        }
+      },
+      "source": "a === b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "Infinity"
+        },
+        "b": {
+          "$num": "Infinity"
+        }
+      },
+      "source": "a !== b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "===",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "é",
+        "b": "é"
+      },
+      "source": "a === b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "!==",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "é",
+        "b": "é"
+      },
+      "source": "a !== b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 2,
+        "b": 10
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 2,
+        "b": 10
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 2,
+        "b": 10
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 2,
+        "b": 10
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "2",
+        "b": "10"
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "2",
+        "b": "10"
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "2",
+        "b": "10"
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "2",
+        "b": "10"
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "10",
+        "b": 9
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "10",
+        "b": 9
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "10",
+        "b": 9
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "10",
+        "b": 9
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "b"
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "b"
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "b"
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "b"
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Z",
+        "b": "a"
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Z",
+        "b": "a"
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Z",
+        "b": "a"
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Z",
+        "b": "a"
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": "abd"
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": "abd"
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": "abd"
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": "abd"
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "ab",
+        "b": "abc"
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "ab",
+        "b": "abc"
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "ab",
+        "b": "abc"
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "ab",
+        "b": "abc"
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": "a"
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": "a"
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": "a"
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": "a"
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "a"
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "a"
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "a"
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "a",
+        "b": "a"
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "😀",
+        "b": "～"
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "😀",
+        "b": "～"
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "😀",
+        "b": "～"
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "😀",
+        "b": "～"
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "é",
+        "b": "z"
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "é",
+        "b": "z"
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "é",
+        "b": "z"
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "é",
+        "b": "z"
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        },
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        },
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        },
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        },
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": 0
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": 0
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": 0
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": true,
+        "b": 0
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": false,
+        "b": true
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": false,
+        "b": true
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": false,
+        "b": true
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": false,
+        "b": true
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12 ",
+        "b": 13
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12 ",
+        "b": 13
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12 ",
+        "b": 13
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12 ",
+        "b": 13
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12",
+        "b": 13
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12",
+        "b": 13
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12",
+        "b": 13
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": " 12",
+        "b": 13
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "﻿12",
+        "b": 13
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "﻿12",
+        "b": 13
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "﻿12",
+        "b": 13
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "﻿12",
+        "b": 13
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e3",
+        "b": 999
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e3",
+        "b": 999
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e3",
+        "b": 999
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e3",
+        "b": 999
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1E3",
+        "b": 999
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1E3",
+        "b": 999
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1E3",
+        "b": 999
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1E3",
+        "b": 999
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0x10",
+        "b": 17
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0x10",
+        "b": 17
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0x10",
+        "b": 17
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0x10",
+        "b": 17
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "abc",
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Infinity",
+        "b": 1e+308
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Infinity",
+        "b": 1e+308
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Infinity",
+        "b": 1e+308
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "Infinity",
+        "b": 1e+308
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+Infinity",
+        "b": 1e+308
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+Infinity",
+        "b": 1e+308
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+Infinity",
+        "b": 1e+308
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+Infinity",
+        "b": 1e+308
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-Infinity",
+        "b": 0
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-Infinity",
+        "b": 0
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-Infinity",
+        "b": 0
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-Infinity",
+        "b": 0
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "infinity",
+        "b": 0
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "infinity",
+        "b": 0
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "infinity",
+        "b": 0
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "infinity",
+        "b": 0
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "inf",
+        "b": 0
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "inf",
+        "b": 0
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "inf",
+        "b": 0
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "inf",
+        "b": 0
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "NaN",
+        "b": 0
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "NaN",
+        "b": 0
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "NaN",
+        "b": 0
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "NaN",
+        "b": 0
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "nan",
+        "b": 0
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "nan",
+        "b": 0
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "nan",
+        "b": 0
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "nan",
+        "b": 0
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "",
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1_000",
+        "b": 2000
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1_000",
+        "b": 2000
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1_000",
+        "b": 2000
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1_000",
+        "b": 2000
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".5",
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".5",
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".5",
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".5",
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "5.",
+        "b": 6
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "5.",
+        "b": 6
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "5.",
+        "b": 6
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "5.",
+        "b": 6
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+5",
+        "b": 6
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+5",
+        "b": 6
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+5",
+        "b": 6
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "+5",
+        "b": 6
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-5",
+        "b": -4
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-5",
+        "b": -4
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-5",
+        "b": -4
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "-5",
+        "b": -4
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "--5",
+        "b": 0
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "--5",
+        "b": 0
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "--5",
+        "b": 0
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "--5",
+        "b": 0
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e",
+        "b": 5
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e",
+        "b": 5
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e",
+        "b": 5
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e",
+        "b": 5
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "e5",
+        "b": 5
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "e5",
+        "b": 5
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "e5",
+        "b": 5
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "e5",
+        "b": 5
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e+2",
+        "b": 101
+      },
+      "source": "a < b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e+2",
+        "b": 101
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e+2",
+        "b": 101
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e+2",
+        "b": 101
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1.5.2",
+        "b": 2
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1.5.2",
+        "b": 2
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1.5.2",
+        "b": 2
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1.5.2",
+        "b": 2
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".",
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".",
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".",
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": ".",
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1 2",
+        "b": 13
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1 2",
+        "b": 13
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1 2",
+        "b": 13
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1 2",
+        "b": 13
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "٣",
+        "b": 4
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "٣",
+        "b": 4
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "٣",
+        "b": 4
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "٣",
+        "b": 4
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e400",
+        "b": 1e+308
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e400",
+        "b": 1e+308
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e400",
+        "b": 1e+308
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "1e400",
+        "b": 1e+308
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0.1",
+        "b": 0.1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0.1",
+        "b": 0.1
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0.1",
+        "b": 0.1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": "0.1",
+        "b": 0.1
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [],
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [],
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [],
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [],
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [
+          5
+        ],
+        "b": 6
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [
+          5
+        ],
+        "b": 6
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [
+          5
+        ],
+        "b": 6
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": [
+          5
+        ],
+        "b": 6
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {},
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {},
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {},
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {},
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "NaN"
+        },
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "NaN"
+        },
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "NaN"
+        },
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "NaN"
+        },
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": {
+          "$num": "NaN"
+        }
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": {
+          "$num": "NaN"
+        }
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": {
+          "$num": "NaN"
+        }
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": {
+          "$num": "NaN"
+        }
+      },
+      "source": "a >= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "Infinity"
+        },
+        "b": {
+          "$num": "-Infinity"
+        }
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "Infinity"
+        },
+        "b": {
+          "$num": "-Infinity"
+        }
+      },
+      "source": "a <= b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "Infinity"
+        },
+        "b": {
+          "$num": "-Infinity"
+        }
+      },
+      "source": "a > b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": {
+          "$num": "Infinity"
+        },
+        "b": {
+          "$num": "-Infinity"
+        }
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": 1
+      },
+      "source": "a < b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "<=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": 1
+      },
+      "source": "a <= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": 1
+      },
+      "source": "a > b",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": ">=",
+        "right": {
+          "path": [
+            "b"
+          ]
+        }
+      },
+      "scope": {
+        "a": 1,
+        "b": 1
+      },
+      "source": "a >= b",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "name"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.name",
+      "text": "Ada",
+      "truthy": true,
+      "value": "Ada"
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "tags"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.tags",
+      "text": "x,y,z",
+      "truthy": true,
+      "value": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "tags",
+          "length"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.tags.length",
+      "text": "3",
+      "truthy": true,
+      "value": 3
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "inner",
+          "deep",
+          "n"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.inner.deep.n",
+      "text": "4",
+      "truthy": true,
+      "value": 4
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "inner",
+          "missing"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.inner.missing",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "inner",
+          "missing",
+          "more"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.inner.missing.more",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "none"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.none",
+      "text": "",
+      "truthy": false,
+      "value": null
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "none",
+          "x"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.none.x",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "length"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.length",
+      "text": "4",
+      "truthy": true,
+      "value": 4
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "name",
+          "length"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.name.length",
+      "text": "3",
+      "truthy": true,
+      "value": 3
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "name",
+          "first"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.name.first",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "tags",
+          "first"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.tags.first",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "inner"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.inner",
+      "text": "[object Object]",
+      "truthy": true,
+      "value": {
+        "deep": {
+          "n": 4
+        }
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "obj",
+          "inner",
+          "deep",
+          "n",
+          "length"
+        ]
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "deep": {
+              "n": 4
+            }
+          },
+          "name": "Ada",
+          "none": null,
+          "tags": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "source": "obj.inner.deep.n.length",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": ""
+      },
+      "source": "s.length",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": "héllo"
+      },
+      "source": "s.length",
+      "text": "5",
+      "truthy": true,
+      "value": 5
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": "😀"
+      },
+      "source": "s.length",
+      "text": "2",
+      "truthy": true,
+      "value": 2
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": "é"
+      },
+      "source": "s.length",
+      "text": "2",
+      "truthy": true,
+      "value": 2
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": 12345
+      },
+      "source": "s.length",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": null
+      },
+      "source": "s.length",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": {
+          "$undefined": true
+        }
+      },
+      "source": "s.length",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": true
+      },
+      "source": "s.length",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": [
+          1,
+          [
+            2,
+            3
+          ]
+        ]
+      },
+      "source": "s.length",
+      "text": "2",
+      "truthy": true,
+      "value": 2
+    },
+    {
+      "expr": {
+        "path": [
+          "s",
+          "length"
+        ]
+      },
+      "scope": {
+        "s": {
+          "a": 1,
+          "b": 2
+        }
+      },
+      "source": "s.length",
+      "text": "2",
+      "truthy": true,
+      "value": 2
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": [
+          1,
+          null,
+          "a",
+          [
+            2,
+            3
+          ],
+          true
+        ]
+      },
+      "source": "s",
+      "text": "1,,a,2,3,true",
+      "truthy": true,
+      "value": [
+        1,
+        null,
+        "a",
+        [
+          2,
+          3
+        ],
+        true
+      ]
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": []
+      },
+      "source": "s",
+      "text": "",
+      "truthy": true,
+      "value": []
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": [
+          []
+        ]
+      },
+      "source": "s",
+      "text": "",
+      "truthy": true,
+      "value": [
+        []
+      ]
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": {
+          "a": 1
+        }
+      },
+      "source": "s",
+      "text": "[object Object]",
+      "truthy": true,
+      "value": {
+        "a": 1
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": true
+      },
+      "source": "s",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": false
+      },
+      "source": "s",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": null
+      },
+      "source": "s",
+      "text": "",
+      "truthy": false,
+      "value": null
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": {
+          "$undefined": true
+        }
+      },
+      "source": "s",
+      "text": "",
+      "truthy": false,
+      "value": {
+        "$undefined": true
+      }
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": "  kept  "
+      },
+      "source": "s",
+      "text": "  kept  ",
+      "truthy": true,
+      "value": "  kept  "
+    },
+    {
+      "expr": {
+        "path": [
+          "s"
+        ]
+      },
+      "scope": {
+        "s": [
+          {
+            "$num": "NaN"
+          },
+          {
+            "$undefined": true
+          },
+          1.5
+        ]
+      },
+      "source": "s",
+      "text": "NaN,,1.5",
+      "truthy": true,
+      "value": [
+        {
+          "$num": "NaN"
+        },
+        {
+          "$undefined": true
+        },
+        1.5
+      ]
+    }
+  ],
+  "v": 1
+}

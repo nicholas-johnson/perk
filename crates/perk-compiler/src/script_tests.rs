@@ -154,10 +154,8 @@ fn components_imported_on_one_line() {
 #[test]
 fn unsupported_state_is_diagnosed_where_it_is_written() {
     let cases: &[(&str, &str, &str, &str)] = &[
-        ("let items = $state([1, 2])", "[1, 2]", "an array in `$state` is not supported yet", "Keep lists and records in a source"),
-        ("let user = $state({ name: \"Ada\" })", "{ name", "an object in `$state` is not supported yet", "Keep lists and records in a source"),
-        ("let n = $state(start)", "start)", "initial state must be a literal string, number, boolean or null", "must mean the same thing in Rust and JavaScript"),
-        ("let n = $state(1 + 2)", "1 + 2", "initial state must be a literal string, number, boolean or null", "Rust and JavaScript"),
+        ("let n = $state(start)", "start)", "initial state must be a literal string, number, boolean, null, array or object", "must mean the same thing in Rust and JavaScript"),
+        ("let n = $state(1 + 2)", "1 + 2", "initial state must be a literal string, number, boolean, null, array or object", "Rust and JavaScript"),
         ("let n = $state(1, 2)", ", 2", "`$state` takes one initial value", ""),
         ("let s = $state(`hi`)", "`hi`", "initial state cannot be a template literal", "use a quoted string"),
         ("const n = $state(0)", "const", "`$state` is declared with `let`, not `const`", "write `let name = $state(value);`"),

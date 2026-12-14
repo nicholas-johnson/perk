@@ -16,6 +16,8 @@ pub enum Node {
     Expr {
         id: usize,
         expr: Expr,
+        /// `{@html expr}`: written without escaping. Always a field path.
+        raw: bool,
     },
     Element(Element),
     If {
@@ -28,6 +30,8 @@ pub enum Node {
         expr: Expr,
         item: String,
         index: Option<String>,
+        /// `{#each list as item (item.id)}`. The browser keeps that node across updates.
+        key: Option<Expr>,
         body: Vec<Node>,
         pos: usize,
     },
@@ -42,7 +46,9 @@ pub enum Node {
         pos: usize,
     },
     /// `<slot>` in a `layout.perk` or a component. Replaced when routes are composed.
+    /// `name` is set for `<slot name="title" />`. A layout only has the default slot.
     Slot {
+        name: Option<String>,
         pos: usize,
     },
     /// An imported component, `<Header …>`. Inlined when routes are compiled.
@@ -53,6 +59,9 @@ pub enum Node {
         children: Vec<Node>,
         pos: usize,
     },
+    /// HTML written as-is. A Markdown page's body: not parsed as a template,
+    /// so `{…}` in the source stays text.
+    Html(String),
 }
 
 /// Whether an element's `<style>` was scoped.
@@ -75,6 +84,8 @@ pub struct Element {
     pub children: Vec<Node>,
     pub void: bool,
     pub scope: ScopeMark,
+    /// Byte offset of the opening `<`.
+    pub pos: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -94,7 +105,8 @@ pub enum AttrValue {
         js: String,
         pos: usize,
     },
-    /// `{{ name: expr, … }}`. Only `<DataSource args>` takes one.
+    /// `{{ name: expr, … }}`. `<DataSource args>` takes one, and so does a
+    /// native `<Button fields>`.
     Object {
         entries: Vec<(String, Expr)>,
     },
@@ -115,8 +127,13 @@ pub struct PageFile {
     pub style_global: bool,
     /// Byte offset of the style body, for diagnostics.
     pub style_at: Option<usize>,
-    pub title: Option<String>,
     pub nodes: Vec<Node>,
+    /// `export const prerender = true | false` in the module script.
+    /// A page without one takes its nearest layout's.
+    pub prerender: Option<bool>,
+    /// `export const navigate = true` in the module script. Same-origin links
+    /// swap the outlet instead of loading a new document.
+    pub navigate: Option<bool>,
 }
 
 const VOID: [&str; 13] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
@@ -134,11 +151,15 @@ struct Parser<'a> {
     i: usize,
     next_id: usize,
     depth: usize,
+    /// Inside `<head>`: `<script>` is head content, not the page script.
+    in_head: bool,
+    /// Inside `<svg>`: `<title>` is the drawing's, not the document's.
+    svg_depth: usize,
     page: PageFile,
 }
 
 pub fn parse(src: &str) -> Result<PageFile, Diag> {
-    let mut p = Parser { src, i: 0, next_id: 0, depth: 0, page: PageFile::default() };
+    let mut p = Parser { src, i: 0, next_id: 0, depth: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
     let (nodes, stop) = p.nodes()?;
     match stop {
         Stop::Eof => {}
@@ -150,21 +171,71 @@ pub fn parse(src: &str) -> Result<PageFile, Diag> {
         Stop::EndEach(pos) => return Err(Diag::new(pos, "`{/each}` without `{#each}`")),
     }
     let mut page = p.page;
-    page.nodes = hoist_title(nodes, &mut page.title);
+    page.nodes = nodes;
+    if let Some((src, pos)) = &page.module_script {
+        page.prerender = module_flag(src, *pos, "prerender")?;
+        page.navigate = module_flag(src, *pos, "navigate")?;
+    }
     Ok(page)
 }
 
-fn hoist_title(nodes: Vec<Node>, title: &mut Option<String>) -> Vec<Node> {
-    nodes
-        .into_iter()
-        .filter(|n| match n {
-            Node::Element(e) if e.tag == "title" => {
-                *title = Some(e.children.iter().filter_map(|c| if let Node::Text(t) = c { Some(t.as_str()) } else { None }).collect());
-                false
+/// Reads `export const <name> = true` (or `false`) from a module script.
+/// Anything else after the assignment is an error. A missing name is `None`.
+fn module_flag(src: &str, base: usize, name: &str) -> Result<Option<bool>, Diag> {
+    let marker = format!("export const {name}");
+    let Some(i) = src.find(&marker) else {
+        return Ok(None);
+    };
+    let rest = src[i + marker.len()..].trim_start();
+    let value = rest.strip_prefix('=').map(str::trim_start).unwrap_or("");
+    let word: String = value.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    let after = value[word.len()..].trim_start();
+    let ends = after.is_empty() || after.starts_with(';') || after.starts_with('\n');
+    match word.as_str() {
+        "true" if ends => Ok(Some(true)),
+        "false" if ends => Ok(Some(false)),
+        _ => Err(Diag::new(base + i, format!("`{name}` must be `true` or `false`")).help(format!("write `export const {name} = true;` (or `false`); it is read by the compiler, not run"))),
+    }
+}
+
+/// Elements a `<head>` block may hold.
+pub const HEAD_TAGS: [&str; 6] = ["title", "meta", "link", "script", "noscript", "base"];
+
+/// Checks a `<head>` block's content and drops the whitespace between its
+/// elements. `{#if}`, `{#each}` and `<DataSource>` may wrap head elements.
+fn check_head(nodes: &mut Vec<Node>, pos: usize) -> Result<(), Diag> {
+    nodes.retain(|n| !matches!(n, Node::Text(t) if t.trim().is_empty()));
+    for n in nodes.iter_mut() {
+        match n {
+            Node::Element(e) if HEAD_TAGS.contains(&e.tag.as_str()) => {}
+            Node::Element(e) => {
+                return Err(Diag::new(pos, format!("`<{}>` cannot go in `<head>`", e.tag)).help("a `<head>` block holds `<title>`, `<meta>`, `<link>`, `<script>`, `<noscript>` and `<base>`"));
             }
-            _ => true,
-        })
-        .collect()
+            Node::If { branches, els, .. } => {
+                for (_, body) in branches {
+                    check_head(body, pos)?;
+                }
+                if let Some(body) = els {
+                    check_head(body, pos)?;
+                }
+            }
+            Node::Each { body, .. } | Node::Source { body, .. } => check_head(body, pos)?,
+            Node::Text(_) | Node::Expr { .. } | Node::Html(_) => return Err(Diag::new(pos, "`<head>` holds elements, not text").help("put text in a `<title>` or a `<meta content=…>`")),
+            Node::Slot { .. } | Node::Use { .. } => return Err(Diag::new(pos, "`<head>` cannot hold a component or a `<slot>`")),
+        }
+    }
+    Ok(())
+}
+
+/// A `<title>` holds text and `{…}`; nothing else.
+fn check_title(children: &[Node], pos: usize) -> Result<(), Diag> {
+    for c in children {
+        match c {
+            Node::Text(_) | Node::Expr { raw: false, .. } => {}
+            _ => return Err(Diag::new(pos, "`<title>` holds text and `{…}` only").help("for a title that changes with data, put the `<title>` inside the `<DataSource>`")),
+        }
+    }
+    Ok(())
 }
 
 impl<'a> Parser<'a> {
@@ -219,11 +290,23 @@ impl<'a> Parser<'a> {
                     return Ok((nodes, Stop::EndIf(pos)));
                 } else if t == "/each" {
                     return Ok((nodes, Stop::EndEach(pos)));
+                } else if let Some(rest) = t.strip_prefix("@html").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
+                    let at = inner_pos + lead + 5;
+                    if rest.trim().is_empty() {
+                        return Err(Diag::new(pos, "`{@html}` needs a value, such as `{@html data.body}`"));
+                    }
+                    let lead_ws = rest.len() - rest.trim_start().len();
+                    let expr = expr::parse(rest, at)?;
+                    if !matches!(expr, Expr::Path { .. }) {
+                        return Err(Diag::new(at + lead_ws, "`{@html}` takes a field, such as `{@html data.body}`").help("the HTML comes from a server-loaded source; build it in the resolver"));
+                    }
+                    let id = self.id();
+                    nodes.push(Node::Expr { id, expr, raw: true });
                 } else if t.starts_with(['#', '/', ':', '@']) {
                     return Err(Diag::new(pos, format!("unknown block `{{{t}}}`")));
                 } else {
                     let id = self.id();
-                    nodes.push(Node::Expr { id, expr: expr::parse(&inner, inner_pos)? });
+                    nodes.push(Node::Expr { id, expr: expr::parse(&inner, inner_pos)?, raw: false });
                 }
             } else {
                 let end = r.find(['<', '{']).unwrap_or(r.len());
@@ -301,6 +384,16 @@ impl<'a> Parser<'a> {
         let id = self.id();
         let (list, binding) = spec.rsplit_once(" as ").ok_or_else(|| Diag::new(spec_pos, "expected `{#each list as item}`"))?;
         let expr = expr::parse(list, spec_pos)?;
+        let (binding, key) = match binding.rsplit_once('(') {
+            Some((b, k)) if k.trim().ends_with(')') => {
+                let key = k.trim().trim_end_matches(')').trim();
+                if key.is_empty() {
+                    return Err(Diag::new(spec_pos, "`{#each}` key is empty").help("write `{#each list as item (item.id)}`"));
+                }
+                (b.trim(), Some(expr::parse(key, spec_pos)?))
+            }
+            _ => (binding, None),
+        };
         let mut names = binding.split(',').map(|s| s.trim().to_owned());
         let item = names.next().filter(|s| is_ident(s)).ok_or_else(|| Diag::new(spec_pos, "invalid item name"))?;
         let index = names.next();
@@ -311,7 +404,7 @@ impl<'a> Parser<'a> {
         if !matches!(stop, Stop::EndEach(_)) {
             return Err(Diag::new(pos, "`{#each}` is not closed with `{/each}`"));
         }
-        Ok(Node::Each { id, expr, item, index, body, pos })
+        Ok(Node::Each { id, expr, item, index, key, body, pos })
     }
 
     fn element(&mut self) -> Result<Option<Node>, Diag> {
@@ -344,6 +437,21 @@ impl<'a> Parser<'a> {
             attrs.push(self.attr(component)?);
         }
 
+        if tag == "script" && self.in_head && !self_closing {
+            let close = "</script>";
+            let end = self.rest().find(close).ok_or_else(|| Diag::new(pos, "unclosed `<script>`"))?;
+            let body = self.rest()[..end].to_owned();
+            self.i += end + close.len();
+            if let Some(a) = attrs.iter().find(|a| !matches!(a.value, AttrValue::Static(_) | AttrValue::Bare)) {
+                return Err(Diag::new(pos, format!("`{}` on a `<head>` script must be written out, not computed", a.name)));
+            }
+            let id = self.id();
+            // Passed through as written: not the page script, and `{…}` is text.
+            return Ok(Some(Node::Element(Element { id, tag, attrs, children: vec![Node::Text(body)], void: false, scope: ScopeMark::Plain, pos })));
+        }
+        if tag == "style" && self.in_head {
+            return Err(Diag::new(pos, "`<style>` cannot go in `<head>`").help("write it as the file's own `<style>` block"));
+        }
         if (tag == "script" || tag == "style") && !self_closing {
             let close = format!("</{tag}>");
             let end = self.rest().find(&close).ok_or_else(|| Diag::new(pos, format!("unclosed `<{tag}>`")))?;
@@ -371,12 +479,30 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
 
+        if tag == "head" && (self.in_head || self.svg_depth > 0) {
+            return Err(Diag::new(pos, "`<head>` cannot go inside another `<head>` or an `<svg>`"));
+        }
+        if (tag == "html" || tag == "body") && (self.in_head || self.svg_depth > 0) {
+            return Err(Diag::new(pos, format!("`<{tag} />` sets the document's attributes, so it cannot go inside `<head>` or `<svg>`")));
+        }
         let void = VOID.contains(&tag.as_str());
         let children = if self_closing || void {
             Vec::new()
         } else {
             self.depth += 1;
-            let (children, stop) = self.nodes()?;
+            let was_head = self.in_head;
+            if tag == "head" {
+                self.in_head = true;
+            }
+            if tag == "svg" {
+                self.svg_depth += 1;
+            }
+            let parsed = self.nodes();
+            if tag == "svg" {
+                self.svg_depth -= 1;
+            }
+            self.in_head = was_head;
+            let (children, stop) = parsed?;
             self.depth -= 1;
             match stop {
                 Stop::Close(t, _) if t == tag => children,
@@ -388,27 +514,72 @@ impl<'a> Parser<'a> {
         };
 
         if tag == "slot" {
-            if !attrs.is_empty() {
-                return Err(Diag::new(pos, "`<slot>` takes no attributes"));
-            }
             if !children.is_empty() {
                 return Err(Diag::new(pos, "`<slot>` cannot wrap content").help("a `<slot>` is where a layout's page, or a component's children, are rendered"));
             }
-            return Ok(Some(Node::Slot { pos }));
+            if attrs.len() > 1 || attrs.iter().any(|a| a.name != "name") {
+                return Err(Diag::new(pos, "`<slot>` takes only `name`").help("write `<slot />` or `<slot name=\"title\" />`"));
+            }
+            let name = if let Some(a) = attrs.first() {
+                match &a.value {
+                    AttrValue::Static(s) if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) => Some(s.clone()),
+                    AttrValue::Static(_) => return Err(Diag::new(pos, "`<slot name>` needs a name").help("write `<slot name=\"title\" />`")),
+                    _ => return Err(Diag::new(pos, "`<slot name>` must be a string").help("write `<slot name=\"title\" />`")),
+                }
+            } else {
+                None
+            };
+            return Ok(Some(Node::Slot { name, pos }));
         }
         if tag != "DataSource" {
-            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. })) {
-                return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and only `<DataSource args>` takes one", a.name)));
+            // A native `<Button fields={{ … }}>` is the other place an object goes.
+            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. }) && !(tag == "Button" && a.name == "fields")) {
+                let takers = if crate::native::is_widget(&tag) { "only `<Button fields>` and `<DataSource args>` take one" } else { "only `<DataSource args>` takes one" };
+                return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and {takers}", a.name)));
             }
         }
         if component {
             return self.component(tag, attrs, children, pos).map(Some);
         }
+        if (tag == "html" || tag == "body") && children.iter().any(|c| !matches!(c, Node::Text(t) if t.trim().is_empty())) {
+            return Err(Diag::new(pos, format!("`<{tag}>` takes attributes only, such as `<{tag} lang=\"en\" />`")).help("the page itself is the body; this tag only sets attributes on the document"));
+        }
+        if matches!(tag.as_str(), "html" | "body" | "head")
+            && let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Handler { .. }))
+        {
+            return Err(Diag::new(pos, format!("`<{tag}>` cannot take an event handler (`{}`)", a.name)));
+        }
+        if tag == "head" && !attrs.is_empty() {
+            return Err(Diag::new(pos, "`<head>` takes no attributes"));
+        }
+        let mut children = children;
+        if tag == "head" {
+            check_head(&mut children, pos)?;
+        }
+        if tag == "title" && self.svg_depth == 0 {
+            check_title(&children, pos)?;
+        }
         let id = self.id();
-        Ok(Some(Node::Element(Element { id, tag, attrs, children, void, scope: ScopeMark::Open })))
+        let el = Node::Element(Element { id, tag, attrs, children, void, scope: ScopeMark::Open, pos });
+        // A `<title>` outside `<head>` is shorthand for `<head><title>…</title></head>`.
+        if let Node::Element(e) = &el
+            && e.tag == "title"
+            && self.svg_depth == 0
+            && !self.in_head
+        {
+            let id = self.id();
+            return Ok(Some(Node::Element(Element { id, tag: "head".into(), attrs: Vec::new(), children: vec![el], void: false, scope: ScopeMark::Open, pos })));
+        }
+        Ok(Some(el))
     }
 
     fn component(&mut self, tag: String, attrs: Vec<Attr>, body: Vec<Node>, pos: usize) -> Result<Node, Diag> {
+        if crate::native::is_widget(&tag) {
+            // Reserved names, on every client: a phone screen and a web page
+            // share one parser, and these tags are elements, not components.
+            let id = self.id();
+            return Ok(Node::Element(Element { id, tag, attrs, children: body, void: false, scope: ScopeMark::Open, pos }));
+        }
         if tag != "DataSource" {
             let id = self.id();
             return Ok(Node::Use { id, name: tag, attrs, children: body, pos });

@@ -364,3 +364,51 @@ pub fn highlight(lang: &str, src: &str) -> String {
     }
     out
 }
+
+/// Re-indents generated code by brace depth so it reads well on the page.
+pub fn indent(code: &str) -> String {
+    let mut depth: i32 = 0;
+    let mut out = String::new();
+    for line in code.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let mut opens = 0;
+        let mut closes_lead = 0;
+        let mut seen_other = false;
+        let mut quote: Option<char> = None;
+        let mut prev = ' ';
+        for c in t.chars() {
+            match quote {
+                Some(q) => {
+                    if c == q && prev != '\\' {
+                        quote = None;
+                    }
+                }
+                None => match c {
+                    '"' | '\'' | '`' => quote = Some(c),
+                    '{' | '(' | '[' => {
+                        opens += 1;
+                        seen_other = true;
+                    }
+                    '}' | ')' | ']' => {
+                        if seen_other {
+                            opens -= 1;
+                        } else {
+                            closes_lead += 1;
+                        }
+                    }
+                    _ => seen_other = true,
+                },
+            }
+            prev = if prev == '\\' && c == '\\' { ' ' } else { c };
+        }
+        depth = (depth - closes_lead).max(0);
+        out.push_str(&"    ".repeat(depth as usize));
+        out.push_str(t);
+        out.push('\n');
+        depth = (depth + opens).max(0);
+    }
+    out
+}

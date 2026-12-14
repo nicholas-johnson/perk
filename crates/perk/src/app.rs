@@ -8,16 +8,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::FromRequest;
+use tower::ServiceExt;
 use axum::body::Body;
 use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderValue, Response, StatusCode, header};
 use axum::routing::{get, post};
 
 use crate::context::RequestContext;
-use crate::data::{Data, RouteInput};
+use crate::data::{Client, Data, RouteInput};
 use crate::error::Error;
 use crate::js::escape;
-use crate::session::SessionStore;
+use crate::session::{CookiePolicy, SessionStore};
 
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -38,15 +40,45 @@ pub type DataFn<S> = for<'a> fn(&'a RequestContext<S>, &'a RouteInput) -> BoxFut
 /// One compiled route.
 pub struct Route<S> {
     pub path: &'static str,
-    /// The dynamic segments' names, in path order. `path` has `{name}` for each.
+    /// The dynamic segments' names, in path order. `path` has `{name}` for each,
+    /// or `{*name}` for a rest segment.
     pub params: &'static [&'static str],
+    /// `{name}` segments that may be absent. The router also registers the
+    /// path with each combination of these removed. A missing name is `""`.
+    pub optional: &'static [&'static str],
     pub prerender: bool,
     pub render: RenderFn<S>,
     /// The page's data endpoint, when it loads any source.
     pub data: Option<DataFn<S>>,
+    /// The phone screen's data endpoint, when this path also has a
+    /// `.native.perk` view that loads a source. `?__client=native` selects it.
+    /// The default, and `?__client=web`, stay on [`Self::data`].
+    pub native_data: Option<DataFn<S>>,
     /// Browser JavaScript this route loads (runtime plus page module), in bytes.
     pub js_bytes: usize,
     pub css_bytes: usize,
+}
+
+/// The schema version of a native document and of `screens.json`. The
+/// compiler writes it into every document, and a phone app refuses one it
+/// was not built for.
+const NATIVE_VERSION: u32 = 1;
+
+/// A phone screen compiled from `.native.perk`. The document is the widget
+/// tree, initial state and style as JSON. It is not HTML.
+pub struct Screen {
+    pub path: &'static str,
+    pub params: &'static [&'static str],
+    pub optional: &'static [&'static str],
+    pub document: &'static str,
+}
+
+/// `__data.json` for a route that has a native screen and no web page.
+pub struct NativeData<S> {
+    pub path: &'static str,
+    pub params: &'static [&'static str],
+    pub optional: &'static [&'static str],
+    pub data: DataFn<S>,
 }
 
 pub struct Asset {
@@ -55,19 +87,146 @@ pub struct Asset {
     pub body: &'static str,
 }
 
+/// A file from the app's `public/` directory, served and written as it is.
+pub struct PublicFile {
+    pub path: &'static str,
+    pub content_type: &'static str,
+    pub body: &'static [u8],
+    /// A strong validator: a hash of the body.
+    pub etag: &'static str,
+}
+
 /// Everything the compiler generated for an application.
 pub struct Manifest<S> {
     pub routes: Vec<Route<S>>,
     pub assets: Vec<Asset>,
+    /// Files from `public/`.
+    pub public: Vec<PublicFile>,
+    /// Phone screens, including those that share a path with a web page.
+    /// HTML routes stay in [`Self::routes`].
+    pub screens: Vec<Screen>,
+    /// Data endpoints for screens that have no web page.
+    pub native_data: Vec<NativeData<S>>,
+    /// `src/routes/404.perk`, rendered once and served for every page not found.
+    pub not_found: Option<RenderFn<S>>,
+    /// `src/routes/error.perk`, rendered for each HTML error other than 404.
+    pub error_page: Option<RenderFn<S>>,
+    /// `src/routes/404.native.perk`, the phone's not-found screen, as JSON.
+    pub native_not_found: Option<&'static str>,
+    /// `[build] output = "static"`: every page is prerendered, and
+    /// [`App::build`] refuses anything that needs a server.
+    pub static_output: bool,
 }
 
-/// Submitted form fields.
+/// A route's parameters, generated as `Params` in each page's module. Used
+/// to list a dynamic route's pages with [`App::entries`].
+pub trait RouteParams: Send + 'static {
+    /// The route, such as `/docs/{slug}`.
+    const PATTERN: &'static str;
+    /// `(name, value)` for each `{name}` in the pattern.
+    fn pairs(&self) -> Vec<(String, String)>;
+}
+
+type EntriesFn<S> = Arc<dyn Fn(Arc<S>) -> BoxFut<'static, Result<Vec<Vec<(String, String)>>, Error>> + Send + Sync>;
+type FileFn<S> = Arc<dyn Fn(FileContext<S>) -> BoxFut<'static, Result<Vec<u8>, Error>> + Send + Sync>;
+
+/// What a file route's function receives.
+pub struct FileContext<S> {
+    /// The request's context; at build time, a context with no request.
+    pub ctx: RequestContext<S>,
+    pages: Arc<Vec<String>>,
+}
+
+impl<S> FileContext<S> {
+    /// The URL of every prerendered page, sorted, such as `/` and
+    /// `/docs/caching`: what a sitemap lists.
+    pub fn pages(&self) -> &[String] {
+        &self.pages
+    }
+
+    /// The application state.
+    pub fn state(&self) -> &S {
+        &self.ctx
+    }
+}
+
+struct FileRoute<S> {
+    path: String,
+    content_type: String,
+    prerender: bool,
+    f: FileFn<S>,
+}
+
+/// One file from a `multipart/form-data` body.
+#[derive(Debug, Clone)]
+pub struct Upload {
+    pub name: String,
+    pub file_name: Option<String>,
+    pub content_type: Option<String>,
+    pub bytes: Vec<u8>,
+}
+
+/// Submitted form fields. URL-encoded bodies have text fields only. A
+/// multipart body may also carry [`Upload`]s. Either way the body is limited
+/// to 8 MiB.
 #[derive(Debug, Default, Clone)]
-pub struct Form(pub HashMap<String, String>);
+pub struct Form {
+    pub fields: HashMap<String, String>,
+    files: Vec<Upload>,
+}
 
 impl Form {
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
+        self.fields.get(name).map(String::as_str)
+    }
+
+    pub fn file(&self, name: &str) -> Option<&Upload> {
+        self.files.iter().find(|f| f.name == name)
+    }
+
+    pub fn files(&self) -> &[Upload] {
+        &self.files
+    }
+}
+
+/// Field errors from an action. The route that showed the form renders again
+/// with `feedback` and `values` in scope.
+#[derive(Debug, Clone)]
+pub struct Invalid {
+    pub errors: Vec<(String, String)>,
+}
+
+impl Invalid {
+    pub fn field(field: impl Into<String>, message: impl Into<String>) -> Self {
+        Self { errors: vec![(field.into(), message.into())] }
+    }
+
+    pub fn and(mut self, field: impl Into<String>, message: impl Into<String>) -> Self {
+        self.errors.push((field.into(), message.into()));
+        self
+    }
+}
+
+/// What an action returns when the request itself was acceptable.
+pub enum Outcome {
+    Redirect(Redirect),
+    Invalid(Invalid),
+}
+
+/// [`App::action`] accepts either a redirect or an [`Outcome`].
+pub trait ActionReply {
+    fn into_reply(self) -> Result<Outcome, Error>;
+}
+
+impl ActionReply for Result<Redirect, Error> {
+    fn into_reply(self) -> Result<Outcome, Error> {
+        self.map(Outcome::Redirect)
+    }
+}
+
+impl ActionReply for Result<Outcome, Error> {
+    fn into_reply(self) -> Result<Outcome, Error> {
+        self
     }
 }
 
@@ -80,18 +239,38 @@ impl Redirect {
     }
 }
 
-type ActionFn<S> = Arc<dyn Fn(RequestContext<S>, Form) -> BoxFut<'static, Result<Redirect, Error>> + Send + Sync>;
+type ActionFn<S> = Arc<dyn Fn(RequestContext<S>, Form) -> BoxFut<'static, Result<Outcome, Error>> + Send + Sync>;
+type SocketFn<S> = Arc<dyn Fn(crate::LiveSocket, RequestContext<S>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
+type CommandFn<S> = Arc<dyn Fn(RequestContext<S>, serde_json::Value) -> BoxFut<'static, Result<serde_json::Value, Error>> + Send + Sync>;
 
 pub struct App<S> {
     manifest: Manifest<S>,
     state: Arc<S>,
     actions: Vec<(String, ActionFn<S>)>,
+    sockets: Vec<(String, SocketFn<S>)>,
+    commands: Vec<(String, CommandFn<S>)>,
+    hub: crate::SocketHub,
     sessions: SessionStore,
     secure_cookies: bool,
     login_path: String,
+    /// Empty means the default `perk_session` cookie. The first entry is the
+    /// cookie [`RequestContext::login`](crate::RequestContext::login) sets.
+    cookies: Vec<CookiePolicy>,
+    /// Hosts this app answers. Empty answers every host.
+    hosts: Vec<String>,
     /// Settings the app set with a builder call; [`App::configure`] leaves
     /// these alone.
     set_by_code: SetByCode,
+    entries: Vec<(&'static str, EntriesFn<S>)>,
+    files: Vec<FileRoute<S>>,
+    allow_broken_links: bool,
+    /// `[build] base`. `None` leaves root paths. `Some("")` writes relative
+    /// URLs. `Some("/docs")` prefixes them. Applied by [`App::build`] only.
+    base: Option<String>,
+    /// `[native] min_version`: the oldest phone app this server answers.
+    native_min_version: Option<String>,
+    /// `[native] name`, for the message an older app shows.
+    native_name: Option<String>,
 }
 
 #[cfg(test)]
@@ -103,6 +282,9 @@ struct SetByCode {
     secure_cookies: bool,
     login_path: bool,
     sessions: bool,
+    cookies: bool,
+    base: bool,
+    native_min_version: bool,
 }
 
 struct Shared<S> {
@@ -110,12 +292,67 @@ struct Shared<S> {
     sessions: SessionStore,
     secure_cookies: bool,
     login_path: String,
+    cookies: Vec<CookiePolicy>,
+    routes: Arc<Vec<Route<S>>>,
+    not_found: Option<String>,
+    error_page: Option<RenderFn<S>>,
+    hub: crate::SocketHub,
+}
+
+impl<S> Shared<S> {
+    /// An error page. `404.perk` for a page not found. `error.perk` for every
+    /// other HTML error, when the app has one. A failing `error.perk` falls
+    /// back to the fixed page so an error page cannot loop.
+    async fn error(&self, e: &Error, ctx: Option<&RequestContext<S>>) -> Response<Body> {
+        if let (Some(html), Error::NotFound) = (&self.not_found, e) {
+            return Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(Body::from(html.clone()))
+                .unwrap();
+        }
+        if matches!(e, Error::NotFound) {
+            return error_page(e);
+        }
+        let Some(render) = self.error_page else {
+            return error_page(e);
+        };
+        if matches!(e, Error::Upstream(_) | Error::Internal(_)) {
+            eprintln!("perk: {e}");
+        }
+        let owned;
+        let ctx = match ctx {
+            Some(ctx) => ctx,
+            None => {
+                owned = self.blank_context();
+                &owned
+            }
+        };
+        let input = RouteInput {
+            params: vec![("status".into(), e.status().to_string()), ("message".into(), e.public_message().into())],
+            query: Vec::new(),
+        };
+        match render(ctx, &input).await {
+            Ok(page) => html_error(page, ctx, e),
+            Err(render_err) => {
+                eprintln!("perk: error.perk failed: {render_err}");
+                error_html(e)
+            }
+        }
+    }
+
+    fn blank_context(&self) -> RequestContext<S> {
+        RequestContext::new(self.state.clone(), self.sessions.clone(), None, None, self.secure_cookies, &self.cookies, None, self.hub.clone())
+    }
 }
 
 impl<S> Shared<S> {
     fn context(&self, headers: &HeaderMap) -> RequestContext<S> {
         let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
-        RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, self.secure_cookies)
+        let bearer = bearer_token(headers);
+        let host = request_host(headers);
+        RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, bearer.as_deref(), self.secure_cookies, &self.cookies, host, self.hub.clone())
     }
 }
 
@@ -137,6 +374,25 @@ fn redis_store(_url: Option<&str>) -> SessionStore {
 /// Summary of a static build.
 pub struct BuildReport {
     pub files: Vec<String>,
+    /// Links that lead nowhere, when [`App::allow_broken_links`] let the
+    /// build go on.
+    pub broken_links: Vec<String>,
+}
+
+/// Everything prerendering produced. Paths are root-relative URLs,
+/// percent-encoded, such as `/docs/caching`.
+pub struct Prerendered {
+    /// `(url, html)` for every prerendered page, sorted by URL.
+    pub pages: Vec<(String, String)>,
+    /// `(url, json)`: the `__data.json` of each page that loads sources.
+    /// Empty for `[build] output = "static"`, where nothing fetches it.
+    pub data: Vec<(String, String)>,
+    /// `(path, content type, body)` for every prerendered file route.
+    pub files: Vec<(String, String, Vec<u8>)>,
+    /// `404.perk`, if the app has one.
+    pub not_found: Option<String>,
+    /// Links to nothing, or to an anchor their page does not have.
+    pub broken_links: Vec<String>,
 }
 
 impl<S: Send + Sync + 'static> App<S> {
@@ -145,20 +401,33 @@ impl<S: Send + Sync + 'static> App<S> {
             manifest,
             state: Arc::new(state),
             actions: Vec::new(),
+            sockets: Vec::new(),
+            commands: Vec::new(),
+            hub: crate::SocketHub::default(),
             sessions: match crate::dev::session_file() {
                 Some(path) => SessionStore::persistent(path),
                 None => SessionStore::default(),
             },
             secure_cookies: true,
             login_path: "/login".into(),
+            cookies: Vec::new(),
+            hosts: Vec::new(),
             set_by_code: SetByCode::default(),
+            entries: Vec::new(),
+            files: Vec::new(),
+            allow_broken_links: false,
+            base: None,
+            native_min_version: None,
+            native_name: None,
         }
     }
 
-    /// Applies the runtime settings of `perk.toml` (`[server]` and
-    /// `[sessions]`), usually from [`config!`](crate::config!). A builder
-    /// call such as [`App::secure_cookies`] wins over the file, whether it
-    /// comes before or after this.
+    /// Applies `perk.toml`: `[server]`, `[sessions]` and `[native]
+    /// min_version` for the running app, and `[build] base` for
+    /// [`App::build`]. Usually from
+    /// [`config!`](crate::config!). A builder call such as
+    /// [`App::secure_cookies`] wins over the file, whether it comes before
+    /// or after this.
     ///
     /// ```ignore
     /// let config = perk::config!()?;
@@ -174,6 +443,16 @@ impl<S: Send + Sync + 'static> App<S> {
             self.login_path = config.server.login_path.clone();
         }
         // Under `perk dev` the dev session file stays in charge.
+        if !self.set_by_code.base {
+            self.base = config.build.base.clone();
+        }
+        if !self.set_by_code.cookies {
+            self.cookies = policies_from(&config.sessions);
+        }
+        if !self.set_by_code.native_min_version {
+            self.native_min_version = config.native.min_version.clone();
+        }
+        self.native_name = config.native.name.clone();
         if !self.set_by_code.sessions && crate::dev::session_file().is_none() {
             let store = match config.sessions.store {
                 crate::config::StoreKind::Memory => SessionStore::default(),
@@ -201,9 +480,73 @@ impl<S: Send + Sync + 'static> App<S> {
         self
     }
 
+    /// The oldest phone app this server answers, such as `"1.2.0"`. An
+    /// older app gets `426` with a message, and shows "update required"
+    /// in place of every screen. Browsers are not affected.
+    ///
+    /// Raise it when a release changes what an action or a source means
+    /// in a way an app already on a phone would get wrong. This is
+    /// `[native] min_version` in `perk.toml`.
+    ///
+    /// # Panics
+    ///
+    /// When `version` is not one to three numbers joined by dots.
+    pub fn native_min_version(mut self, version: impl Into<String>) -> Self {
+        let version = version.into();
+        assert!(crate::config::parse_version(&version).is_some(), "native_min_version takes one to three numbers joined by dots, such as \"1.2.0\", and got {version:?}");
+        self.native_min_version = Some(version);
+        self.set_by_code.native_min_version = true;
+        self
+    }
+
+    /// Every phone screen as one JSON document: what `perk native` puts
+    /// inside the app, and what a debug app reads again from `perk dev`
+    /// after a rebuild. The compiler writes the same text to
+    /// `perk_native/screens.json` in the build's output directory.
+    pub fn native_screens(&self) -> String {
+        let names = |list: &[&str]| serde_json::to_string(list).expect("names are text");
+        let screens: Vec<String> = self
+            .manifest
+            .screens
+            .iter()
+            .map(|s| format!("{{\"path\":{},\"params\":{},\"optional\":{},\"document\":{}}}", serde_json::Value::from(s.path), names(s.params), names(s.optional), s.document))
+            .collect();
+        format!("{{\"v\":{NATIVE_VERSION},\"screens\":[{}],\"not_found\":{}}}\n", screens.join(","), self.manifest.native_not_found.unwrap_or("null"))
+    }
+
     /// Replaces the in-memory session store. [`SessionStore::persistent`](crate::SessionStore::persistent)
     /// keeps sessions across a process restart. Under `perk dev` the dev
     /// session file stays in charge, so a rebuild does not sign visitors out.
+    /// The primary session cookie: its name, domain and lifetime.
+    /// [`RequestContext::login`](crate::RequestContext::login) sets this one.
+    pub fn session_cookie(mut self, policy: CookiePolicy) -> Self {
+        if self.cookies.is_empty() {
+            self.cookies.push(policy);
+        } else {
+            self.cookies[0] = policy;
+        }
+        self.set_by_code.cookies = true;
+        self
+    }
+
+    /// Another session cookie, for a staff or ads session that must not share
+    /// `perk_session`. Read it with [`RequestContext::user_cookie`](crate::RequestContext::user_cookie).
+    pub fn add_session_cookie(mut self, policy: CookiePolicy) -> Self {
+        if self.cookies.is_empty() {
+            self.cookies.push(CookiePolicy::default());
+        }
+        self.cookies.push(policy);
+        self.set_by_code.cookies = true;
+        self
+    }
+
+    /// Answers only when the `Host` header (port stripped) equals `host`.
+    /// [`by_host`] picks among apps that set this.
+    pub fn host_name(mut self, host: impl Into<String>) -> Self {
+        self.hosts.push(normalize_host(&host.into()));
+        self
+    }
+
     pub fn session_store(mut self, store: SessionStore) -> Self {
         if crate::dev::session_file().is_none() {
             self.sessions = store;
@@ -214,12 +557,40 @@ impl<S: Send + Sync + 'static> App<S> {
 
     /// Registers a form action. The framework checks the request's origin and
     /// CSRF token before the action runs.
-    pub fn action<F, Fut>(mut self, path: &str, f: F) -> Self
+    pub fn action<F, Fut, R>(mut self, path: &str, f: F) -> Self
     where
         F: Fn(RequestContext<S>, Form) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Redirect, Error>> + Send + 'static,
+        Fut: Future<Output = R> + Send + 'static,
+        R: ActionReply,
     {
-        self.actions.push((path.to_owned(), Arc::new(move |ctx, form| Box::pin(f(ctx, form)))));
+        self.actions.push((path.to_owned(), Arc::new(move |ctx, form| {
+            let fut = f(ctx, form);
+            Box::pin(async move { fut.await.into_reply() })
+        })));
+        self
+    }
+
+    /// A WebSocket. The session comes from the cookie or `Authorization: Bearer`.
+    /// [`RequestContext::logout_user`](crate::RequestContext::logout_user) ends
+    /// the socket for that user; read it with [`crate::LiveSocket::recv`].
+    pub fn websocket<F, Fut>(mut self, path: &str, f: F) -> Self
+    where
+        F: Fn(crate::LiveSocket, RequestContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        self.sockets.push((path.to_owned(), Arc::new(move |live, ctx| Box::pin(f(live, ctx)))));
+        self
+    }
+
+    /// A JSON write that is not a form. The body is a JSON value. The response
+    /// is JSON. Same-origin rules match a form action; there is no CSRF field
+    /// because a cross-site page cannot POST `application/json` without a preflight.
+    pub fn command<F, Fut>(mut self, path: &str, f: F) -> Self
+    where
+        F: Fn(RequestContext<S>, serde_json::Value) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<serde_json::Value, Error>> + Send + 'static,
+    {
+        self.commands.push((path.to_owned(), Arc::new(move |ctx, body| Box::pin(f(ctx, body)))));
         self
     }
 
@@ -232,120 +603,425 @@ impl<S: Send + Sync + 'static> App<S> {
         self.state.clone()
     }
 
-    /// Renders every prerendered route with a request-free context.
-    pub async fn prerender(&self) -> Result<Vec<(&'static str, String)>, Error> {
-        let mut out = Vec::new();
-        for r in self.manifest.routes.iter().filter(|r| r.prerender) {
-            if !r.params.is_empty() {
-                return Err(Error::Internal(format!("dynamic route {} cannot be prerendered", r.path)));
+    /// Lists the pages of a prerendered dynamic route. `P` is the route's
+    /// generated `Params`, such as `generated::page_docs__slug_::Params`;
+    /// the function gets the application state.
+    ///
+    /// ```ignore
+    /// use generated::page_docs__slug_::Params;
+    /// app.entries(|state: Arc<AppState>| async move {
+    ///     Ok(state.docs.iter().map(|d| Params { slug: d.slug.clone() }).collect())
+    /// })
+    /// ```
+    ///
+    /// Pages that other prerendered pages link to are found without being
+    /// listed; listing them all is still the safer habit.
+    pub fn entries<P, F, Fut>(mut self, f: F) -> Self
+    where
+        P: RouteParams,
+        F: Fn(Arc<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Vec<P>, Error>> + Send + 'static,
+    {
+        let f = Arc::new(f);
+        self.entries.push((
+            P::PATTERN,
+            Arc::new(move |state| {
+                let f = f.clone();
+                Box::pin(async move { Ok(f(state).await?.iter().map(RouteParams::pairs).collect()) })
+            }),
+        ));
+        self
+    }
+
+    /// A route that returns a file rather than a page, rendered on every
+    /// request, such as a feed that changes between deploys.
+    /// [`App::prerendered_file`] renders it once instead.
+    pub fn file<F, Fut, B>(self, path: &str, content_type: &str, f: F) -> Self
+    where
+        F: Fn(FileContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<B, Error>> + Send + 'static,
+        B: Into<Vec<u8>>,
+    {
+        self.add_file(path, content_type, false, f)
+    }
+
+    /// A file route rendered once, like a prerendered page: written by
+    /// [`App::build`] and served from memory. Typical for `sitemap.xml`,
+    /// `robots.txt` or a search index.
+    ///
+    /// ```ignore
+    /// app.prerendered_file("/sitemap.xml", "application/xml", |f| async move {
+    ///     Ok(sitemap(f.pages()))
+    /// })
+    /// ```
+    pub fn prerendered_file<F, Fut, B>(self, path: &str, content_type: &str, f: F) -> Self
+    where
+        F: Fn(FileContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<B, Error>> + Send + 'static,
+        B: Into<Vec<u8>>,
+    {
+        self.add_file(path, content_type, true, f)
+    }
+
+    fn add_file<F, Fut, B>(mut self, path: &str, content_type: &str, prerender: bool, f: F) -> Self
+    where
+        F: Fn(FileContext<S>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<B, Error>> + Send + 'static,
+        B: Into<Vec<u8>>,
+    {
+        let f = Arc::new(f);
+        self.files.push(FileRoute {
+            path: path.to_owned(),
+            content_type: content_type.to_owned(),
+            prerender,
+            f: Arc::new(move |ctx| {
+                let f = f.clone();
+                Box::pin(async move { f(ctx).await.map(Into::into) })
+            }),
+        });
+        self
+    }
+
+    /// The `[build] base` [`App::build`] uses. `""` writes a relative URL for
+    /// every root path, so the same directory works at `/` and under a
+    /// repository name. `"/docs"` prefixes them. `perk serve` is unchanged.
+    ///
+    /// A route is still written from the site root (`/guide`). The base is
+    /// not part of that path; don't give a route the base as its prefix.
+    pub fn base(mut self, base: impl Into<String>) -> Self {
+        self.base = Some(base.into());
+        self.set_by_code.base = true;
+        self
+    }
+
+    /// Lets [`App::build`] finish when a prerendered page links to nothing
+    /// or to a missing anchor. The links are reported either way.
+    pub fn allow_broken_links(mut self, on: bool) -> Self {
+        self.allow_broken_links = on;
+        self
+    }
+
+    fn site_base(&self) -> Result<crate::site::Base, Error> {
+        crate::site::Base::parse(self.base.as_deref()).map_err(Error::Internal)
+    }
+
+    /// Paths a link may point at that are not pages: assets, public files,
+    /// file routes and data endpoints.
+    fn known_files(&self) -> std::collections::BTreeSet<String> {
+        let mut known: std::collections::BTreeSet<String> = self.manifest.assets.iter().map(|a| a.path.to_owned()).collect();
+        known.extend(self.manifest.public.iter().map(|p| p.path.to_owned()));
+        known.extend(self.files.iter().map(|f| f.path.clone()));
+        known.insert("/404.html".into());
+        known
+    }
+
+    /// Renders every prerendered page, its `__data.json`, every prerendered
+    /// file route and `404.perk`, with a context that has no request.
+    ///
+    /// Dynamic routes are rendered for their [`entries`](App::entries) and
+    /// for any URL a prerendered page links to. Fails if a page fails to
+    /// render, a listed entry is not found, or a prerendered dynamic route
+    /// ends up with no pages. Broken links are returned, not failed on.
+    pub async fn prerender(&self) -> Result<Prerendered, Error> {
+        let routes = &self.manifest.routes;
+        let mut errors = Vec::new();
+        let mut seeds = Vec::new();
+        for r in routes.iter().filter(|r| r.prerender && r.params.is_empty()) {
+            seeds.push((r.path.to_owned(), None));
+        }
+        for (pattern, f) in &self.entries {
+            match routes.iter().find(|r| r.path == *pattern) {
+                None => errors.push(format!("entries for {pattern}: no such route")),
+                Some(r) if !r.prerender => errors.push(format!("entries for {pattern}: the page is not prerendered; add `export const prerender = true` to it or its layout")),
+                Some(_) => match f(self.state.clone()).await {
+                    Ok(list) => {
+                        for params in list {
+                            match crate::site::fill(pattern, &params) {
+                                Ok(url) => seeds.push((url, Some(crate::site::ENTRY.to_owned()))),
+                                Err(e) => errors.push(format!("entries for {e}")),
+                            }
+                        }
+                    }
+                    Err(e) => errors.push(format!("entries for {pattern}: {e}")),
+                },
             }
-            let ctx = RequestContext::for_build(self.state.clone());
-            let page = (r.render)(&ctx, &RouteInput::default()).await?;
-            out.push((r.path, page.html));
         }
-        Ok(out)
-    }
+        let known = self.known_files();
+        let base = self.site_base()?;
+        let state = self.state.clone();
+        let renders: Vec<RenderFn<S>> = routes.iter().map(|r| r.render).collect();
+        let crawl = crate::site::crawl(routes, seeds, crate::site::Known { files: &known, base }, move |i, input| {
+            let ctx = RequestContext::for_build(state.clone());
+            let render = renders[i];
+            Box::pin(async move { render(&ctx, &input).await.map(|p| p.html) })
+        })
+        .await;
+        errors.extend(crawl.errors);
 
-    /// The `__data.json` of every prerendered route that loads sources: the
-    /// data its HTML was rendered from, keyed by the route's path.
-    pub async fn prerender_data(&self) -> Result<Vec<(&'static str, String)>, Error> {
-        let mut out = Vec::new();
-        for r in self.manifest.routes.iter().filter(|r| r.prerender) {
-            let Some(data) = r.data else { continue };
+        let mut data = Vec::new();
+        // A static site has no browser code that fetches page data.
+        let pages_with_data = if self.manifest.static_output { &crawl.pages[..0] } else { &crawl.pages[..] };
+        for p in pages_with_data {
+            let Some(d) = routes[p.route].data else { continue };
             let ctx = RequestContext::for_build(self.state.clone());
-            out.push((r.path, data(&ctx, &RouteInput::default()).await?.value.to_string()));
+            let input = RouteInput { params: p.params.clone(), query: Vec::new() };
+            match d(&ctx, &input).await {
+                Ok(v) => data.push((data_path(&p.url), v.value.to_string())),
+                Err(e) => errors.push(format!("{}: {e}", data_path(&p.url))),
+            }
         }
-        Ok(out)
-    }
-
-    /// Writes prerendered routes and every asset to `dir`.
-    pub async fn build(&self, dir: &Path) -> std::io::Result<BuildReport> {
+        let urls: Arc<Vec<String>> = Arc::new(crawl.pages.iter().map(|p| p.url.clone()).collect());
         let mut files = Vec::new();
-        let pages = self.prerender().await.map_err(std::io::Error::other)?;
-        for (path, html) in pages {
-            let rel = if path == "/" { "index.html".to_owned() } else { format!("{}/index.html", &path[1..]) };
-            let file = dir.join(&rel);
-            std::fs::create_dir_all(file.parent().unwrap())?;
-            std::fs::write(&file, html)?;
-            files.push(rel);
+        for f in self.files.iter().filter(|f| f.prerender) {
+            let fc = FileContext { ctx: RequestContext::for_build(self.state.clone()), pages: urls.clone() };
+            match (f.f)(fc).await {
+                Ok(body) => files.push((f.path.clone(), f.content_type.clone(), body)),
+                Err(e) => errors.push(format!("{}: {e}", f.path)),
+            }
         }
-        for (path, json) in self.prerender_data().await.map_err(std::io::Error::other)? {
-            let rel = data_path(path)[1..].to_owned();
+        let not_found = match self.manifest.not_found {
+            None => None,
+            Some(render) => {
+                let ctx = RequestContext::for_build(self.state.clone());
+                match render(&ctx, &RouteInput::default()).await {
+                    Ok(p) => Some(p.html),
+                    Err(e) => {
+                        errors.push(format!("404.perk: {e}"));
+                        None
+                    }
+                }
+            }
+        };
+        if !errors.is_empty() {
+            return Err(Error::Internal(format!("prerendering failed:\n  {}", errors.join("\n  "))));
+        }
+        Ok(Prerendered { pages: crawl.pages.into_iter().map(|p| (p.url, p.html)).collect(), data, files, not_found, broken_links: crawl.broken })
+    }
+
+    /// What `[build] output = "static"` cannot have: anything that needs a
+    /// server once the site is built.
+    fn static_problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.manifest.static_output {
+            return out;
+        }
+        for (path, _) in &self.actions {
+            out.push(format!("form action {path}: a static site has no server to post to"));
+        }
+        for f in self.files.iter().filter(|f| !f.prerender) {
+            out.push(format!("file route {}: use `prerendered_file` in a static site", f.path));
+        }
+        for r in self.manifest.routes.iter().filter(|r| !r.prerender) {
+            out.push(format!("{}: not prerendered", r.path));
+        }
+        out
+    }
+
+    /// Writes prerendered pages, their data, file routes, `404.html`,
+    /// `public/` and every asset to `dir`.
+    ///
+    /// Fails on anything [`App::prerender`] fails on, and on a broken link
+    /// unless [`App::allow_broken_links`] is on. With
+    /// `[build] output = "static"`, it also fails if the app has a form
+    /// action or a file route rendered per request.
+    ///
+    /// `[build] base` (or [`App::base`]) rewrites root paths in the HTML it
+    /// writes. `"/docs"` prefixes them; `""` makes each one relative to its
+    /// page. Paths on disk stay where they are (`_perk/assets/…`). `perk serve`
+    /// still emits root paths.
+    pub async fn build(&self, dir: &Path) -> std::io::Result<BuildReport> {
+        let problems = self.static_problems();
+        if !problems.is_empty() {
+            return Err(std::io::Error::other(format!("a static build cannot have:\n  {}", problems.join("\n  "))));
+        }
+        let base = self.site_base().map_err(std::io::Error::other)?;
+        let site = self.prerender().await.map_err(std::io::Error::other)?;
+        if !site.broken_links.is_empty() {
+            if !self.allow_broken_links {
+                return Err(std::io::Error::other(format!("{} broken link(s):\n  {}", site.broken_links.len(), site.broken_links.join("\n  "))));
+            }
+            for b in &site.broken_links {
+                eprintln!("warning: {b}");
+            }
+        }
+        let mut files = Vec::new();
+        let mut write = |rel: String, body: &[u8]| -> std::io::Result<()> {
             let file = dir.join(&rel);
             std::fs::create_dir_all(file.parent().unwrap())?;
-            std::fs::write(&file, json)?;
+            std::fs::write(&file, body)?;
             files.push(rel);
+            Ok(())
+        };
+        for (url, html) in &site.pages {
+            let html = crate::site::apply_base(html, url, &base);
+            write(crate::site::page_file(url), html.as_bytes())?;
+        }
+        for (url, json) in &site.data {
+            write(crate::site::percent_decode(url.trim_start_matches('/')), json.as_bytes())?;
+        }
+        for (path, _, body) in &site.files {
+            write(path.trim_start_matches('/').to_owned(), body)?;
+        }
+        if let Some(html) = &site.not_found {
+            // A host that serves 404.html at the missing URL resolves
+            // relative links from that URL. A prefix stays correct; an
+            // empty base is written as if the file lived at `/`.
+            let html = crate::site::apply_base(html, "/", &base);
+            write("404.html".into(), html.as_bytes())?;
+        }
+        for p in &self.manifest.public {
+            write(p.path.trim_start_matches('/').to_owned(), p.body)?;
         }
         for a in &self.manifest.assets {
-            let rel = a.path.trim_start_matches('/');
-            let file = dir.join(rel);
-            std::fs::create_dir_all(file.parent().unwrap())?;
-            std::fs::write(&file, a.body)?;
-            files.push(rel.to_owned());
+            write(a.path.trim_start_matches('/').to_owned(), a.body.as_bytes())?;
         }
-        Ok(BuildReport { files })
+        Ok(BuildReport { files, broken_links: site.broken_links })
     }
 
-    /// Builds the router. Prerendered routes are rendered once, here.
-    pub async fn into_router(self) -> Result<Router, Error> {
-        let prerendered: HashMap<&str, String> = self.prerender().await?.into_iter().collect();
-        let prerendered_data: HashMap<&str, String> = self.prerender_data().await?.into_iter().collect();
+    /// Builds the router. Prerendered pages and files are rendered once,
+    /// here; a broken link between them is printed as a warning.
+    pub async fn into_router(mut self) -> Result<Router, Error> {
+        let site = self.prerender().await?;
+        for b in &site.broken_links {
+            eprintln!("perk: warning: {b}");
+        }
+        let native_screens = self.native_screens();
+        let gate = self.native_min_version.take().map(|min| Arc::new(NativeGate::new(min, self.native_name.as_deref())));
+        let pages: HashMap<String, String> = site.pages.into_iter().collect();
+        let page_data: HashMap<String, String> = site.data.into_iter().collect();
+        let pages = Arc::new(pages);
+        let page_data = Arc::new(page_data);
+        let route_table = Arc::new(std::mem::take(&mut self.manifest.routes));
         let shared = Arc::new(Shared {
             state: self.state,
             sessions: self.sessions,
             secure_cookies: self.secure_cookies,
             login_path: self.login_path,
+            cookies: if self.cookies.is_empty() { vec![CookiePolicy::default()] } else { self.cookies },
+            routes: route_table.clone(),
+            not_found: site.not_found,
+            error_page: self.manifest.error_page,
+            hub: self.hub.clone(),
         });
         let mut router = Router::new();
 
-        for route in self.manifest.routes {
-            let path = route.path;
-            let dynamic = !route.params.is_empty();
-            if let Some(data) = route.data {
+        for route in route_table.iter() {
+            let dynamic = !route.params.is_empty() || !route.optional.is_empty();
+            let prerendered = route.prerender;
+            for concrete in crate::site::expand_optional(route.path, route.optional) {
+                let path = concrete.clone();
+                if route.data.is_some() || route.native_data.is_some() {
+                    let web = route.data;
+                    let native = route.native_data;
+                    let shared = shared.clone();
+                    let page_data = page_data.clone();
+                    let path = path.clone();
+                    router = router.route(
+                        &data_path(&path),
+                        get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                            let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
+                            serve_data(&shared, &path, prerendered, web, native, &page_data, &input, &headers).await
+                        }),
+                    );
+                }
                 let shared = shared.clone();
-                let fixed = prerendered_data.get(path).cloned();
+                let pages = pages.clone();
+                let render = route.render;
+                let pattern = path.clone();
                 router = router.route(
-                    &data_path(path),
+                    &path,
+                    get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                        if prerendered {
+                            let url = if dynamic { request_path(&pattern, &params.0) } else { pattern.clone() };
+                            if let Some(html) = pages.get(&url) {
+                                return static_html(html.clone());
+                            }
+                        }
+                        let ctx = shared.context(&headers);
+                        let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
+                        match render(&ctx, &input).await {
+                            Ok(page) => html_response(page, &ctx),
+                            Err(Error::Unauthorized) => {
+                                let next = if dynamic { request_path(&pattern, &input.params) } else { pattern.clone() };
+                                redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookies())
+                            }
+                            Err(e) => shared.error(&e, Some(&ctx)).await,
+                        }
+                    }),
+                );
+            }
+        }
+
+        for native in self.manifest.native_data {
+            let data = native.data;
+            for concrete in crate::site::expand_optional(native.path, native.optional) {
+                let path = concrete.clone();
+                let shared = shared.clone();
+                let page_data = page_data.clone();
+                router = router.route(
+                    &data_path(&path),
                     get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
                         let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                        match &fixed {
-                            // A prerendered page's data is fixed at build time,
-                            // except for sources the browser asks for by name.
-                            Some(json) if input.only().is_none() => static_json(json.clone()),
-                            _ => data_endpoint(&shared, data, &input, &headers).await,
-                        }
+                        serve_data(&shared, &path, false, None, Some(data), &page_data, &input, &headers).await
                     }),
                 );
             }
-            if let Some(html) = prerendered.get(path) {
-                let html = html.clone();
-                router = router.route(
-                    path,
-                    get(move || async move {
-                        Response::builder()
-                            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-                            // In development a reload must show the new build.
-                            .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=300" })
-                            .body(Body::from(html))
-                            .unwrap()
-                    }),
-                );
-                continue;
-            }
+        }
+
+        for (path, socket) in self.sockets {
             let shared = shared.clone();
-            let render = route.render;
             router = router.route(
-                path,
-                get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
-                    let ctx = shared.context(&headers);
-                    let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                    match render(&ctx, &input).await {
-                        Ok(page) => html_response(page, &ctx),
-                        Err(Error::Unauthorized) => {
-                            let next = if dynamic { request_path(path, &input.params) } else { path.to_owned() };
-                            redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookie())
+                &path,
+                get(move |ws: axum::extract::ws::WebSocketUpgrade, headers: HeaderMap| {
+                    let socket = socket.clone();
+                    let shared = shared.clone();
+                    async move {
+                        let ctx = shared.context(&headers);
+                        let user = ctx.user().map(|u| u.id);
+                        let hub = shared.hub.clone();
+                        ws.on_upgrade(move |stream| async move {
+                            let close = match &user {
+                                Some(id) => hub.arm(id),
+                                None => tokio::sync::watch::channel(false).1,
+                            };
+                            socket(crate::LiveSocket::new(stream, close), ctx).await;
+                        })
+                    }
+                }),
+            );
+        }
+
+        for (path, command) in self.commands {
+            let shared = shared.clone();
+            router = router.route(
+                &path,
+                post(move |headers: HeaderMap, request: axum::extract::Request| {
+                    let command = command.clone();
+                    let shared = shared.clone();
+                    async move {
+                        if !same_origin(&headers) {
+                            return shared.error(&Error::Forbidden, Some(&shared.context(&headers))).await;
                         }
-                        Err(e) => error_page(&e),
+                        let bytes = match axum::body::to_bytes(request.into_body(), 1024 * 1024).await {
+                            Ok(b) => b,
+                            Err(_) => return shared.error(&Error::BadRequest("the body is too large".into()), Some(&shared.context(&headers))).await,
+                        };
+                        let value = if bytes.is_empty() {
+                            serde_json::Value::Null
+                        } else {
+                            match serde_json::from_slice(&bytes) {
+                                Ok(v) => v,
+                                Err(_) => return shared.error(&Error::BadRequest("expected JSON".into()), Some(&shared.context(&headers))).await,
+                            }
+                        };
+                        let ctx = shared.context(&headers);
+                        match command(ctx, value).await {
+                            Ok(v) => {
+                                let body = v.to_string();
+                                Response::builder().header(header::CONTENT_TYPE, "application/json").header(header::CACHE_CONTROL, "no-store").body(Body::from(body)).unwrap()
+                            }
+                            Err(e) => json_error(&e),
+                        }
                     }
                 }),
             );
@@ -355,21 +1031,75 @@ impl<S: Send + Sync + 'static> App<S> {
             let shared = shared.clone();
             router = router.route(
                 &path,
-                post(move |headers: HeaderMap, axum::extract::Form(fields): axum::extract::Form<HashMap<String, String>>| {
+                post(move |headers: HeaderMap, request: axum::extract::Request| {
                     let action = action.clone();
+                    let shared = shared.clone();
                     async move {
-                        if !same_origin(&headers) {
-                            return error_page(&Error::Forbidden);
+                        // The phone names itself with `Perk-Client: native` and
+                        // authenticates with a bearer token. The token is not
+                        // attached to cross-site requests the way a cookie is,
+                        // so the form's origin check and CSRF token do not apply.
+                        // A browser form is unchanged: 303, cookie, CSRF.
+                        let native = is_native_client(&headers);
+                        if !native && !same_origin(&headers) {
+                            return shared.error(&Error::Forbidden, Some(&shared.context(&headers))).await;
                         }
+                        let (fields, files) = match read_submission(request).await {
+                            Ok(body) => body,
+                            Err(e) if native => return json_error(&e),
+                            Err(e) => return shared.error(&e, Some(&shared.context(&headers))).await,
+                        };
                         let ctx = shared.context(&headers);
-                        if !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
-                            return error_page(&Error::BadRequest("This form has expired. Reload the page and try again.".into()));
+                        if !native && !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
+                            return shared.error(&Error::BadRequest("This form has expired. Reload the page and try again.".into()), Some(&ctx)).await;
                         }
-                        match action(ctx.clone(), Form(fields)).await {
-                            Ok(Redirect(to)) => redirect(&to, ctx.take_set_cookie()),
-                            Err(Error::Unauthorized) => redirect(&shared.login_path, ctx.take_set_cookie()),
-                            Err(e) => error_page(&e),
+                        let form = Form { fields: fields.clone(), files };
+                        match action(ctx.clone(), form).await {
+                            Ok(Outcome::Redirect(Redirect(to))) if native => native_result(&to, ctx.session_id(), ctx.take_set_cookies()),
+                            Ok(Outcome::Redirect(Redirect(to))) => redirect(&to, ctx.take_set_cookies()),
+                            Ok(Outcome::Invalid(invalid)) if native => invalid_json(&invalid, &fields),
+                            Ok(Outcome::Invalid(invalid)) => shared.rerender(&headers, &ctx, &fields, &invalid).await,
+                            Err(e) if native => json_error(&e),
+                            Err(Error::Unauthorized) => redirect(&shared.login_path, ctx.take_set_cookies()),
+                            Err(e) => shared.error(&e, Some(&ctx)).await,
                         }
+                    }
+                }),
+            );
+        }
+
+        let built_files: HashMap<String, (String, Vec<u8>)> = site.files.into_iter().map(|(p, ct, b)| (p, (ct, b))).collect();
+        let page_urls: Arc<Vec<String>> = Arc::new(pages.keys().cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect());
+        for f in self.files {
+            if let Some((ct, body)) = built_files.get(&f.path) {
+                let (ct, body) = (ct.clone(), body.clone());
+                router = router.route(
+                    &f.path,
+                    get(move || async move {
+                        Response::builder()
+                            .header(header::CONTENT_TYPE, ct)
+                            .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=300" })
+                            .body(Body::from(body))
+                            .unwrap()
+                    }),
+                );
+                continue;
+            }
+            let shared = shared.clone();
+            let page_urls = page_urls.clone();
+            let (ct, func) = (f.content_type.clone(), f.f.clone());
+            router = router.route(
+                &f.path,
+                get(move |headers: HeaderMap| async move {
+                    let ctx = shared.context(&headers);
+                    match func(FileContext { ctx: ctx.clone(), pages: page_urls }).await {
+                        Ok(body) => {
+                            let mut res = Response::builder().header(header::CONTENT_TYPE, ct);
+                            res = cache_headers(res, ctx.is_personalised());
+                            res = apply_cookies(res, ctx.take_set_cookies());
+                            res.body(Body::from(body)).unwrap()
+                        }
+                        Err(e) => shared.error(&e, Some(&ctx)).await,
                     }
                 }),
             );
@@ -388,11 +1118,150 @@ impl<S: Send + Sync + 'static> App<S> {
             );
         }
 
-        if crate::dev::enabled() {
-            router = crate::dev::install(router);
+        for file in self.manifest.public {
+            router = router.route(
+                file.path,
+                get(move |headers: HeaderMap| async move {
+                    let etag = format!("\"{}\"", file.etag);
+                    let res = Response::builder()
+                        .header(header::CONTENT_TYPE, file.content_type)
+                        // Not content-hashed, so a browser checks back hourly.
+                        .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=3600" })
+                        .header(header::ETAG, &etag);
+                    if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == etag.as_bytes()) {
+                        return res.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
+                    }
+                    res.body(Body::from(file.body)).unwrap()
+                }),
+            );
         }
-        Ok(router.fallback(|| async { error_page(&Error::NotFound) }))
+
+        router = router.layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD));
+        let fallback = shared.clone();
+        router = router.fallback(move |uri: axum::http::Uri| async move {
+            // `/docs/caching/` is the page at `/docs/caching`, as on a static host.
+            let path = uri.path();
+            if path.len() > 1 && path.ends_with('/') {
+                let mut to = path.trim_end_matches('/').to_owned();
+                if to.is_empty() {
+                    to.push('/');
+                }
+                if let Some(q) = uri.query() {
+                    to = format!("{to}?{q}");
+                }
+                return Response::builder().status(StatusCode::PERMANENT_REDIRECT).header(header::LOCATION, HeaderValue::from_str(&to).unwrap_or(HeaderValue::from_static("/"))).body(Body::empty()).unwrap();
+            }
+            fallback.error(&Error::NotFound, None).await
+        });
+        // An app older than `[native] min_version` is turned away before
+        // anything else looks at its request.
+        if let Some(gate) = gate {
+            router = router.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let gate = gate.clone();
+                async move {
+                    match gate.refuse(&request) {
+                        Some(response) => response,
+                        None => next.run(request).await,
+                    }
+                }
+            }));
+        }
+        // The dev routes come last, so the gate does not cover them: a
+        // debug app always gets its screens.
+        if crate::dev::enabled() {
+            router = crate::dev::install(router, native_screens);
+        }
+        Ok(router)
     }
+}
+
+/// Turns away phone apps older than `[native] min_version`.
+struct NativeGate {
+    min: [u64; 3],
+    body: String,
+}
+
+impl NativeGate {
+    fn new(min_version: String, name: Option<&str>) -> Self {
+        let min = crate::config::parse_version(&min_version).unwrap_or_else(|| panic!("error: perk.toml: [native] min_version is {min_version:?}, and should be one to three numbers joined by dots"));
+        let error = match name {
+            Some(name) => format!("Update {name} to keep using it."),
+            None => "This version of the app is no longer supported. Update it to continue.".to_owned(),
+        };
+        Self { min, body: serde_json::json!({ "error": error, "min_version": min_version }).to_string() }
+    }
+
+    /// `426` for a request from a phone app that is too old, and `None`
+    /// for every other request.
+    ///
+    /// The app sends its version as `Perk-App-Version`. One that sends
+    /// none, or one that is not a version, is older than any minimum.
+    fn refuse(&self, request: &axum::extract::Request) -> Option<Response<Body>> {
+        let headers = request.headers();
+        let asks_as_native = request.uri().query().is_some_and(|q| query_pairs(q).iter().any(|(k, v)| k == crate::data::defaults::CLIENT && v == "native"));
+        if !is_native_client(headers) && !asks_as_native {
+            return None;
+        }
+        let version = headers.get("perk-app-version").and_then(|v| v.to_str().ok()).and_then(|v| crate::config::parse_version(v.trim()));
+        if version.is_some_and(|v| v >= self.min) {
+            return None;
+        }
+        Some(
+            Response::builder()
+                .status(StatusCode::UPGRADE_REQUIRED)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Body::from(self.body.clone()))
+                .unwrap(),
+        )
+    }
+}
+
+fn static_html(html: String) -> Response<Body> {
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        // In development a reload must show the new build.
+        .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=300" })
+        .body(Body::from(html))
+        .unwrap()
+}
+
+/// `GET {route}/__data.json`. `?__client=web` (the default) uses the web
+/// view's projection. `?__client=native` uses the phone screen's. A static
+/// file is only the web view's data.
+async fn serve_data<S>(
+    shared: &Shared<S>,
+    path: &str,
+    prerendered: bool,
+    web: Option<DataFn<S>>,
+    native: Option<DataFn<S>>,
+    page_data: &HashMap<String, String>,
+    input: &RouteInput,
+    headers: &HeaderMap,
+) -> Response<Body> {
+    let client = match input.client() {
+        Ok(client) => client,
+        Err(e) => return json_error(&e),
+    };
+    let data = match client {
+        Client::Web => web,
+        Client::Native => native,
+    };
+    let Some(data) = data else {
+        let msg = match client {
+            Client::Web => "this route has no web view",
+            Client::Native => "this route has no native view",
+        };
+        return json_error(&Error::BadRequest(msg.into()));
+    };
+    // A prerendered page's web data is fixed at build time, except for
+    // sources the browser asks for by name. The phone screen is never that file.
+    if client == Client::Web && prerendered && input.only().is_none() {
+        if let Some(json) = page_data.get(&data_path(&request_path(path, &input.params))) {
+            return static_json(json.clone());
+        }
+    }
+    data_endpoint(shared, data, input, headers).await
 }
 
 /// `GET {route}/__data.json`: the page's sources as JSON, projected to the
@@ -411,9 +1280,7 @@ async fn data_endpoint<S>(shared: &Shared<S>, data: DataFn<S>, input: &RouteInpu
             let mut res = Response::builder().header(header::CONTENT_TYPE, "application/json").header("server-timing", timing);
             // Page data exists to serve a session, so it is never stored by a shared cache.
             res = cache_headers(res, true);
-            if let Some(c) = ctx.take_set_cookie() {
-                res = res.header(header::SET_COOKIE, c);
-            }
+            res = apply_cookies(res, ctx.take_set_cookies());
             res.body(Body::from(body)).unwrap()
         }
         Err(e) => json_error(&e),
@@ -450,35 +1317,37 @@ impl<B: Send + Sync> axum::extract::FromRequestParts<B> for Params {
     }
 }
 
+fn html_error<S>(page: Page, ctx: &RequestContext<S>, e: &Error) -> Response<Body> {
+    let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut res = html_response(page, ctx);
+    *res.status_mut() = status;
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
 fn html_response<S>(page: Page, ctx: &RequestContext<S>) -> Response<Body> {
     let timing = format!("sources;dur={:.3}, render;dur={:.3}", page.sources_time.as_secs_f64() * 1000.0, page.render_time.as_secs_f64() * 1000.0);
     let mut res = Response::builder().header(header::CONTENT_TYPE, "text/html; charset=utf-8").header("server-timing", timing);
     res = cache_headers(res, ctx.is_personalised());
-    if let Some(c) = ctx.take_set_cookie() {
-        res = res.header(header::SET_COOKIE, c);
-    }
-    res.body(Body::from(page.html)).unwrap()
+    apply_cookies(res, ctx.take_set_cookies()).body(Body::from(page.html)).unwrap()
 }
 
-/// Replaces each `{name}` in an axum pattern with its captured segment, percent-encoded.
+/// Replaces each `{name}` or `{*name}` in an axum pattern with its captured value.
 fn request_path(pattern: &str, params: &[(String, String)]) -> String {
     let mut out = pattern.to_owned();
     for (name, value) in params {
-        out = out.replacen(&format!("{{{name}}}"), &encode_segment(value), 1);
-    }
-    out
-}
-
-fn encode_segment(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
+        let star = format!("{{*{name}}}");
+        if out.contains(&star) {
+            let encoded = value.split('/').map(encode_segment).collect::<Vec<_>>().join("/");
+            out = out.replacen(&star, &encoded, 1);
+        } else {
+            out = out.replacen(&format!("{{{name}}}"), &encode_segment(value), 1);
         }
     }
     out
 }
+
+use crate::site::encode_segment;
 
 fn query_pairs(q: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -521,6 +1390,13 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+fn apply_cookies(mut res: axum::http::response::Builder, cookies: Vec<String>) -> axum::http::response::Builder {
+    for c in cookies {
+        res = res.header(header::SET_COOKIE, c);
+    }
+    res
+}
+
 fn cache_headers(res: axum::http::response::Builder, personalised: bool) -> axum::http::response::Builder {
     if personalised {
         res.header(header::CACHE_CONTROL, "private, no-store").header(header::VARY, "Cookie")
@@ -541,21 +1417,104 @@ fn same_origin(headers: &HeaderMap) -> bool {
     origin == format!("http://{host}") || origin == format!("https://{host}")
 }
 
-fn redirect(to: &str, cookie: Option<String>) -> Response<Body> {
-    let mut res = Response::builder()
+/// `Perk-Client: native`. The phone posts the same form body as the browser
+/// and gets `{redirect, token}` instead of a 303.
+fn is_native_client(headers: &HeaderMap) -> bool {
+    headers.get("perk-client").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("native"))
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let id = value.strip_prefix("Bearer ").or_else(|| value.strip_prefix("bearer "))?.trim();
+    if id.is_empty() { None } else { Some(id.to_owned()) }
+}
+
+fn native_result(to: &str, token: Option<String>, cookies: Vec<String>) -> Response<Body> {
+    let body = serde_json::json!({ "redirect": to, "token": token }).to_string();
+    let res = Response::builder().status(StatusCode::OK).header(header::CONTENT_TYPE, "application/json").header(header::CACHE_CONTROL, "no-store");
+    apply_cookies(res, cookies).body(Body::from(body)).unwrap()
+}
+
+fn redirect(to: &str, cookies: Vec<String>) -> Response<Body> {
+    let res = Response::builder()
         .status(StatusCode::SEE_OTHER)
         .header(header::LOCATION, HeaderValue::from_str(to).unwrap_or(HeaderValue::from_static("/")))
         .header(header::CACHE_CONTROL, "no-store");
-    if let Some(c) = cookie {
-        res = res.header(header::SET_COOKIE, c);
+    apply_cookies(res, cookies).body(Body::empty()).unwrap()
+}
+
+fn policies_from(sessions: &crate::config::SessionsConfig) -> Vec<CookiePolicy> {
+    let mut primary = CookiePolicy::new(&sessions.cookie);
+    if let Some(domain) = &sessions.domain {
+        primary = primary.domain(domain.clone());
     }
-    res.body(Body::empty()).unwrap()
+    if let Some(minutes) = sessions.max_age_minutes {
+        primary = primary.max_age(Duration::from_secs(minutes.saturating_mul(60)));
+    }
+    let mut out = vec![primary];
+    for extra in &sessions.cookies {
+        let mut policy = CookiePolicy::new(&extra.name);
+        if let Some(domain) = &extra.domain {
+            policy = policy.domain(domain.clone());
+        }
+        if let Some(minutes) = extra.max_age_minutes {
+            policy = policy.max_age(Duration::from_secs(minutes.saturating_mul(60)));
+        }
+        out.push(policy);
+    }
+    out
+}
+
+fn request_host(headers: &HeaderMap) -> Option<String> {
+    headers.get(header::HOST).and_then(|v| v.to_str().ok()).map(|h| normalize_host(h))
+}
+
+fn normalize_host(host: &str) -> String {
+    let host = host.trim();
+    let host = host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map(|(h, _)| h).unwrap_or(host);
+    host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase()
+}
+
+/// Builds one router that sends each request to the app whose [`App::host_name`]
+/// matches the `Host` header. An app with no host names is the fallback, and
+/// there can be only one of those.
+pub async fn by_host<S: Send + Sync + 'static>(apps: Vec<App<S>>) -> Result<Router, Error> {
+    let mut matched: Vec<(Vec<String>, Router)> = Vec::new();
+    let mut fallback: Option<Router> = None;
+    for app in apps {
+        let hosts = app.hosts.clone();
+        let router = app.into_router().await?;
+        if hosts.is_empty() {
+            if fallback.is_some() {
+                return Err(Error::Internal("only one app can answer every host".into()));
+            }
+            fallback = Some(router);
+        } else {
+            matched.push((hosts, router));
+        }
+    }
+    Ok(Router::new().fallback(move |req: axum::extract::Request| {
+        let matched = matched.clone();
+        let fallback = fallback.clone();
+        async move {
+            let host = request_host(req.headers()).unwrap_or_default();
+            let chosen = matched.iter().find(|(hosts, _)| hosts.iter().any(|h| h == &host)).map(|(_, r)| r).or(fallback.as_ref());
+            match chosen {
+                Some(router) => router.clone().oneshot(req).await.unwrap_or_else(|_| error_page(&Error::Internal("the host router failed".into()))),
+                None => error_page(&Error::NotFound),
+            }
+        }
+    }))
 }
 
 fn error_page(e: &Error) -> Response<Body> {
     if matches!(e, Error::Upstream(_) | Error::Internal(_)) {
         eprintln!("perk: {e}");
     }
+    error_html(e)
+}
+
+fn error_html(e: &Error) -> Response<Body> {
     let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{code}</title>{dev}</head>\
@@ -572,6 +1531,92 @@ fn error_page(e: &Error) -> Response<Body> {
         .unwrap()
 }
 
+const MAX_UPLOAD: usize = 8 * 1024 * 1024;
+
+async fn read_submission(request: axum::extract::Request) -> Result<(HashMap<String, String>, Vec<Upload>), Error> {
+    let ct = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
+    if ct.starts_with("multipart/form-data") {
+        let mut mp = axum::extract::Multipart::from_request(request, &()).await.map_err(|_| Error::BadRequest("invalid upload".into()))?;
+        let mut fields = HashMap::new();
+        let mut files = Vec::new();
+        let mut total = 0usize;
+        while let Some(field) = mp.next_field().await.map_err(|_| Error::BadRequest("invalid upload".into()))? {
+            let name = field.name().unwrap_or("").to_owned();
+            let file_name = field.file_name().map(str::to_owned);
+            let content_type = field.content_type().map(str::to_owned);
+            let bytes = field.bytes().await.map_err(|_| Error::BadRequest("invalid upload".into()))?;
+            total = total.saturating_add(bytes.len());
+            if total > MAX_UPLOAD {
+                return Err(Error::BadRequest("upload is larger than 8 MiB".into()));
+            }
+            if file_name.is_some() {
+                files.push(Upload { name, file_name, content_type, bytes: bytes.to_vec() });
+            } else {
+                let text = String::from_utf8(bytes.to_vec()).map_err(|_| Error::BadRequest("a form field must be text".into()))?;
+                fields.insert(name, text);
+            }
+        }
+        return Ok((fields, files));
+    }
+    if ct.starts_with("application/x-www-form-urlencoded") || ct.is_empty() {
+        let bytes = axum::body::to_bytes(request.into_body(), MAX_UPLOAD).await.map_err(|_| Error::BadRequest("invalid form".into()))?;
+        let fields = serde_urlencoded::from_bytes(&bytes).map_err(|_| Error::BadRequest("invalid form".into()))?;
+        return Ok((fields, Vec::new()));
+    }
+    Err(Error::BadRequest("this form must be URL-encoded or multipart".into()))
+}
+
+fn invalid_json(invalid: &Invalid, fields: &HashMap<String, String>) -> Response<Body> {
+    let mut values = fields.clone();
+    values.remove("_csrf");
+    let errors: HashMap<&str, &str> = invalid.errors.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let body = serde_json::json!({ "errors": errors, "values": values }).to_string();
+    Response::builder()
+        .status(StatusCode::BAD_REQUEST)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+fn invalid_page(invalid: &Invalid) -> Response<Body> {
+    let items: String = invalid.errors.iter().map(|(f, m)| format!("<li>{}: {}</li>", escape(f), escape(m))).collect();
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>400</title></head>\
+         <body><h1>400</h1><ul>{items}</ul><p><a href=\"javascript:history.back()\">Go back</a></p></body></html>"
+    );
+    Response::builder().status(StatusCode::BAD_REQUEST).header(header::CONTENT_TYPE, "text/html; charset=utf-8").header(header::CACHE_CONTROL, "no-store").body(Body::from(html)).unwrap()
+}
+
+fn referer_path(headers: &HeaderMap) -> Option<String> {
+    let referer = headers.get(header::REFERER)?.to_str().ok()?;
+    let host = headers.get(header::HOST)?.to_str().ok()?;
+    let rest = referer.strip_prefix(&format!("https://{host}")).or_else(|| referer.strip_prefix(&format!("http://{host}")))?;
+    let path = rest.split(['?', '#']).next().unwrap_or("/");
+    let path = if path.is_empty() { "/" } else { path };
+    Some(crate::site::normalize(path).to_owned())
+}
+
+impl<S: Send + Sync + 'static> Shared<S> {
+    async fn rerender(&self, headers: &HeaderMap, ctx: &RequestContext<S>, fields: &HashMap<String, String>, invalid: &Invalid) -> Response<Body> {
+        let mut values = fields.clone();
+        values.remove("_csrf");
+        ctx.set_form_feedback(invalid.errors.clone(), values);
+        let Some(path) = referer_path(headers) else {
+            return invalid_page(invalid);
+        };
+        let Some((index, params)) = crate::site::match_route(&self.routes, &path) else {
+            return invalid_page(invalid);
+        };
+        let render = self.routes[index].render;
+        let input = RouteInput { params, query: Vec::new() };
+        match render(ctx, &input).await {
+            Ok(page) => html_response(page, ctx),
+            Err(e) => self.error(&e, Some(ctx)).await,
+        }
+    }
+}
+
 fn json_error(e: &Error) -> Response<Body> {
     if matches!(e, Error::Upstream(_) | Error::Internal(_)) {
         eprintln!("perk: {e}");
@@ -585,16 +1630,24 @@ fn json_error(e: &Error) -> Response<Body> {
         .unwrap()
 }
 
-/// The HTML document around a page body. Called by generated code.
+/// The HTML document around a page body, with only a title in its head.
 ///
 /// `css` lists stylesheet URLs in cascade order: app-wide sheets (such as
 /// Tailwind) first, then the page's own `<style>` block.
 pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String {
-    let mut out = String::with_capacity(body.len() + 512);
-    out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
-    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
-    crate::js::escape_into(&mut out, title);
-    out.push_str("</title>\n");
+    let mut head = crate::Head::new();
+    head.title(0, None, escape(title));
+    document_with(&head, css, body, payload, js)
+}
+
+/// The HTML document around a page body, with the head the page built.
+/// Called by generated code.
+pub fn document_with(head: &crate::Head, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String {
+    let mut out = String::with_capacity(body.len() + 1024);
+    out.push_str("<!doctype html>\n");
+    out.push_str(&head.html_open());
+    out.push_str("\n<head>\n");
+    head.write(&mut out);
     out.push_str(&crate::dev::script_tag());
     for css in css {
         out.push_str(&format!("<link rel=\"stylesheet\" href=\"{css}\">\n"));
@@ -602,7 +1655,9 @@ pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js
     if let Some(js) = js {
         out.push_str(&format!("<link rel=\"modulepreload\" href=\"{js}\">\n"));
     }
-    out.push_str("</head>\n<body>\n");
+    out.push_str("</head>\n");
+    out.push_str(&head.body_open());
+    out.push('\n');
     out.push_str(body);
     if let Some(p) = payload {
         out.push_str("\n<script type=\"application/json\" id=\"perk-payload\">");
@@ -614,4 +1669,309 @@ pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js
     }
     out.push_str("\n</body>\n</html>\n");
     out
+}
+
+#[cfg(test)]
+mod form_tests {
+    use std::time::Duration;
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::data::RouteInput;
+    use crate::Error;
+
+    fn page<'a>(ctx: &'a crate::RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async move {
+            Ok(Page {
+                html: format!("TOKEN={} ERR={} VAL={}", ctx.csrf_token(), ctx.form_field("error", "name"), ctx.form_field("value", "name")),
+                sources_time: Duration::ZERO,
+                render_time: Duration::ZERO,
+            })
+        })
+    }
+
+    async fn save(_ctx: crate::RequestContext<()>, form: Form) -> Result<Outcome, Error> {
+        match form.file("cover") {
+            Some(file) if file.bytes == b"hi" => Ok(Outcome::Redirect(Redirect("/saved".into()))),
+            Some(_) => Ok(Outcome::Invalid(Invalid::field("cover", "wrong"))),
+            None if form.get("name") != Some("ok") => Ok(Outcome::Invalid(Invalid::field("name", "required"))),
+            None => Ok(Outcome::Redirect(Redirect("/saved".into()))),
+        }
+    }
+
+    fn app() -> App<()> {
+        let route = Route {
+            path: "/edit",
+            params: &[],
+            optional: &[],
+            prerender: false,
+            render: page,
+            data: None,
+            native_data: None,
+            js_bytes: 0,
+            css_bytes: 0,
+        };
+        App::new(
+            Manifest {
+                routes: vec![route],
+                assets: Vec::new(),
+                public: Vec::new(),
+                screens: Vec::new(),
+                native_data: Vec::new(),
+                not_found: None,
+                error_page: None,
+                native_not_found: None,
+                static_output: false,
+            },
+            (),
+        )
+        .action("/save", save)
+    }
+
+    fn cookie_of(header: &str) -> String {
+        header.split(';').next().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn invalid_rerenders_the_form() {
+        let router = app().into_router().await.unwrap();
+        let get = router
+            .clone()
+            .oneshot(Request::builder().uri("/edit").header("host", "example.com").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let set = get.headers().get("set-cookie").unwrap().to_str().unwrap().to_owned();
+        let body = axum::body::to_bytes(get.into_body(), 64 * 1024).await.unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        let token = html.split("TOKEN=").nth(1).unwrap().split(' ').next().unwrap();
+        let post = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/save")
+                    .header("host", "example.com")
+                    .header("origin", "http://example.com")
+                    .header("referer", "http://example.com/edit")
+                    .header("cookie", cookie_of(&set))
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!("_csrf={token}&name=Ada")))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(post.status(), StatusCode::OK);
+        let again = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
+        let html = String::from_utf8(again.to_vec()).unwrap();
+        assert!(html.contains("ERR=required"), "{html}");
+        assert!(html.contains("VAL=Ada"), "{html}");
+    }
+
+    #[tokio::test]
+    async fn json_command_returns_json() {
+        let router = app()
+            .command("/api/note", |_ctx, body| async move {
+                let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+                if text.is_empty() {
+                    Err(Error::BadRequest("text is required".into()))
+                } else {
+                    Ok(serde_json::json!({ "saved": text }))
+                }
+            })
+            .into_router()
+            .await
+            .unwrap();
+        let post = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/note")
+                    .header("host", "example.com")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{\"text\":\"hi\"}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(post.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
+        assert!(String::from_utf8(bytes.to_vec()).unwrap().contains("hi"));
+    }
+
+    /// `GET` or `POST` as a phone app would send it.
+    async fn native_request(router: &Router, method: &str, uri: &str, version: Option<&str>) -> (StatusCode, String) {
+        let mut request = Request::builder().method(method).uri(uri).header("host", "example.com").header("perk-client", "native");
+        if let Some(version) = version {
+            request = request.header("perk-app-version", version);
+        }
+        if method == "POST" {
+            request = request.header("content-type", "application/x-www-form-urlencoded");
+        }
+        let response = router.clone().oneshot(request.body(Body::from(if method == "POST" { "name=ok" } else { "" })).unwrap()).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn an_app_older_than_the_minimum_is_told_to_update() {
+        let config = crate::Config::parse("[native]\nname = \"Todos\"\nmin_version = \"1.2.0\"\n", "perk.toml").unwrap();
+        let router = app().configure(&config).into_router().await.unwrap();
+
+        for old in [Some("1.1.9"), Some("1.1"), Some("0.9.0"), Some("soon"), None] {
+            let (status, body) = native_request(&router, "POST", "/save", old).await;
+            assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{old:?}");
+            let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(json["error"], "Update Todos to keep using it.");
+            assert_eq!(json["min_version"], "1.2.0");
+        }
+        for new in ["1.2.0", "1.2", "1.10.0", "2"] {
+            let (status, body) = native_request(&router, "POST", "/save", Some(new)).await;
+            assert_eq!(status, StatusCode::OK, "{new}: {body}");
+            assert!(body.contains("/saved"), "{body}");
+        }
+
+        // Data asked for as the phone, with or without the header, is gated too.
+        let (status, _) = native_request(&router, "GET", "/edit/__data.json?__client=native", Some("1.0.0")).await;
+        assert_eq!(status, StatusCode::UPGRADE_REQUIRED);
+        let no_header = Request::builder().uri("/nowhere/__data.json?a=1&__client=native").header("host", "example.com").body(Body::empty()).unwrap();
+        assert_eq!(router.clone().oneshot(no_header).await.unwrap().status(), StatusCode::UPGRADE_REQUIRED);
+
+        // A browser is never asked for a version.
+        let page = router.oneshot(Request::builder().uri("/edit").header("host", "example.com").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn without_a_minimum_every_app_is_answered() {
+        let router = app().into_router().await.unwrap();
+        let (status, _) = native_request(&router, "POST", "/save", None).await;
+        assert_eq!(status, StatusCode::OK);
+        // The builder call wins over the file, before or after it.
+        let config = crate::Config::parse("[native]\nmin_version = \"3.0.0\"\n", "perk.toml").unwrap();
+        let router = app().native_min_version("1.0").configure(&config).into_router().await.unwrap();
+        let (status, _) = native_request(&router, "POST", "/save", Some("1.0.0")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = native_request(&router, "POST", "/save", Some("0.9")).await;
+        assert_eq!(status, StatusCode::UPGRADE_REQUIRED);
+        assert!(body.contains("no longer supported"), "{body}");
+    }
+
+    #[test]
+    fn native_screens_lists_every_screen() {
+        let mut app = app();
+        assert_eq!(app.native_screens(), "{\"v\":1,\"screens\":[],\"not_found\":null}\n");
+        app.manifest.screens.push(Screen { path: "/blog/{slug}", params: &["slug"], optional: &[], document: r#"{"v":1,"state":{},"style":[],"tree":[]}"# });
+        app.manifest.native_not_found = Some(r#"{"v":1,"state":{},"style":[],"tree":[{"text":"gone"}]}"#);
+        assert_eq!(
+            app.native_screens(),
+            r#"{"v":1,"screens":[{"path":"/blog/{slug}","params":["slug"],"optional":[],"document":{"v":1,"state":{},"style":[],"tree":[]}}],"not_found":{"v":1,"state":{},"style":[],"tree":[{"text":"gone"}]}}"#.to_owned() + "\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn multipart_file_reaches_the_action() {
+        let router = app().into_router().await.unwrap();
+        let body = "--b\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n";
+        let post = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/save")
+                    .header("host", "example.com")
+                    .header("perk-client", "native")
+                    .header("content-type", "multipart/form-data; boundary=b")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(post.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
+        let json = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(json.contains("/saved"), "{json}");
+    }
+}
+
+#[cfg(test)]
+mod error_page_tests {
+    use std::time::Duration;
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::data::RouteInput;
+
+    fn missing<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async { Ok(Page { html: "MISSING".into(), sources_time: Duration::ZERO, render_time: Duration::ZERO }) })
+    }
+
+    fn forbid<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async { Err(Error::Forbidden) })
+    }
+
+    fn explode<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        Box::pin(async { Err(Error::Internal("secret detail".into())) })
+    }
+
+    fn show<'a>(_: &'a RequestContext<()>, input: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
+        let status = input.param("status").to_owned();
+        let message = input.param("message").to_owned();
+        Box::pin(async move {
+            if status == "500" {
+                return Err(Error::Internal("the error page broke".into()));
+            }
+            Ok(Page { html: format!("ERR {status} {message}"), sources_time: Duration::ZERO, render_time: Duration::ZERO })
+        })
+    }
+
+    fn route(path: &'static str, render: RenderFn<()>) -> Route<()> {
+        Route { path, params: &[], optional: &[], prerender: false, render, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
+    }
+
+    async fn body(res: Response<Body>) -> String {
+        let bytes = axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn error_perk_renders_the_status_and_falls_back_when_it_fails() {
+        let router = App::new(
+            Manifest {
+                routes: vec![route("/nope", forbid), route("/boom", explode)],
+                assets: Vec::new(),
+                public: Vec::new(),
+                screens: Vec::new(),
+                native_data: Vec::new(),
+                not_found: Some(missing),
+                error_page: Some(show),
+                native_not_found: None,
+                static_output: false,
+            },
+            (),
+        )
+        .into_router()
+        .await
+        .unwrap();
+
+        let gone = router.clone().oneshot(Request::builder().uri("/missing").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+        assert_eq!(body(gone).await, "MISSING");
+
+        let forbidden = router.clone().oneshot(Request::builder().uri("/nope").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+        assert_eq!(forbidden.headers().get("cache-control").unwrap(), "no-store");
+        assert_eq!(body(forbidden).await, "ERR 403 You don't have access to this.");
+
+        let broken = router.oneshot(Request::builder().uri("/boom").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(broken.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let html = body(broken).await;
+        assert!(html.contains("Something went wrong."), "{html}");
+        assert!(!html.contains("secret detail"), "{html}");
+        assert!(!html.contains("the error page broke"), "{html}");
+    }
 }

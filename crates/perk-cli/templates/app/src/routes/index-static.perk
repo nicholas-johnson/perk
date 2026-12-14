@@ -1,0 +1,15 @@
+<script>
+  import Card from "$lib/Card.perk";
+</script>
+
+<title>{{name}}</title>
+
+<h1>{{name}}</h1>
+<p>A static Perk site. Every page is prerendered when you build, because <code>perk.toml</code> sets <code>output = "static"</code>.</p>
+
+<Card title="This site">
+  <p><code>perk build</code> writes <code>dist/</code>. The workflow in <code>.github/workflows/pages.yml</code> publishes that directory to GitHub Pages.</p>
+</Card>
+<Card title="About">
+  <p><a href="/about">/about</a> is another prerendered page. Files in <code>public/</code>, such as the favicon, are copied beside it.</p>
+</Card>

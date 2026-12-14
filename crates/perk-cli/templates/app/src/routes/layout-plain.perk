@@ -1,4 +1,4 @@
-<nav><a href="/">Home</a> <a href="/counter">Counter</a> <a href="/hello">Hello</a></nav>
+{{head}}<nav>{{nav}}</nav>
 <main>
   <slot />
 </main>

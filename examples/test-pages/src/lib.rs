@@ -30,7 +30,12 @@ async fn echo(ctx: perk::RequestContext<AppState>, form: Form) -> Result<Redirec
 }
 
 pub fn app(secure_cookies: bool) -> perk::App<AppState> {
+    use generated::page_head__slug_::Params as HeadParams;
     perk::App::new(generated::manifest(), AppState::default())
         .secure_cookies(secure_cookies)
         .action("/form/echo", echo)
+        // `head/[slug]` is prerendered for these two posts; others render per request.
+        .entries(|_state| async { Ok(vec![HeadParams { slug: "hello".into() }, HeadParams { slug: "notes".into() }]) })
+        .prerendered_file("/sitemap.txt", "text/plain; charset=utf-8", |f| async move { Ok(f.pages().join("\n")) })
+        .file("/now.txt", "text/plain; charset=utf-8", |f| async move { Ok(format!("last message: {}", f.state().last_message.lock().unwrap())) })
 }

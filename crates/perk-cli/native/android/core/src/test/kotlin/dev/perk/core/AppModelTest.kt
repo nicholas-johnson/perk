@@ -1,0 +1,273 @@
+package dev.perk.core
+
+import java.io.File
+import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+
+/** Answers requests from memory, and remembers what was asked. */
+class FakeServer : Transport {
+    val requests = ArrayList<HttpRequest>()
+    var answer: (HttpRequest) -> Pair<Int, String> = { 404 to """{"error":"Not found."}""" }
+
+    /** `GET /todos/__data.json?__client=native`, without the server's name. */
+    val lines: List<String> get() = requests.map { "${it.method} ${it.url.removePrefix("https://app.test")}" }
+
+    override fun send(request: HttpRequest): HttpResponse {
+        requests.add(request)
+        val (status, body) = answer(request)
+        if (status == 0) throw IOException("offline")
+        return HttpResponse(status, body.toByteArray(Charsets.UTF_8))
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppModelTest {
+    /** The screens the vectors were compiled from, as an app. */
+    private fun manifest(): Manifest {
+        val cases = Json.parse(File(System.getProperty("perk.vectors"), "screens.json").readText(Charsets.UTF_8))["cases"]!!.array!!
+        fun document(name: String) = cases.first { it["name"]?.string == name }["document"]!!
+        fun screen(path: String, name: String, params: List<String> = emptyList()) = Json.Obj(
+            mapOf("path" to Json.Str(path), "params" to Json.Arr(params.map { Json.Str(it) }), "optional" to Json.Arr(emptyList()), "document" to document(name)),
+        )
+        return Manifest(
+            Json.Obj(
+                mapOf(
+                    "v" to Json.Num(1.0),
+                    "screens" to Json.Arr(
+                        listOf(screen("/", "counter"), screen("/todos", "todos"), screen("/search", "search"), screen("/blog/{slug}", "blog post", listOf("slug")), screen("/login", "counter")),
+                    ),
+                    "not_found" to Json.Null,
+                ),
+            ),
+        )
+    }
+
+    private fun TestScope.app(server: FakeServer, tokens: MemoryTokenStore = MemoryTokenStore()): AppModel {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        return AppModel(AppConfig("https://app.test/", "1.2.0"), manifest(), tokens, server, dispatcher, dispatcher)
+    }
+
+    private val AppModel.stack get() = view.value.stack
+    private val ScreenSession.phase get() = view.value.phase
+    private val ScreenSession.tree get() = view.value.resolved.tree
+
+    private fun widgets(nodes: List<ResolvedNode>, name: String): List<ResolvedNode.Widget> = nodes.flatMap { node ->
+        if (node is ResolvedNode.Widget) (if (node.widget == name) listOf(node) else emptyList()) + widgets(node.children, name) else emptyList()
+    }
+
+    private fun texts(nodes: List<ResolvedNode>): List<String> = nodes.flatMap { node ->
+        when (node) {
+            is ResolvedNode.Text -> listOf(node.text)
+            is ResolvedNode.Widget -> texts(node.children)
+            is ResolvedNode.Loading -> listOf("loading ${node.source}")
+            is ResolvedNode.Failed -> listOf("failed: ${node.message}")
+        }
+    }
+
+    private val tasks =
+        """{"s":{"list":{"show":"all","showAll":true,"showOpen":false,"showDone":false,"emptyLabel":"Nothing to do.","leftLabel":"1 task left","hasDone":false,"items":[{"id":"t1","text":"Buy milk","done":false,"textClass":"open","toggleLabel":"Finish Buy milk","note":null}]}}}"""
+
+    @Test
+    fun aScreenWithNoSourcesAsksTheServerForNothing() = runTest {
+        val server = FakeServer()
+        val app = app(server)
+        advanceUntilIdle()
+        assertEquals(1, app.stack.size)
+        assertEquals(ScreenSession.Phase.Ready, app.stack[0].phase)
+        assertEquals("Hello", app.stack[0].view.value.title)
+        assertEquals(emptyList(), server.lines)
+    }
+
+    @Test
+    fun aConfigRefusesPlainHttpOutsideADebugBuild() {
+        assertFailsWith<ConfigError> { AppConfig("http://example.com", "1") }
+        assertFailsWith<ConfigError> { AppConfig("http://localhost:3000", "1") }
+        assertFailsWith<ConfigError> { AppConfig("http://example.com", "1", dev = true) }
+        assertFailsWith<ConfigError> { AppConfig("example.com", "1") }
+        assertEquals("http://localhost:3000", AppConfig("http://localhost:3000/", "1", dev = true).server)
+        assertEquals("http://10.0.2.2:3000", AppConfig("http://10.0.2.2:3000", "1", dev = true).server)
+        assertEquals("https://example.com", AppConfig("https://example.com", "1").server)
+    }
+
+    @Test
+    fun serverDataLoadsBeforeTheScreenShowsAndAnActionStartsItAgain() = runTest {
+        val server = FakeServer()
+        server.answer = { if (it.method == "POST") 200 to """{"redirect":"/todos","token":"tok-1"}""" else 200 to tasks }
+        val tokens = MemoryTokenStore()
+        val app = app(server, tokens)
+        advanceUntilIdle()
+        app.open("/todos", app.stack[0])
+        val todos = app.stack[1]
+        assertEquals(ScreenSession.Phase.Loading, todos.phase)
+        advanceUntilIdle()
+        assertEquals(ScreenSession.Phase.Ready, todos.phase)
+        assertEquals(listOf("GET /todos/__data.json?__client=native"), server.lines)
+        assertTrue("0. Buy milk" in texts(todos.tree))
+
+        // Typing fills `draft`, and the Add button posts it.
+        todos.send(widgets(todos.tree, "TextField")[0].id, "input", "Walk the dog")
+        val add = widgets(todos.tree, "Button")[0]
+        assertEquals("/add", add.attr("action"))
+        assertFalse(add.has("disabled"))
+        app.post("/add", add.fields ?: emptyList(), todos)
+        advanceUntilIdle()
+
+        val post = server.requests[1]
+        assertEquals("POST", post.method)
+        assertEquals("https://app.test/add", post.url)
+        assertEquals("native", post.headers["Perk-Client"])
+        assertEquals("1.2.0", post.headers["Perk-App-Version"])
+        assertNull(post.headers["Authorization"])
+        assertEquals("text=Walk+the+dog&show=all", String(post.body!!, Charsets.UTF_8))
+
+        // The token is kept and sent from then on. The same screen stays in
+        // front, back at its initial state, with data loaded again.
+        assertEquals("tok-1", tokens.token)
+        assertEquals(2, app.stack.size)
+        assertSame(todos, app.stack[1])
+        assertEquals("GET /todos/__data.json?__client=native", server.lines.last())
+        assertEquals("Bearer tok-1", server.requests.last().headers["Authorization"])
+        assertEquals("", widgets(todos.tree, "TextField")[0].attr("value"))
+        assertTrue(widgets(todos.tree, "Button")[0].has("disabled"))
+    }
+
+    @Test
+    fun a401OpensTheLoginScreenInPlaceOfTheOneThatNeededAUser() = runTest {
+        val server = FakeServer()
+        server.answer = { 401 to """{"error":"Please sign in."}""" }
+        val tokens = MemoryTokenStore("stale")
+        val app = app(server, tokens)
+        advanceUntilIdle()
+        app.open("/todos", app.stack[0])
+        advanceUntilIdle()
+        assertEquals(listOf("/", "/login"), app.stack.map { it.path })
+        assertNull(tokens.token, "a token the server refused is forgotten")
+
+        // Signing in goes where the action says, and login is not left behind.
+        server.answer = { if (it.method == "POST") 200 to """{"redirect":"/todos","token":"fresh"}""" else 200 to tasks }
+        app.post("/login", listOf(Arg("email", "a@b.c"), Arg("skip", null)), app.stack[1])
+        advanceUntilIdle()
+        assertEquals(listOf("/", "/todos"), app.stack.map { it.path })
+        assertEquals("fresh", tokens.token)
+        assertEquals(ScreenSession.Phase.Ready, app.stack[1].phase)
+        assertEquals("email=a%40b.c", String(server.requests.first { it.method == "POST" }.body!!, Charsets.UTF_8))
+
+        // Signing out answers with no token, and the stored one is cleared.
+        server.answer = { if (it.method == "POST") 200 to """{"redirect":"/login","token":null}""" else 200 to tasks }
+        app.post("/logout", emptyList(), app.stack[1])
+        advanceUntilIdle()
+        assertEquals(listOf("/", "/login"), app.stack.map { it.path })
+        assertNull(tokens.token)
+    }
+
+    @Test
+    fun anOldBuildIsToldToUpdate() = runTest {
+        val server = FakeServer()
+        server.answer = { 426 to """{"error":"Update Todos to keep using it.","min_version":"2.0.0"}""" }
+        val app = app(server)
+        app.open("/todos", app.stack[0])
+        advanceUntilIdle()
+        assertEquals("Update Todos to keep using it.", app.view.value.updateRequired)
+    }
+
+    @Test
+    fun aFailedLoadOffersRetryAndAFailedActionSaysWhy() = runTest {
+        val server = FakeServer()
+        server.answer = { 0 to "" }
+        val app = app(server)
+        app.open("/todos", app.stack[0])
+        val todos = app.stack[1]
+        advanceUntilIdle()
+        val phase = todos.phase
+        assertTrue(phase is ScreenSession.Phase.Failed && phase.message.contains("could not be reached"), "$phase")
+
+        server.answer = { if (it.method == "POST") 400 to """{"errors":{"text":"Write something first."},"values":{}}""" else 200 to tasks }
+        todos.retry()
+        advanceUntilIdle()
+        assertEquals(ScreenSession.Phase.Ready, todos.phase)
+        app.post("/add", listOf(Arg("text", "")), todos)
+        assertEquals("Write something first.", app.view.value.alert)
+        assertEquals(2, app.stack.size)
+    }
+
+    @Test
+    fun aClientSourceLoadsWhenItIsReachedAndAgainWhenItsArgumentsChange() = runTest {
+        val server = FakeServer()
+        server.answer = {
+            if (it.url.contains("q=rust")) 200 to """{"s":{"results":{"total":1,"hits":[{"slug":"rust","title":"Rust"}]}}}""" else 200 to """{"s":{"results":{"total":0,"hits":[]}}}"""
+        }
+        val app = app(server)
+        app.open("/search", app.stack[0])
+        val search = app.stack[1]
+        advanceUntilIdle()
+        assertEquals(ScreenSession.Phase.Ready, search.phase)
+        assertEquals(emptyList(), server.lines, "nothing loads until the source is on screen")
+
+        search.send(widgets(search.tree, "Button")[0].id, "click")
+        assertTrue("loading results" in texts(search.tree))
+        advanceUntilIdle()
+        assertEquals(listOf("GET /search/__data.json?q=&kind=post&__client=native&__only=results"), server.lines)
+        assertTrue("0 of 0" in texts(search.tree))
+
+        val field = widgets(search.tree, "TextField")[0]
+        search.send(field.id, "input", "rust")
+        assertTrue("loading results" in texts(search.tree))
+        advanceUntilIdle()
+        assertEquals("GET /search/__data.json?q=rust&kind=post&__client=native&__only=results", server.lines.last())
+        assertTrue("1 of 1" in texts(search.tree))
+
+        // Going back to arguments already loaded asks for nothing.
+        val count = server.requests.size
+        search.send(field.id, "input", "")
+        assertTrue("0 of 0" in texts(search.tree))
+        advanceUntilIdle()
+        assertEquals(count, server.requests.size)
+
+        // A row's link opens the screen for that path, with its parameter.
+        search.send(field.id, "input", "rust")
+        val row = widgets(search.tree, "Row")[0]
+        server.answer = { 200 to """{"s":{"post":{"title":"Rust","next":"go"}}}""" }
+        app.open(row.attr("href") ?: "", search)
+        advanceUntilIdle()
+        assertEquals(listOf("/", "/search", "/blog/rust"), app.stack.map { it.path })
+        assertEquals("rust", app.stack[2].view.value.title)
+        assertEquals("GET /blog/rust/__data.json?__client=native", server.lines.last())
+
+        // Going back loads the screen in front again and keeps its state.
+        app.pop(2)
+        assertEquals(2, app.stack.size)
+        assertEquals("rust", widgets(search.tree, "TextField")[0].attr("value"))
+    }
+
+    @Test
+    fun linksLeaveTheAppWhenThereIsNoScreenForThem() = runTest {
+        val app = app(FakeServer())
+        val opened = ArrayList<String>()
+        app.openUrl = { opened.add(it) }
+        app.open("/pricing?plan=pro", app.stack[0])
+        app.open("https://example.com/x", app.stack[0])
+        app.open("mailto:a@b.c", app.stack[0])
+        app.open("#top", app.stack[0])
+        assertEquals(listOf("https://app.test/pricing?plan=pro", "https://example.com/x", "mailto:a@b.c"), opened)
+        assertEquals(1, app.stack.size)
+    }
+
+    @Test
+    fun aPathTheServerDoesNotHaveIsNotFound() = runTest {
+        val app = app(FakeServer())
+        app.open("/blog/missing", app.stack[0])
+        advanceUntilIdle()
+        assertEquals(ScreenSession.Phase.NotFound, app.stack[1].phase)
+    }
+}

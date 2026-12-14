@@ -1,0 +1,14 @@
+<script>
+  import { post } from "$sources";
+</script>
+
+<DataSource source={post} load="server" let:data>
+  <head>
+    <title>{data.title}</title>
+    <meta name="description" content={data.body}>
+    <link rel="canonical" href="https://example.com/head/{slug}">
+  </head>
+  <h1 id="head-title">{data.title}</h1>
+  <div id="raw">{@html data.body}</div>
+</DataSource>
+<html lang="fr" />

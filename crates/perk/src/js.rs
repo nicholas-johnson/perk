@@ -16,6 +16,10 @@ pub enum Val<'a> {
     Bool(bool),
     Num(f64),
     Str(Cow<'a, str>),
+    /// A literal array. Empty and non-empty arrays are both truthy, as in JavaScript.
+    List(Vec<Val<'a>>),
+    /// A literal object, in written order. Objects are truthy, as in JavaScript.
+    Obj(Vec<(Cow<'a, str>, Val<'a>)>),
 }
 
 impl<'a> Val<'a> {
@@ -34,6 +38,46 @@ impl<'a> Val<'a> {
             Val::Bool(b) => *b,
             Val::Num(n) => !(*n == 0.0 || n.is_nan()),
             Val::Str(s) => !s.is_empty(),
+            Val::List(_) | Val::Obj(_) => true,
+        }
+    }
+
+    /// Elements of an array. Anything else is an empty list.
+    pub fn items(&self) -> Vec<Val<'static>> {
+        match self {
+            Val::List(xs) => xs.iter().map(Val::owned).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// A field of an object, or an index of an array. Missing is `undefined`.
+    pub fn get(&self, key: &str) -> Val<'static> {
+        match self {
+            Val::Obj(xs) => xs.iter().find(|(k, _)| k.as_ref() == key).map(|(_, v)| v.owned()).unwrap_or(Val::Undefined),
+            Val::List(xs) => key.parse().ok().and_then(|i: usize| xs.get(i).map(Val::owned)).unwrap_or(Val::Undefined),
+            _ => Val::Undefined,
+        }
+    }
+
+    /// `.length`: array and object size, or UTF-16 length of a string.
+    pub fn len(&self) -> usize {
+        match self {
+            Val::List(xs) => xs.len(),
+            Val::Obj(xs) => xs.len(),
+            Val::Str(s) => s.encode_utf16().count(),
+            _ => 0,
+        }
+    }
+
+    fn owned(&self) -> Val<'static> {
+        match self {
+            Val::Undefined => Val::Undefined,
+            Val::Null => Val::Null,
+            Val::Bool(b) => Val::Bool(*b),
+            Val::Num(n) => Val::Num(*n),
+            Val::Str(s) => Val::Str(Cow::Owned(s.clone().into_owned())),
+            Val::List(xs) => Val::List(xs.iter().map(Val::owned).collect()),
+            Val::Obj(xs) => Val::Obj(xs.iter().map(|(k, v)| (Cow::Owned(k.clone().into_owned()), v.owned())).collect()),
         }
     }
 
@@ -42,6 +86,7 @@ impl<'a> Val<'a> {
         match self {
             Val::Undefined => f64::NAN,
             Val::Null => 0.0,
+            Val::List(_) | Val::Obj(_) => f64::NAN,
             Val::Bool(b) => f64::from(u8::from(*b)),
             Val::Num(n) => *n,
             Val::Str(s) => {
@@ -70,6 +115,8 @@ impl<'a> Val<'a> {
             Val::Bool(false) => Cow::Borrowed("false"),
             Val::Num(n) => Cow::Owned(number_to_string(*n)),
             Val::Str(s) => Cow::Borrowed(s),
+            Val::List(xs) => Cow::Owned(xs.iter().map(|v| v.to_text()).collect::<Vec<_>>().join(",")),
+            Val::Obj(_) => Cow::Borrowed("[object Object]"),
         }
     }
 }
@@ -263,11 +310,61 @@ pub fn text(out: &mut String, v: &Val) {
     escape_into(out, &v.to_text());
 }
 
-/// Writes a bound attribute. `true` produces a bare attribute, `false`, `null`
-/// and `undefined` omit it, anything else is written as escaped text.
+/// Writes `{@html …}`: the value as-is, unescaped. `null` and `undefined`
+/// write nothing. The compiler only allows server-loaded data here.
+pub fn raw(out: &mut String, v: &Val) {
+    if !matches!(v, Val::Null | Val::Undefined) {
+        out.push_str(&v.to_text());
+    }
+}
+
+/// HTML boolean attributes: `true` is the bare name, `false` omits it.
+const BOOLEAN_ATTRS: &[&str] = &[
+    "allowfullscreen",
+    "async",
+    "autofocus",
+    "autoplay",
+    "checked",
+    "controls",
+    "default",
+    "defer",
+    "disabled",
+    "formnovalidate",
+    "hidden",
+    "inert",
+    "ismap",
+    "itemscope",
+    "loop",
+    "multiple",
+    "muted",
+    "nomodule",
+    "novalidate",
+    "open",
+    "playsinline",
+    "readonly",
+    "required",
+    "reversed",
+    "selected",
+];
+
+fn is_boolean_attr(name: &str) -> bool {
+    BOOLEAN_ATTRS.iter().any(|a| name.eq_ignore_ascii_case(a))
+}
+
+/// Writes a bound attribute. On an HTML boolean attribute, `true` produces
+/// the bare name and `false` omits it. On any other attribute a boolean is
+/// the string `true` or `false`, so `aria-pressed={on}` can be
+/// `aria-pressed="true"`. `null` and `undefined` omit the attribute.
+/// Anything else is written as escaped text.
 pub fn attr(out: &mut String, name: &str, v: &Val) {
     match v {
-        Val::Bool(false) | Val::Null | Val::Undefined => {}
+        Val::Null | Val::Undefined => {}
+        Val::Bool(b) if !is_boolean_attr(name) => {
+            out.push(' ');
+            out.push_str(name);
+            out.push_str(if *b { "=\"true\"" } else { "=\"false\"" });
+        }
+        Val::Bool(false) => {}
         Val::Bool(true) => {
             out.push(' ');
             out.push_str(name);
@@ -297,6 +394,47 @@ pub fn html_safe_json(v: &serde_json::Value) -> String {
         }
     }
     out
+}
+
+/// A [`Val`] as JSON. Non-finite numbers become `null`, as they do in the handoff payload.
+pub fn json_val(v: &Val<'_>) -> serde_json::Value {
+    match v {
+        Val::Undefined | Val::Null => serde_json::Value::Null,
+        Val::Bool(b) => serde_json::Value::Bool(*b),
+        Val::Num(n) => serde_json::Number::from_f64(*n).map(serde_json::Value::Number).unwrap_or(serde_json::Value::Null),
+        Val::Str(s) => serde_json::Value::String(s.to_string()),
+        Val::List(xs) => serde_json::Value::Array(xs.iter().map(json_val).collect()),
+        Val::Obj(xs) => {
+            let mut map = serde_json::Map::new();
+            for (k, v) in xs {
+                map.insert(k.to_string(), json_val(v));
+            }
+            serde_json::Value::Object(map)
+        }
+    }
+}
+
+/// The fields a handler reads, or the whole value when `fields` is empty.
+pub fn row_fields(value: &serde_json::Value, fields: &[&str]) -> serde_json::Value {
+    if fields.is_empty() {
+        return value.clone();
+    }
+    let mut obj = serde_json::Map::new();
+    if let serde_json::Value::Object(map) = value {
+        for f in fields {
+            obj.insert((*f).to_owned(), map.get(*f).cloned().unwrap_or(serde_json::Value::Null));
+        }
+    }
+    serde_json::Value::Object(obj)
+}
+
+/// One `data-perk-row` object: each loop name the handler reads, and its value.
+pub fn row_json(parts: &[(&str, serde_json::Value)]) -> String {
+    let mut map = serde_json::Map::new();
+    for (k, v) in parts {
+        map.insert((*k).to_owned(), v.clone());
+    }
+    serde_json::Value::Object(map).to_string()
 }
 
 #[cfg(test)]
@@ -338,6 +476,27 @@ mod tests {
         assert_eq!(sent, "0.10000000149011612");
         assert_eq!(text(&0.1f32), sent);
         assert_eq!(text(&(0.1f64 + 0.2)), "0.30000000000000004");
+    }
+
+    #[test]
+    fn booleans_are_strings_except_on_html_boolean_attributes() {
+        let mut out = String::new();
+        attr(&mut out, "disabled", &Val::Bool(true));
+        attr(&mut out, "disabled", &Val::Bool(false));
+        attr(&mut out, "aria-pressed", &Val::Bool(true));
+        attr(&mut out, "aria-pressed", &Val::Bool(false));
+        attr(&mut out, "aria-pressed", &Val::Null);
+        assert_eq!(out, " disabled aria-pressed=\"true\" aria-pressed=\"false\"");
+    }
+
+    #[test]
+    fn row_json_keeps_named_fields_and_a_bare_value() {
+        let item = serde_json::json!({"id": "a", "name": "Ada", "note": "x"});
+        let picked = row_fields(&item, &["id"]);
+        assert_eq!(picked, serde_json::json!({"id": "a"}));
+        assert_eq!(row_fields(&item, &[]), item);
+        let text = row_json(&[("item", picked), ("i", serde_json::json!(2))]);
+        assert_eq!(text, r#"{"i":2,"item":{"id":"a"}}"#);
     }
 
     #[test]

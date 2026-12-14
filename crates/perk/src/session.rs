@@ -14,7 +14,7 @@
 //! Whatever the backend, the cookie holds only the session id. The user id and
 //! the CSRF token stay on the server.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -31,6 +31,70 @@ pub use self::redis::RedisSessions;
 
 pub const COOKIE_NAME: &str = "perk_session";
 
+/// How one session cookie is written. The value is still only the session id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CookiePolicy {
+    pub name: String,
+    pub domain: Option<String>,
+    /// `Max-Age`. Absent means a browser-session cookie.
+    pub max_age: Option<Duration>,
+    pub path: String,
+}
+
+impl Default for CookiePolicy {
+    fn default() -> Self {
+        Self { name: COOKIE_NAME.into(), domain: None, max_age: None, path: "/".into() }
+    }
+}
+
+impl CookiePolicy {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), ..Self::default() }
+    }
+
+    pub fn domain(mut self, domain: impl Into<String>) -> Self {
+        self.domain = Some(domain.into());
+        self
+    }
+
+    pub fn max_age(mut self, max_age: Duration) -> Self {
+        self.max_age = Some(max_age);
+        self
+    }
+
+    pub fn path(mut self, path: impl Into<String>) -> Self {
+        self.path = path.into();
+        self
+    }
+
+    /// `Set-Cookie` for a live session. `secure` adds `Secure`.
+    pub fn header(&self, id: &str, secure: bool) -> String {
+        let mut h = format!("{}={id}; Path={}; HttpOnly; SameSite=Lax", self.name, self.path);
+        if let Some(domain) = &self.domain {
+            h.push_str("; Domain=");
+            h.push_str(domain);
+        }
+        if let Some(age) = self.max_age {
+            h.push_str(&format!("; Max-Age={}", age.as_secs()));
+        }
+        if secure {
+            h.push_str("; Secure");
+        }
+        h
+    }
+
+    /// `Set-Cookie` that drops the cookie. `Secure` is omitted, matching the
+    /// historical clear, so a browser that stored it either way drops it.
+    pub fn clear(&self) -> String {
+        let mut h = format!("{}=; Path={}; HttpOnly; SameSite=Lax; Max-Age=0", self.name, self.path);
+        if let Some(domain) = &self.domain {
+            h.push_str("; Domain=");
+            h.push_str(domain);
+        }
+        h
+    }
+}
+
 /// Sessions not used for this long are gone.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(12 * 60 * 60);
 
@@ -41,6 +105,22 @@ pub struct SessionData {
     /// holds a CSRF token).
     pub user_id: Option<String>,
     pub csrf: String,
+    /// App-owned strings: an active profile, cached roles, a revoke token.
+    /// The cookie still holds only the session id. Capped at 32 entries and
+    /// 4 KiB of key and value bytes together.
+    pub values: BTreeMap<String, String>,
+}
+
+/// Rejects a bag that is too large to store.
+pub fn check_values(values: &BTreeMap<String, String>) -> Result<(), &'static str> {
+    if values.len() > 32 {
+        return Err("a session can hold 32 values");
+    }
+    let total: usize = values.iter().map(|(k, v)| k.len() + v.len()).sum();
+    if total > 4096 {
+        return Err("session values are limited to 4 KiB");
+    }
+    Ok(())
 }
 
 /// An error a backend reports. The store logs it and fails closed: a session
@@ -84,6 +164,13 @@ pub trait SessionBackend: Send + Sync + 'static {
             self.put(new, data, idle).await
         })
     }
+
+    /// Deletes every session whose user id is `user_id`. The default reports
+    /// that this backend has no index; memory, file and Redis override it.
+    fn delete_user<'a>(&'a self, user_id: &'a str) -> BoxFut<'a, Result<(), BackendError>> {
+        let _ = user_id;
+        Box::pin(async { Err("this session backend cannot sign out every session for a user".into()) })
+    }
 }
 
 impl<T: SessionBackend + ?Sized> SessionBackend for Arc<T> {
@@ -104,6 +191,9 @@ impl<T: SessionBackend + ?Sized> SessionBackend for Arc<T> {
         idle: Duration,
     ) -> BoxFut<'a, Result<(), BackendError>> {
         (**self).rotate(old, new, data, idle)
+    }
+    fn delete_user<'a>(&'a self, user_id: &'a str) -> BoxFut<'a, Result<(), BackendError>> {
+        (**self).delete_user(user_id)
     }
 }
 
@@ -224,6 +314,7 @@ impl SessionStore {
         let data = SessionData {
             user_id,
             csrf: random_token(),
+            values: BTreeMap::new(),
         };
         let old = old.filter(|o| plausible_id(o)).map(str::to_owned);
         let (new, saved) = (id.clone(), data.clone());
@@ -234,6 +325,29 @@ impl SessionStore {
             eprintln!("perk: couldn't save a session: {e}");
         }
         (id, data)
+    }
+
+    /// Writes `data` back under an id the store already issued.
+    pub fn update(&self, id: &str, data: &SessionData) {
+        if !plausible_id(id) {
+            return;
+        }
+        let id = id.to_owned();
+        let data = data.clone();
+        if let Err(e) = self.run(|backend, idle| async move { backend.put(&id, &data, idle).await }) {
+            eprintln!("perk: couldn't save a session: {e}");
+        }
+    }
+
+    /// Deletes every session for `user_id`, on every cookie that shares this store.
+    pub fn destroy_user(&self, user_id: &str) {
+        if user_id.is_empty() {
+            return;
+        }
+        let user_id = user_id.to_owned();
+        if let Err(e) = self.run(|backend, _| async move { backend.delete_user(&user_id).await }) {
+            eprintln!("perk: couldn't sign out every session: {e}");
+        }
     }
 
     pub fn destroy(&self, id: &str) {
@@ -263,6 +377,8 @@ pub(crate) struct MemoryBackend {
 
 struct MemoryState {
     sessions: HashMap<String, Entry>,
+    /// Session ids for each signed-in user. Rebuilt from `user_id` when a file loads.
+    by_user: HashMap<String, HashSet<String>>,
     last_sweep: SystemTime,
 }
 
@@ -278,9 +394,11 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 impl MemoryBackend {
     pub(crate) fn new(file: Option<PathBuf>) -> Self {
         let sessions = file.as_deref().map(read_sessions).unwrap_or_default();
+        let by_user = index_users(&sessions);
         Self {
             state: Mutex::new(MemoryState {
                 sessions,
+                by_user,
                 last_sweep: SystemTime::now(),
             }),
             file,
@@ -318,7 +436,9 @@ impl MemoryBackend {
         let now = SystemTime::now();
         let entry = state.sessions.get_mut(id)?;
         if idle_expired(entry.last_seen, idle, now) {
+            let user = entry.data.user_id.clone();
             state.sessions.remove(id);
+            unindex(&mut state, id, user.as_deref());
             self.save(&state.sessions);
             return None;
         }
@@ -332,12 +452,21 @@ impl MemoryBackend {
         let mut state = self.state.lock().unwrap();
         let now = SystemTime::now();
         if let Some(old) = old {
+            let user = state.sessions.get(old).and_then(|e| e.data.user_id.clone());
             state.sessions.remove(old);
+            unindex(&mut state, old, user.as_deref());
+        }
+        if old != Some(new)
+            && let Some(existing) = state.sessions.remove(new)
+        {
+            unindex(&mut state, new, existing.data.user_id.as_deref());
         }
         if now.duration_since(state.last_sweep).unwrap_or(Duration::ZERO) >= SWEEP_EVERY {
             state.sessions.retain(|_, e| !idle_expired(e.last_seen, idle, now));
+            state.by_user = index_users(&state.sessions);
             state.last_sweep = now;
         }
+        index_one(&mut state, new, data.user_id.as_deref());
         state.sessions.insert(
             new.to_owned(),
             Entry {
@@ -350,9 +479,19 @@ impl MemoryBackend {
 
     fn delete_now(&self, id: &str) {
         let mut state = self.state.lock().unwrap();
-        if state.sessions.remove(id).is_some() {
+        if let Some(entry) = state.sessions.remove(id) {
+            unindex(&mut state, id, entry.data.user_id.as_deref());
             self.save(&state.sessions);
         }
+    }
+
+    fn delete_user_now(&self, user_id: &str) {
+        let mut state = self.state.lock().unwrap();
+        let Some(ids) = state.by_user.remove(user_id) else { return };
+        for id in &ids {
+            state.sessions.remove(id);
+        }
+        self.save(&state.sessions);
     }
 }
 
@@ -382,6 +521,36 @@ impl SessionBackend for MemoryBackend {
         self.rotate_now(old, new, data, idle);
         Box::pin(std::future::ready(Ok(())))
     }
+
+    fn delete_user<'a>(&'a self, user_id: &'a str) -> BoxFut<'a, Result<(), BackendError>> {
+        self.delete_user_now(user_id);
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+fn index_users(sessions: &HashMap<String, Entry>) -> HashMap<String, HashSet<String>> {
+    let mut by_user = HashMap::new();
+    for (id, entry) in sessions {
+        if let Some(user) = &entry.data.user_id {
+            by_user.entry(user.clone()).or_insert_with(HashSet::new).insert(id.clone());
+        }
+    }
+    by_user
+}
+
+fn index_one(state: &mut MemoryState, id: &str, user: Option<&str>) {
+    if let Some(user) = user {
+        state.by_user.entry(user.to_owned()).or_insert_with(HashSet::new).insert(id.to_owned());
+    }
+}
+
+fn unindex(state: &mut MemoryState, id: &str, user: Option<&str>) {
+    let Some(user) = user else { return };
+    let Some(ids) = state.by_user.get_mut(user) else { return };
+    ids.remove(id);
+    if ids.is_empty() {
+        state.by_user.remove(user);
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -389,6 +558,8 @@ struct SavedSession {
     user_id: Option<String>,
     csrf: String,
     last_seen_ms: u64,
+    #[serde(default)]
+    values: BTreeMap<String, String>,
 }
 
 impl SavedSession {
@@ -402,6 +573,7 @@ impl SavedSession {
             user_id: entry.data.user_id.clone(),
             csrf: entry.data.csrf.clone(),
             last_seen_ms,
+            values: entry.data.values.clone(),
         }
     }
 
@@ -410,6 +582,7 @@ impl SavedSession {
             data: SessionData {
                 user_id: self.user_id,
                 csrf: self.csrf,
+                values: self.values,
             },
             last_seen: UNIX_EPOCH + Duration::from_millis(self.last_seen_ms),
         }
@@ -465,7 +638,7 @@ fn decode_sessions(bytes: &[u8]) -> Option<HashMap<String, Entry>> {
                 (
                     id,
                     Entry {
-                        data: SessionData { user_id, csrf },
+                        data: SessionData { user_id, csrf, values: BTreeMap::new() },
                         last_seen: now,
                     },
                 )

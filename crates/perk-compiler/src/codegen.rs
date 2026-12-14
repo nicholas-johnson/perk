@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use crate::Diag;
 use crate::expr::{Expr, Op};
 use crate::parse::{AttrValue, Element, Load, Node, PageFile, Part, ScopeMark};
+use crate::route::LAYER_ATTR;
 use crate::script::{self, Script};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,8 +20,59 @@ enum Binding {
     ServerSource(String),
     ClientSource(String),
     Loop,
+    /// The index of an `{#each}`. The Rust variable is the enumerate index.
+    Index,
+    /// An `{#each}` item drawn from `$state`. The Rust variable is a [`perk::js::Val`].
+    StateItem,
     /// A route `[param]`, a string in scope for the whole composed page.
     Param,
+    /// `page` or `pages` from a Markdown directory. Server-rendered only.
+    Markdown,
+    /// `feedback.field`: the message from the action that re-rendered this page.
+    Feedback,
+    /// `values.field`: the text the visitor submitted.
+    Values,
+}
+
+/// What a handler reads from one `{#each}` binding.
+#[derive(Clone, Debug)]
+enum RowRead {
+    /// The handler reads the binding itself (`item`, or the index).
+    Whole,
+    /// The handler reads these fields (`item.id`).
+    Fields(BTreeSet<String>),
+}
+
+fn note_row(row: &mut BTreeMap<String, RowRead>, name: &str, field: Option<&str>) {
+    match field {
+        None => {
+            row.insert(name.to_owned(), RowRead::Whole);
+        }
+        Some(f) => match row.get_mut(name) {
+            Some(RowRead::Whole) => {}
+            Some(RowRead::Fields(fs)) => {
+                fs.insert(f.to_owned());
+            }
+            None => {
+                row.insert(name.to_owned(), RowRead::Fields([f.to_owned()].into()));
+            }
+        },
+    }
+}
+
+fn merge_row(into: &mut BTreeMap<String, RowRead>, name: &str, read: &RowRead) {
+    match read {
+        RowRead::Whole => {
+            into.insert(name.to_owned(), RowRead::Whole);
+        }
+        RowRead::Fields(more) => match into.get_mut(name) {
+            Some(RowRead::Whole) => {}
+            Some(RowRead::Fields(fs)) => fs.extend(more.iter().cloned()),
+            None => {
+                into.insert(name.to_owned(), RowRead::Fields(more.clone()));
+            }
+        },
+    }
 }
 
 type Scope = Vec<(String, Binding)>;
@@ -95,6 +147,8 @@ fn full_paths<'e>(e: &'e Expr, out: &mut Vec<(&'e str, &'e [String], usize)>) {
     match e {
         Expr::Path { root, segs, pos } => out.push((root, segs, *pos)),
         Expr::Not(x) => full_paths(x, out),
+        Expr::List(xs) => xs.iter().for_each(|e| full_paths(e, out)),
+        Expr::Obj(fs) => fs.iter().for_each(|(_, e)| full_paths(e, out)),
         Expr::Bin(_, a, b) => {
             full_paths(a, out);
             full_paths(b, out);
@@ -108,6 +162,8 @@ fn canon(args: &[(String, Expr)]) -> String {
         match e {
             Expr::Path { root, segs, .. } => Expr::Path { root: root.clone(), segs: segs.clone(), pos: 0 },
             Expr::Not(x) => Expr::Not(Box::new(strip(x))),
+            Expr::List(xs) => Expr::List(xs.iter().map(strip).collect()),
+            Expr::Obj(fs) => Expr::Obj(fs.iter().map(|(k, v)| (k.clone(), strip(v))).collect()),
             Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(strip(a)), Box::new(strip(b))),
             e => e.clone(),
         }
@@ -128,7 +184,7 @@ fn alias<'s>(aliases: &'s Aliases, name: &str) -> Option<&'s Option<(String, Vec
 fn reads(nodes: &[Node], aliases: &mut Aliases, out: &mut BTreeMap<String, Shape>) {
     for node in nodes {
         match node {
-            Node::Text(_) | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Expr { expr, .. } => expr_reads(expr, aliases, out),
             Node::Element(e) => {
                 attr_reads(&e.attrs, aliases, out);
@@ -147,7 +203,7 @@ fn reads(nodes: &[Node], aliases: &mut Aliases, out: &mut BTreeMap<String, Shape
                     reads(body, aliases, out);
                 }
             }
-            Node::Each { expr, item, index, body, .. } => {
+            Node::Each { expr, item, index, key, body, .. } => {
                 let n = aliases.len();
                 let target = match expr {
                     Expr::Path { root, segs, .. } => match alias(aliases, root) {
@@ -167,6 +223,9 @@ fn reads(nodes: &[Node], aliases: &mut Aliases, out: &mut BTreeMap<String, Shape
                 aliases.push((item.clone(), target));
                 if let Some(i) = index {
                     aliases.push((i.clone(), None));
+                }
+                if let Some(k) = key {
+                    expr_reads(k, aliases, out);
                 }
                 reads(body, aliases, out);
                 aliases.truncate(n);
@@ -220,7 +279,9 @@ fn attr_reads(attrs: &[crate::parse::Attr], aliases: &Aliases, out: &mut BTreeMa
                 }
             }
             AttrValue::Handler { js, .. } => handler_reads(js, aliases, out),
-            AttrValue::Bare | AttrValue::Static(_) | AttrValue::Object { .. } => {}
+            // A native `<Button fields>` posts these values, so the screen's data must hold them.
+            AttrValue::Object { entries } => entries.iter().for_each(|(_, e)| expr_reads(e, aliases, out)),
+            AttrValue::Bare | AttrValue::Static(_) => {}
         }
     }
 }
@@ -242,6 +303,8 @@ pub struct PageOutput {
     pub client_sources: Vec<String>,
     /// The page loads at least one source, so it gets `__data.json`.
     pub has_data: bool,
+    /// The page has a `<form method="post">`.
+    pub post_form: bool,
 }
 
 struct Gen<'a> {
@@ -252,6 +315,8 @@ struct Gen<'a> {
     handlers: BTreeMap<String, String>,
     handler_keys: BTreeMap<(usize, usize), String>,
     ssr_scopes: BTreeMap<String, String>,
+    /// Loop names a handler reads, written onto the element as `data-perk-row`.
+    row_reads: BTreeMap<String, BTreeMap<String, RowRead>>,
     events: BTreeSet<String>,
     server_sources: Vec<String>,
     client_sources: BTreeSet<String>,
@@ -265,16 +330,25 @@ struct Gen<'a> {
     params: &'a [String],
     /// A browser block or handler reads a route parameter.
     param_in_js: bool,
+    /// A browser block reads `feedback` or `values`.
+    form_in_js: bool,
     /// Component imports that were not inlined (snippet compilation).
     components: Vec<script::ComponentImport>,
+    /// Inside a `<head>` block: the layer of the file it came from.
+    head_layer: Option<usize>,
+    /// Rendering one head element: nothing in it may depend on browser state.
+    in_head_element: bool,
+    post_form: bool,
+    /// `page` and `pages` for a directory that contains Markdown.
+    markdown: Option<crate::markdown::Scope>,
 }
 
 pub fn generate(page: &PageFile, opts: &Options) -> Result<PageOutput, Diag> {
-    generate_routed(page, opts, &[])
+    generate_routed(page, opts, &[], None)
 }
 
 /// `params` are the route's `[name]` segments, in path order.
-pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]) -> Result<PageOutput, Diag> {
+pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String], markdown: Option<&crate::markdown::Scope>) -> Result<PageOutput, Diag> {
     let script = match &page.script {
         Some((src, pos)) => script::parse(src, *pos)?,
         None => Script::default(),
@@ -293,7 +367,8 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     // resolver name.
     let mut nodes = page.nodes.clone();
     resolve_sources(&mut nodes, &script.source_imports)?;
-    let prerender = page.module_script.as_ref().is_some_and(|(s, _)| s.contains("export const prerender = true"));
+    let prerender = page.prerender.unwrap_or(false);
+    let navigate = page.navigate.unwrap_or(false);
 
     let mut g = Gen {
         opts,
@@ -303,6 +378,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         handlers: BTreeMap::new(),
         handler_keys: BTreeMap::new(),
         ssr_scopes: BTreeMap::new(),
+        row_reads: BTreeMap::new(),
         events: BTreeSet::new(),
         server_sources: Vec::new(),
         client_sources: BTreeSet::new(),
@@ -312,12 +388,28 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         tmp: 0,
         params,
         param_in_js: false,
+        form_in_js: false,
         components: script.components.clone(),
+        head_layer: None,
+        in_head_element: false,
+        post_form: false,
+        markdown: markdown.cloned(),
     };
 
     let mut scope = Vec::new();
     for name in params {
         scope.push((name.clone(), Binding::Param));
+    }
+    if mentions_form(&nodes) {
+        for (name, kind) in [("feedback", Binding::Feedback), ("values", Binding::Values)] {
+            if !scope.iter().any(|(n, _)| n == name) && !g.state.iter().any(|(n, _)| n == name) {
+                scope.push((name.into(), kind));
+            }
+        }
+    }
+    if markdown.is_some() {
+        scope.push(("page".into(), Binding::Markdown));
+        scope.push(("pages".into(), Binding::Markdown));
     }
     let mut body = String::new();
     g.rs_nodes(&nodes, &scope, &mut body)?;
@@ -329,19 +421,77 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
 
     let state_names: Vec<String> = g.state.iter().map(|(n, _)| n.clone()).collect();
     let user_js = script::rewrite_state(&script.rest, &state_names);
-    let needs_js = !g.blocks.is_empty() || !g.handlers.is_empty() || !user_js.trim().is_empty();
+    let needs_js = navigate || !g.blocks.is_empty() || !g.handlers.is_empty() || !user_js.trim().is_empty();
 
-    let title = page.title.clone().unwrap_or_default();
-    let rust = g.rust_module(&body, needs_js, &title, &data_shapes)?;
-    let js = needs_js.then(|| g.js_module(&user_js));
+    let rust = g.rust_module(&body, needs_js, &data_shapes)?;
+    let js = needs_js.then(|| g.js_module(&user_js, navigate));
     let has_data = !g.uses.is_empty();
-    Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data })
+    Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data, post_form: g.post_form })
+}
+
+/// The phone screen: a state struct, a widget document, and the data
+/// endpoint projected to what that screen reads. No HTML and no JavaScript.
+pub struct NativeOutput {
+    pub rust: String,
+    pub has_data: bool,
+    /// The screen's document, as JSON. Also `DOCUMENT` in `rust`.
+    pub document: String,
+}
+
+pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]) -> Result<NativeOutput, Diag> {
+    crate::native::check_view(page, params)?;
+    let script = match &page.script {
+        Some((src, pos)) => script::parse(src, *pos)?,
+        None => Script::default(),
+    };
+    let mut nodes = page.nodes.clone();
+    resolve_sources(&mut nodes, &script.source_imports)?;
+
+    let mut g = Gen {
+        opts,
+        state: script.state.clone(),
+        imported: script.source_imports.clone(),
+        blocks: BTreeMap::new(),
+        handlers: BTreeMap::new(),
+        handler_keys: BTreeMap::new(),
+        ssr_scopes: BTreeMap::new(),
+        row_reads: BTreeMap::new(),
+        events: BTreeSet::new(),
+        server_sources: Vec::new(),
+        client_sources: BTreeSet::new(),
+        browser_shapes: BTreeMap::new(),
+        uses: BTreeMap::new(),
+        csrf_in_js: false,
+        tmp: 0,
+        params,
+        param_in_js: false,
+        form_in_js: false,
+        components: script.components.clone(),
+        head_layer: None,
+        in_head_element: false,
+        post_form: false,
+        markdown: None,
+    };
+    let mut scope = Vec::new();
+    for name in params {
+        scope.push((name.clone(), Binding::Param));
+    }
+    // Sources, arguments and names are checked here. Nothing is rendered: a
+    // phone screen is not an HTML document, and the phone holds all of its
+    // data, so the web's rules about what the browser can see do not apply.
+    g.native_nodes(&nodes, &scope)?;
+
+    let mut data_shapes = BTreeMap::new();
+    reads(&nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
+    let document = crate::native::document(&nodes, &script.state, page.style.as_deref())?;
+    let rust = g.native_module(&script.state, &document, &data_shapes)?;
+    Ok(NativeOutput { rust, has_data: !g.uses.is_empty(), document })
 }
 
 fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Result<(), Diag> {
     for node in nodes {
         match node {
-            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } => {}
+            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
             Node::Element(e) => resolve_sources(&mut e.children, imports)?,
             Node::Use { children, .. } => resolve_sources(children, imports)?,
             Node::If { branches, els, .. } => {
@@ -365,12 +515,47 @@ fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Resu
     Ok(())
 }
 
+fn mentions_form(nodes: &[Node]) -> bool {
+    nodes.iter().any(node_mentions_form)
+}
+
+fn node_mentions_form(node: &Node) -> bool {
+    match node {
+        Node::Text(_) | Node::Slot { .. } | Node::Html(_) => false,
+        Node::Expr { expr, .. } => expr_mentions_form(expr),
+        Node::Element(e) => attr_mentions_form(&e.attrs) || mentions_form(&e.children),
+        Node::Use { attrs, children, .. } => attr_mentions_form(attrs) || mentions_form(children),
+        Node::If { branches, els, .. } => branches.iter().any(|(c, body)| expr_mentions_form(c) || mentions_form(body)) || els.as_ref().is_some_and(|body| mentions_form(body)),
+        Node::Each { expr, body, .. } => expr_mentions_form(expr) || mentions_form(body),
+        Node::Source { args, body, .. } => args.iter().any(|(_, e)| expr_mentions_form(e)) || mentions_form(body),
+    }
+}
+
+fn attr_mentions_form(attrs: &[crate::parse::Attr]) -> bool {
+    attrs.iter().any(|a| match &a.value {
+        AttrValue::Parts(parts) => parts.iter().any(|p| matches!(p, Part::Expr(e) if expr_mentions_form(e))),
+        AttrValue::Object { entries, .. } => entries.iter().any(|(_, e)| expr_mentions_form(e)),
+        _ => false,
+    })
+}
+
+fn expr_mentions_form(e: &Expr) -> bool {
+    match e {
+        Expr::Path { root, .. } => root == "feedback" || root == "values",
+        Expr::Not(x) => expr_mentions_form(x),
+        Expr::List(xs) => xs.iter().any(expr_mentions_form),
+        Expr::Obj(fs) => fs.iter().any(|(_, e)| expr_mentions_form(e)),
+        Expr::Bin(_, a, b) => expr_mentions_form(a) || expr_mentions_form(b),
+        _ => false,
+    }
+}
+
 fn lookup<'s>(scope: &'s Scope, name: &str) -> Option<&'s Binding> {
     scope.iter().rev().find(|(n, _)| n == name).map(|(_, b)| b)
 }
 
 /// A parameter or field name that is a Rust keyword, written so it parses.
-fn raw_ident(name: &str) -> String {
+pub(crate) fn raw_ident(name: &str) -> String {
     const KW: [&str; 12] = ["type", "match", "move", "ref", "self", "struct", "use", "fn", "impl", "loop", "mod", "where"];
     if KW.contains(&name) { format!("r#{name}") } else { name.to_owned() }
 }
@@ -443,8 +628,92 @@ fn rs_str(s: &str) -> String {
     format!("{s:?}")
 }
 
+fn markdown_consts(scope: &crate::markdown::Scope) -> String {
+    let mut out = String::from("struct MdHeading { level: u8, id: &'static str, text: &'static str }\n");
+    out.push_str("struct MdPage {\n");
+    for f in &scope.page.fields {
+        let _ = writeln!(out, "    {}: &'static str,", snake(&f.name));
+    }
+    out.push_str("    headings: &'static [MdHeading],\n}\n");
+    let item_fields = &scope.pages[0].fields;
+    out.push_str("struct MdItem {\n");
+    for f in item_fields {
+        let _ = writeln!(out, "    {}: &'static str,", snake(&f.name));
+    }
+    out.push_str("}\n");
+    out.push_str("const PAGE: MdPage = MdPage { ");
+    for f in &scope.page.fields {
+        let _ = write!(out, "{}: {}, ", snake(&f.name), rs_str(&f.value));
+    }
+    let heads: Vec<String> = scope.headings.iter().map(|h| format!("MdHeading {{ level: {}, id: {}, text: {} }}", h.level, rs_str(&h.id), rs_str(&h.text))).collect();
+    let _ = writeln!(out, "headings: &[{}] }};", heads.join(", "));
+    out.push_str("const PAGES: &[MdItem] = &[\n");
+    for item in &scope.pages {
+        out.push_str("    MdItem { ");
+        for f in &item.fields {
+            let _ = write!(out, "{}: {}, ", snake(&f.name), rs_str(&f.value));
+        }
+        out.push_str("},\n");
+    }
+    out.push_str("];\n");
+    out
+}
+
+/// The initial value of a `$state` binding, as a `'static` [`perk::js::Val`].
+fn state_val(expr: &Expr) -> String {
+    match expr {
+        Expr::Str(s) => format!("::perk::js::Val::str({})", rs_str(s)),
+        Expr::Num(n) => format!("::perk::js::Val::Num({n:?})"),
+        Expr::Bool(b) => format!("::perk::js::Val::Bool({b})"),
+        Expr::Null => "::perk::js::Val::Null".into(),
+        Expr::List(xs) => format!("::perk::js::Val::List(vec![{}])", xs.iter().map(state_val).collect::<Vec<_>>().join(", ")),
+        Expr::Obj(fs) => {
+            let fields = fs.iter().map(|(k, v)| format!("(::std::borrow::Cow::Borrowed({}), {})", rs_str(k), state_val(v))).collect::<Vec<_>>().join(", ");
+            format!("::perk::js::Val::Obj(vec![{fields}])")
+        }
+        _ => "::perk::js::Val::Null".into(),
+    }
+}
+
 fn is_post_form(e: &Element) -> bool {
     e.tag == "form" && e.attrs.iter().any(|a| a.name == "method" && matches!(&a.value, AttrValue::Static(v) if v.eq_ignore_ascii_case("post")))
+}
+
+/// The layer a `<head>`, `<html />` or `<body />` was stamped with when its
+/// file was composed into the page; 0 for a page compiled on its own.
+fn layer_of(e: &Element) -> usize {
+    e.attrs.iter().find(|a| a.name == LAYER_ATTR).and_then(|a| if let AttrValue::Static(v) = &a.value { v.parse().ok() } else { None }).unwrap_or(0)
+}
+
+/// A position to report an element's error at: its first expression or
+/// handler, else 0.
+fn attr_pos(e: &Element) -> usize {
+    for a in &e.attrs {
+        match &a.value {
+            AttrValue::Handler { pos, .. } => return *pos,
+            AttrValue::Parts(parts) => {
+                if let Some(Part::Expr(Expr::Path { pos, .. })) = parts.iter().find(|p| matches!(p, Part::Expr(Expr::Path { .. }))) {
+                    return *pos;
+                }
+            }
+            _ => {}
+        }
+    }
+    e.children.iter().map(node_pos).find(|p| *p > 0).unwrap_or(0)
+}
+
+fn head_is_static(node: &Node) -> Diag {
+    Diag::new(node_pos(node), "`<head>` content is written once, by the server").help("it cannot depend on `$state` or on a `load=\"client\"` source")
+}
+
+fn node_pos(n: &Node) -> usize {
+    match n {
+        Node::Expr { expr: Expr::Path { pos, .. }, .. } => *pos,
+        Node::Each { pos, .. } | Node::Source { pos, .. } | Node::Use { pos, .. } | Node::Slot { pos, .. } => *pos,
+        Node::If { branches, .. } => branches.first().and_then(|(c, _)| if let Expr::Path { pos, .. } = c { Some(*pos) } else { None }).unwrap_or(0),
+        Node::Element(e) => attr_pos(e),
+        _ => 0,
+    }
 }
 
 fn static_attr(name: &str, raw: &str) -> String {
@@ -472,7 +741,13 @@ impl Gen<'_> {
         match node {
             Node::Expr { expr, .. } => vec![expr],
             Node::If { branches, .. } => branches.iter().map(|(c, _)| c).collect(),
-            Node::Each { expr, .. } => vec![expr],
+            Node::Each { expr, key, .. } => {
+                let mut v = vec![expr];
+                if let Some(k) = key {
+                    v.push(k);
+                }
+                v
+            }
             Node::Element(e) => e
                 .attrs
                 .iter()
@@ -488,7 +763,7 @@ impl Gen<'_> {
     fn is_dynamic(&self, node: &Node, scope: &Scope) -> bool {
         match node {
             Node::Source { load: Load::Client, .. } => true,
-            Node::Slot { .. } | Node::Source { .. } | Node::Text(_) | Node::Use { .. } => false,
+            Node::Slot { .. } | Node::Source { .. } | Node::Text(_) | Node::Use { .. } | Node::Html(_) => false,
             n => Self::own_exprs(n).iter().any(|e| self.uses_state(e, scope)),
         }
     }
@@ -498,13 +773,28 @@ impl Gen<'_> {
             Node::Expr { id, .. } | Node::If { id, .. } | Node::Each { id, .. } | Node::Source { id, .. } => *id,
             Node::Element(e) => e.id,
             Node::Use { id, .. } => *id,
-            Node::Text(_) | Node::Slot { .. } => unreachable!(),
+            Node::Text(_) | Node::Slot { .. } | Node::Html(_) => unreachable!(),
         }
     }
 
     /// The resolver a `source={name}` refers to, through any `as` rename.
     fn check_source(&self, name: &str, pos: usize) -> Result<String, Diag> {
         if let Some(s) = self.imported.iter().find(|s| s.name == name) { Ok(s.name.clone()) } else { Err(Diag::new(pos, format!("`{name}` is not imported from \"$sources\"")).help(format!("add `import {{ {name} }} from \"$sources\";` to the page script"))) }
+    }
+
+    /// `{@html}` writes server-loaded data only: never `$state`, and never a
+    /// route parameter, which the visitor controls.
+    fn check_raw(&self, root: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
+        match lookup(scope, root) {
+            Some(Binding::ServerSource(_) | Binding::Loop | Binding::Index) => Ok(()),
+            Some(Binding::StateItem) => Err(Diag::new(pos, "`{@html}` cannot write `$state`").help("raw HTML is written by the server only; build it in a resolver")),
+            Some(Binding::ClientSource(_)) => Err(Diag::new(pos, "`{@html}` cannot appear inside a region the browser renders").help("raw HTML is written by the server only; load this source with `load=\"server\"`")),
+            Some(Binding::Param) => Err(Diag::new(pos, format!("`{{@html}}` cannot write the route parameter `{root}`")).help("the visitor chooses the URL, so writing it unescaped would let anyone inject HTML. Use `{…}` instead")),
+            Some(Binding::Markdown) => Err(Diag::new(pos, format!("`{{@html}}` cannot write `{root}`")).help("the markdown body is the page in the layout's `<slot />`. Use `{{…}}` for a field")),
+            Some(Binding::Feedback | Binding::Values) => Err(Diag::new(pos, "`{@html}` cannot write submitted form text").help("use `{…}`, which escapes it")),
+            None if self.is_state(root, scope) => Err(Diag::new(pos, "`{@html}` cannot write `$state`").help("raw HTML is written by the server only; build it in a resolver")),
+            None => Err(self.unknown(root, pos)),
+        }
     }
 
     fn unknown(&self, name: &str, pos: usize) -> Diag {
@@ -596,6 +886,17 @@ impl Gen<'_> {
             Expr::Num(n) => format!("{J}::Val::Num({n:?})"),
             Expr::Bool(b) => format!("{J}::Val::Bool({b})"),
             Expr::Null => format!("{J}::Val::Null"),
+            Expr::List(xs) => {
+                let parts = xs.iter().map(|x| self.rs_val(x, scope)).collect::<Result<Vec<_>, _>>()?;
+                format!("{J}::Val::List(vec![{}])", parts.join(", "))
+            }
+            Expr::Obj(fs) => {
+                let mut parts = Vec::new();
+                for (k, v) in fs {
+                    parts.push(format!("(::std::borrow::Cow::Borrowed({}), {})", rs_str(k), self.rs_val(v, scope)?));
+                }
+                format!("{J}::Val::Obj(vec![{}])", parts.join(", "))
+            }
             Expr::Not(x) => format!("{J}::Val::Bool(!({}).truthy())", self.rs_val(x, scope)?),
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.rs_val(a, scope)?, self.rs_val(b, scope)?);
@@ -612,11 +913,16 @@ impl Gen<'_> {
             }
             Expr::Path { root, segs, pos } => {
                 if self.is_state(root, scope) {
-                    let lit = &self.state.iter().find(|(n, _)| n == root).unwrap().1;
-                    if !segs.is_empty() {
-                        return Err(Diag::new(*pos, "state values are primitives and have no fields"));
+                    let lit = self.state.iter().find(|(n, _)| n == root).unwrap().1.clone();
+                    let mut code = state_val(&lit);
+                    for s in segs {
+                        if s == "length" {
+                            code = format!("{J}::Val::from_len(({code}).len())");
+                        } else {
+                            code = format!("({code}).get({})", rs_str(s));
+                        }
                     }
-                    return self.rs_val(lit, scope);
+                    return Ok(code);
                 }
                 let (segs, length) = match segs.split_last() {
                     Some((last, init)) if last == "length" => (init, true),
@@ -628,6 +934,28 @@ impl Gen<'_> {
                             return Err(Diag::new(*pos, "a route parameter is a string and has no fields"));
                         }
                         format!("params.{}", raw_ident(root))
+                    }
+                    Some(Binding::Feedback | Binding::Values) => {
+                        let error = matches!(lookup(scope, root), Some(Binding::Feedback));
+                        if segs.is_empty() {
+                            let method = if error { "form_errors" } else { "form_values" };
+                            format!("{J}::Val::Bool(!ctx.{method}().is_empty())")
+                        } else if segs.len() == 1 {
+                            let which = if error { "error" } else { "value" };
+                            format!("{J}::Val::Str(::std::borrow::Cow::Owned(ctx.form_field({which:?}, {})))", rs_str(&segs[0]))
+                        } else {
+                            return Err(Diag::new(*pos, format!("`{root}` has one field, the form control's name")));
+                        }
+                    }
+                    Some(Binding::StateItem) => {
+                        let mut code = format!("v_{root}.clone()");
+                        for s in segs {
+                            code = format!("({code}).get({})", rs_str(s));
+                        }
+                        if length {
+                            code = format!("{J}::Val::from_len(({code}).len())");
+                        }
+                        return Ok(code);
                     }
                     Some(_) => {
                         let mut path = format!("v_{root}");
@@ -644,6 +972,88 @@ impl Gen<'_> {
         })
     }
 
+    /// Checks a native screen: every name an expression reads is in scope,
+    /// and every `<DataSource>` is imported and takes arguments it can have.
+    fn native_nodes(&mut self, nodes: &[Node], scope: &Scope) -> Result<(), Diag> {
+        for node in nodes {
+            match node {
+                Node::Text(_) | Node::Html(_) => {}
+                Node::Slot { pos, .. } => return Err(Diag::new(*pos, "`<slot>` belongs in `layout.native.perk` or a native component")),
+                Node::Use { name, pos, .. } => return Err(self.unknown_component(name, *pos)),
+                Node::Expr { expr, .. } => {
+                    self.rs_val(expr, scope)?;
+                }
+                Node::Element(e) => {
+                    for a in &e.attrs {
+                        match &a.value {
+                            AttrValue::Parts(parts) => {
+                                for p in parts {
+                                    if let Part::Expr(x) = p {
+                                        self.rs_val(x, scope)?;
+                                    }
+                                }
+                            }
+                            AttrValue::Object { entries } => {
+                                for (_, x) in entries {
+                                    self.rs_val(x, scope)?;
+                                }
+                            }
+                            // `native::check_view` checked the assignment and its names.
+                            AttrValue::Handler { .. } | AttrValue::Bare | AttrValue::Static(_) => {}
+                        }
+                    }
+                    self.native_nodes(&e.children, scope)?;
+                }
+                Node::If { branches, els, .. } => {
+                    for (cond, body) in branches {
+                        self.rs_val(cond, scope)?;
+                        self.native_nodes(body, scope)?;
+                    }
+                    if let Some(body) = els {
+                        self.native_nodes(body, scope)?;
+                    }
+                }
+                Node::Each { expr, item, index, key, body, pos, .. } => {
+                    let Expr::Path { root, pos: ppos, .. } = expr else {
+                        return Err(Diag::new(*pos, "`{#each}` needs a list field, such as `data.items`"));
+                    };
+                    let from_state = self.is_state(root, scope);
+                    if !from_state && lookup(scope, root).is_none() {
+                        return Err(self.unknown(root, *ppos));
+                    }
+                    let mut inner = scope.clone();
+                    inner.push((item.clone(), if from_state { Binding::StateItem } else { Binding::Loop }));
+                    if let Some(i) = index {
+                        inner.push((i.clone(), Binding::Index));
+                    }
+                    if let Some(k) = key {
+                        self.rs_val(k, &inner)?;
+                    }
+                    self.native_nodes(body, &inner)?;
+                }
+                Node::Source { source, load, bind, body, pos, args, .. } => {
+                    self.use_source(source, *load, args, *pos, scope)?;
+                    let binding = match load {
+                        Load::Server => {
+                            if !self.server_sources.contains(source) {
+                                self.server_sources.push(source.clone());
+                            }
+                            Binding::ServerSource(source.clone())
+                        }
+                        Load::Client => {
+                            self.client_sources.insert(source.clone());
+                            Binding::ClientSource(source.clone())
+                        }
+                    };
+                    let mut inner = scope.clone();
+                    inner.push((bind.clone(), binding));
+                    self.native_nodes(body, &inner)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn rs_nodes(&mut self, nodes: &[Node], scope: &Scope, out: &mut String) -> Result<(), Diag> {
         for n in nodes {
             self.rs_node(n, scope, out)?;
@@ -652,15 +1062,28 @@ impl Gen<'_> {
     }
 
     fn rs_node(&mut self, node: &Node, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        if let Some(layer) = self.head_layer {
+            return self.rs_head_node(node, layer, scope, out);
+        }
+        if self.in_head_element && !matches!(node, Node::Text(_)) && self.is_dynamic(node, scope) {
+            return Err(head_is_static(node));
+        }
         if let Node::Text(t) = node {
             let _ = writeln!(out, "out.push_str({});", rs_str(t));
             return Ok(());
         }
-        if let Node::Slot { pos } = node {
+        if let Node::Html(html) = node {
+            let _ = writeln!(out, "out.push_str({});", rs_str(html));
+            return Ok(());
+        }
+        if let Node::Slot { pos, .. } = node {
             return Err(Diag::new(*pos, "`<slot>` belongs in `layout.perk` or a component"));
         }
         if let Node::Use { name, pos, .. } = node {
             return Err(self.unknown_component(name, *pos));
+        }
+        if let Node::Expr { expr: Expr::Path { root, pos, .. }, raw: true, .. } = node {
+            self.check_raw(root, *pos, scope)?;
         }
         if !self.is_dynamic(node, scope) {
             return self.rs_inner(node, scope, out);
@@ -676,9 +1099,10 @@ impl Gen<'_> {
     /// Renders a node's initial HTML, ignoring whether the node itself is a block.
     fn rs_inner(&mut self, node: &Node, scope: &Scope, out: &mut String) -> Result<(), Diag> {
         match node {
-            Node::Text(_) | Node::Slot { .. } | Node::Use { .. } => unreachable!(),
-            Node::Expr { expr, .. } => {
-                let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(expr, scope)?);
+            Node::Text(_) | Node::Slot { .. } | Node::Use { .. } | Node::Html(_) => unreachable!(),
+            Node::Expr { expr, raw, .. } => {
+                let f = if *raw { "raw" } else { "text" };
+                let _ = writeln!(out, "::perk::js::{f}(&mut out, &{});", self.rs_val(expr, scope)?);
             }
             Node::Element(e) => self.rs_element(e, scope, out)?,
             Node::If { branches, els, .. } => {
@@ -693,30 +1117,41 @@ impl Gen<'_> {
                 }
                 out.push_str("}\n");
             }
-            Node::Each { expr, item, index, body, pos, .. } => {
+            Node::Each { expr, item, index, key, body, pos, .. } => {
                 let Expr::Path { root, segs, pos: ppos } = expr else {
                     return Err(Diag::new(*pos, "`{#each}` needs a list field, such as `data.items`"));
                 };
-                if lookup(scope, root).is_none() {
-                    return Err(if self.is_state(root, scope) {
-                        Diag::new(*ppos, "`{#each}` over `$state` is not supported yet").help("state is limited to primitive literals in the first release; iterate over a source field instead")
-                    } else {
-                        self.unknown(root, *ppos)
-                    });
-                }
-                let mut path = format!("v_{root}");
-                for s in segs {
-                    path.push('.');
-                    path.push_str(&snake(s));
+                let from_state = self.is_state(root, scope);
+                if !from_state && lookup(scope, root).is_none() {
+                    return Err(self.unknown(root, *ppos));
                 }
                 let idx = index.as_deref().map_or("_".to_owned(), |i| format!("v_{i}"));
-                let _ = writeln!(out, "for ({idx}, v_{item}) in (&{path}).into_iter().enumerate() {{");
                 let mut inner = scope.clone();
-                inner.push((item.clone(), Binding::Loop));
+                if from_state {
+                    let val = self.rs_val(expr, scope)?;
+                    let _ = writeln!(out, "for ({idx}, v_{item}) in ({val}).items().iter().enumerate() {{");
+                    inner.push((item.clone(), Binding::StateItem));
+                } else {
+                    let mut path = format!("v_{root}");
+                    for s in segs {
+                        path.push('.');
+                        path.push_str(&snake(s));
+                    }
+                    let _ = writeln!(out, "for ({idx}, v_{item}) in (&{path}).into_iter().enumerate() {{");
+                    inner.push((item.clone(), Binding::Loop));
+                }
                 if let Some(i) = index {
-                    inner.push((i.clone(), Binding::Loop));
+                    inner.push((i.clone(), Binding::Index));
+                }
+                if let Some(k) = key {
+                    let _ = writeln!(out, "out.push_str(\"<span data-perk-key=\\\"\");");
+                    let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(k, &inner)?);
+                    out.push_str("out.push_str(\"\\\" style=\\\"display:contents\\\">\");\n");
                 }
                 self.rs_nodes(body, &inner, out)?;
+                if key.is_some() {
+                    out.push_str("out.push_str(\"</span>\");\n");
+                }
                 out.push_str("}\n");
             }
             Node::Source { source, load: Load::Server, bind, body, pos, args, .. } => {
@@ -739,50 +1174,48 @@ impl Gen<'_> {
     }
 
     fn rs_element(&mut self, e: &Element, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        match e.tag.as_str() {
+            "head" => {
+                let saved = self.head_layer.replace(layer_of(e));
+                let r = self.rs_nodes(&e.children, scope, out);
+                self.head_layer = saved;
+                return r;
+            }
+            "html" | "body" => {
+                let layer = layer_of(e);
+                for a in e.attrs.iter().filter(|a| a.name != LAYER_ATTR) {
+                    out.push_str("{ let mut out = ::std::string::String::new();\n");
+                    self.rs_attr(&a.name, &a.value, scope, out)?;
+                    let _ = writeln!(out, "__head.{}_attr({layer}, {}, out); }}", e.tag, rs_str(&a.name));
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
         let _ = writeln!(out, "out.push_str(\"<{}\");", e.tag);
         if let ScopeMark::Scoped(id) = &e.scope {
             let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" data-perk=\"{id}\"")));
         }
         let mut handlers = Vec::new();
+        let mut handler_keys = Vec::new();
         for (ai, a) in e.attrs.iter().enumerate() {
             match &a.value {
-                AttrValue::Bare => {
-                    let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {}", a.name)));
-                }
-                AttrValue::Static(v) => {
-                    let _ = writeln!(out, "out.push_str({});", rs_str(&static_attr(&a.name, v)));
-                }
-                AttrValue::Parts(parts) => {
-                    if let [Part::Expr(x)] = parts.as_slice() {
-                        let _ = writeln!(out, "::perk::js::attr(&mut out, {}, &{});", rs_str(&a.name), self.rs_val(x, scope)?);
-                    } else {
-                        let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {}=\"", a.name)));
-                        for p in parts {
-                            match p {
-                                Part::Text(t) => {
-                                    let _ = writeln!(out, "out.push_str({});", rs_str(&t.replace('"', "&quot;")));
-                                }
-                                Part::Expr(x) => {
-                                    let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(x, scope)?);
-                                }
-                            }
-                        }
-                        out.push_str("out.push_str(\"\\\"\");\n");
-                    }
-                }
                 AttrValue::Handler { js, pos } => {
                     let key = self.handler(e.id, ai, &a.name, js, *pos, scope)?;
                     self.ssr_scope_handler(&key, js, *pos, scope)?;
                     handlers.push(format!("{}:{key}", &a.name[2..]));
+                    handler_keys.push(key);
                 }
-                AttrValue::Object { .. } => unreachable!("rejected by the parser"),
+                v => self.rs_attr(&a.name, v, scope, out)?,
             }
         }
         if !handlers.is_empty() {
             let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" data-perk-on=\"{}\"", handlers.join(" "))));
+            self.write_row(out, &handler_keys, scope);
         }
         out.push_str("out.push_str(\">\");\n");
         if is_post_form(e) {
+            self.post_form = true;
             out.push_str("out.push_str(\"<input type=\\\"hidden\\\" name=\\\"_csrf\\\" value=\\\"\");\n");
             out.push_str("::perk::js::escape_into(&mut out, &ctx.csrf_token());\n");
             out.push_str("out.push_str(\"\\\">\");\n");
@@ -791,6 +1224,107 @@ impl Gen<'_> {
             self.rs_nodes(&e.children, scope, out)?;
             let _ = writeln!(out, "out.push_str(\"</{}>\");", e.tag);
         }
+        Ok(())
+    }
+
+    /// Writes one attribute that is not an event handler.
+    fn rs_attr(&self, name: &str, value: &AttrValue, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        match value {
+            AttrValue::Bare => {
+                let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {name}")));
+            }
+            AttrValue::Static(v) => {
+                let _ = writeln!(out, "out.push_str({});", rs_str(&static_attr(name, v)));
+            }
+            AttrValue::Parts(parts) => {
+                if let [Part::Expr(x)] = parts.as_slice() {
+                    let _ = writeln!(out, "::perk::js::attr(&mut out, {}, &{});", rs_str(name), self.rs_val(x, scope)?);
+                } else {
+                    let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" {name}=\"")));
+                    for p in parts {
+                        match p {
+                            Part::Text(t) => {
+                                let _ = writeln!(out, "out.push_str({});", rs_str(&t.replace('"', "&quot;")));
+                            }
+                            Part::Expr(x) => {
+                                let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(x, scope)?);
+                            }
+                        }
+                    }
+                    out.push_str("out.push_str(\"\\\"\");\n");
+                }
+            }
+            AttrValue::Handler { pos, .. } => return Err(Diag::new(*pos, format!("`{name}` cannot go here"))),
+            // Only a native `<Button fields>` reaches here, and a web page cannot use one.
+            AttrValue::Object { .. } => {}
+        }
+        Ok(())
+    }
+
+    /// A node inside `<head>`: each element is rendered on its own and handed
+    /// to the page's `Head`, which keeps one per key.
+    fn rs_head_node(&mut self, node: &Node, layer: usize, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        if matches!(node, Node::Text(_)) {
+            return Ok(());
+        }
+        if self.is_dynamic(node, scope) {
+            return Err(head_is_static(node));
+        }
+        let Node::Element(e) = node else {
+            return self.rs_inner(node, scope, out);
+        };
+        if let Some(a) = e.attrs.iter().find(|a| matches!(a.value, AttrValue::Handler { .. })) {
+            let AttrValue::Handler { pos, .. } = &a.value else { unreachable!() };
+            return Err(Diag::new(*pos, format!("`<{}>` in `<head>` cannot take an event handler", e.tag)));
+        }
+        let saved = self.head_layer.take();
+        self.in_head_element = true;
+        let r = self.rs_head_element(e, layer, scope, out);
+        self.in_head_element = false;
+        self.head_layer = saved;
+        r
+    }
+
+    fn rs_head_element(&mut self, e: &Element, layer: usize, scope: &Scope, out: &mut String) -> Result<(), Diag> {
+        let static_value = |name: &str| {
+            e.attrs.iter().find(|a| a.name == name).and_then(|a| match &a.value {
+                AttrValue::Static(v) => Some(v.as_str()),
+                _ => None,
+            })
+        };
+        out.push_str("{ let mut out = ::std::string::String::new();\n");
+        if e.tag == "title" {
+            let template = match e.attrs.iter().find(|a| a.name == "template") {
+                None => None,
+                Some(a) => match &a.value {
+                    AttrValue::Static(v) if v.contains("%s") => Some(v.clone()),
+                    _ => return Err(Diag::new(attr_pos(e), "`template` is written out and holds `%s`, such as `template=\"%s · My site\"`")),
+                },
+            };
+            if let Some(a) = e.attrs.iter().find(|a| a.name != "template") {
+                return Err(Diag::new(attr_pos(e), format!("`<title>` takes no `{}` attribute", a.name)));
+            }
+            self.rs_nodes(&e.children, scope, out)?;
+            let template = template.map_or("None".to_owned(), |t| format!("Some({})", rs_str(&t)));
+            let _ = writeln!(out, "__head.title({layer}, {template}, out); }}");
+            return Ok(());
+        }
+        let key = static_value("key").map(|k| format!("key:{k}")).or_else(|| match e.tag.as_str() {
+            "base" => Some("base".into()),
+            "meta" if e.attrs.iter().any(|a| a.name == "charset") => Some("charset".into()),
+            "meta" => ["name", "property", "http-equiv"].iter().find_map(|n| static_value(n).map(|v| format!("meta:{n}:{v}"))),
+            "link" if !e.attrs.iter().any(|a| a.name == "sizes") => match static_value("rel") {
+                Some(rel @ ("canonical" | "icon" | "manifest")) => Some(format!("link:{rel}")),
+                _ => None,
+            },
+            _ => None,
+        });
+        let mut el = e.clone();
+        el.attrs.retain(|a| a.name != "key");
+        el.scope = ScopeMark::Plain;
+        self.rs_element(&el, scope, out)?;
+        let key = key.map_or("None".to_owned(), |k| format!("Some({})", rs_str(&k)));
+        let _ = writeln!(out, "__head.push({layer}, {key}, out); }}");
         Ok(())
     }
 
@@ -814,7 +1348,7 @@ impl Gen<'_> {
         };
         for node in nodes {
             match node {
-                Node::Text(_) | Node::Slot { .. } => {}
+                Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
                 Node::Use { attrs, children, .. } => {
                     for a in attrs {
                         match &a.value {
@@ -910,9 +1444,20 @@ impl Gen<'_> {
                         entries.push(entry);
                     }
                 }
-                Some(Binding::Loop) => {
+                Some(Binding::Loop | Binding::StateItem | Binding::Index) => {
                     return Err(Diag::new(pos, format!("`{root}` comes from a server-rendered `{{#each}}`, so the browser cannot see it here"))
                         .help("make the loop itself depend on state or load its source with `load=\"client\"`, or move this interaction outside the loop"));
+                }
+                Some(Binding::Markdown) => {
+                    return Err(Diag::new(pos, format!("`{root}` is written when the page is rendered, so the browser cannot see it here"))
+                        .help("markdown fields are server-rendered; move this interaction outside the block"));
+                }
+                Some(Binding::Feedback | Binding::Values) => {
+                    self.form_in_js = true;
+                    let entry = format!("{root}: P.{root}");
+                    if !entries.contains(&entry) {
+                        entries.push(entry);
+                    }
                 }
                 Some(Binding::ClientSource(_)) | None => {}
             }
@@ -932,12 +1477,58 @@ impl Gen<'_> {
     }
 
     fn ssr_scope_handler(&mut self, key: &str, js: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
-        let refs = script::idents(js).into_iter().filter(|u| !u.is_property).map(|u| (u.name, u.field, pos)).collect();
-        self.handoff(key, refs, scope)?;
+        let refs: Vec<(String, Option<String>, usize)> = script::idents(js).into_iter().filter(|u| !u.is_property).map(|u| (u.name, u.field, pos)).collect();
+        let mut row = BTreeMap::new();
+        let mut page_refs = Vec::new();
+        for (root, field, pos) in refs {
+            match lookup(scope, &root) {
+                Some(Binding::Loop | Binding::StateItem | Binding::Index) => note_row(&mut row, &root, field.as_deref()),
+                _ => page_refs.push((root, field, pos)),
+            }
+        }
+        if !row.is_empty() {
+            self.row_reads.insert(key.to_owned(), row);
+        }
+        self.handoff(key, page_refs, scope)?;
         let mut shapes = BTreeMap::new();
         handler_reads(js, &Self::server_aliases(scope), &mut shapes);
         self.add_browser_shapes(shapes);
         Ok(())
+    }
+
+    /// `data-perk-row` is the loop values this element's handlers read, so one
+    /// shared function can tell the rows apart when the click arrives.
+    fn write_row(&self, out: &mut String, keys: &[String], scope: &Scope) {
+        let mut merged = BTreeMap::new();
+        for key in keys {
+            if let Some(reads) = self.row_reads.get(key) {
+                for (name, read) in reads {
+                    merge_row(&mut merged, name, read);
+                }
+            }
+        }
+        if merged.is_empty() {
+            return;
+        }
+        let mut parts = Vec::new();
+        for (name, read) in &merged {
+            let fields = match read {
+                RowRead::Whole => "&[]".to_owned(),
+                RowRead::Fields(fs) => {
+                    let listed = fs.iter().map(|f| rs_str(f)).collect::<Vec<_>>().join(", ");
+                    format!("&[{listed}]")
+                }
+            };
+            let value = match lookup(scope, name) {
+                Some(Binding::Index) => format!("::perk::__private::serde_json::json!(v_{name})"),
+                Some(Binding::StateItem) => format!("::perk::js::row_fields(&::perk::js::json_val(v_{name}), {fields})"),
+                _ => format!("::perk::js::row_fields(&::perk::__private::serde_json::to_value(v_{name}).unwrap_or(::perk::__private::serde_json::Value::Null), {fields})"),
+            };
+            parts.push(format!("({}, {value})", rs_str(name)));
+        }
+        out.push_str("out.push_str(\" data-perk-row=\\\"\");\n");
+        let _ = writeln!(out, "::perk::js::escape_into(&mut out, &::perk::js::row_json(&[{}]));", parts.join(", "));
+        out.push_str("out.push_str(\"\\\"\");\n");
     }
 
     /// The bindings in `scope` that hold server-loaded data.
@@ -968,6 +1559,17 @@ impl Gen<'_> {
             Expr::Num(n) => format!("{n}"),
             Expr::Bool(b) => b.to_string(),
             Expr::Null => "null".into(),
+            Expr::List(xs) => {
+                let parts = xs.iter().map(|x| self.js_val(x, scope)).collect::<Result<Vec<_>, _>>()?;
+                format!("[{}]", parts.join(", "))
+            }
+            Expr::Obj(fs) => {
+                let mut parts = Vec::new();
+                for (k, v) in fs {
+                    parts.push(format!("{}: {}", js_str(k), self.js_val(v, scope)?));
+                }
+                format!("{{{}}}", parts.join(", "))
+            }
             Expr::Not(x) => format!("!({})", self.js_val(x, scope)?),
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.js_val(a, scope)?, self.js_val(b, scope)?);
@@ -983,6 +1585,10 @@ impl Gen<'_> {
                 }
             }
             Expr::Path { root, segs, pos } => {
+                if lookup(scope, root).is_some_and(|b| matches!(b, Binding::Markdown)) {
+                    return Err(Diag::new(*pos, format!("`{root}` is written when the page is rendered, so the browser cannot see it here"))
+                        .help("markdown fields are server-rendered; move this interaction outside the block"));
+                }
                 let base = if self.is_state(root, scope) {
                     format!("$s.{root}")
                 } else if lookup(scope, root).is_some() {
@@ -1060,7 +1666,7 @@ impl Gen<'_> {
         let key = format!("h{}", self.handlers.len());
         let names: Vec<String> = self.state.iter().map(|(n, _)| n.clone()).collect();
         let shadowed: Vec<String> = names.into_iter().filter(|n| lookup(scope, n).is_none()).collect();
-        let body = script::rewrite_state(js.trim(), &shadowed);
+        let body = script::rename_free(&script::rewrite_state(js.trim(), &shadowed), "reload", "__perkReload");
         self.handlers.insert(key.clone(), format!("(c) => {{ {}return ({body}); }}", Self::destructure(scope, "c")));
         self.handler_keys.insert((el, attr), key.clone());
         self.events.insert(name[2..].to_owned());
@@ -1079,7 +1685,11 @@ impl Gen<'_> {
             let _ = writeln!(out, "h += {};", js_str(t));
             return Ok(());
         }
-        if let Node::Slot { pos } = node {
+        if let Node::Html(html) = node {
+            let _ = writeln!(out, "h += {};", js_str(html));
+            return Ok(());
+        }
+        if let Node::Slot { pos, .. } = node {
             return Err(Diag::new(*pos, "`<slot>` belongs in `layout.perk` or a component"));
         }
         if let Node::Use { name, pos, .. } = node {
@@ -1100,8 +1710,13 @@ impl Gen<'_> {
 
     fn js_inner(&mut self, node: &Node, scope: &Scope, cvar: &str, out: &mut String) -> Result<(), Diag> {
         match node {
-            Node::Text(_) | Node::Source { .. } | Node::Slot { .. } | Node::Use { .. } => {
+            Node::Text(_) | Node::Source { .. } | Node::Slot { .. } | Node::Use { .. } | Node::Html(_) => {
                 unreachable!()
+            }
+            Node::Expr { expr, raw: true, .. } => {
+                let pos = if let Expr::Path { pos, .. } = expr { *pos } else { 0 };
+                return Err(Diag::new(pos, "`{@html}` cannot appear inside a region the browser renders")
+                    .help("this region depends on `$state` or loads with `load=\"client\"`; raw HTML is written by the server only. Move the `{@html}` outside it"));
             }
             Node::Expr { expr, .. } => {
                 let _ = writeln!(out, "h += r.esc({});", self.js_val(expr, scope)?);
@@ -1119,7 +1734,7 @@ impl Gen<'_> {
                 }
                 out.push_str("}\n");
             }
-            Node::Each { expr, item, index, body, pos, .. } => {
+            Node::Each { expr, item, index, key, body, pos, .. } => {
                 if !matches!(expr, Expr::Path { .. }) {
                     return Err(Diag::new(*pos, "`{#each}` needs a list field, such as `data.items`"));
                 }
@@ -1131,11 +1746,17 @@ impl Gen<'_> {
                 inner.push((item.clone(), Binding::Loop));
                 let mut bound = vec![item.as_str()];
                 if let Some(ix) = index {
-                    inner.push((ix.clone(), Binding::Loop));
+                    inner.push((ix.clone(), Binding::Index));
                     bound.push(ix);
                 }
                 let _ = writeln!(out, "const {c2} = {{ ...{cvar}, {} }};", bound.join(", "));
+                if let Some(k) = key {
+                    let _ = writeln!(out, "h += `<span data-perk-key=\"${{r.esc({})}}\" style=\"display:contents\">`;", self.js_val(k, &inner)?);
+                }
                 self.js_nodes(body, &inner, &c2, out)?;
+                if key.is_some() {
+                    out.push_str("h += `</span>`;\n");
+                }
                 out.push_str("}\n");
             }
         }
@@ -1143,6 +1764,10 @@ impl Gen<'_> {
     }
 
     fn js_element(&mut self, e: &Element, scope: &Scope, cvar: &str, out: &mut String) -> Result<(), Diag> {
+        if matches!(e.tag.as_str(), "head" | "html" | "body") {
+            return Err(Diag::new(attr_pos(e), format!("`<{}>` cannot appear inside a region the browser renders", e.tag))
+                .help("the document head is written once, by the server; move it outside any `{#if}` or `{#each}` that reads `$state`, and outside `load=\"client\"`"));
+        }
         let _ = writeln!(out, "h += \"<{}\";", e.tag);
         if let ScopeMark::Scoped(id) = &e.scope {
             let _ = writeln!(out, "h += {};", js_str(&format!(" data-perk=\"{id}\"")));
@@ -1178,7 +1803,7 @@ impl Gen<'_> {
                     let key = self.handler(e.id, ai, &a.name, js, *pos, scope)?;
                     handlers.push(format!("r.on({}, \"{key}\", {cvar})", js_str(&a.name[2..])));
                 }
-                AttrValue::Object { .. } => unreachable!("rejected by the parser"),
+                AttrValue::Object { .. } => {}
             }
         }
         if !handlers.is_empty() {
@@ -1198,10 +1823,13 @@ impl Gen<'_> {
 
     // -------------------------------------------------------------- output
 
-    fn rust_module(&self, body: &str, needs_js: bool, title: &str, data_shapes: &BTreeMap<String, Shape>) -> Result<String, Diag> {
+    fn rust_module(&self, body: &str, needs_js: bool, data_shapes: &BTreeMap<String, Shape>) -> Result<String, Diag> {
         let st = self.opts.state_type;
         let ctx_ty = format!("::perk::RequestContext<{st}>");
         let mut out = String::new();
+        if let Some(md) = &self.markdown {
+            out.push_str(&markdown_consts(md));
+        }
         let fields: Vec<String> = self.params.iter().map(|p| format!("    pub {}: ::std::string::String,\n", raw_ident(p))).collect();
         let _ = writeln!(out, "pub struct Params {{\n{}}}\n", fields.concat());
         let init: Vec<String> = self.params.iter().map(|p| format!("{}: __input.param({}).to_owned()", raw_ident(p), rs_str(p))).collect();
@@ -1212,13 +1840,12 @@ impl Gen<'_> {
         for (name, shape) in &self.browser_shapes {
             let _ = writeln!(out, "static BROWSER_{name}: ::perk::Shape = {};", shape.rust());
         }
-        for name in self.uses.keys() {
-            let shape = data_shapes.get(name).cloned().unwrap_or_default();
-            let _ = writeln!(out, "static DATA_{name}: ::perk::Shape = {};", shape.rust());
-        }
 
         let _ = writeln!(out, "pub async fn render(ctx: &{ctx_ty}, __input: &::perk::RouteInput) -> ::std::result::Result<::perk::Page, ::perk::Error> {{");
         out.push_str(&params_init);
+        if self.markdown.is_some() {
+            out.push_str("let v_page = &PAGE;\nlet v_pages = PAGES;\n");
+        }
         out.push_str("let __t0 = ::std::time::Instant::now();\n");
         if !self.server_sources.is_empty() {
             let names: Vec<String> = self.server_sources.iter().map(|s| format!("src_{s}")).collect();
@@ -1227,12 +1854,12 @@ impl Gen<'_> {
             let _ = writeln!(out, "let ({},) = ::perk::__private::try_join!({})?;", names.join(", "), calls.join(", "));
         }
         out.push_str("let __sources_time = __t0.elapsed();\nlet __t1 = ::std::time::Instant::now();\n");
-        out.push_str("let mut out = ::std::string::String::with_capacity(4096);\n");
+        out.push_str("let mut out = ::std::string::String::with_capacity(4096);\nlet mut __head = ::perk::Head::new();\n");
         out.push_str(&coalesce(body, "out.push_str(\"", "\");"));
 
         let param_payload = !self.params.is_empty() && self.param_in_js;
-        if needs_js && (!self.browser_shapes.is_empty() || self.csrf_in_js || param_payload) {
-            out.push_str("let __payload = {\nuse ::perk::__private::serde_json::{Map, Value, to_value};\nlet mut s = Map::new();\n");
+        if needs_js && (!self.browser_shapes.is_empty() || self.csrf_in_js || param_payload || self.form_in_js) {
+            out.push_str("let __payload = {\nuse ::perk::__private::serde_json::{Map, Value, to_value};\nfn __form(m: &::std::collections::HashMap<::std::string::String, ::std::string::String>) -> Value { let mut o = Map::new(); for (k, v) in m { o.insert(k.clone(), Value::String(v.clone())); } Value::Object(o) }\nlet mut s = Map::new();\n");
             for src in self.browser_shapes.keys() {
                 // Only the fields browser code reads leave the server.
                 let _ = writeln!(out, "s.insert({}.into(), ::perk::project(&to_value(&src_{src})?, &BROWSER_{src}));", rs_str(src));
@@ -1248,49 +1875,88 @@ impl Gen<'_> {
                 }
                 out.push_str(" Value::Object(m) });\n");
             }
+            if self.form_in_js {
+                out.push_str("p.insert(\"feedback\".into(), __form(&ctx.form_errors()));\np.insert(\"values\".into(), __form(&ctx.form_values()));\n");
+            }
             out.push_str("Some(::perk::js::html_safe_json(&Value::Object(p)))\n};\n");
         } else {
             out.push_str("let __payload: Option<String> = None;\n");
         }
-        let _ = writeln!(out, "let html = ::perk::document({}, CSS, &out, __payload.as_deref(), JS);", rs_str(title));
+        out.push_str("let html = ::perk::document_with(&__head, CSS, &out, __payload.as_deref(), JS);\n");
         out.push_str("Ok(::perk::Page { html, sources_time: __sources_time, render_time: __t1.elapsed() })\n}\n");
         let _ = writeln!(
             out,
             "pub fn render_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::perk::RouteInput) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Page, ::perk::Error>> {{ Box::pin(render(ctx, __input)) }}"
         );
 
-        if !self.uses.is_empty() {
-            // `{route}/__data.json`: the page's sources, projected to what its templates read.
-            let all: Vec<&String> = self.uses.keys().collect();
-            let _ = writeln!(out, "const SOURCES: &[&str] = &{all:?};\nconst SERVER_SOURCES: &[&str] = &{:?};", self.server_sources);
-            let _ = writeln!(out, "pub async fn data(ctx: &{ctx_ty}, __input: &::perk::RouteInput) -> ::std::result::Result<::perk::Data, ::perk::Error> {{");
-            out.push_str("use ::perk::__private::serde_json::{Map, Value, to_value};\n");
-            out.push_str("let __only = __input.only();\nif let Some(o) = &__only { if let Some(n) = o.iter().find(|n| !SOURCES.contains(n)) { return Err(::perk::Error::BadRequest(format!(\"this page has no source `{n}`\"))); } }\n");
-            out.push_str("let __want = |n: &str| match &__only { Some(o) => o.contains(&n), None => SERVER_SOURCES.contains(&n) };\n");
-            out.push_str(&params_init);
-            out.push_str("let __t0 = ::std::time::Instant::now();\n");
-            let names: Vec<String> = all.iter().map(|s| format!("d_{s}")).collect();
-            let calls: Vec<String> = all
-                .iter()
-                .map(|s| format!("async {{ if __want({}) {{ let v = {}.await?; Ok::<_, ::perk::Error>(Some(::perk::project(&to_value(&v)?, &DATA_{s}))) }} else {{ Ok(None) }} }}", rs_str(s), self.source_call(s)))
-                .collect();
-            let _ = writeln!(out, "let ({},) = ::perk::__private::try_join!({})?;", names.join(", "), calls.join(", "));
-            out.push_str("let sources_time = __t0.elapsed();\nlet mut s = Map::new();\n");
-            for n in &all {
-                let _ = writeln!(out, "if let Some(v) = d_{n} {{ s.insert({}.into(), v); }}", rs_str(n));
-            }
-            out.push_str("let mut p = Map::new();\np.insert(\"s\".into(), Value::Object(s));\nOk(::perk::Data { value: Value::Object(p), sources_time })\n}\n");
-            let _ = writeln!(
-                out,
-                "pub fn data_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::perk::RouteInput) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Data, ::perk::Error>> {{ Box::pin(data(ctx, __input)) }}"
-            );
-        }
+        self.write_data(&mut out, &ctx_ty, &params_init, data_shapes);
         Ok(out)
     }
 
-    fn js_module(&self, user_js: &str) -> String {
+    /// `{route}/__data.json`, projected through `data_shapes`. Shared by the
+    /// web view and the native screen; each module has its own shapes.
+    fn write_data(&self, out: &mut String, ctx_ty: &str, params_init: &str, data_shapes: &BTreeMap<String, Shape>) {
+        if self.uses.is_empty() {
+            return;
+        }
+        for name in self.uses.keys() {
+            let shape = data_shapes.get(name).cloned().unwrap_or_default();
+            let _ = writeln!(out, "static DATA_{name}: ::perk::Shape = {};", shape.rust());
+        }
+        let all: Vec<&String> = self.uses.keys().collect();
+        let _ = writeln!(out, "const SOURCES: &[&str] = &{all:?};\nconst SERVER_SOURCES: &[&str] = &{:?};", self.server_sources);
+        let _ = writeln!(out, "pub async fn data(ctx: &{ctx_ty}, __input: &::perk::RouteInput) -> ::std::result::Result<::perk::Data, ::perk::Error> {{");
+        out.push_str("use ::perk::__private::serde_json::{Map, Value, to_value};\n");
+        out.push_str("let __only = __input.only();\nif let Some(o) = &__only { if let Some(n) = o.iter().find(|n| !SOURCES.contains(n)) { return Err(::perk::Error::BadRequest(format!(\"this page has no source `{n}`\"))); } }\n");
+        out.push_str("let __want = |n: &str| match &__only { Some(o) => o.contains(&n), None => SERVER_SOURCES.contains(&n) };\n");
+        out.push_str(params_init);
+        out.push_str("let __t0 = ::std::time::Instant::now();\n");
+        let names: Vec<String> = all.iter().map(|s| format!("d_{s}")).collect();
+        let calls: Vec<String> = all
+            .iter()
+            .map(|s| format!("async {{ if __want({}) {{ let v = {}.await?; Ok::<_, ::perk::Error>(Some(::perk::project(&to_value(&v)?, &DATA_{s}))) }} else {{ Ok(None) }} }}", rs_str(s), self.source_call(s)))
+            .collect();
+        let _ = writeln!(out, "let ({},) = ::perk::__private::try_join!({})?;", names.join(", "), calls.join(", "));
+        out.push_str("let sources_time = __t0.elapsed();\nlet mut s = Map::new();\n");
+        for n in &all {
+            let _ = writeln!(out, "if let Some(v) = d_{n} {{ s.insert({}.into(), v); }}", rs_str(n));
+        }
+        out.push_str("let mut p = Map::new();\np.insert(\"s\".into(), Value::Object(s));\nOk(::perk::Data { value: Value::Object(p), sources_time })\n}\n");
+        let _ = writeln!(
+            out,
+            "pub fn data_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::perk::RouteInput) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Data, ::perk::Error>> {{ Box::pin(data(ctx, __input)) }}"
+        );
+    }
+
+    fn native_module(&self, state: &[(String, Expr)], document: &str, data_shapes: &BTreeMap<String, Shape>) -> Result<String, Diag> {
+        let st = self.opts.state_type;
+        let ctx_ty = format!("::perk::RequestContext<{st}>");
         let mut out = String::new();
-        out.push_str("import { state, start } from \"./__RUNTIME__\";\n");
+        let fields: Vec<String> = self.params.iter().map(|p| format!("    pub {}: ::std::string::String,\n", raw_ident(p))).collect();
+        let _ = writeln!(out, "pub struct Params {{\n{}}}\n", fields.concat());
+        let init: Vec<String> = self.params.iter().map(|p| format!("{}: __input.param({}).to_owned()", raw_ident(p), rs_str(p))).collect();
+        let params_init = format!("let params = Params {{ {} }};\n", init.join(", "));
+        for name in self.uses.keys() {
+            out.push_str(&self.args_fn(name)?);
+        }
+        let _ = writeln!(out, "pub const DOCUMENT: &str = {};", rs_str(document));
+        out.push_str("pub struct State {\n");
+        for (name, _) in state {
+            let _ = writeln!(out, "    pub {}: ::perk::js::Val<'static>,", raw_ident(name));
+        }
+        out.push_str("}\npub fn initial_state() -> State {\n    State {\n");
+        for (name, expr) in state {
+            let _ = writeln!(out, "        {}: {},", raw_ident(name), state_val(expr));
+        }
+        out.push_str("    }\n}\n");
+        self.write_data(&mut out, &ctx_ty, &params_init, data_shapes);
+        Ok(out)
+    }
+
+    fn js_module(&self, user_js: &str, navigate: bool) -> String {
+        let mut out = String::new();
+        let imports = if navigate { "state, start, startNav" } else { "state, start" };
+        let _ = writeln!(out, "import {{ {imports} }} from \"./__RUNTIME__\";");
         let init: Vec<String> = self.state.iter().map(|(n, v)| format!("{}: {}", js_str(n), self.js_val(v, &Vec::new()).unwrap())).collect();
         let _ = writeln!(out, "const $s = state({{ {} }});", init.join(", "));
         if !user_js.trim().is_empty() {
@@ -1313,6 +1979,9 @@ impl Gen<'_> {
             let _ = writeln!(out, "{k}: {v},");
         }
         out.push_str("},\n});\n");
+        if navigate {
+            out.push_str("startNav();\n");
+        }
         out
     }
 }

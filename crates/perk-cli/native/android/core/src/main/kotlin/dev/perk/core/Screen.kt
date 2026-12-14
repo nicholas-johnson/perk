@@ -1,0 +1,319 @@
+package dev.perk.core
+
+/** The document schema this runtime reads. */
+const val DOCUMENT_VERSION = 1
+
+/** What a `<DataSource>` has to show. */
+sealed class Loaded {
+    data class Value(val value: Val) : Loaded()
+
+    /** The request failed. The message is shown beside a Retry button. */
+    data class Failed(val message: String) : Loaded()
+}
+
+/** A named value with optional text: one argument of a source. */
+data class Arg(
+    val name: String,
+    /** `null` for a value that is `null` or `undefined`. */
+    val text: String?,
+)
+
+/**
+ * One source's answer, for the arguments it was asked with. A source whose
+ * arguments have since changed has no entry, and shows as loading.
+ */
+data class DataEntry(val source: String, val args: List<Arg>, val loaded: Loaded)
+
+/** A `<DataSource>` the screen reached, with the arguments it has now. */
+data class SourceRequest(
+    val name: String,
+    /** `server` or `client`. */
+    val load: String,
+    val args: List<Arg>,
+)
+
+sealed class ResolvedNode {
+    data class Text(val text: String) : ResolvedNode()
+
+    /** A widget as it is drawn now. */
+    data class Widget(
+        /** `Button`, `Text`, and so on. */
+        val widget: String,
+        /**
+         * The widget's position in the document. It is the same from one
+         * resolve to the next, so a view keeps its focus and scroll position.
+         */
+        val id: String,
+        /** `Json.Bool(true)` for a bare attribute, `Json.Str` for any other. */
+        val attrs: Map<String, Json>,
+        val style: Map<String, Json>,
+        /** The events this widget handles, sorted: `click`, `input`. */
+        val on: List<String>,
+        /** What a `<Button action>` posts. `null` when it wrote no `fields`. */
+        val fields: List<Arg>?,
+        val children: List<ResolvedNode>,
+    ) : ResolvedNode() {
+        /** An attribute's text. A bare attribute has none. */
+        fun attr(name: String): String? = attrs[name]?.string
+
+        /** True when the attribute is present at all. */
+        fun has(name: String): Boolean = attrs.containsKey(name)
+
+        fun handles(event: String): Boolean = event in on
+    }
+
+    /** A source that has not answered yet. */
+    data class Loading(val source: String, val id: String) : ResolvedNode()
+
+    /** A source that failed. */
+    data class Failed(val source: String, val message: String, val id: String) : ResolvedNode()
+}
+
+/** A handler attached to a resolved widget, with the names around it. */
+internal class Bound(val handler: Json, val bindings: List<Pair<String, Val>>)
+
+/** A screen as it is drawn now. */
+class Resolved internal constructor(
+    /** Widgets and text, top down. */
+    val tree: List<ResolvedNode>,
+    /** Every `<DataSource>` the tree reached, sorted by name. */
+    val sources: List<SourceRequest>,
+    internal val handlers: Map<String, Bound>,
+) {
+    companion object {
+        val EMPTY = Resolved(emptyList(), emptyList(), emptyMap())
+    }
+}
+
+class ScreenError(message: String) : Exception(message)
+
+/** The whitespace a template collapses. A no-break space is not in the set. */
+internal fun isLayoutSpace(c: Char): Boolean = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000C'
+
+/**
+ * Runs of layout whitespace become one space, and the ends are trimmed, as a
+ * browser lays out text.
+ */
+internal fun collapse(run: String): String {
+    val out = StringBuilder(run.length)
+    var pending = false
+    for (c in run) {
+        if (isLayoutSpace(c)) {
+            pending = out.isNotEmpty()
+        } else {
+            if (pending) {
+                out.append(' ')
+                pending = false
+            }
+            out.append(c)
+        }
+    }
+    return out.toString()
+}
+
+/**
+ * One screen on the navigation stack: a document, its `$state` and the route
+ * parameters it was opened with.
+ *
+ * A screen as it is when the app arrives at it has every `$state` at its
+ * initial value.
+ */
+class Screen(val document: Json, val params: Map<String, String>) {
+    var state: Map<String, Val>
+        private set
+
+    init {
+        val v = document["v"]?.number
+        if (v != DOCUMENT_VERSION.toDouble()) {
+            val found = v?.let { Val.numberToString(it) } ?: "none"
+            throw ScreenError("this screen is document version $found, and this runtime reads version $DOCUMENT_VERSION")
+        }
+        val scope = Scope(emptyMap(), params)
+        val initial = LinkedHashMap<String, Val>()
+        for ((name, expr) in document["state"]?.obj ?: emptyMap()) {
+            initial[name] = Evaluate.eval(expr, scope)
+        }
+        state = initial
+    }
+
+    /** The widget tree for the current state and the data loaded so far. */
+    fun resolve(data: List<DataEntry>): Resolved {
+        val r = Resolver(this, data)
+        val tree = r.children(document["tree"], ArrayList(), "")
+        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers)
+    }
+
+    /**
+     * Runs the handler for [event] on the widget [id] of [resolved]. Returns
+     * false when that widget has no such handler.
+     */
+    fun dispatch(resolved: Resolved, id: String, event: String, value: String? = null): Boolean {
+        val bound = resolved.handlers["$id $event"] ?: return false
+        val (name, next) = Evaluate.assign(bound.handler, Scope(state, params, bound.bindings), value) ?: return false
+        state = state + (name to next)
+        return true
+    }
+}
+
+/** Orders two strings by their UTF-8 bytes, which is by code point. */
+internal fun compareUtf8(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        val x = a.codePointAt(i)
+        val y = b.codePointAt(j)
+        if (x != y) return x.compareTo(y)
+        i += Character.charCount(x)
+        j += Character.charCount(y)
+    }
+    return (a.length - i).compareTo(b.length - j)
+}
+
+private sealed class Piece {
+    class Text(val text: String) : Piece()
+
+    class Node(val node: ResolvedNode) : Piece()
+}
+
+private class Resolver(val screen: Screen, val data: List<DataEntry>) {
+    val sources = ArrayList<SourceRequest>()
+    val handlers = HashMap<String, Bound>()
+
+    fun eval(expr: Json?, bindings: List<Pair<String, Val>>): Val = Evaluate.eval(expr, Scope(screen.state, screen.params, bindings))
+
+    /** The entries of `args` and `fields`, each with its text. */
+    fun pairs(entries: Json?, bindings: List<Pair<String, Val>>): List<Arg> =
+        (entries?.array ?: emptyList()).map { entry ->
+            val v = eval(entry["value"], bindings)
+            Arg(entry["name"]?.string ?: "", if (v === Val.Null || v === Val.Undefined) null else v.text)
+        }
+
+    /** Resolves a list of nodes and joins the text between widgets. */
+    fun children(nodes: Json?, bindings: ArrayList<Pair<String, Val>>, prefix: String): List<ResolvedNode> {
+        val pieces = ArrayList<Piece>()
+        nodes(nodes, bindings, prefix, pieces)
+        val out = ArrayList<ResolvedNode>()
+        val run = StringBuilder()
+        fun flush() {
+            val text = collapse(run.toString())
+            if (text.isNotEmpty()) out.add(ResolvedNode.Text(text))
+            run.setLength(0)
+        }
+        for (piece in pieces) {
+            when (piece) {
+                is Piece.Text -> run.append(piece.text)
+                is Piece.Node -> {
+                    flush()
+                    out.add(piece.node)
+                }
+            }
+        }
+        flush()
+        return out
+    }
+
+    private fun nodes(nodes: Json?, bindings: ArrayList<Pair<String, Val>>, prefix: String, out: ArrayList<Piece>) {
+        for ((i, node) in (nodes?.array ?: emptyList()).withIndex()) {
+            node(node, bindings, if (prefix.isEmpty()) "$i" else "$prefix.$i", out)
+        }
+    }
+
+    private fun node(node: Json, bindings: ArrayList<Pair<String, Val>>, path: String, out: ArrayList<Piece>) {
+        val text = node["text"]?.string
+        val expr = node["expr"]
+        val arms = node["if"]?.array
+        val list = node["each"]
+        val source = node["source"]?.string
+        val widget = node["widget"]?.string
+        if (text != null) {
+            out.add(Piece.Text(text))
+        } else if (expr != null) {
+            out.add(Piece.Text(eval(expr, bindings).text))
+        } else if (arms != null) {
+            for ((n, arm) in arms.withIndex()) {
+                if (eval(arm["when"], bindings).truthy) {
+                    nodes(arm["then"], bindings, "$path:$n", out)
+                    return
+                }
+            }
+            node["else"]?.let { nodes(it, bindings, "$path:${arms.size}", out) }
+        } else if (list != null) {
+            val items = (eval(list, bindings) as? Val.Arr)?.items ?: return
+            val depth = bindings.size
+            for ((n, item) in items.withIndex()) {
+                bindings.add((node["item"]?.string ?: "") to item)
+                node["index"]?.string?.let { bindings.add(it to Val.Num(n.toDouble())) }
+                val k = node["key"]
+                val key = if (k != null && !k.isNull) eval(k, bindings).text else "$n"
+                nodes(node["body"], bindings, "$path[$key]", out)
+                while (bindings.size > depth) bindings.removeAt(bindings.size - 1)
+            }
+        } else if (source != null) {
+            val args = pairs(node["args"], bindings)
+            if (sources.none { it.name == source }) {
+                sources.add(SourceRequest(source, node["load"]?.string ?: "server", args))
+            }
+            when (val loaded = data.firstOrNull { it.source == source && it.args == args }?.loaded) {
+                is Loaded.Value -> {
+                    bindings.add((node["bind"]?.string ?: "data") to loaded.value)
+                    nodes(node["children"], bindings, path, out)
+                    bindings.removeAt(bindings.size - 1)
+                }
+                is Loaded.Failed -> out.add(Piece.Node(ResolvedNode.Failed(source, loaded.message, path)))
+                null -> out.add(Piece.Node(ResolvedNode.Loading(source, path)))
+            }
+        } else if (widget != null) {
+            out.add(Piece.Node(widget(widget, node, bindings, path)))
+        }
+    }
+
+    private fun widget(widget: String, node: Json, bindings: ArrayList<Pair<String, Val>>, path: String): ResolvedNode.Widget {
+        val attrs = LinkedHashMap<String, Json>()
+        for ((name, value) in node["attrs"]?.obj ?: emptyMap()) {
+            val parts = value["parts"]?.array
+            if (value == Json.Bool(true)) {
+                attrs[name] = Json.Bool(true)
+            } else if (parts != null) {
+                val s = StringBuilder()
+                for (part in parts) {
+                    s.append(part["text"]?.string ?: eval(part["expr"], bindings).text)
+                }
+                attrs[name] = Json.Str(s.toString())
+            } else {
+                val v = eval(value, bindings)
+                when {
+                    v === Val.Null || v === Val.Undefined || v == Val.Bool(false) -> {}
+                    v == Val.Bool(true) -> attrs[name] = Json.Bool(true)
+                    else -> attrs[name] = Json.Str(v.text)
+                }
+            }
+        }
+
+        // Rules that name only the widget, then rules that name its class.
+        val cls = attrs["class"]?.string
+        val style = LinkedHashMap<String, Json>()
+        val rules = screen.document["style"]?.array ?: emptyList()
+        for (withClass in listOf(false, true)) {
+            for (rule in rules) {
+                if (rule["widget"]?.string != widget) continue
+                val ruleClass = rule["class"]?.string
+                val applies = if (withClass) cls != null && ruleClass == cls else ruleClass == null
+                if (applies) {
+                    for ((k, v) in rule["decls"]?.obj ?: emptyMap()) style[k] = v
+                }
+            }
+        }
+
+        val on = ArrayList<String>()
+        for ((event, handler) in node["on"]?.obj ?: emptyMap()) {
+            on.add(event)
+            handlers["$path $event"] = Bound(handler, bindings.toList())
+        }
+        on.sort()
+
+        // A form has no way to send `null`, so such a field is left out.
+        val fields = if (node["fields"] != null) pairs(node["fields"], bindings).filter { it.text != null } else null
+        val children = children(node["children"], bindings, path)
+        return ResolvedNode.Widget(widget, path, attrs, style, on, fields, children)
+    }
+}

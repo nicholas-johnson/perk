@@ -1,0 +1,13 @@
+<Screen title="Sign in">
+  <Text class="title">Sign in</Text>
+  <Text class="lead">Demo accounts only. There is no password.</Text>
+  <Button class="go" action="/login" fields={{ user: "alice" }}>Sign in as Alice</Button>
+  <Button class="go" action="/login" fields={{ user: "bob" }}>Sign in as Bob</Button>
+</Screen>
+
+<style>
+  Screen { padding: 24; gap: 16; }
+  Text.title { role: title; }
+  Text.lead { color: secondary; }
+  Button.go { background: accent; }
+</style>

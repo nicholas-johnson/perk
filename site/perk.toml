@@ -1,0 +1,8 @@
+# perk-rs.com is a static site: every page is prerendered, and anything
+# that would need a server is a build error.
+[build]
+output = "static"
+dist = "dist"
+
+[server]
+addr = "127.0.0.1:4000"

@@ -3,6 +3,7 @@
 mod add;
 mod cargo;
 mod dev;
+mod native;
 mod new;
 mod pages;
 mod run;
@@ -20,6 +21,7 @@ Commands:
   routes            list the app's routes, how each is served, and its JS and CSS
   build [dir]       prerender the app into a directory (default: dist)
   serve [addr]      run a release build of the app
+  native <command>  run and build the app's phone app for iOS and Android
 
 Run `perk <command> --help` for a command's options.
 ";
@@ -57,6 +59,7 @@ fn main() -> ExitCode {
         Some("routes") => (pages::routes(rest), pages::ROUTES_USAGE),
         Some("build") => (run::build(rest), run::BUILD_USAGE),
         Some("serve") => (run::serve(rest), run::SERVE_USAGE),
+        Some("native") => (native::main(rest), native::USAGE),
         Some("-V" | "--version" | "version") => {
             println!("perk {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;

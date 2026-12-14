@@ -1,0 +1,12 @@
+<script>
+  import { post } from "$sources";
+</script>
+
+<Screen title={slug}>
+  <DataSource source={post} load="server" args={{ slug, full: true }} let:data>
+    <Text class="title">{data.title}</Text>
+    <Row href="/blog/{data.next}?from={slug}"><Text>Next</Text></Row>
+    <Button href="https://example.com/{slug}">Share</Button>
+    {#if slug === "first"}<Text>First post</Text>{/if}
+  </DataSource>
+</Screen>

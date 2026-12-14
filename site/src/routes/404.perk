@@ -1,0 +1,10 @@
+<script>
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+
+<title>Not found</title>
+<Seo title="Not found · Perk" description="This page does not exist." path="/404.html" />
+<body class="page-index" />
+<Header active="" />
+<main id="main" class="index notfound"><p class="eyebrow">404</p><h1>Nothing rendered here</h1><p class="lead">The server looked, found no route, and sent you this instead. Try the docs or search.</p><p><a class="btn primary" href="/docs/">Read the docs</a> <button class="btn" type="button" data-search-open>Search</button></p></main>

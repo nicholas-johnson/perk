@@ -35,6 +35,19 @@ impl RouteInput {
         Some(v.split(',').map(str::trim).filter(|s| !s.is_empty()).collect())
     }
 
+    /// Which view's projection `__data.json` should use.
+    ///
+    /// Absent and `web` are the web view, so existing pages stay unchanged.
+    /// `native` is the phone screen. Anything else is a 400; a caller cannot
+    /// invent a shape.
+    pub fn client(&self) -> Result<Client, Error> {
+        match self.query.iter().rev().find(|(k, _)| k == defaults::CLIENT).map(|(_, v)| v.as_str()) {
+            None | Some("web") => Ok(Client::Web),
+            Some("native") => Ok(Client::Native),
+            Some(other) => Err(Error::BadRequest(format!("unknown client `{other}`"))),
+        }
+    }
+
     /// The arguments every source on the page starts from: the query string,
     /// minus reserved `__` keys, with route parameters taking precedence.
     pub fn args(&self) -> Args {
@@ -59,6 +72,8 @@ pub mod defaults {
     pub const DATA_FILE: &str = "__data.json";
     /// The query key that names the sources to run: `?__only=a,b`.
     pub const ONLY: &str = "__only";
+    /// The query key that selects a view's projection: `?__client=native`.
+    pub const CLIENT: &str = "__client";
     /// Query keys with this prefix belong to the framework, not to resolvers.
     pub const RESERVED_PREFIX: &str = "__";
     /// `Cache-Control` for a live `__data.json` response (with `Vary: Cookie`).
@@ -68,6 +83,14 @@ pub mod defaults {
 }
 
 pub use defaults::ONLY;
+
+/// A view of a route. Web is the HTML page. Native is the phone screen
+/// described by a `.native.perk` file. Android and iOS share that screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Client {
+    Web,
+    Native,
+}
 
 /// Arguments for one resolver, as string pairs.
 ///
@@ -305,5 +328,11 @@ mod tests {
         assert_eq!(err.status(), 400);
         assert!(err.public_message().contains("invalid arguments for `posts`"), "{err}");
         assert_eq!(input.only(), Some(vec!["x"]));
+        assert_eq!(input.client().unwrap(), Client::Web);
+        let native = RouteInput { query: vec![("__client".into(), "native".into())], ..input };
+        assert_eq!(native.client().unwrap(), Client::Native);
+        assert_eq!(native.args().get("__client"), None, "the client id is not a resolver argument");
+        let bad = RouteInput { query: vec![("__client".into(), "phone".into())], ..RouteInput::default() };
+        assert_eq!(bad.client().unwrap_err().status(), 400);
     }
 }

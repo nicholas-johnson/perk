@@ -1,0 +1,46 @@
+<script>
+  import { list } from "$sources";
+  let draft = $state("");
+</script>
+
+<Screen title="Todos">
+  <DataSource source={list} load="server" let:data>
+    <Row class="add">
+      <TextField value={draft} oninput={(text) => draft = text} placeholder="What needs doing?" label="New task" />
+      <Button action="/add" fields={{ text: draft, show: data.show }} disabled={draft === ""}>Add</Button>
+    </Row>
+    <Row class="filters">
+      <Button href="/todos" disabled={data.showAll}>All</Button>
+      <Button href="/todos?show=open" disabled={data.showOpen}>Open</Button>
+      <Button href="?show=done" disabled={data.showDone}>Done</Button>
+    </Row>
+    {#if data.items.length === 0}
+      <Text class="empty">{data.emptyLabel}</Text>
+    {:else}
+      <List>
+        {#each data.items as item, i (item.id)}
+          <Row class="task">
+            <Button action="/toggle" fields={{ id: item.id, show: data.show }} label={item.toggleLabel}>{#if item.done}✓{:else}○{/if}</Button>
+            <Text class={item.textClass}>{i}. {item.text}</Text>
+            <Button action="/delete" fields={{ id: item.id, show: data.show, note: item.note }} label="Delete {item.text}">×</Button>
+          </Row>
+        {/each}
+      </List>
+    {/if}
+    <Text class="count">{data.leftLabel}</Text>
+    {#if data.hasDone}
+      <Button action="/clear" fields={{ show: data.show }}>Clear finished</Button>
+    {/if}
+  </DataSource>
+</Screen>
+
+<style>
+  Screen { padding: 16; gap: 12; }
+  Row { gap: 8; align: center; }
+  Row.filters { justify: between; }
+  TextField { grow: 1; }
+  Text { grow: 1; }
+  Text.done { decoration: strikethrough; color: secondary; }
+  Text.empty { color: secondary; grow: 0; }
+  Text.count { role: caption; color: secondary; grow: 0; }
+</style>

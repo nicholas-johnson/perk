@@ -1,0 +1,255 @@
+<script>
+  import { list } from "$sources";
+</script>
+
+<head>
+  <title>Todos</title>
+  <meta name="description" content="A to-do list for this browser. Add, complete and delete tasks without JavaScript.">
+</head>
+
+<body class="todos" />
+
+<main>
+  <p class="eyebrow">Todos</p>
+  <h1>What needs doing</h1>
+  <p class="lead">This list belongs to this browser. It stays in the server's memory until the process stops.</p>
+
+  <DataSource source={list} load="server" let:data>
+    <form class="add" method="post" action="/add">
+      <label class="grow">
+        <span class="visually-hidden">New task</span>
+        <input id="text" name="text" placeholder="What needs doing?" autocomplete="off" required maxlength="200">
+      </label>
+      <input type="hidden" name="show" value={data.show}>
+      <button type="submit">Add</button>
+    </form>
+
+    {#if data.items.length === 0}
+      <p class="empty">{data.emptyLabel}</p>
+    {:else}
+      <ul>
+        {#each data.items as item}
+          <li id={item.domId} class="task">
+            <form method="post" action="/toggle">
+              <input type="hidden" name="id" value={item.id}>
+              <input type="hidden" name="show" value={data.show}>
+              <button type="submit" class={item.checkClass} aria-pressed={item.pressed} aria-label={item.toggleLabel}>{#if item.done}✓{/if}</button>
+            </form>
+            <span class={item.textClass}>{item.text}</span>
+            <form method="post" action="/delete">
+              <input type="hidden" name="id" value={item.id}>
+              <input type="hidden" name="show" value={data.show}>
+              <button type="submit" class="remove" aria-label={item.deleteLabel}>×</button>
+            </form>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    <footer class="bar">
+      <p class="left">{data.leftLabel}</p>
+      <nav class="filters" aria-label="Filter">
+        {#if data.showAll}<a href="/" aria-current="page">All</a>{:else}<a href="/">All</a>{/if}
+        {#if data.showOpen}<a href="/?show=open" aria-current="page">Open</a>{:else}<a href="/?show=open">Open</a>{/if}
+        {#if data.showDone}<a href="/?show=done" aria-current="page">Done</a>{:else}<a href="/?show=done">Done</a>{/if}
+      </nav>
+      <div class="clear">
+        {#if data.hasDone}
+          <form method="post" action="/clear">
+            <input type="hidden" name="show" value={data.show}>
+            <button type="submit">Clear completed</button>
+          </form>
+        {/if}
+      </div>
+    </footer>
+  </DataSource>
+</main>
+
+<p class="credit"><a href="https://perk-rs.com">Perk</a></p>
+
+<style global>
+  :root {
+    color-scheme: light dark;
+    --paper: light-dark(#e7e1d6, #12110f);
+    --card: light-dark(#fffdf8, #1c1a17);
+    --ink: light-dark(#1c1917, #f5f0e8);
+    --muted: light-dark(#78716c, #a8a29e);
+    --line: light-dark(#ece6dc, #322e29);
+    --accent: light-dark(#0f6e56, #3dba8b);
+    --danger: light-dark(#9f1239, #fb7185);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background:
+      radial-gradient(900px 420px at 50% -10%, light-dark(#fff, #2a2420), transparent 55%),
+      var(--paper);
+    color: var(--ink);
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    line-height: 1.45;
+  }
+
+  main {
+    width: min(36rem, calc(100% - 2rem));
+    margin: 8vh auto 1.25rem;
+    padding: 1.7rem 1.4rem 1.15rem;
+    background: var(--card);
+    border-radius: 1.25rem;
+    box-shadow: 0 24px 60px light-dark(rgb(28 25 23 / 8%), rgb(0 0 0 / 45%));
+  }
+
+  .eyebrow {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  h1 {
+    margin: 0.2rem 0 0.35rem;
+    font-family: Georgia, "Iowan Old Style", Palatino, serif;
+    font-size: 2.35rem;
+    font-weight: 500;
+    letter-spacing: -0.03em;
+  }
+
+  .lead { margin: 0 0 1.25rem; color: var(--muted); font-size: 0.95rem; }
+
+  input, button { font: inherit; color: inherit; }
+
+  .add { display: flex; gap: 0.5rem; }
+  .add .grow { flex: 1; min-width: 0; display: block; }
+
+  .add input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+    background: transparent;
+  }
+
+  .add input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .add input::placeholder { color: var(--muted); }
+
+  .add button {
+    flex: none;
+    padding: 0 1.05rem;
+    border: none;
+    border-radius: 0.7rem;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .add button:hover { filter: brightness(1.08); }
+  .add button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  ul { list-style: none; margin: 0.35rem 0 0; padding: 0; }
+
+  .task {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .task form { margin: 0; display: flex; }
+
+  .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .text.done { color: var(--muted); text-decoration: line-through; }
+
+  .check {
+    width: 1.45rem;
+    height: 1.45rem;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 0.4rem;
+    border: 1.5px solid var(--muted);
+    background: transparent;
+    color: #fff;
+    font-size: 0.85rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .check.on { background: var(--accent); border-color: var(--accent); }
+  .check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .remove {
+    flex: none;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 1.25rem;
+    line-height: 1;
+    padding: 0.15rem 0.3rem;
+    cursor: pointer;
+  }
+
+  .remove:hover { color: var(--danger); }
+  .remove:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+
+  .empty { margin: 1.35rem 0 0.4rem; text-align: center; color: var(--muted); }
+
+  .bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.9rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .left { margin: 0; }
+
+  .filters { display: flex; gap: 0.25rem; justify-self: center; }
+  .filters a {
+    color: inherit;
+    text-decoration: none;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+  }
+  .filters a[aria-current="page"] { border-color: var(--line); color: var(--ink); }
+  .filters a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .clear { justify-self: end; }
+  .clear button {
+    border: none;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 0;
+    font-size: 0.82rem;
+  }
+  .clear button:hover { color: var(--ink); }
+  .clear button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .credit { margin: 0 0 3rem; text-align: center; font-size: 0.8rem; }
+  .credit a { color: var(--muted); }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 560px) {
+    .bar { grid-template-columns: 1fr; justify-items: center; }
+    .clear { justify-self: center; }
+  }
+</style>

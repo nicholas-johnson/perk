@@ -74,20 +74,18 @@ fn segments(route: &str) -> Result<Vec<&str>, String> {
         return Ok(Vec::new());
     }
     let segs: Vec<&str> = route.split('/').collect();
-    let mut params = 0;
-    for s in &segs {
-        if let Some(name) = s.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            params += 1;
+    for (i, s) in segs.iter().enumerate() {
+        if let Some(name) = segment_param(s) {
             let ok = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
             if !ok {
                 return Err(format!("`[{name}]` must be a plain identifier such as `[slug]`"));
             }
+            if s.starts_with("[...") && i + 1 != segs.len() {
+                return Err("a rest parameter has to be the last segment".into());
+            }
         } else if s.is_empty() || s.starts_with('.') || !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
             return Err(format!("`{s}` can't be a route segment: use letters, digits, `-`, `_` and `.`, or `[param]`"));
         }
-    }
-    if params > 1 {
-        return Err("a route can have only one `[param]` segment".into());
     }
     if segs.last() == Some(&"layout") {
         return Err("`layout` names a layout file; use `perk add layout`".into());
@@ -95,10 +93,25 @@ fn segments(route: &str) -> Result<Vec<&str>, String> {
     Ok(segs)
 }
 
+fn segment_param(seg: &str) -> Option<&str> {
+    if let Some(name) = seg.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) {
+        return Some(name);
+    }
+    if let Some(name) = seg.strip_prefix("[...").and_then(|s| s.strip_suffix(']')) {
+        return Some(name);
+    }
+    seg.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+}
+
 fn url(segs: &[&str]) -> String {
-    let parts: Vec<String> = segs.iter().map(|s| match s.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        Some(p) => format!("{{{p}}}"),
-        None => (*s).to_owned(),
+    let parts: Vec<String> = segs.iter().map(|s| {
+        if s.starts_with("[...") {
+            segment_param(s).map(|p| format!("{{*{p}}}")).unwrap_or_else(|| (*s).to_owned())
+        } else if let Some(p) = segment_param(s) {
+            format!("{{{p}}}")
+        } else {
+            (*s).to_owned()
+        }
     }).collect();
     format!("/{}", parts.join("/"))
 }
@@ -194,7 +207,10 @@ mod tests {
 
     #[test]
     fn bad_routes_are_rejected() {
-        assert!(page("a/[x]/[y]").is_err());
+        assert!(page("a/[x]/[y]").is_ok());
+        assert!(page("docs/[...path]").is_ok());
+        assert!(page("blog/[[slug]]").is_ok());
+        assert!(page("docs/[...path]/edit").is_err());
         assert!(page("a b").is_err());
         assert!(page("[1x]").is_err());
         assert!(page("blog/layout").is_err());
