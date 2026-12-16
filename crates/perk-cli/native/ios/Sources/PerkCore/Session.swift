@@ -44,7 +44,7 @@ public final class ScreenSession: Identifiable {
     private var entries: [DataEntry] = []
     /// Server sources that arrived and have not met their `<DataSource>` yet.
     private var arrived: [String: JSON] = [:]
-    private var inFlight: Set<String> = []
+    private var inFlight: [String: Task<Void, Never>] = [:]
     /// Counts loads, so an answer to an earlier load is dropped.
     private var generation = 0
     private let client: Client
@@ -156,6 +156,7 @@ public final class ScreenSession: Identifiable {
     }
 
     private func fetch(resetState: Bool, quiet: Bool) async {
+        cancelExcept([])
         generation += 1
         let mine = generation
         var values: [String: JSON] = [:]
@@ -174,7 +175,7 @@ public final class ScreenSession: Identifiable {
             screen = fresh
         }
         entries = []
-        inFlight = []
+
         arrived = values
         phase = .ready
         rebuild()
@@ -191,6 +192,7 @@ public final class ScreenSession: Identifiable {
     }
 
     private func showNotFound() {
+        cancelExcept([])
         phase = .notFound
         entries = []
         arrived = [:]
@@ -263,19 +265,62 @@ public final class ScreenSession: Identifiable {
         }
         resolved = next
         guard phase == .ready else { return }
-        for request in next.sources where !has(request) && !inFlight.contains(key(request)) {
+        cancelExcept(Set(next.sources.map(key)))
+        for request in next.sources where !has(request) && inFlight[key(request)] == nil {
             fetch(request)
         }
     }
 
-    private func fetch(_ request: SourceRequest) {
+    private func cancelExcept(_ live: Set<String>) {
+        for k in inFlight.keys where !live.contains(k) {
+            inFlight.removeValue(forKey: k)?.cancel()
+        }
+    }
+
+    /// Request one continuation while keeping existing keyed rows on screen.
+    public func more(_ name: String) {
+        let requests = resolved.sources.filter { $0.name == name }
+        guard requests.count == 1, let request = requests.first, inFlight[key(request)] == nil,
+              let entry = entries.first(where: { $0.source == name && $0.args == request.args }),
+              case .value(let previous) = entry.loaded,
+              case .str(let cursor) = previous.get("next"), !cursor.isEmpty else { return }
+        let args = request.args + [Pair("cursor", cursor)]
+        fetch(request, continuation: SourceRequest(name: name, load: request.load, args: args), previous: previous)
+    }
+
+    static func mergePage(_ previous: Val, _ page: Val) -> Val? {
+        guard case .list(let rows) = previous.get("items"), case .list(let more) = page.get("items"),
+              case .obj(var fields) = page, case .str(let cursor) = page.get("next") else { return nil }
+        var ids = Set<Data>()
+        var merged: [Val] = []
+        for row in rows + more {
+            guard case .str(let id) = row.get("id"), !id.isEmpty else { return nil }
+            if ids.insert(Data(id.utf8)).inserted { merged.append(row) }
+        }
+        fields["items"] = .list(merged)
+        if sameText(cursor, previous.get("next").text) { fields["next"] = .str("") }
+        return .obj(fields)
+    }
+
+    private func fetch(_ request: SourceRequest, continuation: SourceRequest? = nil, previous: Val? = nil) {
         let k = key(request)
-        inFlight.insert(k)
         let mine = generation
-        Task {
-            let result = await client.data(path: path, query: query, source: request)
-            guard mine == generation else { return }
-            inFlight.remove(k)
+        inFlight[k] = Task {
+            let result = await client.data(path: path, query: query, source: continuation ?? request)
+            guard !Task.isCancelled, mine == generation else { return }
+            inFlight.removeValue(forKey: k)
+            if let previous {
+                if case .failure(let failure) = result, let app, app.handle(failure, from: self) { return }
+                guard case .success(let values) = result, let value = values[request.name],
+                      let merged = Self.mergePage(previous, Val(json: value)) else {
+                    app?.alert = "Could not load more. Try again."
+                    return
+                }
+                entries.removeAll { $0.source == request.name && $0.args == request.args }
+                keep(DataEntry(source: request.name, args: request.args, loaded: .value(merged)))
+                rebuild()
+                return
+            }
             switch result {
             case .success(let values):
                 if let value = values[request.name] {

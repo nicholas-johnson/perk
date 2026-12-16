@@ -5,6 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
 
 /**
  * One screen on the navigation stack while the app runs: its `$state`, the
@@ -51,6 +54,7 @@ class ScreenSession internal constructor(
         val resolved: Resolved,
         /** True while a `<Button action>` on this screen waits for its answer. */
         val posting: Boolean,
+        val pageError: String? = null,
     ) {
         /** The `<Screen title>`, for the top bar. */
         val title: String?
@@ -77,7 +81,7 @@ class ScreenSession internal constructor(
 
     /** Server sources that arrived and have not met their `<DataSource>` yet. */
     private var arrived = HashMap<String, Json>()
-    private var inFlight = HashSet<String>()
+    private val inFlight = mutableMapOf<String, Job>()
 
     /** Counts loads, so an answer to an earlier load is dropped. */
     private var generation = 0
@@ -178,6 +182,7 @@ class ScreenSession internal constructor(
     }
 
     private suspend fun fetch(resetState: Boolean, quiet: Boolean) {
+        cancelExcept(emptySet())
         generation++
         val mine = generation
         var values: Map<String, Json> = emptyMap()
@@ -203,7 +208,7 @@ class ScreenSession internal constructor(
             }
         }
         entries = ArrayList()
-        inFlight = HashSet()
+
         arrived = HashMap(values)
         phase = Phase.Ready
         rebuild()
@@ -220,6 +225,7 @@ class ScreenSession internal constructor(
     }
 
     private fun showNotFound() {
+        cancelExcept(emptySet())
         entries = ArrayList()
         arrived = HashMap()
         screen = app?.manifest?.notFound?.let {
@@ -340,21 +346,48 @@ class ScreenSession internal constructor(
             next = s.resolve(entries)
         }
         if (preferences(s, next)) next = s.resolve(entries)
-        state.value = state.value.copy(resolved = next)
+        state.value = state.value.copy(resolved = next, pageError = null)
         if (phase != Phase.Ready) return
+        cancelExcept(next.sources.map(::key).toSet())
         for (request in next.sources) {
             if (!has(request) && key(request) !in inFlight) fetch(request)
         }
     }
 
-    private fun fetch(request: SourceRequest) {
+    private fun cancelExcept(live: Set<String>) {
+        for (k in inFlight.keys - live) inFlight.remove(k)?.cancel()
+    }
+
+    fun more(name: String) {
+        val request = state.value.resolved.sources.singleOrNull { it.name == name } ?: return
+        if (key(request) in inFlight) return
+        val entry = entries.firstOrNull { it.source == name && it.args == request.args } ?: return
+        val previous = (entry.loaded as? Loaded.Value)?.value ?: return
+        val cursor = (previous.get("next") as? Val.Str)?.value?.takeIf { it.isNotEmpty() } ?: return
+        val args = request.args + Arg("cursor", cursor)
+        fetch(request, request.copy(args = args), previous)
+    }
+
+    private fun fetch(request: SourceRequest, continuation: SourceRequest? = null, previous: Val? = null) {
         val k = key(request)
-        inFlight.add(k)
         val mine = generation
-        scope.launch {
-            val answer = client.data(path, query, request)
-            if (mine != generation) return@launch
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val answer = client.data(path, query, continuation ?: request)
+            if (!isActive || mine != generation) return@launch
             inFlight.remove(k)
+            if (previous != null) {
+                if (answer is Answer.Failed && app?.handle(answer.failure, this@ScreenSession) == true) return@launch
+                val value = (answer as? Answer.Ok)?.value?.get(request.name)
+                val merged = value?.let { mergePage(previous, Val.of(it)) }
+                if (merged == null) {
+                    state.value = state.value.copy(pageError = request.name)
+                    return@launch
+                }
+                entries.removeAll { it.source == request.name && it.args == request.args }
+                keep(DataEntry(request.name, request.args, Loaded.Value(merged)))
+                rebuild()
+                return@launch
+            }
             when (answer) {
                 is Answer.Ok -> {
                     val value = answer.value[request.name]
@@ -372,6 +405,8 @@ class ScreenSession internal constructor(
             }
             rebuild()
         }
+        inFlight[k] = job
+        job.start()
     }
 
     private companion object {
@@ -381,4 +416,19 @@ class ScreenSession internal constructor(
          */
         const val KEPT_PER_SOURCE = 8
     }
+}
+
+internal fun mergePage(previous: Val, page: Val): Val? {
+    val rows = (previous.get("items") as? Val.Arr)?.items ?: return null
+    val more = (page.get("items") as? Val.Arr)?.items ?: return null
+    val cursor = (page.get("next") as? Val.Str)?.value ?: return null
+    val fields = (page as? Val.Obj)?.fields?.toMutableMap() ?: return null
+    val ids = mutableSetOf<String>()
+    fields["items"] = Val.Arr((rows + more).filter { row ->
+        val id = (row.get("id") as? Val.Str)?.value ?: return null
+        if (id.isEmpty()) return null
+        ids.add(id)
+    })
+    if (cursor == previous.get("next").text) fields["next"] = Val.Str("")
+    return Val.Obj(fields)
 }

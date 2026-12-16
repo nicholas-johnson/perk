@@ -1,0 +1,167 @@
+[
+  {
+    "expected": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        },
+        {
+          "id": "b"
+        }
+      ],
+      "next": "another"
+    },
+    "page": {
+      "items": [
+        {
+          "id": "a",
+          "label": "second"
+        },
+        {
+          "id": "b"
+        },
+        {
+          "id": "b"
+        }
+      ],
+      "next": "another"
+    },
+    "previous": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": "token"
+    }
+  },
+  {
+    "expected": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": ""
+    },
+    "page": {
+      "items": [
+        {
+          "id": "a"
+        }
+      ],
+      "next": "token"
+    },
+    "previous": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": "token"
+    }
+  },
+  {
+    "expected": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": ""
+    },
+    "page": {
+      "items": [],
+      "next": ""
+    },
+    "previous": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": "token"
+    }
+  },
+  {
+    "expected": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        },
+        {
+          "id": "é"
+        },
+        {
+          "id": "é"
+        }
+      ],
+      "next": ""
+    },
+    "page": {
+      "items": [
+        {
+          "id": "é"
+        },
+        {
+          "id": "é"
+        }
+      ],
+      "next": ""
+    },
+    "previous": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": "token"
+    }
+  },
+  {
+    "expected": null,
+    "page": {
+      "items": [
+        {
+          "id": ""
+        }
+      ],
+      "next": ""
+    },
+    "previous": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": "token"
+    }
+  },
+  {
+    "expected": null,
+    "page": {
+      "items": [
+        {}
+      ],
+      "next": ""
+    },
+    "previous": {
+      "items": [
+        {
+          "id": "a",
+          "label": "first"
+        }
+      ],
+      "next": "token"
+    }
+  }
+]

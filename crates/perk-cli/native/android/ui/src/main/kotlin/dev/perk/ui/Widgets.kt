@@ -41,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -232,6 +233,7 @@ private fun ButtonWidget(w: ResolvedNode.Widget) {
             w.handles("click") -> session.send(w.id, "click")
             href != null -> app.open(href, session)
             action != null -> app.submit(action, w.fields ?: emptyList(), session)
+            else -> w.attr("more")?.let { session.more(it) }
         }
     }
 
@@ -258,7 +260,9 @@ private fun ButtonWidget(w: ResolvedNode.Widget) {
     val content: @Composable () -> Unit = {
         WithText(inner) {
             val only = w.children.singleOrNull()
-            if (only is ResolvedNode.Text) {
+            if (w.attr("more") != null && session.view.collectAsState().value.pageError == w.attr("more")) {
+                Text("Could not load more. Retry")
+            } else if (only is ResolvedNode.Text) {
                 Text(only.text)
             } else {
                 Flex(vertical = false, gap = if (style.gap > 0.dp) style.gap else 6.dp, align = "center", justify = "start") {

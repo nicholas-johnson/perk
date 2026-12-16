@@ -231,7 +231,7 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
     }
     let state = state_names(page)?;
     let mut known: Vec<String> = params.iter().chain(state.iter()).cloned().collect();
-    walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut Default::default())
+    walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut Default::default(), None)
 }
 
 /// What a widget may hold between its tags.
@@ -255,7 +255,7 @@ struct Widget {
 }
 
 const SPECS: &[Widget] = &[
-    Widget { name: "Button", attrs: &["action", "class", "disabled", "fields", "href", "label"], events: &["onclick"], content: Content::Any },
+    Widget { name: "Button", attrs: &["action", "class", "disabled", "fields", "href", "label", "more"], events: &["onclick"], content: Content::Any },
     Widget { name: "FilePicker", attrs: &["accept", "action", "class", "fields", "label", "maxBytes", "name"], events: &["onstatus"], content: Content::None },
     Widget { name: "Image", attrs: &["alt", "class", "src"], events: &[], content: Content::None },
     Widget { name: "List", attrs: &["class"], events: &[], content: Content::Any },
@@ -382,7 +382,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
     let has = |n: &str| e.attrs.iter().any(|a| a.name == n);
     match tag {
         "Button" => {
-            let does: Vec<&str> = ["onclick", "href", "action"].into_iter().filter(|n| has(n)).collect();
+            let does: Vec<&str> = ["onclick", "href", "action", "more"].into_iter().filter(|n| has(n)).collect();
             if does.len() > 1 {
                 return Err(Diag::new(e.pos, format!("a `<Button>` does one thing, and this one has {}", listed(&does))).help("`onclick` assigns `$state`, `href` opens a screen, and `action` posts to the server. Use one"));
             }
@@ -450,7 +450,7 @@ fn state_names(page: &PageFile) -> Result<Vec<String>, Diag> {
     Ok(script::parse(src, *base)?.state.into_iter().map(|(n, _)| n).collect())
 }
 
-fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut Vec<&'static str>, views: &mut webview::Views) -> Result<(), Diag> {
+fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut Vec<&'static str>, views: &mut webview::Views, pager: Option<&str>) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
@@ -468,20 +468,25 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut 
             Node::Use { .. } => {}
             Node::Element(e) => {
                 let w = check_widget(e, state, known, inside)?;
+                if w.name == "Button" && let Some(attr) = e.attrs.iter().find(|a| a.name == "more") {
+                    if pager.is_none() || static_value(&attr.value).as_deref() != pager {
+                        return Err(Diag::new(e.pos, "`more` must name the enclosing client DataSource and leave its cursor argument to the runtime"));
+                    }
+                }
                 if w.name == "WebView" {
                     views.check(e, inside)?;
                 }
                 inside.push(w.name);
-                let walked = walk(&e.children, state, known, inside, views);
+                let walked = walk(&e.children, state, known, inside, views, pager);
                 inside.pop();
                 walked?;
             }
             Node::If { branches, els, .. } => {
                 for (_, body) in branches {
-                    walk(body, state, known, inside, views)?;
+                    walk(body, state, known, inside, views, pager)?;
                 }
                 if let Some(body) = els {
-                    walk(body, state, known, inside, views)?;
+                    walk(body, state, known, inside, views, pager)?;
                 }
             }
             Node::Each { item, index, body, .. } => {
@@ -491,14 +496,16 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut 
                     known.push(i.clone());
                 }
                 views.loop_depth += 1;
-                walk(body, state, known, inside, views)?;
+                walk(body, state, known, inside, views, pager)?;
                 views.loop_depth -= 1;
                 known.truncate(n);
             }
-            Node::Source { bind, body, .. } => {
+            Node::Source { bind, body, source, args, load, .. } => {
+                let pager = (matches!(load, crate::parse::Load::Client) && !args.iter().any(|(name, _)| name == "cursor"))
+                    .then_some(source.as_str());
                 let n = known.len();
                 known.push(bind.clone());
-                walk(body, state, known, inside, views)?;
+                walk(body, state, known, inside, views, pager)?;
                 known.truncate(n);
             }
         }
@@ -1176,5 +1183,22 @@ mod tests {
         assert!(!matches_route("/docs/{*path}", "/docs"));
         assert!(matches_route("/", "/"));
         assert!(!matches_route("/queue", "/reader"));
+    }
+}
+
+#[cfg(test)]
+mod pagination_tests {
+    #[test]
+    fn continuation_requires_an_enclosing_client_source_with_a_free_cursor() {
+        for body in [
+            r#"<Button more="results">More</Button>"#,
+            r#"<DataSource source={results} load="client" args={{cursor:""}} let:data><Button more="results">More</Button></DataSource>"#,
+            r#"<DataSource source={results} load="server" let:data><Button more="results">More</Button></DataSource>"#,
+            r#"<DataSource source={results} load="client" let:data><Button more="other">More</Button></DataSource>"#,
+        ] {
+            let page = format!(r#"<script>import {{ results }} from "$sources";</script><Screen>{body}</Screen>"#);
+            let error = crate::tests::compile_tree("pager", &[("index.native.perk", &page)]).unwrap_err();
+            assert!(error.contains("enclosing client DataSource"), "{error}");
+        }
     }
 }

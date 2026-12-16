@@ -220,6 +220,8 @@ struct ButtonWidget: View {
             session.send(id: w.id, event: "click")
         } else if let href = w.attr("href") {
             app.open(href, from: session)
+        } else if let source = w.attr("more") {
+            session.more(source)
         } else if let action = w.attr("action") {
             let fields = w.fields ?? []
             Task { await app.post(action: action, fields: fields, from: session) }
