@@ -25,6 +25,13 @@ class ScreenSession internal constructor(
     private val app: AppModel?,
     private val scope: CoroutineScope,
 ) {
+    /** Optional confirmation before navigating away from a live control. */
+    var confirmLeave: ((() -> Unit) -> Unit)? = null
+
+    fun beforeLeaving(proceed: () -> Unit) {
+        confirmLeave?.invoke(proceed) ?: proceed()
+    }
+
     sealed class Phase {
         /** The `load="server"` sources are on their way. Nothing is drawn yet. */
         object Loading : Phase()
@@ -102,7 +109,7 @@ class ScreenSession internal constructor(
             }
             val widget = node["widget"]?.string
             if (widget == "List") list = true
-            if (widget == "List" || widget == "Scroll") scrolls = true
+            if (widget == "List" || widget == "Scroll" || widget == "WebView") scrolls = true
         }
         hasServerSources = server
         loadsData = sources

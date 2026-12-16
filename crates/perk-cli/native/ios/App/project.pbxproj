@@ -11,6 +11,7 @@
 		A10000000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* Assets.xcassets */; };
 		A10000000000000000000003 /* perk.json in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* perk.json */; };
 		A10000000000000000000004 /* screens.json in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* screens.json */; };
+		A1000000000000000000000B /* web in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* web */; };
 		A10000000000000000000005 /* PerkUI in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000001 /* PerkUI */; };
 /* End PBXBuildFile section */
 
@@ -19,6 +20,7 @@
 		A20000000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000003 /* perk.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = perk.json; sourceTree = "<group>"; };
 		A20000000000000000000004 /* screens.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = screens.json; sourceTree = "<group>"; };
+		A2000000000000000000000B /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
 		A20000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000006 /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -51,6 +53,7 @@
 				A20000000000000000000005 /* Info.plist */,
 				A20000000000000000000003 /* perk.json */,
 				A20000000000000000000004 /* screens.json */,
+				A2000000000000000000000B /* web */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -125,6 +128,7 @@
 				A10000000000000000000002 /* Assets.xcassets in Resources */,
 				A10000000000000000000003 /* perk.json in Resources */,
 				A10000000000000000000004 /* screens.json in Resources */,
+				A1000000000000000000000B /* web in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

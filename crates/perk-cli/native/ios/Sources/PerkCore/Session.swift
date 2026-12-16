@@ -49,6 +49,9 @@ public final class ScreenSession: Identifiable {
     private var generation = 0
     private let client: Client
     weak var app: AppModel?
+    #if PERK_WEB
+    public var beforeLeaving: ((@escaping () -> Void) -> Void)?
+    #endif
 
     /// The most answers kept for one source. Going back to earlier
     /// arguments, as when a search is shortened, shows at once.
@@ -71,6 +74,9 @@ public final class ScreenSession: Identifiable {
                 if node["load"]?.string == "server" { server = true }
             }
             if let widget = node["widget"]?.string {
+                #if PERK_WEB
+                if widget == "WebView" { scrolls = true }
+                #endif
                 if widget == "List" { list = true }
                 if widget == "List" || widget == "Scroll" { scrolls = true }
             }

@@ -13,6 +13,7 @@
 mod android;
 mod files;
 mod ios;
+mod web;
 
 use std::io::{BufRead, BufReader};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -29,7 +30,7 @@ pub const USAGE: &str = "\
 usage: perk native <command> [options]
 
 Builds the app's `.native.perk` screens into a phone app for iOS and Android.
-Every widget is a SwiftUI or Jetpack Compose view. Nothing is a web view.
+SwiftUI and Jetpack Compose own navigation. Embedded web content is opt-in.
 
   perk native doctor               check that this machine can build both
   perk native run ios|android      build a debug app, open it in a simulator

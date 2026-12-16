@@ -144,6 +144,7 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
         "Row" -> RowWidget(w)
         "List" -> ListWidget(w)
         "Scroll" -> ScrollWidget(w)
+        "WebView" -> WebWidget(w)
         else -> Line(w, vertical = true)
     }
 }
@@ -373,7 +374,7 @@ private fun ImageWidget(w: ResolvedNode.Widget) {
  * is put inside another. Compose refuses to scroll in endless room.
  */
 @Composable
-private fun Modifier.boundedHeight(): Modifier {
+internal fun Modifier.boundedHeight(): Modifier {
     val fallback = LocalWindowInfo.current.containerSize.height
     return layout { measurable, constraints ->
         val limited = if (constraints.hasBoundedHeight) constraints else constraints.copy(maxHeight = maxOf(fallback, constraints.minHeight))

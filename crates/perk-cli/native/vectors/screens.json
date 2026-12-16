@@ -3,6 +3,340 @@
     {
       "document": {
         "state": {
+          "current": {
+            "lit": ""
+          },
+          "phase": {
+            "lit": ""
+          },
+          "theme": {
+            "lit": "light"
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {},
+            "children": [
+              {
+                "attrs": {
+                  "external": {
+                    "lit": "https://docs.example.org"
+                  },
+                  "guard": {
+                    "lit": "confirm"
+                  },
+                  "id": {
+                    "lit": "panel"
+                  },
+                  "policy": {
+                    "lit": "trusted"
+                  },
+                  "receive": {
+                    "lit": "position:number"
+                  },
+                  "send": {
+                    "lit": "theme:string"
+                  },
+                  "src": {
+                    "lit": "https://example.org/demo"
+                  },
+                  "value-theme": {
+                    "path": [
+                      "theme"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "position": {
+                    "expr": {
+                      "path": [
+                        "value"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "value",
+                    "set": "current"
+                  },
+                  "status": {
+                    "expr": {
+                      "path": [
+                        "value"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "value",
+                    "set": "phase"
+                  }
+                },
+                "widget": "WebView"
+              },
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "text": "Dark"
+                  }
+                ],
+                "on": {
+                  "click": {
+                    "expr": {
+                      "lit": "dark"
+                    },
+                    "op": "=",
+                    "set": "theme"
+                  }
+                },
+                "widget": "Button"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 1
+      },
+      "name": "webview",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "external": "https://docs.example.org",
+                      "guard": "confirm",
+                      "id": "panel",
+                      "policy": "trusted",
+                      "receive": "position:number",
+                      "send": "theme:string",
+                      "src": "https://example.org/demo",
+                      "value-theme": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "position",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "WebView"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Dark"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "current": "",
+            "phase": "",
+            "theme": "light"
+          }
+        },
+        {
+          "do": "event",
+          "event": "status",
+          "id": "0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "external": "https://docs.example.org",
+                      "guard": "confirm",
+                      "id": "panel",
+                      "policy": "trusted",
+                      "receive": "position:number",
+                      "send": "theme:string",
+                      "src": "https://example.org/demo",
+                      "value-theme": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "position",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "WebView"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Dark"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "current": "",
+            "phase": "ready",
+            "theme": "light"
+          },
+          "value": "ready"
+        },
+        {
+          "do": "event",
+          "event": "position",
+          "id": "0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "external": "https://docs.example.org",
+                      "guard": "confirm",
+                      "id": "panel",
+                      "policy": "trusted",
+                      "receive": "position:number",
+                      "send": "theme:string",
+                      "src": "https://example.org/demo",
+                      "value-theme": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "position",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "WebView"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Dark"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "current": "12",
+            "phase": "ready",
+            "theme": "light"
+          },
+          "value": "12"
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "external": "https://docs.example.org",
+                      "guard": "confirm",
+                      "id": "panel",
+                      "policy": "trusted",
+                      "receive": "position:number",
+                      "send": "theme:string",
+                      "src": "https://example.org/demo",
+                      "value-theme": "dark"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "position",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "WebView"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Dark"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "current": "12",
+            "phase": "ready",
+            "theme": "dark"
+          }
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
           "count": {
             "num": 0
           },

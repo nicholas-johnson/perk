@@ -35,8 +35,8 @@ sealed class Json {
     class ParseError(message: String) : Exception(message)
 
     companion object {
-        fun parse(text: String): Json {
-            val p = Parser(text)
+        fun parse(text: String, flat: Boolean = false): Json {
+            val p = Parser(text, flat)
             p.skipSpace()
             val value = p.value()
             p.skipSpace()
@@ -45,7 +45,7 @@ sealed class Json {
         }
     }
 
-    private class Parser(val s: String) {
+    private class Parser(val s: String, val flat: Boolean) {
         var i = 0
 
         fun fail(what: String) = ParseError("invalid JSON at character $i: $what")
@@ -60,8 +60,9 @@ sealed class Json {
             return value
         }
 
-        fun value(): Json {
+        fun value(nested: Boolean = false): Json {
             if (i >= s.length) throw fail("unexpected end")
+            if (flat && (s[i] == '[' || nested && s[i] == '{')) throw fail("expected a scalar")
             return when (s[i]) {
                 '{' -> {
                     i++
@@ -79,7 +80,8 @@ sealed class Json {
                         if (i >= s.length || s[i] != ':') throw fail("expected `:`")
                         i++
                         skipSpace()
-                        out[key] = value()
+                        if (flat && key in out) throw fail("duplicate field")
+                        out[key] = value(true)
                         skipSpace()
                         if (i >= s.length) throw fail("unclosed object")
                         when (s[i]) {
@@ -131,6 +133,7 @@ sealed class Json {
             val start = i
             while (i < s.length && (s[i] in '0'..'9' || s[i] == '-' || s[i] == '+' || s[i] == '.' || s[i] == 'e' || s[i] == 'E')) i++
             val text = s.substring(start, i)
+            if (flat && !text.matches(Regex("""-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?"""))) throw fail("bad number")
             val n = text.toDoubleOrNull() ?: throw fail("expected a value")
             return Num(n)
         }
@@ -141,6 +144,7 @@ sealed class Json {
             while (true) {
                 if (i >= s.length) throw fail("unclosed string")
                 val c = s[i++]
+                if (flat && c.code < 32) throw fail("unescaped control character")
                 if (c == '"') return out.toString()
                 if (c != '\\') {
                     out.append(c)
@@ -159,7 +163,10 @@ sealed class Json {
                         i += 4
                         out.append(code.toChar())
                     }
-                    else -> out.append(e)
+                    else -> {
+                        if (flat && e !in listOf('"', '/', '\\')) throw fail("invalid escape")
+                        out.append(e)
+                    }
                 }
             }
         }

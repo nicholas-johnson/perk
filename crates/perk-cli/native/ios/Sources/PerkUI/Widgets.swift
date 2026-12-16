@@ -85,6 +85,9 @@ struct WidgetView: View {
         case "Row": RowWidget(w: w)
         case "List": ListWidget(w: w)
         case "Scroll": ScrollWidget(w: w)
+        #if PERK_WEB
+        case "WebView": WebSurface(w: w)
+        #endif
         default: Line(w: w, vertical: true)
         }
     }

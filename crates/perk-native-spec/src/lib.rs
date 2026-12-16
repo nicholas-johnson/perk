@@ -47,6 +47,7 @@ use perk::js;
 use serde_json::{Map, Value, json};
 
 pub mod route;
+pub mod webview;
 
 /// A template value, with JavaScript's rules for truthiness and text.
 pub type Val = js::Val<'static>;

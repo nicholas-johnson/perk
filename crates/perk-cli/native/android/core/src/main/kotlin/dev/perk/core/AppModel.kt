@@ -89,9 +89,12 @@ class AppModel(
             is Target.Screen -> {
                 val at = stack.indexOf(from)
                 if (at < 0) return
-                val next = session(target)
-                stack = stack.take(at + 1) + next
-                next.start()
+                from.beforeLeaving {
+                    if (stack.lastOrNull() !== from) return@beforeLeaving
+                    val next = session(target)
+                    stack = stack.take(at + 1) + next
+                    next.start()
+                }
             }
             is Target.Web -> openUrl(client.url(target.url))
             is Target.External -> openUrl(target.url)
@@ -102,9 +105,13 @@ class AppModel(
     /** The user went back, and [count] screens are left. */
     fun pop(count: Int) {
         if (count < 1 || count >= stack.size) return
-        stack = stack.take(count)
-        // What the screen now in front shows may have changed while it was covered.
-        stack.last().reload(resetState = false)
+        val leaving = stack.last()
+        leaving.beforeLeaving {
+            if (stack.lastOrNull() !== leaving) return@beforeLeaving
+            stack = stack.take(count)
+            // What the screen now in front shows may have changed while it was covered.
+            stack.last().reload(resetState = false)
+        }
     }
 
     /** The app came back to the foreground. */

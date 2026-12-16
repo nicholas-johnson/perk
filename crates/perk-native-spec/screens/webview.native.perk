@@ -1,0 +1,13 @@
+<script>
+  let theme = $state("light")
+  let phase = $state("")
+  let current = $state("")
+</script>
+<Screen>
+  <WebView id="panel" policy="trusted" src="https://example.org/demo"
+    external="https://docs.example.org" guard="confirm"
+    send="theme:string" value-theme={theme}
+    receive="position:number" onposition={(value) => current = value}
+    onstatus={(value) => phase = value} />
+  <Button onclick={() => theme = "dark"}>Dark</Button>
+</Screen>

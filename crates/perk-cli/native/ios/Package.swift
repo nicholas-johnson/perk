@@ -21,8 +21,9 @@ let package = Package(
         .library(name: "PerkUI", targets: ["PerkUI"]),
     ],
     targets: [
-        .target(name: "PerkCore", path: "Sources/PerkCore"),
-        .target(name: "PerkUI", dependencies: ["PerkCore"], path: "Sources/PerkUI"),
+        .target(name: "PerkCore", path: "Sources/PerkCore", swiftSettings: [.define("PERK_WEB")]),
+        .target(name: "PerkUI", dependencies: ["PerkCore"], path: "Sources/PerkUI", swiftSettings: [.define("PERK_WEB")]),
         .testTarget(name: "PerkCoreTests", dependencies: ["PerkCore"], path: "Tests/PerkCoreTests"),
+        .testTarget(name: "PerkUITests", dependencies: ["PerkUI", "PerkCore"]),
     ]
 )

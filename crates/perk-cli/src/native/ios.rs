@@ -49,7 +49,9 @@ fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
         ("version", project.version.as_str()),
         ("id", project.id.as_str()),
     ];
-    write(&root.join("App.xcodeproj/project.pbxproj"), fill(files::IOS_PROJECT, &values).as_bytes())?;
+    let web = super::web::Web::prepare(project, &root.join("App/web"))?;
+    let template = super::web::optional(files::IOS_PROJECT, web.local(), "/* web");
+    write(&root.join("App.xcodeproj/project.pbxproj"), fill(&template, &values).as_bytes())?;
 
     let app = root.join("App");
     write(&app.join("App.swift"), files::IOS_APP.as_bytes())?;
@@ -77,9 +79,18 @@ fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
     }
 
     let perk = root.join("Perk");
-    write(&perk.join("Package.swift"), files::IOS_PACKAGE.as_bytes())?;
-    sync(&perk.join("Sources/PerkCore"), files::IOS_CORE)?;
-    sync(&perk.join("Sources/PerkUI"), files::IOS_UI)?;
+    let mut package = files::IOS_PACKAGE.to_owned();
+    let mut core = files::IOS_CORE.to_vec();
+    let mut ui = files::IOS_UI.to_vec();
+    if web.enabled {
+        package = package.replace(r#"path: "Sources/PerkCore")"#, r#"path: "Sources/PerkCore", swiftSettings: [.define("PERK_WEB")])"#)
+            .replace(r#"path: "Sources/PerkUI")"#, r#"path: "Sources/PerkUI", swiftSettings: [.define("PERK_WEB")])"#);
+        core.extend_from_slice(files::IOS_WEB_CORE);
+        ui.extend_from_slice(files::IOS_WEB_UI);
+    }
+    write(&perk.join("Package.swift"), package.as_bytes())?;
+    sync(&perk.join("Sources/PerkCore"), &core)?;
+    sync(&perk.join("Sources/PerkUI"), &ui)?;
     Ok(root)
 }
 
@@ -368,4 +379,22 @@ mod tests {
         assert!(options.contains("<string>app-store-connect</string>") && options.contains("<string>ABCDE12345</string>"), "{options}");
         assert!(export_options("ABCDE12345", (15, 2)).contains("<string>app-store</string>"));
     }
+    #[test]
+    fn web_runtime_follows_the_installed_screens() {
+        let mut project = Project::sample("ios-web", Mode::Run);
+        project.crate_dir = project.dir.join("source");
+        write(&project.crate_dir.join("web/panel.html"), b"<p>Panel</p>").unwrap();
+        project.screens = r#"{"screens":[{"document":{"tree":[{"widget":"WebView","attrs":{"policy":{"lit":"local"},"asset":{"lit":"panel.html"}}}]}}]}"#.into();
+        for enabled in [true, false] {
+            generate(&project, "http://127.0.0.1:3040").unwrap();
+            let files = project.written();
+            assert_eq!(files.iter().any(|(path, _)| path.ends_with("WebSurface.swift")), enabled);
+            assert_eq!(project.dir.join("ios/App/web/panel.html").exists(), enabled);
+            let settings = std::fs::read_to_string(project.dir.join("ios/Perk/Package.swift")).unwrap();
+            assert_eq!(settings.contains("PERK_WEB"), enabled);
+            project.screens = r#"{"screens":[]}"#.into();
+        }
+        std::fs::remove_dir_all(project.dir).unwrap();
+    }
+
 }

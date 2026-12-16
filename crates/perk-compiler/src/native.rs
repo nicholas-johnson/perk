@@ -14,6 +14,8 @@ use crate::expr::{self, Expr, Op};
 use crate::parse::{AttrValue, Node, PageFile, Part};
 use crate::script;
 
+mod webview;
+
 /// Which client a view file is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Client {
@@ -32,7 +34,7 @@ impl Client {
 
 /// Widgets a native screen may use. These names are reserved: the parser
 /// treats them as elements, not as components, on every client.
-pub const WIDGETS: &[&str] = &["Button", "Image", "List", "Row", "Screen", "Scroll", "Stack", "Text", "TextField"];
+pub const WIDGETS: &[&str] = &["Button", "Image", "List", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
 
 pub fn is_widget(name: &str) -> bool {
     WIDGETS.contains(&name)
@@ -227,7 +229,7 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
     }
     let state = state_names(page)?;
     let mut known: Vec<String> = params.iter().chain(state.iter()).cloned().collect();
-    walk(&page.nodes, &state, &mut known, &mut Vec::new())
+    walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut Default::default())
 }
 
 /// What a widget may hold between its tags.
@@ -259,6 +261,7 @@ const SPECS: &[Widget] = &[
     Widget { name: "Scroll", attrs: &["class"], events: &[], content: Content::Any },
     Widget { name: "Stack", attrs: &["class"], events: &[], content: Content::Any },
     Widget { name: "Text", attrs: &["class"], events: &[], content: Content::Text },
+    Widget { name: "WebView", attrs: &["id", "policy", "src", "asset", "class", "external", "send", "receive", "guard"], events: &["onstatus"], content: Content::None },
     Widget { name: "TextField", attrs: &["class", "kind", "label", "placeholder", "value"], events: &["oninput"], content: Content::None },
 ];
 
@@ -266,7 +269,7 @@ const SPECS: &[Widget] = &[
 pub const FIELD_KINDS: &[&str] = &["text", "email", "number", "password", "url"];
 
 /// Widgets that cannot sit inside a `<Button>`: a press has one target.
-const NOT_IN_BUTTON: &[&str] = &["Button", "List", "Scroll", "TextField"];
+const NOT_IN_BUTTON: &[&str] = &["Button", "List", "Scroll", "TextField", "WebView"];
 
 fn spec(tag: &str) -> Option<&'static Widget> {
     SPECS.iter().find(|w| w.name == tag)
@@ -312,7 +315,7 @@ fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
 /// `inside` names the widgets around it, outermost first.
 fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
     let Some(w) = spec(&e.tag) else {
-        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, TextField and Scroll"));
+        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, TextField, Scroll and WebView"));
     };
     let tag = w.name;
     if tag == "Screen"
@@ -325,7 +328,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
     }
     match w.content {
         Content::None if !is_blank(&e.children) => {
-            let example = if tag == "Image" { "<Image src=\"/logo.png\" alt=\"Perk\" />" } else { "<TextField value={name} oninput={(text) => name = text} />" };
+            let example = if tag == "WebView" { r#"<WebView id="panel" policy="local" asset="index.html" />"# } else if tag == "Image" { "<Image src=\"/logo.png\" alt=\"Perk\" />" } else { "<TextField value={name} oninput={(text) => name = text} />" };
             return Err(Diag::new(e.pos, format!("`<{tag}>` takes no content")).help(format!("write `{example}`")));
         }
         Content::Text => {
@@ -344,23 +347,23 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
         }
         seen.push(name);
         if let AttrValue::Handler { js, pos } = &a.value {
-            if !w.events.contains(&name) {
+            if !(w.events.contains(&name) || tag == "WebView" && name.starts_with("on")) {
                 let help = match name {
                     "onclick" => "`<Button onclick={() => count += 1}>` is the widget that takes a press".to_owned(),
                     "oninput" => "`<TextField oninput={(text) => name = text}>` is the widget that takes typing".to_owned(),
-                    _ => "native widgets have two events: `onclick` on `<Button>` and `oninput` on `<TextField>`".to_owned(),
+                    _ => "use an event declared for this widget".to_owned(),
                 };
                 return Err(Diag::new(*pos, format!("`<{tag}>` has no `{name}` event")).help(help));
             }
             let assign = check_assign(js, *pos, state, known)?;
-            if name == "onclick"
+            if tag == "Button" && name == "onclick"
                 && let Some(param) = &assign.param
             {
-                return Err(Diag::new(*pos, format!("`onclick` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. Only `oninput` passes a value: the text in the field"));
+                return Err(Diag::new(*pos, format!("`onclick` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. `oninput` passes the text in a field"));
             }
             continue;
         }
-        if !w.attrs.contains(&name) {
+        if !(w.attrs.contains(&name) || tag == "WebView" && name.starts_with("value-")) {
             return Err(Diag::new(e.pos, format!("`<{tag}>` has no `{name}` attribute")).help(takes(w)));
         }
         check_attr(tag, name, &a.value, e.pos)?;
@@ -433,7 +436,7 @@ fn state_names(page: &PageFile) -> Result<Vec<String>, Diag> {
     Ok(script::parse(src, *base)?.state.into_iter().map(|(n, _)| n).collect())
 }
 
-fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut Vec<&'static str>) -> Result<(), Diag> {
+fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut Vec<&'static str>, views: &mut webview::Views) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
@@ -451,17 +454,20 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut 
             Node::Use { .. } => {}
             Node::Element(e) => {
                 let w = check_widget(e, state, known, inside)?;
+                if w.name == "WebView" {
+                    views.check(e, inside)?;
+                }
                 inside.push(w.name);
-                let walked = walk(&e.children, state, known, inside);
+                let walked = walk(&e.children, state, known, inside, views);
                 inside.pop();
                 walked?;
             }
             Node::If { branches, els, .. } => {
                 for (_, body) in branches {
-                    walk(body, state, known, inside)?;
+                    walk(body, state, known, inside, views)?;
                 }
                 if let Some(body) = els {
-                    walk(body, state, known, inside)?;
+                    walk(body, state, known, inside, views)?;
                 }
             }
             Node::Each { item, index, body, .. } => {
@@ -470,13 +476,15 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut 
                 if let Some(i) = index {
                     known.push(i.clone());
                 }
-                walk(body, state, known, inside)?;
+                views.loop_depth += 1;
+                walk(body, state, known, inside, views)?;
+                views.loop_depth -= 1;
                 known.truncate(n);
             }
             Node::Source { bind, body, .. } => {
                 let n = known.len();
                 known.push(bind.clone());
-                walk(body, state, known, inside)?;
+                walk(body, state, known, inside, views)?;
                 known.truncate(n);
             }
         }

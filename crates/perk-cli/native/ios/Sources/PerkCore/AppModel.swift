@@ -53,6 +53,19 @@ public final class AppModel {
     /// Follows an `href` pressed on `session`. A path with a screen is
     /// pushed. Anything else goes to the browser.
     public func open(_ href: String, from session: ScreenSession) {
+        #if PERK_WEB
+        if let check = session.beforeLeaving {
+            check { [weak self, weak session] in
+                guard let self, let session, self.stack.last === session else { return }
+                self.openNow(href, from: session)
+            }
+            return
+        }
+        #endif
+        openNow(href, from: session)
+    }
+
+    private func openNow(_ href: String, from session: ScreenSession) {
         switch Routes.target(manifest.routes, current: session.path, href: href) {
         case .screen(let route, let path, let params, let query):
             guard let at = index(of: session) else { return }
@@ -72,6 +85,19 @@ public final class AppModel {
     /// The user went back, and `count` screens are left.
     public func pop(to count: Int) {
         guard count >= 1, count < stack.count else { return }
+        #if PERK_WEB
+        if let current = stack.last, let check = current.beforeLeaving {
+            check { [weak self, weak current] in
+                guard let self, let current, self.stack.last === current else { return }
+                self.popNow(to: count)
+            }
+            return
+        }
+        #endif
+        popNow(to: count)
+    }
+
+    private func popNow(to count: Int) {
         stack.removeSubrange(count...)
         // What the screen now in front shows may have changed while it was covered.
         stack[count - 1].reload(resetState: false)
@@ -91,6 +117,15 @@ public final class AppModel {
         session.posting = false
         switch result {
         case .success(let answer):
+            #if PERK_WEB
+            if let check = session.beforeLeaving {
+                check { [weak self, weak session] in
+                    guard let self, let session, self.stack.last === session else { return }
+                    self.follow(answer.redirect, from: session)
+                }
+                return
+            }
+            #endif
             follow(answer.redirect, from: session)
         case .failure(let failure):
             if !handle(failure, from: session) {

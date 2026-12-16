@@ -1,0 +1,100 @@
+[
+  {
+    "accepted": true,
+    "instance": "nonce",
+    "name": "string",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"label\",\"value\":\"Hello 🌐\",\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "invalid JSON",
+    "raw": "{",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": true,
+    "instance": "nonce",
+    "name": "number",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"position\",\"value\":0.125,\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": true,
+    "instance": "nonce",
+    "name": "boolean",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"changed\",\"value\":false,\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "wrong instance",
+    "raw": "{\"instance\":\"old\",\"type\":\"label\",\"value\":\"Hello 🌐\",\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "wrong version",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"label\",\"value\":\"Hello 🌐\",\"version\":2}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "string version",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"label\",\"value\":\"Hello 🌐\",\"version\":\"1\"}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "unknown key",
+    "raw": "{\"extra\":\"x\",\"instance\":\"nonce\",\"type\":\"label\",\"value\":\"Hello 🌐\",\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "not declared",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"other\",\"value\":\"Hello 🌐\",\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "null",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"label\",\"value\":null,\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "nested data",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"label\",\"value\":{\"name\":\"x\"},\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "numeric boolean",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"changed\",\"value\":1,\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "boolean number",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"position\",\"value\":true,\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  },
+  {
+    "accepted": false,
+    "instance": "nonce",
+    "name": "quoted number",
+    "raw": "{\"instance\":\"nonce\",\"type\":\"position\",\"value\":\"1\",\"version\":1}",
+    "receive": "label:string,position:number,changed:boolean"
+  }
+]

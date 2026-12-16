@@ -413,7 +413,7 @@ fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) 
 #[test]
 fn screens() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("screens");
-    let files: Vec<(String, String)> = ["counter", "todos", "search", "text", "picker", "blog/[slug]"]
+    let files: Vec<(String, String)> = ["webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
         .iter()
         .map(|name| {
             let rel = format!("{name}.native.perk");
@@ -445,6 +445,11 @@ fn screens() {
     let picks = json!({ "items": [{ "id": "a", "text": "Ada" }, { "id": "b", "text": "Bea 😀" }] });
 
     let cases = vec![
+        run("webview", document(&compiled, "/webview"), &[], vec![
+            Step::Event(&[0, 0], "status", Some("ready")),
+            Step::Event(&[0, 0], "position", Some("12")),
+            Step::Event(&[0, 1], "click", None),
+        ]),
         run(
             "counter",
             document(&compiled, "/counter"),
@@ -682,4 +687,38 @@ fn grouped_screen_retains_matchers_and_plain_parameter_names() {
     assert_eq!(screen["path"], "/reports/{year=int}");
     assert_eq!(screen["params"], json!(["year"]));
     assert_eq!(screen["optional"], json!(["year"]));
+}
+
+#[test]
+fn webview() {
+    let receive = "label:string,position:number,changed:boolean";
+    let instance = "nonce";
+    let valid = json!({"version":1,"instance":instance,"type":"label","value":"Hello 🌐"});
+    let mut cases = vec![];
+    let mut add = |name: &str, raw: String, expected: bool| {
+        let accepted = perk_native_spec::webview::accepts(receive, instance, &raw);
+        assert_eq!(accepted, expected, "{name}");
+        cases.push(json!({ "name":name, "receive":receive, "instance":instance, "raw":raw, "accepted":accepted }));
+    };
+    add("string", valid.to_string(), true);
+    add("invalid JSON", "{".into(), false);
+    for (name, changes, expected) in [
+        ("number", json!({"type":"position","value":0.125}), true),
+        ("boolean", json!({"type":"changed","value":false}), true),
+        ("wrong instance", json!({"instance":"old"}), false),
+        ("wrong version", json!({"version":2}), false),
+        ("string version", json!({"version":"1"}), false),
+        ("unknown key", json!({"extra":"x"}), false),
+        ("not declared", json!({"type":"other"}), false),
+        ("null", json!({"value":null}), false),
+        ("nested data", json!({"value":{"name":"x"}}), false),
+        ("numeric boolean", json!({"type":"changed","value":1}), false),
+        ("boolean number", json!({"type":"position","value":true}), false),
+        ("quoted number", json!({"type":"position","value":"1"}), false),
+    ] {
+        let mut message = valid.clone();
+        message.as_object_mut().unwrap().extend(changes.as_object().unwrap().clone());
+        add(name, message.to_string(), expected);
+    }
+    check("webview.json", &json!(cases));
 }

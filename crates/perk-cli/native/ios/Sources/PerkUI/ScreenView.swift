@@ -10,6 +10,9 @@ struct ScreenView: View {
         content
             .navigationTitle(session.title ?? "")
             .environment(session)
+            #if PERK_WEB
+            .modifier(GuardedBack(session: session))
+            #endif
     }
 
     @ViewBuilder

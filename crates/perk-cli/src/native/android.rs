@@ -65,16 +65,28 @@ fn generate(project: &Project, server: &str, sdk: &Path) -> Result<PathBuf, Stri
     }
 
     let app = root.join("app");
+    let web = super::web::Web::prepare(project, &app.join("src/main/assets/web"))?;
+    let template = super::web::optional(files::ANDROID_APP_BUILD, web.enabled, "androidx.webkit:");
     let build = project.build.to_string();
-    write(&app.join("build.gradle.kts"), fill(files::ANDROID_APP_BUILD, &[("id", &project.id), ("build", &build), ("version", &project.version)]).as_bytes())?;
+    write(&app.join("build.gradle.kts"), fill(&template, &[("id", &project.id), ("build", &build), ("version", &project.version)]).as_bytes())?;
 
     let main = app.join("src/main");
     let icon = if project.icon.is_some() { "\n        android:icon=\"@mipmap/perk_icon\"" } else { "" };
     write(&main.join("AndroidManifest.xml"), fill(files::ANDROID_MANIFEST, &[("icon", icon)]).as_bytes())?;
     write(&main.join("assets/perk.json"), project.settings(server).as_bytes())?;
     write(&main.join("assets/screens.json"), project.screens.as_bytes())?;
-    sync(&main.join("kotlin/dev/perk/core"), files::ANDROID_CORE)?;
-    sync(&main.join("kotlin/dev/perk/ui"), files::ANDROID_UI)?;
+    let mut core = files::ANDROID_CORE.to_vec();
+    let mut ui = files::ANDROID_UI.to_vec();
+    let widgets;
+    if web.enabled {
+        core.extend_from_slice(files::ANDROID_WEB_CORE);
+        ui.extend_from_slice(files::ANDROID_WEB_UI);
+    } else if let Some((_, source)) = ui.iter_mut().find(|(name, _)| *name == "Widgets.kt") {
+        widgets = super::web::optional(source, false, "WebWidget(");
+        *source = &widgets;
+    }
+    sync(&main.join("kotlin/dev/perk/core"), &core)?;
+    sync(&main.join("kotlin/dev/perk/ui"), &ui)?;
 
     let res = main.join("res");
     write(&res.join("values/strings.xml"), fill(files::ANDROID_STRINGS, &[("name", &resource(&project.name))]).as_bytes())?;
@@ -537,4 +549,22 @@ mod tests {
         assert_eq!(connected(listed), ["emulator-5554", "1A2B3C"]);
         assert!(connected("List of devices attached\n\n").is_empty());
     }
+    #[test]
+    fn web_runtime_follows_the_installed_screens() {
+        let mut project = Project::sample("android-web", Mode::Run);
+        project.crate_dir = project.dir.join("source");
+        write(&project.crate_dir.join("web/panel.html"), b"<p>Panel</p>").unwrap();
+        project.screens = r#"{"screens":[{"document":{"tree":[{"widget":"WebView","attrs":{"policy":{"lit":"local"},"asset":{"lit":"panel.html"}}}]}}]}"#.into();
+        for enabled in [true, false] {
+            generate(&project, "http://127.0.0.1:3040", Path::new("/sdk")).unwrap();
+            let files = project.written();
+            assert_eq!(files.iter().any(|(path, _)| path.ends_with("WebWidget.kt")), enabled);
+            assert_eq!(project.dir.join("android/app/src/main/assets/web/panel.html").exists(), enabled);
+            let settings = std::fs::read_to_string(project.dir.join("android/app/build.gradle.kts")).unwrap();
+            assert_eq!(settings.contains("androidx.webkit:"), enabled);
+            project.screens = r#"{"screens":[]}"#.into();
+        }
+        std::fs::remove_dir_all(project.dir).unwrap();
+    }
+
 }
