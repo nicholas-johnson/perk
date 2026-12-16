@@ -7,6 +7,7 @@ import SwiftUI
 
 @main
 struct PerkNativeApp: App {
+    @UIApplicationDelegateAdaptor(PerkPushDelegate.self) var pushDelegate
     var body: some Scene {
         WindowGroup {
             PerkLaunch()

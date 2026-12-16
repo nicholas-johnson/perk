@@ -36,6 +36,7 @@ class AppModel(
         val alert: String? = null,
         /** Set when the server refuses this build. The app then shows only this. */
         val updateRequired: String? = null,
+        val tab: Int = 0,
     )
 
     var manifest: Manifest = manifest
@@ -51,6 +52,14 @@ class AppModel(
     /** Opens a URL outside the app. The activity sets this. */
     var openUrl: (String) -> Unit = {}
 
+    var openBrowser: (String) -> Unit = { openUrl(it) }
+    var requestNotifications: () -> Unit = {}
+    var onIdentityChanged: () -> Unit = {}
+    private val navigation = config.navigation
+    private val parked = mutableMapOf<Int, List<ScreenSession>>()
+    private var browserLogin: BrowserLogin? = null
+    private var intended: Pair<String, String>? = null
+    private var identity = client.tokens.token
     private val state = MutableStateFlow(View(emptyList()))
     val view: StateFlow<View> get() = state
 
@@ -58,16 +67,93 @@ class AppModel(
         get() = state.value.stack
         set(value) {
             if (stack.lastOrNull() !== value.lastOrNull()) {
-                stack.lastOrNull()?.detachPreferences()
+                browserLogin = null
+                stack.lastOrNull()?.deactivate()
                 saves.flush()
             }
             state.value = state.value.copy(stack = value)
         }
 
     init {
-        val root = session("/")
+        val root = session(navigation.tabs.firstOrNull()?.path ?: "/")
         stack = listOf(root)
         root.start()
+    }
+
+    /** Keep covered screens alive independently for each native tab. */
+    fun retainedIds() = (stack + parked.values.flatten()).map { it.id }
+
+    fun selectTab(index: Int) {
+        if (index !in navigation.tabs.indices || index == state.value.tab) return
+        val source = stack.last()
+        source.beforeLeaving {
+            if (stack.lastOrNull() !== source) return@beforeLeaving
+            parked[state.value.tab] = stack
+            val previous = parked.remove(index)
+            browserLogin = null
+            stack = previous ?: listOf(session(navigation.tabs[index].path))
+            state.value = state.value.copy(tab = index)
+            if (previous == null || stack.last().view.value.phase == ScreenSession.Phase.Loading) stack.last().start()
+            else stack.last().resumeScreen()
+        }
+    }
+
+    private fun href(s: ScreenSession) = if (s.query.isEmpty()) s.path else s.path + "?" + Routes.formEncode(s.query)
+
+    /** Never reuse a mounted private view after a session transition. */
+    private fun reconcileAccount() {
+        saves.reconcileIdentity()
+        if (identity == client.tokens.token) return
+        val revoke = identity != null
+        identity = client.tokens.token
+        parked.clear()
+        if (revoke) {
+            intended = null
+            stack.lastOrNull()?.clearPrivateState()
+        }
+        browserLogin = null
+        onIdentityChanged()
+        if (stack.size > 1) stack = stack.dropLast(1).map { session(href(it)) } + stack.last()
+    }
+
+    fun deliver(url: String, notification: Boolean = false): Boolean {
+        if (state.value.updateRequired != null) return false
+        val source = stack.last()
+        when (navigation.classify(url)) {
+            "callback" -> {
+                if (notification) return false
+                val login = browserLogin ?: return false
+                if (login.source !== source || source.posting) return false
+                val fields = login.finish(url) ?: return false
+                val finish = navigation.authFinish ?: return false
+                browserLogin = null
+                submit(finish, fields, source)
+            }
+            "link" -> {
+                val uri = java.net.URI(url)
+                if (uri.path == navigation.authStart || uri.path == navigation.authFinish) return false
+                val path = url.removePrefix("https://${uri.host}").substringBefore('#')
+                when (val target = Routes.target(manifest.routes, source.path, path)) {
+                    is Target.Screen -> {
+                        val fragment = uri.fragment
+                        if (!fragment.isNullOrEmpty() && target.query.none { it.name == "fragment" }) {
+                            val separator = if ('?' in path) "&" else "?"
+                            open(path + separator + Routes.formEncode(listOf(Field("fragment", fragment))), source)
+                        } else open(path, source)
+                    }
+                    is Target.Web -> openBrowser(url)
+                    else -> return false
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun reloadCurrent() {
+        val current = stack.lastOrNull() ?: return
+        if (current.view.value.phase == ScreenSession.Phase.Loading) current.start()
+        else current.reload(resetState = false)
     }
 
     /** Stops every request the app is waiting for. */
@@ -94,6 +180,18 @@ class AppModel(
      * pushed. Anything else goes to the browser.
      */
     fun open(href: String, from: ScreenSession) {
+        if (stack.lastOrNull() !== from) return
+        if (href == "perk:notifications") {
+            if (navigation.pushAction != null) requestNotifications()
+            return
+        }
+        if (href == navigation.authStart && navigation.authFinish != null && navigation.authCallback != null) {
+            if (!client.server.startsWith("https://")) return
+            val login = BrowserLogin(from)
+            browserLogin = login
+            openBrowser(login.url(client.url(href)))
+            return
+        }
         when (val target = Routes.target(manifest.routes, from.path, href)) {
             is Target.Screen -> {
                 val at = stack.indexOf(from)
@@ -119,14 +217,16 @@ class AppModel(
             if (stack.lastOrNull() !== leaving) return@beforeLeaving
             stack = stack.take(count)
             // What the screen now in front shows may have changed while it was covered.
-            stack.last().reload(resetState = false)
+            if (stack.last().view.value.phase == ScreenSession.Phase.Loading) stack.last().start()
+            else stack.last().reload(resetState = false)
         }
     }
 
     /** The app came back to the foreground. */
     fun resume() {
+        reconcileAccount()
         saves.flush()
-        stack.lastOrNull()?.reload(resetState = false)
+        reloadCurrent()
     }
 
     /**
@@ -146,9 +246,14 @@ class AppModel(
         from.posting = true
         val answer = client.post(action, fields.mapNotNull { arg -> arg.text?.let { Field(arg.name, it) } })
         from.posting = false
-        saves.reconcileIdentity()
+        reconcileAccount()
         when (answer) {
-            is Answer.Ok -> follow(answer.value.redirect, from)
+            is Answer.Ok -> {
+                val destination = intended?.takeIf { it.first == from.id && client.tokens.token != null }?.second
+                if (destination != null) intended = null
+                val redirect = answer.value.redirect ?: destination
+                from.beforeLeaving { follow(redirect, from) }
+            }
             is Answer.Failed -> if (!handle(answer.failure, from)) state.value = state.value.copy(alert = answer.failure.text)
         }
     }
@@ -165,7 +270,7 @@ class AppModel(
             } finally {
                 from.posting = false
             }
-            saves.reconcileIdentity()
+            reconcileAccount()
             if (stack.lastOrNull() !== from) return@launch
             done(answer is Answer.Ok)
             when (answer) {
@@ -187,7 +292,7 @@ class AppModel(
     private fun follow(redirect: String?, from: ScreenSession) {
         val at = stack.indexOf(from)
         if (at < 0) {
-            stack.lastOrNull()?.reload(resetState = false)
+            reloadCurrent()
             return
         }
         when (val target = Routes.target(manifest.routes, from.path, redirect ?: "")) {
@@ -210,7 +315,7 @@ class AppModel(
                 openUrl(target.url)
                 from.reload(resetState = true)
             }
-            Target.None -> from.reload(resetState = true)
+            Target.None -> if (from.view.value.phase == ScreenSession.Phase.Loading) from.start() else from.reload(resetState = true)
         }
     }
 
@@ -224,15 +329,17 @@ class AppModel(
             true
         }
         Failure.Unauthorized -> {
-            saves.reconcileIdentity()
+            reconcileAccount()
             // The login screen takes the place of the screen that needed a
             // user, so going back does not land on it again.
             val at = stack.indexOf(from)
             val target = Routes.target(manifest.routes, from.path, config.loginPath)
             if (at < 0 || target !is Target.Screen || target.path == from.path) {
+                if (at < 0) reloadCurrent()
                 false
             } else {
                 val login = session(target)
+                intended = login.id to href(from)
                 stack = stack.take(at) + login
                 login.start()
                 true
@@ -250,10 +357,11 @@ class AppModel(
         this.manifest = manifest
         if (unchanged) {
             // Only the server changed. The screens keep their state.
-            stack.lastOrNull()?.reload(resetState = false)
+            reloadCurrent()
             return
         }
-        stack = stack.map { old -> session(if (old.query.isEmpty()) old.path else old.path + "?" + Routes.formEncode(old.query)) }
+        parked.clear()
+        stack = stack.map { old -> session(href(old)) }
         for (s in stack) s.start()
     }
 }

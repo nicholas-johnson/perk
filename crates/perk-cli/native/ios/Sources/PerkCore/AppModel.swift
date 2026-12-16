@@ -10,7 +10,24 @@ public final class AppModel {
     public private(set) var manifest: Manifest
     /// The screens on the navigation stack. The first is the root, and the
     /// last is the one in front.
-    public private(set) var stack: [ScreenSession] = []
+    public private(set) var selected = 0
+    private var stacks: [Int: [ScreenSession]] = [:]
+    public private(set) var stack: [ScreenSession] {
+        get { stacks[selected] ?? [] }
+        set {
+            let before = stacks[selected] ?? []
+            for screen in before where !newValue.contains(where: { $0 === screen }) { screen.cancelQueries() }
+            if before.last !== newValue.last { before.last?.cancelQueries() }
+            stacks[selected] = newValue
+            newValue.last?.resumeQueries()
+        }
+    }
+    private var intended: String?
+    @ObservationIgnored public var authenticate: ((URL, URL, @escaping (URL?) -> Void) -> Void)?
+    @ObservationIgnored public var requestNotifications: (() -> Void)?
+    @ObservationIgnored public var notificationIdentityChanged: ((Bool) -> Void)?
+    @ObservationIgnored private var signingIn: Authentication?
+
     /// A message for an alert, such as why an action failed.
     public var alert: String?
     /// Set when the server refuses this build. The app then shows only this.
@@ -27,8 +44,67 @@ public final class AppModel {
         self.config = config
         self.manifest = manifest
         client = Client(server: config.server, version: config.version, tokens: tokens, transport: transport)
-        stack = [session(for: "/")]
+        stack = [session(for: config.platform.tabs.first?.path ?? "/")]
         stack[0].start()
+    }
+
+    public func screens(_ tab: Int) -> [ScreenSession] { stacks[tab] ?? [] }
+
+    public func select(_ tab: Int) {
+        guard config.platform.tabs.indices.contains(tab), tab != selected else { return }
+        #if PERK_WEB
+        if let current = stack.last, let check = current.beforeLeaving {
+            check { [weak self, weak current] in
+                guard let self, let current, self.stack.last === current else { return }
+                self.selectNow(tab)
+            }
+            return
+        }
+        #endif
+        selectNow(tab)
+    }
+
+    private func selectNow(_ tab: Int) {
+        preferences.flush()
+        stack.last?.cancelQueries()
+        selected = tab
+        stack.last?.resumeQueries()
+        if stack.isEmpty {
+            stack = [session(for: config.platform.tabs[tab].path)]
+            stack[0].start()
+        }
+    }
+
+    public func deliver(_ raw: String) {
+        guard let path = config.platform.path(for: raw), let current = stack.last,
+              path != config.platform.start, path != config.platform.finish else { return }
+        switch Routes.target(manifest.routes, current: current.path, href: path) {
+        case .screen: open(path, from: current)
+        case .web: browse(raw)
+        default: break
+        }
+    }
+
+    private func signIn(from current: ScreenSession) {
+        let attempt = Authentication()
+        guard signingIn == nil, let authenticate, let launch = attempt.launch(config),
+              let callback = config.platform.callback.flatMap(URL.init(string:)),
+              let action = config.platform.finish else { return }
+        signingIn = attempt
+        authenticate(launch, callback) { [weak self, weak current] url in
+            guard let self, self.signingIn?.state == attempt.state else { return }
+            self.signingIn = nil
+            guard let current, self.stack.last === current, let url,
+                  let fields = attempt.exchange(url.absoluteString, platform: self.config.platform) else { return }
+            Task { await self.post(action: action, fields: fields, from: current) }
+        }
+    }
+
+    public func pushEvent(_ event: String, token: String = "") {
+        guard let action = config.platform.push else { return }
+        Task {
+            await client.notify(action: action, fields: [Field("event", event), Field("platform", "ios"), Field("token", token)])
+        }
     }
 
     /// A new screen for a path in the app, or the not-found screen.
@@ -56,6 +132,11 @@ public final class AppModel {
     /// Follows an `href` pressed on `session`. A path with a screen is
     /// pushed. Anything else goes to the browser.
     public func open(_ href: String, from session: ScreenSession) {
+        if href == config.platform.start { signIn(from: session); return }
+        if href == "perk:notifications" {
+            if config.platform.push != nil { requestNotifications?() }
+            return
+        }
         #if PERK_WEB
         if let check = session.beforeLeaving {
             check { [weak self, weak session] in
@@ -118,28 +199,68 @@ public final class AppModel {
     @discardableResult
     public func post(action: String, fields: [Pair], from session: ScreenSession, upload: Upload? = nil) async -> Bool {
         guard !session.posting, stack.last === session else { return false }
+        let previous = client.tokens.token
         session.posting = true
         let result = await client.post(action: action, fields: fields.compactMap { pair in pair.text.map { Field(pair.name, $0) } }, upload: upload)
         preferences.identityChanged()
         session.posting = false
+        if case .failure(.message) = result, previous != client.tokens.token { return false }
+        let changed = previous != client.tokens.token
         switch result {
         case .success(let answer):
+            let redirect = answer.redirect ?? (changed && client.tokens.token != nil ? intended : nil)
+            if changed {
+                intended = nil
+                notificationIdentityChanged?(client.tokens.token != nil)
+                // A previously signed-in document must disappear immediately,
+                // including its web data store, pending queries and drafts.
+                if previous != nil {
+                    let fallback = client.tokens.token == nil ? config.loginPath : session.path
+                    let href = redirect ?? fallback
+                    if case .screen = Routes.target(manifest.routes, current: session.path, href: href) {
+                        let replacement = self.session(for: href, from: session.path)
+                        resetHistory(keeping: replacement)
+                        replacement.start()
+                    } else {
+                        let replacement = self.session(for: fallback)
+                        resetHistory(keeping: replacement)
+                        replacement.start()
+                        openNow(href, from: replacement)
+                    }
+                    return true
+                }
+                resetHistory(keeping: session)
+            }
             #if PERK_WEB
             if let check = session.beforeLeaving {
                 check { [weak self, weak session] in
                     guard let self, let session, self.stack.last === session else { return }
-                    self.follow(answer.redirect, from: session)
+                    self.follow(redirect, from: session)
                 }
                 return true
             }
             #endif
-            follow(answer.redirect, from: session)
+            follow(redirect, from: session)
             return true
         case .failure(let failure):
             if !handle(failure, from: session) {
                 alert = failure.text
             }
             return false
+        }
+    }
+
+    /// Drop covered private views, including inactive tabs. Keep a freshly
+    /// loaded tab root underneath the replacement when navigating at depth.
+    private func resetHistory(keeping current: ScreenSession) {
+        for old in stacks.values.joined() where old !== current { old.cancelQueries() }
+        let rootPath = config.platform.tabs.isEmpty ? "/" : config.platform.tabs[selected].path
+        if stack.count > 1, current.path != rootPath {
+            let root = session(for: rootPath)
+            stacks = [selected: [root, current]]
+            root.start()
+        } else {
+            stacks = [selected: [current]]
         }
     }
 
@@ -186,14 +307,15 @@ public final class AppModel {
             return true
         case .unauthorized:
             preferences.identityChanged()
+            notificationIdentityChanged?(false)
             // The login screen takes the place of the screen that needed a
             // user, so going back does not land on it again.
-            guard let at = index(of: session), case .screen(let route, let path, let params, let query) = Routes.target(manifest.routes, current: session.path, href: config.loginPath), !sameText(path, session.path) else {
+            guard index(of: session) != nil, case .screen(let route, let path, let params, let query) = Routes.target(manifest.routes, current: session.path, href: config.loginPath), !sameText(path, session.path) else {
                 return false
             }
+            intended = session.path + (session.query.isEmpty ? "" : "?" + Routes.formEncode(session.query))
             let login = self.session(route: route, path: path, params: params, query: query)
-            stack.removeSubrange(at...)
-            stack.append(login)
+            resetHistory(keeping: login)
             login.start()
             return true
         case .notFound, .message:
@@ -211,6 +333,8 @@ public final class AppModel {
             stack.last?.reload(resetState: false)
             return
         }
+        for old in stacks.values.joined() { old.cancelQueries() }
+        stacks = [selected: stack]
         stack = stack.map { old in
             var href = old.path
             if !old.query.isEmpty { href += "?" + Routes.formEncode(old.query) }

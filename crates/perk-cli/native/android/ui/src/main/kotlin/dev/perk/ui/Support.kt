@@ -97,13 +97,14 @@ internal class LocalPreferences(context: Context) : PreferenceStore {
 
     override fun read(key: String): PreferenceValue? {
         val value = prefs.getString(key, null) ?: return null
-        return PreferenceValue(value, prefs.getString("$key.id", null), prefs.getString("$key.action", null))
+        return PreferenceValue(value, prefs.getString("$key.id", null), prefs.getString("$key.action", null), prefs.getBoolean("$key.manual", false))
     }
 
     override fun write(key: String, value: PreferenceValue) {
         prefs.edit().putString(key, value.value)
             .putString("$key.id", value.pending)
             .putString("$key.action", value.action)
+            .putBoolean("$key.manual", value.manualOnly)
             .apply()
     }
 }

@@ -177,8 +177,32 @@ class ScreenSession internal constructor(
         fetch(resetState = false, quiet = true)
     }
 
+    private var loading: Job? = null
+
     private fun load(resetState: Boolean, quiet: Boolean) {
-        scope.launch { fetch(resetState, quiet) }
+        loading?.cancel()
+        loading = scope.launch { fetch(resetState, quiet) }
+    }
+
+    internal fun deactivate() {
+        generation++
+        loading?.cancel()
+        cancelExcept(emptySet())
+        detachPreferences()
+    }
+
+    internal fun clearPrivateState() {
+        deactivate()
+        confirmLeave = null
+        defaults.clear()
+        entries.clear()
+        arrived.clear()
+        screen = document?.let { Screen(it, params) }
+        state.value = View(Phase.Loading, Resolved.EMPTY, false)
+    }
+
+    internal fun resumeScreen() {
+        if (phase == Phase.Ready) rebuild() else reload(resetState = false)
     }
 
     private suspend fun fetch(resetState: Boolean, quiet: Boolean) {
@@ -296,7 +320,11 @@ class ScreenSession internal constructor(
                         if (binding.entry.report === binding.status) binding.entry.report = null
                         if (binding.entry.profile != entry.profile) binding.entry.stop() else binding.entry.flush()
                     }
-                    val fallback = defaults.getOrPut(id) { value }
+                    val fallback = defaults.getOrPut(id) {
+                        val name = resolved.handlers["$id input"]?.handler?.get("set")?.string
+                        val initial = name?.let { s.document["state"]?.get(it) }
+                        initial?.let { Evaluate.eval(it, Scope(emptyMap(), params)).text } ?: value
+                    }
                     val restore = entry.local ?: fallback
                     val next = Binding(entry, restore, retry) { status ->
                         if (model.view.value.stack.lastOrNull() === this && bindings[id]?.entry === entry) send(id, "status", status)
@@ -321,7 +349,7 @@ class ScreenSession internal constructor(
         for (id in bindings.keys - seen) {
             val binding = bindings.remove(id) ?: continue
             if (binding.entry.report === binding.status) binding.entry.report = null
-            binding.entry.flush()
+            if (binding.entry.profile.isEmpty()) binding.entry.flush() else binding.entry.stop()
         }
         return changed
     }

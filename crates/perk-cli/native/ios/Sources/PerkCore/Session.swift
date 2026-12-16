@@ -47,6 +47,23 @@ public final class ScreenSession: Identifiable {
     private var inFlight: [String: Task<Void, Never>] = [:]
     /// Counts loads, so an answer to an earlier load is dropped.
     private var generation = 0
+    private var loadTask: Task<Void, Never>?
+    private var paused = false
+
+    func cancelQueries() {
+        paused = true
+        generation += 1
+        loadTask?.cancel()
+        loadTask = nil
+        cancelExcept([])
+    }
+
+    func resumeQueries() {
+        guard paused else { return }
+        paused = false
+        if phase == .loading { start() }
+        else if phase == .ready { rebuild() }
+    }
     private let client: Client
     var preferenceBindings: [String: Binding] = [:]
     var preferenceDefaults: [String: String] = [:]
@@ -152,7 +169,11 @@ public final class ScreenSession: Identifiable {
     }
 
     private func load(resetState: Bool, quiet: Bool) {
-        Task { await fetch(resetState: resetState, quiet: quiet) }
+        loadTask?.cancel()
+        loadTask = Task {
+            guard !Task.isCancelled else { return }
+            await fetch(resetState: resetState, quiet: quiet)
+        }
     }
 
     private func fetch(resetState: Bool, quiet: Bool) async {
@@ -162,7 +183,7 @@ public final class ScreenSession: Identifiable {
         var values: [String: JSON] = [:]
         if hasServerSources {
             let result = await client.data(path: path, query: query)
-            guard mine == generation else { return }
+            guard mine == generation, !Task.isCancelled else { return }
             switch result {
             case .success(let s):
                 values = s
@@ -264,7 +285,7 @@ public final class ScreenSession: Identifiable {
             next = restored.resolve(entries)
         }
         resolved = next
-        guard phase == .ready else { return }
+        guard phase == .ready, !paused else { return }
         cancelExcept(Set(next.sources.map(key)))
         for request in next.sources where !has(request) && inFlight[key(request)] == nil {
             fetch(request)
@@ -280,7 +301,7 @@ public final class ScreenSession: Identifiable {
     /// Request one continuation while keeping existing keyed rows on screen.
     public func more(_ name: String) {
         let requests = resolved.sources.filter { $0.name == name }
-        guard requests.count == 1, let request = requests.first, inFlight[key(request)] == nil,
+        guard !paused, requests.count == 1, let request = requests.first, inFlight[key(request)] == nil,
               let entry = entries.first(where: { $0.source == name && $0.args == request.args }),
               case .value(let previous) = entry.loaded,
               case .str(let cursor) = previous.get("next"), !cursor.isEmpty else { return }

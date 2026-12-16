@@ -11,6 +11,7 @@
 //! Everything it shows is drawn by the runtime from those two files.
 
 mod android;
+mod delivery;
 mod files;
 mod ios;
 mod web;
@@ -144,6 +145,14 @@ impl Project {
         });
         if let Some(accent) = &self.accent {
             settings["accent"] = serde_json::Value::from(accent.as_str());
+        }
+        // Only public settings belong in the bundle, never the signing configuration.
+        let n = &self.config.native;
+        if !n.tabs.is_empty() { settings["tabs"] = serde_json::json!(n.tabs); }
+        if !n.link_hosts.is_empty() { settings["link_hosts"] = serde_json::json!(n.link_hosts); }
+        for (key, value) in [("auth_start", &n.auth_start), ("auth_finish", &n.auth_finish),
+                             ("auth_callback", &n.auth_callback), ("push_action", &n.push_action)] {
+            if let Some(value) = value { settings[key] = serde_json::json!(value); }
         }
         format!("{settings}\n")
     }

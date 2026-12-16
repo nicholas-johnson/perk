@@ -12,6 +12,7 @@ import SwiftUI
 public struct PerkLaunch: View {
     @State private var app: AppModel?
     @State private var problem: String?
+    @State private var pendingURL: URL?
 
     public init() {}
 
@@ -27,6 +28,21 @@ public struct PerkLaunch: View {
                 }
             } else {
                 Color.clear
+            }
+        }
+        .onOpenURL { url in
+            if let app { app.deliver(url.absoluteString) }
+            else { pendingURL = url }
+        }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            guard let url = activity.webpageURL else { return }
+            if let app { app.deliver(url.absoluteString) }
+            else { pendingURL = url }
+        }
+        .onChange(of: app?.stack.first?.id) {
+            if let app, let url = pendingURL {
+                pendingURL = nil
+                app.deliver(url.absoluteString)
             }
         }
         .task {
@@ -75,15 +91,16 @@ struct PerkRoot: View {
                     Text(message)
                 }
             } else {
-                NavigationStack(path: path) {
-                    ScreenView(session: app.stack[0])
-                        // Signing in replaces the root. A new root is a new view.
-                        .id(app.stack[0].id)
-                        .navigationDestination(for: UUID.self) { id in
-                            if let session = app.stack.first(where: { $0.id == id }) {
-                                ScreenView(session: session)
-                            }
+                if app.config.platform.tabs.isEmpty {
+                    navigation(0)
+                } else {
+                    TabView(selection: Binding(get: { app.selected }, set: app.select)) {
+                        ForEach(app.config.platform.tabs.indices, id: \.self) { index in
+                            navigation(index)
+                                .tabItem { Text(app.config.platform.tabs[index].label) }
+                                .tag(index)
                         }
+                    }
                 }
             }
         }
@@ -95,6 +112,7 @@ struct PerkRoot: View {
         }
         .onAppear {
             app.openURL = { url in openURL(url) }
+            PlatformUI.shared.install(app)
         }
         .onChange(of: scenePhase) { before, now in
             // Back from the background: what the screen shows may be stale.
@@ -108,12 +126,25 @@ struct PerkRoot: View {
         }
     }
 
-    /// The stack above the root, by id. Going back shortens it.
-    private var path: Binding<[UUID]> {
-        Binding(
-            get: { app.stack.dropFirst().map(\.id) },
-            set: { ids in app.pop(to: ids.count + 1) }
-        )
+    @ViewBuilder
+    private func navigation(_ tab: Int) -> some View {
+        if let root = app.screens(tab).first {
+            let path = Binding<[UUID]>(
+                get: { app.screens(tab).dropFirst().map(\.id) },
+                set: { ids in if app.selected == tab { app.pop(to: ids.count + 1) } }
+            )
+            NavigationStack(path: path) {
+                ScreenView(session: root)
+                    .id(root.id)
+                    .navigationDestination(for: UUID.self) { id in
+                        if let session = app.screens(tab).first(where: { $0.id == id }) {
+                            ScreenView(session: session)
+                        }
+                    }
+            }
+        } else {
+            Color.clear
+        }
     }
 
     private var alertShown: Binding<Bool> {

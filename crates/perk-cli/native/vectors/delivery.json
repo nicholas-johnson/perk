@@ -1,0 +1,178 @@
+[
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "link",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "link",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/post/abc?q=test#p2"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "callback",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://auth.example.com/callback?code=abc&state=xyz"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://auth.example.com/callback#x"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://auth.example.com/other"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://auth.example.com/callback/extra"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://EXAMPLE.com/path"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "http://example.com/path"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com.evil.invalid/path"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://user@example.com/path"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com:443/path"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com//other"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/a//b"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/%00other"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "link",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/post%20title"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/a/../other"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/%2e%2E/other"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/%2Fother"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/%5cother"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/\\other"
+  },
+  {
+    "auth_callback": "https://auth.example.com/callback",
+    "kind": "reject",
+    "link_hosts": [
+      "example.com"
+    ],
+    "url": "https://example.com/line\nbreak"
+  }
+]

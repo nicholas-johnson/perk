@@ -71,7 +71,7 @@ public struct URLSessionTransport: Transport {
             r.setValue(value, forHTTPHeaderField: name)
         }
         let multipart = request.headers["Content-Type"]?.hasPrefix("multipart/") == true
-        let delegate = request.headers["perk-save"] == "1" || multipart ? NoRedirect() : nil
+        let delegate = request.headers["perk-save"] == "1" || request.headers["perk-notification"] == "1" || multipart ? NoRedirect() : nil
         let (data, response) = try await session.data(for: r, delegate: delegate)
         return HTTPResponse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
     }
@@ -130,12 +130,16 @@ public final class Client {
         return h
     }
 
+    @MainActor
     private func send(_ request: HTTPRequest) async -> Result<JSON, Failure> {
         let response: HTTPResponse
         do {
             response = try await transport.send(request)
         } catch {
             return .failure(.message("The server could not be reached. Check your connection and try again."))
+        }
+        guard !Task.isCancelled, request.headers["Authorization"] == headers()["Authorization"] else {
+            return .failure(.message("This request belongs to a previous session."))
         }
         let body = try? JSON.parse(response.body)
         if (200..<300).contains(response.status) {
@@ -166,10 +170,21 @@ public final class Client {
 
     /// Loads a screen's data: every `load="server"` source, or the one
     /// source named. The answer maps each source's name to its value.
+    @MainActor
     public func data(path: String, query: [Field], source: SourceRequest? = nil) async -> Result<[String: JSON], Failure> {
         let relative = Routes.dataURL(path: path, query: query, source: source.map { ($0.name, $0.args) })
         let result = await send(HTTPRequest(method: "GET", url: server + relative, headers: headers(), body: nil))
         return result.map { $0["s"]?.object ?? [:] }
+    }
+
+    @MainActor
+    func notify(action: String, fields: [Field]) async {
+        guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\") else { return }
+        var h = headers()
+        h["Content-Type"] = "application/x-www-form-urlencoded"
+        h["perk-notification"] = "1"
+        let request = HTTPRequest(method: "POST", url: server + action, headers: h, body: Data(Routes.formEncode(fields).utf8))
+        _ = try? await transport.send(request)
     }
 
     enum SaveResult { case success, transient, failed }
@@ -196,6 +211,7 @@ public final class Client {
 
     /// Posts a `<Button action>`. The token the server answers with replaces
     /// the stored one: signing in sets it, signing out clears it.
+    @MainActor
     public func post(action: String, fields: [Field], upload: Upload? = nil) async -> Result<PostResult, Failure> {
         var h = headers()
         let body: Data
@@ -211,6 +227,9 @@ public final class Client {
             body = Data(Routes.formEncode(fields).utf8)
         }
         let result = await send(HTTPRequest(method: "POST", url: url(action), headers: h, body: body))
+        if case .success = result, Task.isCancelled || h["Authorization"] != headers()["Authorization"] {
+            return .failure(.message("This action belongs to a previous session."))
+        }
         return result.map { answer in
             if let token = answer["token"] {
                 tokens.token = token.string

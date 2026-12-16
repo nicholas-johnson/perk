@@ -128,7 +128,7 @@ private class Document(
     private var widget: ResolvedNode.Widget,
 ) : WebViewClient() {
     // A fresh origin per bundled document, with no network fallback or shared storage.
-    private val url = policy.source?.let { source ->
+    private val url: String = policy.source?.let { source ->
         val uri = java.net.URI(source)
         buildString {
             append(WebPolicy.origin(source))
@@ -137,7 +137,7 @@ private class Document(
             uri.rawFragment?.let { append('#').append(it) }
         }
     } ?: "https://${UUID.randomUUID()}.invalid/${policy.asset}"
-    private val origin = requireNotNull(WebPolicy.origin(url))
+    private val origin: String = requireNotNull(WebPolicy.origin(url))
     private val bridge = WebBridge(policy.receive)
     private var browser: WebView? = null
     private var started = false

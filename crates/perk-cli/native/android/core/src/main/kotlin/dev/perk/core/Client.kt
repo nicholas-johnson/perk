@@ -126,8 +126,13 @@ class Client(
     private suspend fun send(request: HttpRequest): Answer<Json> {
         val response = try {
             withContext(io) { transport.send(request) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             return Answer.Failed(Failure.Message("The server could not be reached. Check your connection and try again."))
+        }
+        if (request.headers["Authorization"] != headers()["Authorization"]) {
+            return Answer.Failed(Failure.Message("The session changed."))
         }
         val body = try {
             Json.parse(Routes.utf8(response.body))
@@ -169,6 +174,22 @@ class Client(
         return when (val answer = send(HttpRequest("GET", server + relative, headers(), null))) {
             is Answer.Ok -> Answer.Ok(answer.value["s"]?.obj ?: emptyMap())
             is Answer.Failed -> answer
+        }
+    }
+
+    /** Registration does not follow a redirect or change the app's session. */
+    internal suspend fun pushEvent(action: String, event: String, token: String): Boolean {
+        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return false
+        if (event !in setOf("token", "denied", "failed") || (event == "token") != token.isNotEmpty()) return false
+        val h = headers()
+        h["Content-Type"] = "application/x-www-form-urlencoded"
+        h["Perk-Notification"] = "1"
+        val body = Routes.formEncode(listOf(Field("event", event), Field("token", token), Field("platform", "android")))
+        val request = HttpRequest("POST", server + action, h, body.toByteArray())
+        return try {
+            withContext(io) { transport.send(request).status in 200..299 }
+        } catch (_: java.io.IOException) {
+            false
         }
     }
 

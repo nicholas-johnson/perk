@@ -46,6 +46,7 @@ use std::collections::BTreeMap;
 use perk::js;
 use serde_json::{Map, Value, json};
 
+pub mod delivery;
 pub mod preference;
 pub mod route;
 pub mod upload;

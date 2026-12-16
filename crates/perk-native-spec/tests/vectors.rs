@@ -802,3 +802,38 @@ fn uploads() {
     }).collect();
     check("uploads.json", &json!(vectors));
 }
+
+#[test]
+fn delivery() {
+    let hosts = ["example.com"];
+    let callback = "https://auth.example.com/callback";
+    let cases: Vec<_> = [
+        ("https://example.com/", "link"),
+        ("https://example.com/post/abc?q=test#p2", "link"),
+        ("https://auth.example.com/callback?code=abc&state=xyz", "callback"),
+        ("https://auth.example.com/callback#x", "reject"),
+        ("https://auth.example.com/other", "reject"),
+        ("https://auth.example.com/callback/extra", "reject"),
+        ("https://example.com", "reject"),
+        ("https://EXAMPLE.com/path", "reject"),
+        ("http://example.com/path", "reject"),
+        ("https://example.com.evil.invalid/path", "reject"),
+        ("https://user@example.com/path", "reject"),
+        ("https://example.com:443/path", "reject"),
+        ("https://example.com//other", "reject"),
+        ("https://example.com/a//b", "reject"),
+        ("https://example.com/%00other", "reject"),
+        ("https://example.com/post%20title", "link"),
+        ("https://example.com/a/../other", "reject"),
+        ("https://example.com/%2e%2E/other", "reject"),
+        ("https://example.com/%2Fother", "reject"),
+        ("https://example.com/%5cother", "reject"),
+        ("https://example.com/\\other", "reject"),
+        ("https://example.com/line\nbreak", "reject"),
+    ].into_iter().map(|(url, expected)| {
+        let kind = perk_native_spec::delivery::classify(url, &hosts, callback);
+        assert_eq!(kind, expected, "{url}");
+        json!({"link_hosts":hosts,"auth_callback":callback,"url":url,"kind":kind})
+    }).collect();
+    check("delivery.json", &json!(cases));
+}

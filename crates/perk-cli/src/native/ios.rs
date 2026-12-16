@@ -41,7 +41,10 @@ fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
     let root = project.dir.join("ios");
     let team = project.config.native.apple_team.as_deref().unwrap_or("");
     let build = project.build.to_string();
+    let native = &project.config.native;
+    let entitlements = super::delivery::entitlements(project, &root.join("App/Perk.entitlements"))?;
     let values = [
+        ("entitlements", entitlements),
         ("icon", if project.icon.is_some() { "AppIcon" } else { "" }),
         ("build", build.as_str()),
         ("team", team),
@@ -54,7 +57,8 @@ fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
     write(&root.join("App.xcodeproj/project.pbxproj"), fill(&template, &values).as_bytes())?;
 
     let app = root.join("App");
-    write(&app.join("App.swift"), files::IOS_APP.as_bytes())?;
+    let launch = super::web::optional(files::IOS_APP, native.push_action.is_some(), "UIApplicationDelegateAdaptor");
+    write(&app.join("App.swift"), launch.as_bytes())?;
     // Only a debug app may talk to a server without TLS, and only to one
     // on this machine.
     let info = if project.mode == Mode::Run { files::IOS_INFO_DEBUG } else { files::IOS_INFO };
@@ -397,4 +401,25 @@ mod tests {
         std::fs::remove_dir_all(project.dir).unwrap();
     }
 
+}
+
+#[test]
+fn associated_domains_and_push_are_opt_in() {
+    let mut project = super::delivery::sample("ios-delivery");
+    let root = generate(&project, "https://example.com").unwrap();
+    let text = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    let entitlements = text("App/Perk.entitlements");
+    assert!(entitlements.contains("applinks:example.com") && entitlements.contains("applinks:auth.example.com"));
+    assert!(entitlements.contains("development"));
+    assert!(text("App/App.swift").contains("PerkPushDelegate"));
+    assert_eq!(text("App.xcodeproj/project.pbxproj").matches("CODE_SIGN_ENTITLEMENTS").count(), 2);
+    project.mode = Mode::Build;
+    generate(&project, "https://example.com").unwrap();
+    assert!(text("App/Perk.entitlements").contains("production"));
+    project.config.native = Default::default();
+    generate(&project, "https://example.com").unwrap();
+    assert!(!root.join("App/Perk.entitlements").exists());
+    assert!(!text("App/App.swift").contains("PerkPushDelegate"));
+    assert!(!text("App.xcodeproj/project.pbxproj").contains("CODE_SIGN_ENTITLEMENTS"));
+    std::fs::remove_dir_all(project.dir).unwrap();
 }

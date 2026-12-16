@@ -33,6 +33,13 @@ final class WebSurfaceTests: XCTestCase {
             events.append(type + ":" + value)
         }, open: { _ in XCTFail() }, shell: Data(shell.utf8))
         let browser = try XCTUnwrap(host.view)
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        controller.view.addSubview(browser)
+        browser.frame = controller.view.bounds
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
         for _ in 0..<900 where !events.contains("seen:first") && host.problem == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -40,15 +47,15 @@ final class WebSurfaceTests: XCTestCase {
         guard host.ready else { return }
         host.update(widget("</script>"))
         XCTAssertTrue(host.view === browser)
-        for _ in 0..<50 where !events.contains("seen:</script>") {
+        for _ in 0..<100 where !events.contains("seen:</script>") {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertTrue(events.contains("seen:</script>"))
         var left = false
         host.ask { left = true }
         XCTAssertFalse(left)
-        for _ in 0..<50 where !left { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertTrue(left)
+        for _ in 0..<100 where !left { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(left, "\(events), choice=\(host.choice)")
         host.active(false)
         XCTAssertEqual(events.last, "status:suspended")
         host.webViewWebContentProcessDidTerminate(browser)

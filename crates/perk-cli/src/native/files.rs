@@ -18,6 +18,7 @@ pub const IOS_CORE: &[(&str, &str)] = embed!("ios/Sources/PerkCore":
     "Evaluate.swift",
     "JSON.swift",
     "Manifest.swift",
+    "Platform.swift",
     "Preferences.swift",
     "Route.swift",
     "Screen.swift",
@@ -29,6 +30,7 @@ pub const IOS_CORE: &[(&str, &str)] = embed!("ios/Sources/PerkCore":
 pub const IOS_UI: &[(&str, &str)] = embed!("ios/Sources/PerkUI":
     "Flex.swift",
     "PerkApp.swift",
+    "PlatformUI.swift",
     "ScreenView.swift",
     "Style.swift",
     "Widgets.swift",
@@ -48,6 +50,7 @@ pub const ANDROID_CORE: &[(&str, &str)] = embed!("android/core/src/main/kotlin/d
     "Evaluate.kt",
     "Json.kt",
     "Manifest.kt",
+    "Navigation.kt",
     "Preferences.kt",
     "Route.kt",
     "Screen.kt",
@@ -58,6 +61,7 @@ pub const ANDROID_CORE: &[(&str, &str)] = embed!("android/core/src/main/kotlin/d
 /// The Compose views. Written to `dev/perk/ui`.
 pub const ANDROID_UI: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui":
     "Flex.kt",
+    "NavigationUI.kt",
     "PerkApp.kt",
     "ScreenView.kt",
     "Style.kt",
@@ -92,6 +96,8 @@ pub const IOS_WEB_UI: &[(&str, &str)] = embed!("ios/Sources/PerkUI": "WebSurface
 pub const ANDROID_WEB_CORE: &[(&str, &str)] = embed!("android/core/src/main/kotlin/dev/perk/core": "WebPolicy.kt");
 pub const ANDROID_WEB_UI: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui": "WebWidget.kt");
 
+pub const ANDROID_PUSH: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui": "Push.kt");
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,7 +120,7 @@ mod tests {
         assert_eq!(embedded(&[IOS_CORE, IOS_WEB_CORE].concat()), on_disk("ios/Sources/PerkCore"));
         assert_eq!(embedded(&[IOS_UI, IOS_WEB_UI].concat()), on_disk("ios/Sources/PerkUI"));
         assert_eq!(embedded(&[ANDROID_CORE, ANDROID_WEB_CORE].concat()), on_disk("android/core/src/main/kotlin/dev/perk/core"));
-        assert_eq!(embedded(&[ANDROID_UI, ANDROID_WEB_UI].concat()), on_disk("android/ui/src/main/kotlin/dev/perk/ui"));
+        assert_eq!(embedded(&[ANDROID_UI, ANDROID_WEB_UI, ANDROID_PUSH].concat()), on_disk("android/ui/src/main/kotlin/dev/perk/ui"));
     }
 
     /// The wrapper downloads Gradle, so it must say which Gradle it expects.

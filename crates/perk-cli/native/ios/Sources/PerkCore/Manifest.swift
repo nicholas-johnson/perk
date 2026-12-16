@@ -48,8 +48,9 @@ public struct AppConfig: Sendable {
     /// A debug build made by `perk native run`. It may talk to `localhost`
     /// over http, and it redraws when `perk dev` rebuilds.
     public let dev: Bool
+    public let platform: Platform
 
-    public init(server: String, version: String, loginPath: String = "/login", dev: Bool = false) throws {
+    public init(server: String, version: String, loginPath: String = "/login", dev: Bool = false, platform: Platform = Platform()) throws {
         var server = server
         while server.hasSuffix("/") { server.removeLast() }
         guard let parts = URLComponents(string: server), let scheme = parts.scheme?.lowercased(), let host = parts.host, !host.isEmpty else {
@@ -65,6 +66,7 @@ public struct AppConfig: Sendable {
         self.version = version
         self.loginPath = loginPath
         self.dev = dev
+        self.platform = platform
     }
 
     /// Reads `perk.json`. With `allowDev` false, `dev` in the file is
@@ -74,6 +76,6 @@ public struct AppConfig: Sendable {
         guard let server = json["server"]?.string, !server.isEmpty else {
             throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
         }
-        try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: allowDev && (json["dev"]?.bool ?? false))
+        try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: allowDev && (json["dev"]?.bool ?? false), platform: Platform(json))
     }
 }

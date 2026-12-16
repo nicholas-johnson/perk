@@ -47,6 +47,7 @@ class AppConfig(
      * over http, and it redraws when `perk dev` rebuilds.
      */
     val dev: Boolean = false,
+    val navigation: Navigation = Navigation(),
 ) {
     /** `https://example.com`, with no trailing slash. */
     val server: String = server.trimEnd('/')
@@ -83,7 +84,7 @@ class AppConfig(
             if (server.isNullOrEmpty()) {
                 throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
             }
-            return AppConfig(server, json["version"]?.string ?: "0.0.0", json["login_path"]?.string ?: "/login", allowDev && (json["dev"]?.bool ?: false))
+            return AppConfig(server, json["version"]?.string ?: "0.0.0", json["login_path"]?.string ?: "/login", allowDev && (json["dev"]?.bool ?: false), Navigation.of(json))
         }
     }
 }

@@ -47,6 +47,8 @@
 //! `#[serde(deny_unknown_fields, default)]`), and list it in
 //! [`RUNTIME_SECTIONS`] if the environment may override it.
 
+mod delivery;
+pub use delivery::NativeTab;
 pub mod routing;
 
 use std::fmt;
@@ -264,6 +266,24 @@ pub struct NativeConfig {
     pub android_keystore: Option<PathBuf>,
     /// The key in `android_keystore`. Default: `upload`.
     pub android_key_alias: String,
+    /// Independent native navigation stacks, in display order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<NativeTab>,
+    /// Exact HTTPS hosts verified by both operating systems.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub link_hosts: Vec<String>,
+    /// Dedicated HTTPS callback, never a content link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_callback: Option<String>,
+    /// Local path opened in a system authentication session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_start: Option<String>,
+    /// Local action exchanging an authentication code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_finish: Option<String>,
+    /// Local action receiving optional push registration events.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push_action: Option<String>,
 }
 
 impl Default for NativeConfig {
@@ -280,6 +300,12 @@ impl Default for NativeConfig {
             apple_team: None,
             android_keystore: None,
             android_key_alias: "upload".into(),
+            tabs: Vec::new(),
+            link_hosts: Vec::new(),
+            auth_callback: None,
+            auth_start: None,
+            auth_finish: None,
+            push_action: None,
         }
     }
 }
@@ -329,7 +355,7 @@ impl NativeConfig {
         if self.android_key_alias.trim().is_empty() {
             return Some(("android_key_alias", "`android_key_alias` names the key in the keystore, such as \"upload\"".into()));
         }
-        None
+        delivery::problem(self)
     }
 }
 

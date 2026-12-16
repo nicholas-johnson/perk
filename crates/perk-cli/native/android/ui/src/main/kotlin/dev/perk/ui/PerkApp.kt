@@ -55,6 +55,7 @@ class PerkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) holder.app?.receive(intent)
         setContent {
             PerkTheme(holder.accent) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -63,6 +64,11 @@ class PerkActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        holder.app?.receive(intent)
     }
 
     override fun onStop() {
@@ -108,6 +114,7 @@ class PerkHolder(application: Application) : AndroidViewModel(application) {
             val debuggable = application.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
             val config = AppConfig.of(settings, allowDev = debuggable)
             app = AppModel(config, Manifest(read("screens")), KeystoreTokenStore(application), preferences = LocalPreferences(application))
+            app.openBrowser = { url -> application.browse(url) }
             app.openUrl = { url ->
                 try {
                     application.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -137,29 +144,32 @@ private fun PerkRoot(app: AppModel) {
         if (update != null) {
             Notice("Update required", update)
         } else {
+            InstallPush(app)
             val states = rememberSaveableStateHolder()
             val depth = view.stack.size
             val top = view.stack.last()
             BackHandler(enabled = depth > 1) { app.pop(depth - 1) }
-            AnimatedContent(
-                targetState = Front(top, depth),
-                transitionSpec = {
-                    when {
-                        // A new screen comes in from the side the text ends on.
-                        targetState.depth > initialState.depth -> (slideInHorizontally { it / 3 } + fadeIn()) togetherWith fadeOut()
-                        targetState.depth < initialState.depth -> fadeIn() togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
-                        else -> fadeIn() togetherWith fadeOut()
+            TabLayout(app, view.tab) {
+                AnimatedContent(
+                    targetState = Front(top, depth),
+                    transitionSpec = {
+                        when {
+                            // A new screen comes in from the side the text ends on.
+                            targetState.depth > initialState.depth -> (slideInHorizontally { it / 3 } + fadeIn()) togetherWith fadeOut()
+                            targetState.depth < initialState.depth -> fadeIn() togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                            else -> fadeIn() togetherWith fadeOut()
+                        }
+                    },
+                    contentKey = { it.session.id },
+                    label = "screen",
+                ) { front ->
+                    // A screen that is covered keeps where it was scrolled to.
+                    states.SaveableStateProvider(front.session.id) {
+                        ScreenView(front.session, canGoBack = front.depth > 1, onBack = { app.pop(front.depth - 1) })
                     }
-                },
-                contentKey = { it.session.id },
-                label = "screen",
-            ) { front ->
-                // A screen that is covered keeps where it was scrolled to.
-                states.SaveableStateProvider(front.session.id) {
-                    ScreenView(front.session, canGoBack = front.depth > 1, onBack = { app.pop(front.depth - 1) })
                 }
             }
-            val ids = view.stack.map { it.id }
+            val ids = app.retainedIds()
             val known = remember { HashSet<String>() }
             LaunchedEffect(ids) {
                 for (gone in known - ids.toSet()) states.removeState(gone)

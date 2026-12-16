@@ -320,7 +320,7 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ browser: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         guard browser === view, response.isForMainFrame, response.response.url == policy.url,
-              response.canShowMIMEType, (200..<300).contains((response.response as? HTTPURLResponse)?.statusCode ?? 0)
+              response.canShowMIMEType, policy.asset != nil || (200..<300).contains((response.response as? HTTPURLResponse)?.statusCode ?? 0)
         else {
             if browser === view && !committed { fail("Document request was denied.") }
             return .cancel

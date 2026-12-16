@@ -67,16 +67,27 @@ fn generate(project: &Project, server: &str, sdk: &Path) -> Result<PathBuf, Stri
     let app = root.join("app");
     let web = super::web::Web::prepare(project, &app.join("src/main/assets/web"))?;
     let template = super::web::optional(files::ANDROID_APP_BUILD, web.enabled, "androidx.webkit:");
+    let push = project.config.native.push_action.is_some();
+    let template = super::web::optional(&template, push, "firebase-messaging:");
     let build = project.build.to_string();
     write(&app.join("build.gradle.kts"), fill(&template, &[("id", &project.id), ("build", &build), ("version", &project.version)]).as_bytes())?;
 
     let main = app.join("src/main");
     let icon = if project.icon.is_some() { "\n        android:icon=\"@mipmap/perk_icon\"" } else { "" };
-    write(&main.join("AndroidManifest.xml"), fill(files::ANDROID_MANIFEST, &[("icon", icon)]).as_bytes())?;
+    let manifest = super::delivery::manifest(project, icon);
+    write(&main.join("AndroidManifest.xml"), manifest.as_bytes())?;
+    super::delivery::messaging(project, &main.join("res/values/perk_messaging.xml"))?;
     write(&main.join("assets/perk.json"), project.settings(server).as_bytes())?;
     write(&main.join("assets/screens.json"), project.screens.as_bytes())?;
     let mut core = files::ANDROID_CORE.to_vec();
     let mut ui = files::ANDROID_UI.to_vec();
+    let launch;
+    if push {
+        ui.extend_from_slice(files::ANDROID_PUSH);
+    } else if let Some((_, source)) = ui.iter_mut().find(|(name, _)| *name == "PerkApp.kt") {
+        launch = super::web::optional(source, false, "InstallPush(app)");
+        *source = &launch;
+    }
     let widgets;
     if web.enabled {
         core.extend_from_slice(files::ANDROID_WEB_CORE);
@@ -567,4 +578,39 @@ mod tests {
         std::fs::remove_dir_all(project.dir).unwrap();
     }
 
+}
+
+#[test]
+fn verified_links_and_push_are_opt_in() {
+    let mut project = super::delivery::sample("android-delivery");
+    project.crate_dir = project.dir.join("source");
+    let sdk = Path::new("/opt/sdk");
+    let config = project.crate_dir.join("android/google-services.json");
+    write(&config, br#"{"client":[]}"#).unwrap();
+    assert!(generate(&project, "https://example.com", sdk).unwrap_err().contains("no Android client"));
+    write(&config, br#"{
+        "project_info":{"project_number":"123","project_id":"example"},
+        "client":[{"client_info":{"android_client_info":{"package_name":"com.example.todos"},"mobilesdk_app_id":"1:123:android:fake"},
+                   "api_key":[{"current_key":"public-id"}]}],
+        "other":"never-bundle"
+    }"#).unwrap();
+    let root = generate(&project, "https://example.com", sdk).unwrap().join("app");
+    let text = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    let xml = text("src/main/AndroidManifest.xml");
+    assert_eq!(xml.matches("autoVerify").count(), 2);
+    assert!(xml.contains(r#"android:host="auth.example.com" android:path="/callback""#));
+    assert!(xml.contains(r#"android:host="example.com" />"#));
+    assert!(xml.contains("POST_NOTIFICATIONS") && xml.contains("PerkMessagingService"));
+    let values = text("src/main/res/values/perk_messaging.xml");
+    assert!(values.contains("google_app_id") && !values.contains("never-bundle"));
+    let push = root.join("src/main/kotlin/dev/perk/ui/Push.kt");
+    assert!(push.exists() && text("build.gradle.kts").contains("firebase-messaging"));
+    project.config.native = Default::default();
+    generate(&project, "https://example.com", sdk).unwrap();
+    let xml = text("src/main/AndroidManifest.xml");
+    assert!(!xml.contains("autoVerify") && !xml.contains("POST_NOTIFICATIONS"));
+    assert!(!root.join("src/main/res/values/perk_messaging.xml").exists());
+    assert!(!push.exists() && !text("build.gradle.kts").contains("firebase-messaging"));
+    assert!(!text("src/main/kotlin/dev/perk/ui/PerkApp.kt").contains("InstallPush(app)"));
+    std::fs::remove_dir_all(project.dir).unwrap();
 }

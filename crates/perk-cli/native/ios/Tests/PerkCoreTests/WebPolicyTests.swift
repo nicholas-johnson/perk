@@ -31,6 +31,18 @@ final class WebPolicyTests: XCTestCase {
         }
     }
 
+    func testGuardedDismissalRequiresCurrentInstance() throws {
+        let w = widget(["guard": "confirm"])
+        let policy = try XCTUnwrap(WebPolicy(w))
+        let back = try XCTUnwrap(policy.packet("back", instance: "current", widget: w, request: "id"))
+        let dismiss = back.replacingOccurrences(of: "back", with: "dismiss")
+        XCTAssertEqual(policy.event(dismiss, instance: "current", ready: true), .dismiss("id"))
+        XCTAssertNil(policy.event(dismiss, instance: "earlier", ready: true))
+        XCTAssertNil(policy.event(dismiss, instance: "current", ready: false))
+        let plain = try XCTUnwrap(WebPolicy(widget(["receive": "label:string"])))
+        XCTAssertNil(plain.event(dismiss, instance: "current", ready: true))
+    }
+
     func testLimitsAndHandshake() throws {
         let w = widget(["send": "data:string", "value-data": String(repeating: "é", count: 100000), "receive": "data:string"])
         let policy = try XCTUnwrap(WebPolicy(w))
