@@ -78,6 +78,7 @@ struct WidgetView: View {
 
     var body: some View {
         switch w.widget {
+        case "Preference": EmptyView()
         case "Text": TextWidget(w: w)
         case "Button": ButtonWidget(w: w)
         case "TextField": FieldWidget(w: w)

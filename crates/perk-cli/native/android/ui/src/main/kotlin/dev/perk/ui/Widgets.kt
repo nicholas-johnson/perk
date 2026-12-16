@@ -137,6 +137,7 @@ internal fun NodeView(node: ResolvedNode) {
 @Composable
 internal fun WidgetView(w: ResolvedNode.Widget) {
     when (w.widget) {
+        "Preference" -> Unit
         "Text" -> TextWidget(w)
         "Button" -> ButtonWidget(w)
         "TextField" -> FieldWidget(w)

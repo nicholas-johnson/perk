@@ -66,6 +66,7 @@ class PerkActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        holder.app?.flushPreferences()
         super.onStop()
         wasStopped = true
     }
@@ -106,7 +107,7 @@ class PerkHolder(application: Application) : AndroidViewModel(application) {
             // Only a build that can be debugged talks to a dev server.
             val debuggable = application.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
             val config = AppConfig.of(settings, allowDev = debuggable)
-            app = AppModel(config, Manifest(read("screens")), KeystoreTokenStore(application))
+            app = AppModel(config, Manifest(read("screens")), KeystoreTokenStore(application), preferences = LocalPreferences(application))
             app.openUrl = { url ->
                 try {
                     application.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

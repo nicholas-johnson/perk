@@ -20,6 +20,9 @@ public final class AppModel {
 
     @ObservationIgnored public let client: Client
 
+    @ObservationIgnored lazy var preferences = Preferences(client)
+    public func flushPreferences() { preferences.flush() }
+
     public init(config: AppConfig, manifest: Manifest, tokens: TokenStore, transport: Transport = URLSessionTransport()) {
         self.config = config
         self.manifest = manifest
@@ -66,6 +69,7 @@ public final class AppModel {
     }
 
     private func openNow(_ href: String, from session: ScreenSession) {
+        preferences.flush()
         switch Routes.target(manifest.routes, current: session.path, href: href) {
         case .screen(let route, let path, let params, let query):
             guard let at = index(of: session) else { return }
@@ -98,6 +102,7 @@ public final class AppModel {
     }
 
     private func popNow(to count: Int) {
+        preferences.flush()
         stack.removeSubrange(count...)
         // What the screen now in front shows may have changed while it was covered.
         stack[count - 1].reload(resetState: false)
@@ -114,6 +119,7 @@ public final class AppModel {
         guard !session.posting else { return }
         session.posting = true
         let result = await client.post(action: action, fields: fields.compactMap { pair in pair.text.map { Field(pair.name, $0) } })
+        preferences.identityChanged()
         session.posting = false
         switch result {
         case .success(let answer):
@@ -176,6 +182,7 @@ public final class AppModel {
             updateRequired = message
             return true
         case .unauthorized:
+            preferences.identityChanged()
             // The login screen takes the place of the screen that needed a
             // user, so going back does not land on it again.
             guard let at = index(of: session), case .screen(let route, let path, let params, let query) = Routes.target(manifest.routes, current: session.path, href: config.loginPath), !sameText(path, session.path) else {

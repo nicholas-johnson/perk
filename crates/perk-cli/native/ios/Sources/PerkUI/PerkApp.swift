@@ -98,6 +98,7 @@ struct PerkRoot: View {
         }
         .onChange(of: scenePhase) { before, now in
             // Back from the background: what the screen shows may be stale.
+            if now == .background { app.flushPreferences() }
             if now == .active, before == .background { app.resume() }
         }
         .task {

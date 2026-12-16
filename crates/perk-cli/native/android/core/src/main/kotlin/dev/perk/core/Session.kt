@@ -196,6 +196,7 @@ class ScreenSession internal constructor(
         }
         if (resetState && document != null) {
             try {
+                detachPreferences()
                 screen = Screen(document, params)
             } catch (e: ScreenError) {
                 // The document opened once, so it opens again.
@@ -255,6 +256,70 @@ class ScreenSession internal constructor(
     }
 
     /** Resolves the tree, and asks for any source the tree now needs. */
+    private class Binding(val entry: Preferences.Entry, var value: String, var retry: Json?, val status: (String) -> Unit)
+    private val bindings = mutableMapOf<String, Binding>()
+    private val defaults = mutableMapOf<String, String>()
+
+    internal fun detachPreferences() {
+        for (binding in bindings.values) {
+            if (binding.entry.report === binding.status) binding.entry.report = null
+        }
+        bindings.clear()
+    }
+
+    /** Restore synchronously before the first render, then observe bound edits. */
+    private fun preferences(s: Screen, resolved: Resolved): Boolean {
+        val model = app ?: return false
+        if (model.view.value.stack.lastOrNull() !== this) return false
+        val seen = mutableSetOf<String>()
+        var changed = false
+        fun visit(nodes: List<ResolvedNode>) {
+            for (w in nodes.filterIsInstance<ResolvedNode.Widget>()) {
+                if (w.widget != "Preference") {
+                    visit(w.children)
+                    continue
+                }
+                val entry = model.saves.bind(w) ?: continue
+                val id = w.id
+                seen.add(id)
+                val value = w.attr("value") ?: w.attrs["value"]?.bool?.toString().orEmpty()
+                val retry = w.attrs["retry"]
+                val binding = bindings[id]
+                if (binding?.entry !== entry) {
+                    if (binding != null) {
+                        if (binding.entry.report === binding.status) binding.entry.report = null
+                        binding.entry.flush()
+                    }
+                    val fallback = defaults.getOrPut(id) { value }
+                    val restore = entry.local ?: fallback
+                    val next = Binding(entry, restore, retry) { status ->
+                        if (model.view.value.stack.lastOrNull() === this && bindings[id]?.entry === entry) send(id, "status", status)
+                    }
+                    bindings[id] = next
+                    entry.report = next.status
+                    if (restore != value && s.dispatch(resolved, id, "input", restore)) changed = true
+                    entry.retry()
+                } else {
+                    if (value != binding.value) {
+                        binding.value = value
+                        entry.edit(value)
+                    }
+                    if (binding.retry != retry) {
+                        binding.retry = retry
+                        entry.retry()
+                    }
+                }
+            }
+        }
+        visit(resolved.tree)
+        for (id in bindings.keys - seen) {
+            val binding = bindings.remove(id) ?: continue
+            if (binding.entry.report === binding.status) binding.entry.report = null
+            binding.entry.flush()
+        }
+        return changed
+    }
+
     private fun rebuild() {
         val s = screen
         if (s == null) {
@@ -274,6 +339,7 @@ class ScreenSession internal constructor(
             }
             next = s.resolve(entries)
         }
+        if (preferences(s, next)) next = s.resolve(entries)
         state.value = state.value.copy(resolved = next)
         if (phase != Phase.Ready) return
         for (request in next.sources) {

@@ -23,6 +23,7 @@ class AppModel(
     /** The main thread. A test passes its own. */
     main: CoroutineContext = Dispatchers.Main.immediate,
     io: CoroutineContext = Dispatchers.IO,
+    preferences: PreferenceStore = MemoryPreferences(),
 ) {
     /** What the app shows now. */
     data class View(
@@ -43,6 +44,10 @@ class AppModel(
     val client = Client(config.server, config.version, tokens, transport, io)
     private val scope = CoroutineScope(SupervisorJob() + main)
 
+    internal val saves = Preferences(client, preferences, scope)
+
+    fun flushPreferences() = saves.flush()
+
     /** Opens a URL outside the app. The activity sets this. */
     var openUrl: (String) -> Unit = {}
 
@@ -52,6 +57,10 @@ class AppModel(
     private var stack: List<ScreenSession>
         get() = state.value.stack
         set(value) {
+            if (stack.lastOrNull() !== value.lastOrNull()) {
+                stack.lastOrNull()?.detachPreferences()
+                saves.flush()
+            }
             state.value = state.value.copy(stack = value)
         }
 
@@ -116,6 +125,7 @@ class AppModel(
 
     /** The app came back to the foreground. */
     fun resume() {
+        saves.flush()
         stack.lastOrNull()?.reload(resetState = false)
     }
 
@@ -136,6 +146,7 @@ class AppModel(
         from.posting = true
         val answer = client.post(action, fields.mapNotNull { arg -> arg.text?.let { Field(arg.name, it) } })
         from.posting = false
+        saves.reconcileIdentity()
         when (answer) {
             is Answer.Ok -> follow(answer.value.redirect, from)
             is Answer.Failed -> if (!handle(answer.failure, from)) state.value = state.value.copy(alert = answer.failure.text)
@@ -191,6 +202,7 @@ class AppModel(
             true
         }
         Failure.Unauthorized -> {
+            saves.reconcileIdentity()
             // The login screen takes the place of the screen that needed a
             // user, so going back does not land on it again.
             val at = stack.indexOf(from)

@@ -1050,7 +1050,15 @@ impl<S: Send + Sync + 'static> App<S> {
                             Err(e) if enhanced => return reject(e),
                             Err(e) => return shared.error(&e, Some(&shared.context(&headers))).await,
                         };
-                        let ctx = shared.context(&headers);
+                        let save = native && headers.get("perk-save").is_some_and(|h| h == "1");
+                        let ctx = if save {
+                            // Never replay a device write under a browser cookie.
+                            let mut device = headers.clone();
+                            device.remove(header::COOKIE);
+                            shared.context(&device)
+                        } else {
+                            shared.context(&headers)
+                        };
                         if !native && !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
                             if enhanced && ctx.session_id().is_none() { return reject(Error::Unauthorized); }
                             let error = Error::BadRequest("This form has expired. Reload the page and try again.".into());
@@ -1059,6 +1067,13 @@ impl<S: Send + Sync + 'static> App<S> {
                         }
                         let form = Form { fields: fields.clone(), files };
                         let result = action(ctx.clone(), form).await;
+                        if save {
+                            // A queued write cannot change the active identity or navigate.
+                            if !ctx.take_set_cookies().is_empty() || matches!(result, Ok(Outcome::Redirect(_))) {
+                                return json_error(&Error::BadRequest("A background save must preserve the session and return success.".into()));
+                            }
+                            return enhanced::respond(result, fields, &shared.login_path, Vec::new());
+                        }
                         if enhanced {
                             return enhanced::respond(result, fields, &shared.login_path, ctx.take_set_cookies());
                         }
@@ -1752,6 +1767,7 @@ mod form_tests {
             .action("/profile", |ctx, form| async move {
                 match form.get("submit") {
                     Some("save") => Ok(Outcome::Success(Redirect::to("/edit"))),
+                    Some("redirect") => Ok(Outcome::Redirect(Redirect::to("/edit"))),
                     Some("logout") => {
                         ctx.logout();
                         Ok(Outcome::Success(Redirect::to("/sign-in")))
@@ -1798,6 +1814,16 @@ mod form_tests {
         let native = result(native, 200).await;
         assert_eq!(native["redirect"], "/edit");
         assert!(native.get("token").is_some() && native.get("type").is_none());
+
+        let background = |body| router.clone().oneshot(
+            request("/profile", origin)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("perk-client", "native")
+                .header("perk-save", "1")
+                .body(Body::from(body)).unwrap()
+        );
+        assert_eq!(result(background("submit=save").await.unwrap(), 200).await, json!({"type":"success"}));
+        assert_eq!(background("submit=redirect").await.unwrap().status(), 400);
 
         let bad_origin = urlencoded("/profile", "enhanced", "https://other.example", save.clone()).await.unwrap();
         assert_eq!(result(bad_origin, 403).await["type"], "error");

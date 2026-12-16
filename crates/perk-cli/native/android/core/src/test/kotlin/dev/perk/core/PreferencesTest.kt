@@ -1,0 +1,112 @@
+package dev.perk.core
+
+import java.io.File
+import kotlin.test.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PreferencesTest {
+    private fun read(name: String) = Json.parse(File(System.getProperty("perk.vectors"), name).readText())
+
+    @Test fun sharedVectors() {
+        val cases = read("preferences.json").array!!
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val record = PreferenceRecord("")
+            val retryable = case["retryable"]!!.bool!!
+            for (step in case["steps"]!!.array!!) {
+                when (val op = step["op"]!!.string!!) {
+                    "edit" -> record.edit(step["id"]!!.string!!, step["value"]!!.string!!)
+                    "begin" -> record.begin()
+                    "ack", "fail" -> record.finish(step["id"]!!.string!!, op == "ack", retryable)
+                    "restart" -> record.restart(retryable)
+                    else -> fail(op)
+                }
+                val name = case["name"]!!.string
+                assertEquals(step["local"]!!.string, record.local, name)
+                assertEquals(step["pending"]!!.string, record.pending, name)
+                assertEquals(step["active"]!!.string, record.active, name)
+            }
+        }
+    }
+
+    private val store = MemoryPreferences()
+    private val server = FakeServer()
+    private val tokens = MemoryTokenStore()
+    private fun TestScope.launchApp(site: String = "https://app.test"): AppModel {
+        val document = read("screens.json")["cases"]!!.array!!.first { it["name"]?.string == "preferences" }["document"]!!
+        val manifest = Manifest(Json.Obj(mapOf("v" to Json.Num(1.0), "screens" to Json.Arr(listOf(
+            Json.Obj(mapOf("path" to Json.Str("/"), "document" to document)),
+        )))))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        return AppModel(AppConfig(site, "1"), manifest, tokens, server, dispatcher, dispatcher, store)
+            .also { runCurrent() }
+    }
+
+    private val AppModel.front get() = view.value.stack.single()
+    private fun AppModel.widget(name: String) =
+        (front.view.value.resolved.tree.single() as ResolvedNode.Widget).children
+            .filterIsInstance<ResolvedNode.Widget>().first { it.widget == name }
+    private fun AppModel.edit(text: String) = front.send(widget("TextField").id, "input", text)
+
+    @Test fun coalescesAndNeverNavigatesOrAcceptsCredentials() = runTest {
+        val app = launchApp()
+        val original = app.front
+        server.answer = { 200 to """{"type":"success","token":"bad","redirect":"/elsewhere"}""" }
+        app.edit("one")
+        app.edit("two")
+        runCurrent()
+        assertTrue(server.requests.isEmpty())
+        advanceUntilIdle()
+        assertEquals(2, server.requests.size)
+        val request = server.requests.first()
+        assertEquals("1", request.headers["Perk-Save"])
+        assertEquals("https://app.test/save", request.url)
+        assertTrue(request.body!!.decodeToString().startsWith("key=note&value=two&write_id="))
+        assertContentEquals(request.body, server.requests.last().body)
+        assertSame(original, app.front)
+        assertNull(tokens.token)
+        assertEquals("auto failed", (app.widget("Text").children.single() as ResolvedNode.Text).text)
+        server.answer = { 200 to """{"type":"success"}""" }
+        app.front.send(app.widget("Button").id, "click")
+        advanceUntilIdle()
+        assertEquals(3, server.requests.size)
+        assertEquals("auto saved", (app.widget("Text").children.single() as ResolvedNode.Text).text)
+        app.close()
+    }
+
+    @Test fun restoresOnlyForSameSiteAndIdentityAndReplaysNewestPending() = runTest {
+        val first = launchApp()
+        first.edit("older")
+        first.edit("newest")
+        first.close()
+        tokens.token = "someone"
+        val signedIn = launchApp()
+        assertEquals("", signedIn.widget("TextField").attr("value"))
+        signedIn.close()
+        tokens.token = null
+        val otherSite = launchApp("https://other.test")
+        assertEquals("", otherSite.widget("TextField").attr("value"))
+        otherSite.close()
+        server.answer = { 200 to """{"type":"success"}""" }
+        val restored = launchApp()
+        assertEquals("newest", restored.widget("TextField").attr("value"))
+        advanceUntilIdle()
+        assertEquals(1, server.requests.size)
+        restored.close()
+        launchApp().close()
+        assertEquals(1, server.requests.size)
+    }
+
+    @Test fun noReplayOnSessionChange() = runTest {
+        val app = launchApp()
+        app.edit("guest")
+        tokens.token = "another"
+        app.resume()
+        advanceUntilIdle()
+        assertTrue(server.requests.isEmpty())
+        assertEquals("", app.widget("TextField").attr("value"))
+        app.close()
+    }
+}

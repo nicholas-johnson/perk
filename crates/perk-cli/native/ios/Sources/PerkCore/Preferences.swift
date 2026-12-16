@@ -1,0 +1,216 @@
+import CryptoKit
+import Foundation
+
+/// Only a write explicitly marked retryable survives a process restart.
+/// The previous request may finish after a newer edit, including a move
+/// backwards. Acknowledgements therefore compare write IDs, never values.
+struct PreferenceRecord: Codable {
+    var local: String
+    var pending: String?
+    var active: String?
+    var retryable: Bool
+
+    mutating func edit(_ value: String, id: String?) {
+        local = value
+        pending = id
+    }
+
+    mutating func begin() -> String? {
+        guard active == nil else { return nil }
+        active = pending
+        return active
+    }
+
+    mutating func finish(_ id: String, success: Bool) {
+        guard active == id else { return }
+        active = nil
+        if pending == id && (success || !retryable) { pending = nil }
+    }
+
+    mutating func restart() {
+        active = nil
+        if !retryable { pending = nil }
+    }
+}
+
+struct PreferenceKey: Hashable {
+    let server: String
+    let account: String
+    let scope: String
+    let name: String
+    let action: String?
+    let retryable: Bool
+
+    static func digest(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func account(_ client: Client) -> String {
+        guard let token = client.tokens.token, !token.isEmpty else { return "guest" }
+        return digest(token)
+    }
+
+    var storage: String {
+        let parts = [server, account, scope, name, action ?? "", retryable ? "1" : "0"]
+        return "perk.preference." + Self.digest(parts.map { "\($0.utf8.count):" + $0 }.joined())
+    }
+}
+
+@MainActor
+final class Preferences {
+    private let defaults: UserDefaults
+    private var records: [PreferenceKey: PreferenceRecord] = [:]
+    private var tasks: [PreferenceKey: Task<Void, Never>] = [:]
+    private var listeners: [PreferenceKey: (String) -> Void] = [:]
+    private var attempts: [PreferenceKey: Int] = [:]
+    private weak var client: Client?
+
+    init(_ client: Client, defaults: UserDefaults = .standard) {
+        self.client = client
+        self.defaults = defaults
+    }
+
+    func load(_ key: PreferenceKey, initial: String, status: @escaping (String) -> Void) -> String {
+        listeners[key] = status
+        if let record = records[key] { return record.local }
+        let saved = defaults.data(forKey: key.storage).flatMap { try? JSONDecoder().decode(PreferenceRecord.self, from: $0) }
+        var record = saved ?? PreferenceRecord(local: initial, retryable: key.retryable)
+        record.restart()
+        records[key] = record
+        if record.pending != nil { schedule(key) }
+        return record.local
+    }
+
+    private func save(_ key: PreferenceKey) {
+        guard var record = records[key] else { return }
+        record.restart()
+        defaults.set(try? JSONEncoder().encode(record), forKey: key.storage)
+    }
+
+    func edit(_ key: PreferenceKey, value: String) {
+        guard records[key]?.local != value else { return }
+        records[key]?.edit(value, id: key.action == nil ? nil : UUID().uuidString)
+        save(key)
+        attempts[key] = 0
+        if key.action == nil {
+            notify(key, "saved")
+        } else {
+            notify(key, "queued")
+            schedule(key)
+        }
+    }
+
+    func retry(_ key: PreferenceKey) {
+        guard key.retryable, records[key]?.pending != nil else { return }
+        attempts[key] = 0
+        schedule(key, delay: .zero)
+    }
+
+    func flush() {
+        for key in records.keys where records[key]?.pending != nil && attempts[key, default: 0] < 4 {
+            schedule(key, delay: .zero)
+        }
+    }
+
+    func identityChanged() {
+        guard let client else { return }
+        let current = PreferenceKey.account(client)
+        for key in records.keys.filter({ $0.account != current }) {
+            tasks.removeValue(forKey: key)?.cancel()
+            records.removeValue(forKey: key)
+            listeners.removeValue(forKey: key)
+            attempts.removeValue(forKey: key)
+        }
+    }
+
+    private func notify(_ key: PreferenceKey, _ status: String) {
+        // Re-resolving a screen during its own rebuild would lose the edit.
+        Task { [weak self] in self?.listeners[key]?(status) }
+    }
+
+    private func schedule(_ key: PreferenceKey, delay: Duration = .milliseconds(800)) {
+        guard records[key]?.active == nil else { return }
+        tasks[key]?.cancel()
+        tasks[key] = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.send(key)
+        }
+    }
+
+    private func send(_ key: PreferenceKey) async {
+        guard let client, let action = key.action, PreferenceKey.account(client) == key.account,
+              let value = records[key]?.local, let id = records[key]?.begin() else { return }
+        notify(key, "saving")
+        let result = await client.savePreference(action: action, fields: [
+            Field("key", key.name), Field("value", value), Field("write_id", id),
+        ])
+        guard !Task.isCancelled, PreferenceKey.account(client) == key.account, records[key]?.active == id else { return }
+        tasks[key] = nil
+        records[key]?.finish(id, success: result == .success)
+        save(key)
+        if let newer = records[key]?.pending, newer != id {
+            schedule(key)
+        } else if result == .success {
+            notify(key, "saved")
+        } else if result == .transient && key.retryable && attempts[key, default: 0] < 3 {
+            attempts[key, default: 0] += 1
+            notify(key, "retrying")
+            schedule(key, delay: .seconds(1 << attempts[key, default: 0]))
+        } else {
+            attempts[key] = 4
+            notify(key, "failed")
+        }
+    }
+}
+
+extension ScreenSession {
+    struct Binding {
+        var key: PreferenceKey
+        var value: String
+        var retry: String?
+        var initial: String
+    }
+
+    /// Resolve hidden bindings before the first visible frame. A scope change
+    /// starts from the original default, never the previous profile's value.
+    func reconcile(_ tree: [ResolvedNode], client: Client) -> [(String, String)] {
+        guard let preferences = app?.preferences else { return [] }
+        var current: [String: Binding] = [:]
+        var changes: [(String, String)] = []
+        func walk(_ nodes: [ResolvedNode]) {
+            for node in nodes {
+                guard case .widget(let w) = node else { continue }
+                guard w.widget == "Preference" else { walk(w.children); continue }
+                guard let name = w.attr("key"), !name.isEmpty else { continue }
+                let key = PreferenceKey(server: client.server, account: PreferenceKey.account(client),
+                                        scope: w.attr("scope") ?? "", name: name,
+                                        action: w.attr("action"), retryable: w.has("retryable"))
+                let value = w.attr("value") ?? ""
+                let retry = w.attr("retry")
+                let old = preferenceBindings[w.id]
+                let initial = preferenceDefaults[w.id] ?? value
+                preferenceDefaults[w.id] = initial
+                var binding = Binding(key: key, value: value, retry: retry, initial: initial)
+                if old?.key != key {
+                    let restored = preferences.load(key, initial: initial) { [weak self] status in
+                        guard let self, self.preferenceBindings[w.id]?.key == key else { return }
+                        self.send(id: w.id, event: "status", value: status)
+                    }
+                    if !sameText(restored, value) {
+                        changes.append((w.id, restored))
+                        binding.value = restored
+                    }
+                } else {
+                    if old?.value != value { preferences.edit(key, value: value) }
+                    if old?.retry != retry { preferences.retry(key) }
+                }
+                current[w.id] = binding
+            }
+        }
+        walk(tree)
+        if preferenceBindings.contains(where: { current[$0.key]?.key != $0.value.key }) { preferences.flush() }
+        preferenceBindings = current
+        return changes
+    }
+}

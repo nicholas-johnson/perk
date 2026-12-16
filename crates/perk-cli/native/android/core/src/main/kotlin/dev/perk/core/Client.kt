@@ -172,6 +172,26 @@ class Client(
         }
     }
 
+    /** Side-effect free for the local session. A save can never sign in or navigate. */
+    internal suspend fun savePreference(action: String, key: String, value: String, id: String): Boolean {
+        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return false
+        val h = headers()
+        h["Content-Type"] = "application/x-www-form-urlencoded"
+        h["Perk-Save"] = "1"
+        val body = Routes.formEncode(listOf(Field("key", key), Field("value", value), Field("write_id", id)))
+        val request = HttpRequest("POST", server + action, h, body.toByteArray())
+        return try {
+            val response = withContext(io) { transport.send(request) }
+            if (response.status !in 200..299) return false
+            val result = Json.parse(Routes.utf8(response.body))
+            result["type"]?.string == "success" && result["token"] == null && result["redirect"] == null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Posts a `<Button action>`. The token the server answers with replaces
      * the stored one: signing in sets it, signing out clears it.

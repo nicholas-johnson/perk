@@ -40,6 +40,14 @@ public protocol Transport: Sendable {
 /// `URLSession`, without cookies. The session is the bearer token and
 /// nothing else, so two requests can never disagree about who is signed in.
 public struct URLSessionTransport: Transport {
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
     private let session: URLSession
 
     public init() {
@@ -62,7 +70,8 @@ public struct URLSessionTransport: Transport {
         for (name, value) in request.headers {
             r.setValue(value, forHTTPHeaderField: name)
         }
-        let (data, response) = try await session.data(for: r)
+        let delegate = request.headers["perk-save"] == "1" ? NoRedirect() : nil
+        let (data, response) = try await session.data(for: r, delegate: delegate)
         return HTTPResponse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
     }
 }
@@ -160,6 +169,28 @@ public final class Client {
         let relative = Routes.dataURL(path: path, query: query, source: source.map { ($0.name, $0.args) })
         let result = await send(HTTPRequest(method: "GET", url: server + relative, headers: headers(), body: nil))
         return result.map { $0["s"]?.object ?? [:] }
+    }
+
+    enum SaveResult { case success, transient, failed }
+
+    /// A preference cannot change session state or follow an action redirect.
+    @MainActor
+    func savePreference(action: String, fields: [Field]) async -> SaveResult {
+        guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\") else { return .failed }
+        var h = headers()
+        h["Content-Type"] = "application/x-www-form-urlencoded"
+        h["perk-save"] = "1"
+        let request = HTTPRequest(method: "POST", url: server + action, headers: h, body: Data(Routes.formEncode(fields).utf8))
+        do {
+            let response = try await transport.send(request)
+            if response.status >= 500 || [408, 429].contains(response.status) { return .transient }
+            guard (200..<300).contains(response.status),
+                  let answer = try? JSON.parse(response.body), answer["type"]?.string == "success",
+                  answer["redirect"] == nil, answer["token"] == nil else { return .failed }
+            return .success
+        } catch {
+            return .transient
+        }
     }
 
     /// Posts a `<Button action>`. The token the server answers with replaces

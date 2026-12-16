@@ -48,6 +48,8 @@ public final class ScreenSession: Identifiable {
     /// Counts loads, so an answer to an earlier load is dropped.
     private var generation = 0
     private let client: Client
+    var preferenceBindings: [String: Binding] = [:]
+    var preferenceDefaults: [String: String] = [:]
     weak var app: AppModel?
     #if PERK_WEB
     public var beforeLeaving: ((@escaping () -> Void) -> Void)?
@@ -249,6 +251,15 @@ public final class ScreenSession: Identifiable {
                 }
             }
             next = screen.resolve(entries)
+        }
+        let changes = reconcile(next.tree, client: client)
+        if !changes.isEmpty {
+            var restored = screen
+            for (id, value) in changes {
+                _ = restored.dispatch(next, id: id, event: "input", value: value)
+            }
+            self.screen = restored
+            next = restored.resolve(entries)
         }
         resolved = next
         guard phase == .ready else { return }

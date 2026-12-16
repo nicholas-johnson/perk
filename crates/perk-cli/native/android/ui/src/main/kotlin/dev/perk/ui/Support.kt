@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+import dev.perk.core.PreferenceStore
+import dev.perk.core.PreferenceValue
 import dev.perk.core.TokenStore
 import java.net.HttpURLConnection
 import java.net.URL
@@ -86,6 +88,23 @@ internal class KeystoreTokenStore(context: Context) : TokenStore {
         const val ALIAS = "perk.session"
         const val NAME = "token"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
+    }
+}
+
+/** Private to this installation. Only opt-in retries retain a write identifier. */
+internal class LocalPreferences(context: Context) : PreferenceStore {
+    private val prefs = context.getSharedPreferences("perk.values", Context.MODE_PRIVATE)
+
+    override fun read(key: String): PreferenceValue? {
+        val value = prefs.getString(key, null) ?: return null
+        return PreferenceValue(value, prefs.getString("$key.id", null), prefs.getString("$key.action", null))
+    }
+
+    override fun write(key: String, value: PreferenceValue) {
+        prefs.edit().putString(key, value.value)
+            .putString("$key.id", value.pending)
+            .putString("$key.action", value.action)
+            .apply()
     }
 }
 

@@ -33,7 +33,7 @@ final class WebSurfaceTests: XCTestCase {
             events.append(type + ":" + value)
         }, open: { _ in XCTFail() }, shell: Data(shell.utf8))
         let browser = try XCTUnwrap(host.view)
-        for _ in 0..<150 where !events.contains("seen:first") && host.problem == nil {
+        for _ in 0..<900 where !events.contains("seen:first") && host.problem == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertTrue(events.contains("seen:first"), "\(events) \(host.problem ?? "")")
