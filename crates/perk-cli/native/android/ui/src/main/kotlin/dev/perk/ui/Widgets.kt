@@ -1,5 +1,10 @@
 package dev.perk.ui
 
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +74,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.perk.core.AppModel
+import dev.perk.core.SelectedFile
+import dev.perk.core.UploadState
+import dev.perk.core.readSelection
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.perk.core.ResolvedNode
 import dev.perk.core.ScreenSession
 import kotlinx.coroutines.launch
@@ -141,6 +152,7 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
         "Text" -> TextWidget(w)
         "Button" -> ButtonWidget(w)
         "TextField" -> FieldWidget(w)
+        "FilePicker" -> FilePickerWidget(w)
         "Image" -> ImageWidget(w)
         "Row" -> RowWidget(w)
         "List" -> ListWidget(w)
@@ -314,6 +326,8 @@ private fun FieldWidget(w: ResolvedNode.Widget) {
         }
     }
 
+    val multiline = w.has("multiline")
+    val rows = if (multiline) w.attr("rows")?.toIntOrNull()?.coerceIn(2, 20) ?: 4 else 1
     val kind = w.attr("kind")
     val keyboard = when (kind) {
         "password" -> KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
@@ -338,7 +352,9 @@ private fun FieldWidget(w: ResolvedNode.Widget) {
         },
         modifier = modifier,
         placeholder = if (placeholder.isEmpty()) null else ({ Text(placeholder) }),
-        singleLine = true,
+        singleLine = !multiline,
+        minLines = rows,
+        maxLines = rows,
         keyboardOptions = keyboard,
         visualTransformation = if (kind == "password") PasswordVisualTransformation() else VisualTransformation.None,
     )
@@ -442,6 +458,97 @@ private fun ScrollWidget(w: ResolvedNode.Widget) {
                     Nodes(w.children)
                 }
             }
+        }
+    }
+}
+
+/** The platform grants temporary access to one user-selected document. No storage permissions. */
+@Composable
+private fun FilePickerWidget(w: ResolvedNode.Widget) {
+    val resolver = LocalContext.current.contentResolver
+    val app = LocalApp.current
+    val session = LocalSession.current
+    val scope = rememberCoroutineScope()
+    val posting = LocalPosting.current
+    val accept = w.attr("accept") ?: "*/*"
+    val limit = w.attr("maxBytes")?.toIntOrNull()?.coerceIn(1, 16 * 1024 * 1024) ?: 1024 * 1024
+    val owner = app.client.tokens.token
+    val selection = remember(owner, w.id, limit, accept) { UploadState(limit) }
+    var status by remember(selection) { mutableStateOf("") }
+    var picking by remember(selection) { mutableStateOf(false) }
+    fun current() = app.view.value.stack.lastOrNull() === session && owner == app.client.tokens.token
+    fun report() {
+        status = selection.status
+        if (current()) session.send(w.id, "status", status)
+    }
+    fun submit() {
+        report()
+        val file = selection.file ?: return
+        if (!current()) return
+        app.upload(w, file, session) {
+            selection.finish(it)
+            report()
+        }
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (!picking || !current()) return@rememberLauncherForActivityResult
+        if (uri == null) {
+            picking = false
+            selection.cancel()
+            report()
+        } else scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    require(uri.scheme == "content")
+                    val mime = resolver.getType(uri) ?: "application/octet-stream"
+                    require(accept == "*/*" || mime == accept || accept.endsWith("/*") && mime.startsWith(accept.dropLast(1)))
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0) else null
+                    } ?: "upload"
+                    val stream = requireNotNull(resolver.openInputStream(uri))
+                    stream.use { readSelection(it, limit) }?.let { SelectedFile(name, mime, it) }
+                }
+                if (!current()) return@launch
+                if (file == null) {
+                    selection.tooLarge()
+                    report()
+                } else {
+                    selection.pick(file)
+                    submit()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                selection.finish(false)
+                report()
+            } finally {
+                picking = false
+            }
+        }
+    }
+    val enabled = !posting && !picking && status != "uploading"
+    Column(Modifier.styled(Style(w))) {
+        Button(enabled = enabled, onClick = {
+            picking = true
+            try {
+                launcher.launch(arrayOf(accept))
+            } catch (_: android.content.ActivityNotFoundException) {
+                picking = false
+                selection.finish(false)
+                report()
+            }
+        }) { Text(w.attr("label") ?: "Select file") }
+        when (status) {
+            "uploading" -> Text("Uploading…")
+            "tooLarge" -> Text("Choose a file up to $limit bytes.")
+            "uploaded" -> Text("Uploaded")
+            "failed" -> Text("Upload failed")
+        }
+        if (enabled && selection.file != null) {
+            OutlinedButton(onClick = {
+                selection.retry()
+                submit()
+            }) { Text("Retry upload") }
         }
     }
 }

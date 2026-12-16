@@ -14,7 +14,7 @@ interface PreferenceStore {
     fun write(key: String, value: PreferenceValue)
 }
 
-data class PreferenceValue(val value: String, val pending: String?, val action: String?)
+data class PreferenceValue(val value: String, val pending: String?, val action: String?, val manualOnly: Boolean = false)
 
 internal class MemoryPreferences : PreferenceStore {
     private val entries = mutableMapOf<String, PreferenceValue>()
@@ -86,17 +86,16 @@ internal class Preferences(
     fun bind(widget: ResolvedNode.Widget): Entry? {
         reconcileIdentity()
         val key = widget.attr("key")?.takeIf { it.isNotEmpty() } ?: return null
-        val address = digest(owner, widget.attr("scope").orEmpty(), key)
+        val profile = widget.attr("scope").orEmpty()
         val action = widget.attr("action")
         val retryable = widget.has("retryable")
-        val previous = entries[address]
-        if (previous != null && previous.action == action && previous.retryable == retryable) return previous
-        previous?.stop()
-        return Entry(address, key, action, retryable).also { entries[address] = it }
+        val address = digest(owner, profile, key, action.orEmpty(), retryable.toString())
+        return entries.getOrPut(address) { Entry(address, profile, key, action, retryable) }
     }
 
     inner class Entry(
         private val address: String,
+        val profile: String,
         private val key: String,
         val action: String?,
         val retryable: Boolean,
@@ -109,26 +108,27 @@ internal class Preferences(
         var report: ((String) -> Unit)? = null
         private var timer: Job? = null
         private var request: Job? = null
-        private var retries = 0
+        private var retries = if (saved?.manualOnly == true) 4 else 0
 
         fun stop() {
             timer?.cancel()
             request?.cancel()
             report = null
+            record.restart(retryable)
         }
 
         private fun current() = entries[address] === this && owner == identity()
 
         private fun save() {
-            store.write(address, PreferenceValue(record.local, record.pending?.takeIf { retryable }, action))
+            store.write(address, PreferenceValue(record.local, record.pending?.takeIf { retryable }, action, retries == 4))
         }
 
         fun edit(value: String) {
             if (!current()) return
             local = value
             if (action == null) record.local = value else record.edit(UUID.randomUUID().toString(), value)
-            save()
             retries = 0
+            save()
             status(if (action == null) "saved" else "queued")
             schedule(750)
         }
@@ -142,14 +142,17 @@ internal class Preferences(
             }
         }
 
-        fun retry() {
-            if (!retryable || record.pending == null || record.active != null) return
-            retries = 1
+        fun retry(manual: Boolean = false) {
+            if (!retryable || record.pending == null || record.active != null || (!manual && retries == 4)) return
+            if (manual) {
+                retries = 0
+                save()
+            }
             schedule(0)
         }
 
         fun flush() {
-            if (timer?.isActive == true || retryable) schedule(0)
+            if (retries < 4 && (timer?.isActive == true || report != null)) schedule(0)
         }
 
         private fun schedule(wait: Long) {
@@ -161,20 +164,27 @@ internal class Preferences(
                 if (!current()) return@launch
                 val id = record.begin() ?: return@launch
                 val value = record.local
-                status(if (retries > 0) "retrying" else "saving")
-                request = scope.launch {
-                    val ok = client.savePreference(action, key, value, id)
-                    if (!current()) return@launch
+                status("saving")
+                request = scope.launch send@ {
+                    if (!current()) return@send
+                    val result = client.savePreference(action, key, value, id)
+                    if (!current()) return@send
+                    val ok = result == Client.SaveResult.SUCCESS
+                    val canReplay = retryable && result == Client.SaveResult.TRANSIENT
                     if (!record.finish(id, ok, retryable)) {
-                        schedule(0)
-                        return@launch
+                        schedule(750)
+                        return@send
+                    }
+                    if (ok) status("saved")
+                    else if (canReplay && retries < 3) {
+                        retries++
+                        status("retrying")
+                        schedule(1000L shl retries)
+                    } else {
+                        retries = 4
+                        status("failed")
                     }
                     save()
-                    if (ok) status("saved")
-                    else if (retryable && retries == 0) {
-                        retries++
-                        schedule(2000)
-                    } else status("failed")
                 }
             }
         }

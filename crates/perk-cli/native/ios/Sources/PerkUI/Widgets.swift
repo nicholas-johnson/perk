@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import PerkCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension ResolvedNode {
     /// A stable name for this node among its siblings, so SwiftUI keeps a
@@ -79,6 +80,7 @@ struct WidgetView: View {
     var body: some View {
         switch w.widget {
         case "Preference": EmptyView()
+        case "FilePicker": PickerWidget(w: w)
         case "Text": TextWidget(w: w)
         case "Button": ButtonWidget(w: w)
         case "TextField": FieldWidget(w: w)
@@ -282,6 +284,16 @@ struct FieldWidget: View {
     @ViewBuilder
     private var field: some View {
         let placeholder = w.attr("placeholder") ?? ""
+        if w.has("multiline") {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .lineLimit(min(20, max(2, Int(w.attr("rows") ?? "") ?? 4)), reservesSpace: true)
+        } else {
+            singleLine(placeholder)
+        }
+    }
+
+    @ViewBuilder
+    private func singleLine(_ placeholder: String) -> some View {
         switch w.attr("kind") {
         case "password":
             SecureField(placeholder, text: $text)
@@ -378,6 +390,86 @@ struct ScrollWidget: View {
         .scrollDismissesKeyboard(.interactively)
         // Padding sits inside the scrolling area, and `align` places the children.
         .modifier(Styled(style: style.without("padding", "align"), growsByDefault: true))
+    }
+}
+
+struct PickerWidget: View {
+    let w: ResolvedWidget
+    @Environment(ScreenSession.self) private var session
+    @Environment(AppModel.self) private var app
+    @State private var presenting = false
+    @State private var reading = false
+    @State private var upload = UploadState()
+
+    var body: some View {
+        let imageOnly = w.attr("accept") == "image/*"
+        HStack {
+            Button(w.attr("label") ?? "Choose file") { presenting = true }
+            if upload.file != nil && upload.status != "uploading" {
+                Button("Retry") {
+                    upload.retry()
+                    submit()
+                }
+            }
+            if reading || upload.status == "uploading" { ProgressView().accessibilityLabel("Uploading") }
+        }
+        .disabled(reading || session.posting)
+        .modifier(Styled(style: Style(w)))
+        .fileImporter(isPresented: $presenting, allowedContentTypes: [imageOnly ? .image : .data],
+                      allowsMultipleSelection: false) { result in
+            guard case .success(let files) = result, let url = files.first else {
+                upload.finish(success: false)
+                report()
+                return
+            }
+            let limit = min(16777216, max(1, Int(w.attr("maxBytes") ?? "") ?? 1048576))
+            let name = w.attr("name") ?? "file"
+            reading = true
+            Task {
+                defer { reading = false }
+                do {
+                    let file = try await Self.read(url, name: name, limit: limit, imageOnly: imageOnly)
+                    upload.pick(file, maxBytes: limit)
+                    submit()
+                } catch {
+                    upload.finish(success: false)
+                    report()
+                }
+            }
+        } onCancellation: {
+            upload.cancel()
+            report()
+        }
+    }
+
+    private func report() {
+        session.send(id: w.id, event: "status", value: upload.status)
+    }
+
+    private func submit() {
+        report()
+        guard let file = upload.file, let action = w.attr("action") else { return }
+        Task {
+            let ok = await app.post(action: action, fields: w.fields ?? [], from: session, upload: file)
+            upload.finish(success: ok)
+            report()
+        }
+    }
+
+    private nonisolated static func read(_ url: URL, name: String, limit: Int, imageOnly: Bool) async throws -> Upload {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let metadata = try url.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey])
+        guard metadata.isRegularFile == true, !imageOnly || metadata.contentType?.conforms(to: .image) == true else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var bytes = Data()
+        while bytes.count <= limit, let chunk = try handle.read(upToCount: min(65536, limit + 1 - bytes.count)), !chunk.isEmpty {
+            bytes.append(chunk)
+        }
+        return Upload(name: name, filename: url.lastPathComponent, mime: metadata.contentType?.preferredMIMEType ?? "application/octet-stream", data: bytes)
     }
 }
 #endif

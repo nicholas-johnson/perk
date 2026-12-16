@@ -128,7 +128,15 @@ private class Document(
     private var widget: ResolvedNode.Widget,
 ) : WebViewClient() {
     // A fresh origin per bundled document, with no network fallback or shared storage.
-    private val url = policy.source ?: "https://${UUID.randomUUID()}.invalid/${policy.asset}"
+    private val url = policy.source?.let { source ->
+        val uri = java.net.URI(source)
+        buildString {
+            append(WebPolicy.origin(source))
+            append(uri.rawPath.ifEmpty { "/" })
+            uri.rawQuery?.let { append('?').append(it) }
+            uri.rawFragment?.let { append('#').append(it) }
+        }
+    } ?: "https://${UUID.randomUUID()}.invalid/${policy.asset}"
     private val origin = requireNotNull(WebPolicy.origin(url))
     private val bridge = WebBridge(policy.receive)
     private var browser: WebView? = null
@@ -166,7 +174,7 @@ private class Document(
             javaScriptEnabled = policy.scripts
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
-        if (policy.scripts) {
+        if (policy.bridged) {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                 fail("Update Android System WebView to open this document.")
                 return view
@@ -303,7 +311,7 @@ private class Document(
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         fun deny() = WebResourceResponse("text/plain", "UTF-8", 403, "Denied", emptyMap(), null)
         val target = request.url.toString()
-        if (request.isForMainFrame && (target != url || request.method != "GET")) return deny()
+        if (request.isForMainFrame && (target.substringBefore('#') != url.substringBefore('#') || request.method != "GET")) return deny()
         val asset = policy.asset
         if (asset == null) return if (WebPolicy.origin(target) == origin) null else deny()
         if (!request.isForMainFrame) return deny()
@@ -325,7 +333,7 @@ private class Document(
         if (!loading || browser !== view || !started || bridge.phase != WebBridge.Phase.LOADING) return
         if (url != this.url || view.url != url) return fail("Unexpected document address.")
         loading = false
-        if (policy.scripts) {
+        if (policy.bridged) {
             waiting = true
             post(bridge.begin())
         } else status("ready")

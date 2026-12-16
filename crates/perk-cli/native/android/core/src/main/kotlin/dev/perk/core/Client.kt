@@ -172,9 +172,11 @@ class Client(
         }
     }
 
+    internal enum class SaveResult { SUCCESS, TRANSIENT, FAILED }
+
     /** Side-effect free for the local session. A save can never sign in or navigate. */
-    internal suspend fun savePreference(action: String, key: String, value: String, id: String): Boolean {
-        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return false
+    internal suspend fun savePreference(action: String, key: String, value: String, id: String): SaveResult {
+        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return SaveResult.FAILED
         val h = headers()
         h["Content-Type"] = "application/x-www-form-urlencoded"
         h["Perk-Save"] = "1"
@@ -182,13 +184,18 @@ class Client(
         val request = HttpRequest("POST", server + action, h, body.toByteArray())
         return try {
             val response = withContext(io) { transport.send(request) }
-            if (response.status !in 200..299) return false
+            if (response.status >= 500 || response.status == 408 || response.status == 429) return SaveResult.TRANSIENT
+            if (response.status !in 200..299) return SaveResult.FAILED
             val result = Json.parse(Routes.utf8(response.body))
-            result["type"]?.string == "success" && result["token"] == null && result["redirect"] == null
+            if (result["type"]?.string == "success" && result["token"] == null && result["redirect"] == null) {
+                SaveResult.SUCCESS
+            } else SaveResult.FAILED
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (_: Json.ParseError) {
+            SaveResult.FAILED
         } catch (_: Exception) {
-            false
+            SaveResult.TRANSIENT
         }
     }
 
@@ -200,7 +207,44 @@ class Client(
         val h = headers()
         h["Content-Type"] = "application/x-www-form-urlencoded"
         val body = Routes.formEncode(fields).toByteArray(Charsets.UTF_8)
-        return when (val answer = send(HttpRequest("POST", url(action), h, body))) {
+        return submit(HttpRequest("POST", url(action), h, body))
+    }
+
+    internal suspend fun upload(action: String, fields: List<Field>, name: String, file: SelectedFile): Answer<PostResult> {
+        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action || file.bytes.size > 16 * 1024 * 1024) {
+            return Answer.Failed(Failure.Message("Invalid upload destination or file size."))
+        }
+        val boundary = "perk-" + java.util.UUID.randomUUID()
+        val h = headers()
+        h["Content-Type"] = "multipart/form-data; boundary=$boundary"
+        val body = withContext(io) {
+            val out = java.io.ByteArrayOutputStream()
+            fun line(text: String) = out.write((text + "\r\n").toByteArray())
+            fun clean(text: String) = text.map { if (it.code < 32 || it in "\"\\/") '_' else it }.joinToString("")
+            for (field in fields) {
+                line("--$boundary")
+                line("Content-Disposition: form-data; name=\"${clean(field.name)}\"")
+                line("")
+                line(field.value)
+            }
+            val filename = clean(file.filename.take(255)).ifBlank { "upload" }
+            val mime = file.contentType.takeIf { it.matches(Regex("[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+")) }
+                ?: "application/octet-stream"
+            line("--$boundary")
+            line("Content-Disposition: form-data; name=\"${clean(name)}\"; filename=\"$filename\"")
+            line("Content-Type: $mime")
+            line("")
+            out.write(file.bytes)
+            line("")
+            line("--$boundary--")
+            out.toByteArray()
+        }
+        if (headers()["Authorization"] != h["Authorization"]) return Answer.Failed(Failure.Message("The session changed."))
+        return submit(HttpRequest("POST", server + action, h, body))
+    }
+
+    private suspend fun submit(request: HttpRequest): Answer<PostResult> {
+        return when (val answer = send(request)) {
             is Answer.Ok -> {
                 val token = answer.value["token"]
                 if (token != null) tokens.token = token.string
@@ -208,5 +252,47 @@ class Client(
             }
             is Answer.Failed -> answer
         }
+    }
+}
+
+internal class SelectedFile(val filename: String, val contentType: String, val bytes: ByteArray)
+
+/** Keep a failed selection in memory only until a successful submit or a new selection. */
+internal class UploadState(private val maxBytes: Int) {
+    var file: SelectedFile? = null
+        private set
+    var status = ""
+        private set
+
+    fun cancel() { status = "cancelled" }
+    fun tooLarge() {
+        file = null
+        status = "tooLarge"
+    }
+    fun pick(next: SelectedFile) {
+        if (next.bytes.size > maxBytes) return tooLarge()
+        file = next
+        status = "uploading"
+    }
+    fun retry() {
+        if (file != null) status = "uploading"
+    }
+    fun finish(success: Boolean) {
+        if (success) file = null
+        status = if (success) "uploaded" else "failed"
+    }
+}
+
+/** Read at most the limit plus a sentinel byte, even when a provider reports no length. */
+internal fun readSelection(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+    require(maxBytes in 1..16 * 1024 * 1024)
+    val out = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(8192)
+    while (true) {
+        val n = input.read(chunk, 0, minOf(chunk.size, maxBytes - out.size() + 1))
+        if (n < 0) return out.toByteArray()
+        if (n == 0) throw java.io.IOException("No data returned")
+        if (n + out.size() > maxBytes) return null
+        out.write(chunk, 0, n)
     }
 }

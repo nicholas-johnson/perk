@@ -153,6 +153,28 @@ class AppModel(
         }
     }
 
+    internal fun upload(w: ResolvedNode.Widget, file: SelectedFile, from: ScreenSession, done: (Boolean) -> Unit) {
+        val action = w.attr("action")
+        val name = w.attr("name")
+        if (action == null || name == null || from.posting || stack.lastOrNull() !== from) return done(false)
+        val fields = w.fields.orEmpty().mapNotNull { arg -> arg.text?.let { Field(arg.name, it) } }
+        from.posting = true
+        scope.launch {
+            val answer = try {
+                client.upload(action, fields, name, file)
+            } finally {
+                from.posting = false
+            }
+            saves.reconcileIdentity()
+            if (stack.lastOrNull() !== from) return@launch
+            done(answer is Answer.Ok)
+            when (answer) {
+                is Answer.Ok -> answer.value.redirect?.let { redirect -> from.beforeLeaving { follow(redirect, from) } }
+                is Answer.Failed -> if (!handle(answer.failure, from)) state.value = state.value.copy(alert = answer.failure.text)
+            }
+        }
+    }
+
     /**
      * Goes where an action's redirect says.
      *

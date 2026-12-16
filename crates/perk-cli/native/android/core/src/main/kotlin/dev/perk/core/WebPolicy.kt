@@ -14,6 +14,8 @@ internal data class WebPolicy(
     val send: Map<String, String>,
     val confirm: Boolean,
 ) {
+    val bridged get() = confirm || receive.isNotEmpty() || send.isNotEmpty()
+
     companion object {
         fun of(w: ResolvedNode.Widget): WebPolicy {
             val policy = w.attr("policy")
@@ -26,8 +28,11 @@ internal data class WebPolicy(
             } else {
                 require(asset == null && source != null && origin(source) != null)
             }
-            val external = w.attr("external")?.split(',')?.map { it.trim() }?.toSet().orEmpty()
-            require(external.all { origin(it) == it })
+            val external = w.attr("external")?.split(',')?.map {
+                val uri = URI(it)
+                require(uri.rawPath.isEmpty() && uri.rawQuery == null && uri.rawFragment == null)
+                requireNotNull(origin(it))
+            }?.toSet().orEmpty()
             val receive = declarations(w.attr("receive"))
             val send = declarations(w.attr("send"))
             val guard = w.attr("guard")
@@ -45,11 +50,16 @@ internal data class WebPolicy(
         }
 
         fun declarations(raw: String?): Map<String, String> =
-            raw?.split(',')?.associate {
-                val (name, type) = it.trim().split(':').map(String::trim)
-                require(type in setOf("string", "number", "boolean"))
-                name to type
-            }.orEmpty()
+            buildMap {
+                for (pair in raw?.split(',').orEmpty()) {
+                    val name = pair.substringBefore(':')
+                    val type = pair.substringAfter(':', "")
+                    require(name.matches(Regex("[a-zA-Z][a-zA-Z0-9]{0,63}")) && name !in this)
+                    require(name !in setOf("ready", "back", "dismiss", "status"))
+                    require(type in setOf("string", "number", "boolean"))
+                    put(name, type)
+                }
+            }
     }
 }
 

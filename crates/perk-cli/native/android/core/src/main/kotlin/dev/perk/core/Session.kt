@@ -288,7 +288,7 @@ class ScreenSession internal constructor(
                 if (binding?.entry !== entry) {
                     if (binding != null) {
                         if (binding.entry.report === binding.status) binding.entry.report = null
-                        binding.entry.flush()
+                        if (binding.entry.profile != entry.profile) binding.entry.stop() else binding.entry.flush()
                     }
                     val fallback = defaults.getOrPut(id) { value }
                     val restore = entry.local ?: fallback
@@ -306,7 +306,7 @@ class ScreenSession internal constructor(
                     }
                     if (binding.retry != retry) {
                         binding.retry = retry
-                        entry.retry()
+                        entry.retry(manual = true)
                     }
                 }
             }

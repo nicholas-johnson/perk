@@ -70,7 +70,8 @@ public struct URLSessionTransport: Transport {
         for (name, value) in request.headers {
             r.setValue(value, forHTTPHeaderField: name)
         }
-        let delegate = request.headers["perk-save"] == "1" ? NoRedirect() : nil
+        let multipart = request.headers["Content-Type"]?.hasPrefix("multipart/") == true
+        let delegate = request.headers["perk-save"] == "1" || multipart ? NoRedirect() : nil
         let (data, response) = try await session.data(for: r, delegate: delegate)
         return HTTPResponse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
     }
@@ -195,10 +196,20 @@ public final class Client {
 
     /// Posts a `<Button action>`. The token the server answers with replaces
     /// the stored one: signing in sets it, signing out clears it.
-    public func post(action: String, fields: [Field]) async -> Result<PostResult, Failure> {
+    public func post(action: String, fields: [Field], upload: Upload? = nil) async -> Result<PostResult, Failure> {
         var h = headers()
-        h["Content-Type"] = "application/x-www-form-urlencoded"
-        let body = Data(Routes.formEncode(fields).utf8)
+        let body: Data
+        if let upload {
+            guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\") else {
+                return .failure(.message("Invalid upload destination."))
+            }
+            let boundary = "Perk-" + UUID().uuidString
+            h["Content-Type"] = "multipart/form-data; boundary=" + boundary
+            body = upload.multipart(fields, boundary: boundary)
+        } else {
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+            body = Data(Routes.formEncode(fields).utf8)
+        }
         let result = await send(HTTPRequest(method: "POST", url: url(action), headers: h, body: body))
         return result.map { answer in
             if let token = answer["token"] {
@@ -206,5 +217,63 @@ public final class Client {
             }
             return PostResult(redirect: answer["redirect"]?.string)
         }
+    }
+}
+
+public struct Upload: Sendable {
+    public let name: String
+    public let filename: String
+    public let mime: String
+    public let data: Data
+
+    public init(name: String, filename: String, mime: String, data: Data) {
+        self.name = name
+        self.filename = filename
+        self.mime = mime
+        self.data = data
+    }
+
+    func multipart(_ fields: [Field], boundary: String) -> Data {
+        var body = Data()
+        func append(_ text: String) { body.append(contentsOf: text.utf8) }
+        func quoted(_ value: String) -> String {
+            value.replacingOccurrences(of: "\r", with: "%0D").replacingOccurrences(of: "\n", with: "%0A")
+                .replacingOccurrences(of: "\"", with: "%22").replacingOccurrences(of: "\\", with: "%5C")
+        }
+        for field in fields {
+            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(quoted(field.name))\"\r\n\r\n")
+            append(field.value + "\r\n")
+        }
+        let type = mime.wholeMatch(of: #/[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+/#) == nil ? "application/octet-stream" : mime
+        append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(quoted(name))\"; filename=\"\(quoted(filename))\"\r\n")
+        append("Content-Type: \(type)\r\n\r\n")
+        body.append(data)
+        append("\r\n--\(boundary)--\r\n")
+        return body
+    }
+}
+
+public struct UploadState {
+    public private(set) var file: Upload?
+    public private(set) var status = ""
+
+    public init() {}
+
+    public mutating func pick(_ upload: Upload, maxBytes: Int) {
+        guard upload.data.count <= min(16 * 1024 * 1024, maxBytes) else {
+            file = nil
+            status = "tooLarge"
+            return
+        }
+        file = upload
+        status = "uploading"
+    }
+
+    public mutating func cancel() { status = "cancelled" }
+    public mutating func retry() { if file != nil { status = "uploading" } }
+
+    public mutating func finish(success: Bool) {
+        status = success ? "uploaded" : "failed"
+        if success { file = nil }
     }
 }

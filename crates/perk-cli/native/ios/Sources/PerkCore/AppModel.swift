@@ -115,10 +115,11 @@ public final class AppModel {
 
     /// Posts a `<Button action>` pressed on `session`, and follows the
     /// redirect the action answers with.
-    public func post(action: String, fields: [Pair], from session: ScreenSession) async {
-        guard !session.posting else { return }
+    @discardableResult
+    public func post(action: String, fields: [Pair], from session: ScreenSession, upload: Upload? = nil) async -> Bool {
+        guard !session.posting, stack.last === session else { return false }
         session.posting = true
-        let result = await client.post(action: action, fields: fields.compactMap { pair in pair.text.map { Field(pair.name, $0) } })
+        let result = await client.post(action: action, fields: fields.compactMap { pair in pair.text.map { Field(pair.name, $0) } }, upload: upload)
         preferences.identityChanged()
         session.posting = false
         switch result {
@@ -129,14 +130,16 @@ public final class AppModel {
                     guard let self, let session, self.stack.last === session else { return }
                     self.follow(answer.redirect, from: session)
                 }
-                return
+                return true
             }
             #endif
             follow(answer.redirect, from: session)
+            return true
         case .failure(let failure):
             if !handle(failure, from: session) {
                 alert = failure.text
             }
+            return false
         }
     }
 

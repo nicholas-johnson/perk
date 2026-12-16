@@ -38,6 +38,56 @@ final class PreferencesTests: XCTestCase {
     }
 
     @MainActor
+    func testScopeSwitchCancelsQueuedSave() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = FakeServer()
+        let client = Client(server: "https://app.test", version: "1.0", tokens: MemoryTokenStore(), transport: server)
+        let store = Preferences(client, defaults: defaults)
+        let first = PreferenceKey(server: client.server, account: "guest", scope: "a", name: "x", action: "/save", retryable: true)
+        let second = PreferenceKey(server: client.server, account: "guest", scope: "b", name: "x", action: "/save", retryable: true)
+        _ = store.load(first, initial: "") { _ in }
+        store.edit(first, value: "private")
+        store.suspend(first)
+        XCTAssertEqual(store.load(second, initial: "") { _ in }, "")
+        store.flush()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(server.requests.isEmpty)
+        XCTAssertEqual(store.load(first, initial: "") { _ in }, "private")
+        store.suspend(first)
+    }
+
+    @MainActor
+    func testPermanentFailureRequiresExplicitRetryAcrossRestart() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = FakeServer()
+        server.answer { _ in (403, "{}") }
+        let client = Client(server: "https://app.test", version: "1.0", tokens: MemoryTokenStore(), transport: server)
+        let key = PreferenceKey(server: client.server, account: "guest", scope: "test", name: "x", action: "/save", retryable: true)
+        let first = Preferences(client, defaults: defaults)
+        var status = ""
+        _ = first.load(key, initial: "") { status = $0 }
+        first.edit(key, value: "a")
+        first.flush()
+        for _ in 0..<100 where status != "failed" { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(status, "failed")
+        let second = Preferences(client, defaults: defaults)
+        XCTAssertEqual(second.load(key, initial: "") { status = $0 }, "a")
+        second.flush()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(server.requests.count, 1)
+        server.answer { _ in (200, #"{"type":"success"}"#) }
+        second.retry(key)
+        for _ in 0..<100 where status != "saved" { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(status, "saved")
+        XCTAssertEqual(server.requests.count, 2)
+        XCTAssertEqual(server.requests.first?.body, server.requests.last?.body)
+    }
+
+    @MainActor
     func testCoalescingAndRestart() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

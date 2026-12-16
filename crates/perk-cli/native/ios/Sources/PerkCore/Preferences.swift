@@ -9,10 +9,14 @@ struct PreferenceRecord: Codable {
     var pending: String?
     var active: String?
     var retryable: Bool
+    /// A permanent failure or exhausted retry budget requires a fresh edit
+    /// or an explicit retry, including after the app restarts.
+    var manualOnly: Bool?
 
     mutating func edit(_ value: String, id: String?) {
         local = value
         pending = id
+        manualOnly = nil
     }
 
     mutating func begin() -> String? {
@@ -72,12 +76,20 @@ final class Preferences {
 
     func load(_ key: PreferenceKey, initial: String, status: @escaping (String) -> Void) -> String {
         listeners[key] = status
-        if let record = records[key] { return record.local }
+        if let record = records[key] {
+            if record.pending != nil && tasks[key] == nil && attempts[key, default: 0] < 4 { schedule(key) }
+            return record.local
+        }
         let saved = defaults.data(forKey: key.storage).flatMap { try? JSONDecoder().decode(PreferenceRecord.self, from: $0) }
         var record = saved ?? PreferenceRecord(local: initial, retryable: key.retryable)
         record.restart()
         records[key] = record
-        if record.pending != nil { schedule(key) }
+        if record.manualOnly == true {
+            attempts[key] = 4
+            notify(key, "failed")
+        } else if record.pending != nil {
+            schedule(key)
+        }
         return record.local
     }
 
@@ -103,13 +115,21 @@ final class Preferences {
     func retry(_ key: PreferenceKey) {
         guard key.retryable, records[key]?.pending != nil else { return }
         attempts[key] = 0
+        records[key]?.manualOnly = nil
+        save(key)
         schedule(key, delay: .zero)
     }
 
     func flush() {
-        for key in records.keys where records[key]?.pending != nil && attempts[key, default: 0] < 4 {
+        for key in records.keys where listeners[key] != nil && records[key]?.pending != nil && attempts[key, default: 0] < 4 {
             schedule(key, delay: .zero)
         }
+    }
+
+    func suspend(_ key: PreferenceKey) {
+        tasks.removeValue(forKey: key)?.cancel()
+        records[key]?.restart()
+        listeners.removeValue(forKey: key)
     }
 
     func identityChanged() {
@@ -148,7 +168,6 @@ final class Preferences {
         guard !Task.isCancelled, PreferenceKey.account(client) == key.account, records[key]?.active == id else { return }
         tasks[key] = nil
         records[key]?.finish(id, success: result == .success)
-        save(key)
         if let newer = records[key]?.pending, newer != id {
             schedule(key)
         } else if result == .success {
@@ -159,8 +178,10 @@ final class Preferences {
             schedule(key, delay: .seconds(1 << attempts[key, default: 0]))
         } else {
             attempts[key] = 4
+            records[key]?.manualOnly = key.retryable ? true : nil
             notify(key, "failed")
         }
+        save(key)
     }
 }
 
@@ -169,7 +190,6 @@ extension ScreenSession {
         var key: PreferenceKey
         var value: String
         var retry: String?
-        var initial: String
     }
 
     /// Resolve hidden bindings before the first visible frame. A scope change
@@ -191,8 +211,11 @@ extension ScreenSession {
                 let old = preferenceBindings[w.id]
                 let initial = preferenceDefaults[w.id] ?? value
                 preferenceDefaults[w.id] = initial
-                var binding = Binding(key: key, value: value, retry: retry, initial: initial)
+                var binding = Binding(key: key, value: value, retry: retry)
                 if old?.key != key {
+                    if let previous = old?.key, previous.scope != key.scope || previous.account != key.account {
+                        preferences.suspend(previous)
+                    }
                     let restored = preferences.load(key, initial: initial) { [weak self] status in
                         guard let self, self.preferenceBindings[w.id]?.key == key else { return }
                         self.send(id: w.id, event: "status", value: status)
@@ -202,7 +225,7 @@ extension ScreenSession {
                         binding.value = restored
                     }
                 } else {
-                    if old?.value != value { preferences.edit(key, value: value) }
+                    if let previous = old?.value, !sameText(previous, value) { preferences.edit(key, value: value) }
                     if old?.retry != retry { preferences.retry(key) }
                 }
                 current[w.id] = binding

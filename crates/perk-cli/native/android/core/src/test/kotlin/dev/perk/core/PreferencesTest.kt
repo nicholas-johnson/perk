@@ -53,13 +53,13 @@ class PreferencesTest {
     @Test fun coalescesAndNeverNavigatesOrAcceptsCredentials() = runTest {
         val app = launchApp()
         val original = app.front
-        server.answer = { 200 to """{"type":"success","token":"bad","redirect":"/elsewhere"}""" }
+        server.answer = { 503 to "{}" }
         app.edit("one")
         app.edit("two")
         runCurrent()
         assertTrue(server.requests.isEmpty())
         advanceUntilIdle()
-        assertEquals(2, server.requests.size)
+        assertEquals(4, server.requests.size)
         val request = server.requests.first()
         assertEquals("1", request.headers["Perk-Save"])
         assertEquals("https://app.test/save", request.url)
@@ -71,7 +71,7 @@ class PreferencesTest {
         server.answer = { 200 to """{"type":"success"}""" }
         app.front.send(app.widget("Button").id, "click")
         advanceUntilIdle()
-        assertEquals(3, server.requests.size)
+        assertEquals(5, server.requests.size)
         assertEquals("auto saved", (app.widget("Text").children.single() as ResolvedNode.Text).text)
         app.close()
     }
@@ -97,6 +97,47 @@ class PreferencesTest {
         restored.close()
         launchApp().close()
         assertEquals(1, server.requests.size)
+    }
+
+    @Test fun neverReplayTerminalValidationOrSessionChanges() = runTest {
+        for ((status, body) in listOf(
+            401 to "{}",
+            422 to "{}",
+            200 to "malformed",
+            200 to """{"type":"success","token":"bad","redirect":"/elsewhere"}""",
+        )) {
+            server.requests.clear()
+            server.answer = { status to body }
+            val first = launchApp()
+            first.edit("invalid $status $body")
+            advanceUntilIdle()
+            first.resume()
+            advanceUntilIdle()
+            first.close()
+            val next = launchApp()
+            advanceUntilIdle()
+            assertNull(tokens.token)
+            assertEquals(1, server.requests.size)
+            server.answer = { 200 to """{"type":"success"}""" }
+            next.front.send(next.widget("Button").id, "click")
+            advanceUntilIdle()
+            assertEquals(2, server.requests.size)
+            assertContentEquals(server.requests.first().body, server.requests.last().body)
+            next.close()
+        }
+    }
+
+    @Test fun retryOnlyTransientResponsesAndTransportFailures() = runTest {
+        for (status in listOf(0, 408, 429, 503)) {
+            server.requests.clear()
+            server.answer = { if (server.requests.size == 1) status to "{}" else 200 to """{"type":"success"}""" }
+            val app = launchApp()
+            app.edit("retry $status")
+            advanceUntilIdle()
+            assertEquals(2, server.requests.size)
+            assertContentEquals(server.requests.first().body, server.requests.last().body)
+            app.close()
+        }
     }
 
     @Test fun noReplayOnSessionChange() = runTest {
