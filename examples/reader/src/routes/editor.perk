@@ -1,0 +1,8 @@
+<script>
+  import { draft } from "$sources";
+</script>
+<title>Draft</title>
+<DataSource source={draft} load="server" let:data>
+  <h1>Saved draft</h1>
+  <pre>{data.text}</pre>
+</DataSource>

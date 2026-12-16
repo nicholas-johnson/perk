@@ -1,20 +1,36 @@
 <script>
   import { chapter } from "$sources";
+  let anchor = $state("");
+  let size = $state("normal");
+  let mode = $state("scroll");
+  let sync = $state("");
+  let retries = $state(0);
+  let status = $state("");
 </script>
 <Screen title="Between two tides">
-  <Scroll>
-    <Stack>
-      <DataSource source={chapter} load="server" let:data>
-        <Text class="title">{data.title}</Text>
-        {#each data.paragraphs as item}
-          <Text>{item.text}</Text>
-        {/each}
-        {#if data.preview}<Text>Preview only.</Text>{/if}
-      </DataSource>
-    </Stack>
-  </Scroll>
+  <Preference key="size" bind:value={size} />
+  <Preference key="mode" bind:value={mode} />
+
+  <Row>
+    <Button onclick={() => size = size === "normal" ? "large" : "normal"}>Type size</Button>
+    <Button onclick={() => mode = mode === "scroll" ? "pages" : "scroll"}>Page mode</Button>
+  </Row>
+  <DataSource source={chapter} load="server" let:data>
+    {#if data.account}
+      <Preference key={slug} bind:value={anchor} action="/save" retryable retry={retries} onstatus={(s) => sync = s} />
+    {:else}
+      <Preference key={slug} bind:value={anchor} />
+    {/if}
+    <WebView id="body" policy="local" asset="reader.html"
+      send="chapter:string,size:string,mode:string,restore:string"
+      value-chapter={data.document} value-size={size} value-mode={mode} value-restore={anchor || data.saved}
+      receive="position:string" onposition={(value) => anchor = value}
+      onstatus={(value) => status = value} />
+  </DataSource>
+  {#if sync === "failed"}<Button onclick={() => retries++}>Retry save</Button>{/if}
+  {#if status === "lost"}<Text>The document closed. Retry to restore your place.</Text>{/if}
 </Screen>
 <style>
-  Stack { gap: 14; padding: 20; }
-  Text.title { role: title; }
+  Row { gap: 12; padding: 8; }
+  WebView { grow: 1; }
 </style>

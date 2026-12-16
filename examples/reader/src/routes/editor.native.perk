@@ -1,0 +1,24 @@
+<script>
+  import { draft } from "$sources";
+  let text = $state("");
+  let sync = $state("");
+  let retries = $state(0);
+  let theme = $state("paper");
+</script>
+<Screen title="Private draft">
+  <DataSource source={draft} load="server" let:data>
+    <Preference key="draft" bind:value={text} action="/save" retryable retry={retries} onstatus={(s) => sync = s} />
+    <Row>
+      <Button onclick={() => theme = theme === "paper" ? "night" : "paper"}>Theme</Button>
+      <Text>{sync}</Text>
+      {#if sync === "failed"}<Button onclick={() => retries++}>Retry</Button>{/if}
+    </Row>
+    <WebView policy="local" asset="editor.html" id="editor" guard="confirm"
+      send="open:string,theme:string,sync:string" value-open={text || data.text} value-theme={theme} value-sync={sync}
+      receive="edit:string" onedit={(value) => text = value} />
+  </DataSource>
+</Screen>
+<style>
+  Row { gap: 12; padding: 8; }
+  WebView { grow: 1; }
+</style>

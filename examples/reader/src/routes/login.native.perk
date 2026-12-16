@@ -1,0 +1,6 @@
+<Screen title="Test accounts">
+  <Text>Public fixtures only. Anyone can view these accounts.</Text>
+  <Button action="/login" fields={{user:"ada"}}>Continue as Ada</Button>
+  <Button action="/login" fields={{user:"lee"}}>Continue as Lee</Button>
+  <Button action="/logout">Sign out</Button>
+</Screen>

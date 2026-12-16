@@ -1,0 +1,8 @@
+<title>Test accounts</title>
+<h1>Public fixtures only</h1>
+<p>Anyone can view these accounts.</p>
+<form method="post" action="/login">
+  <button name="user" value="ada">Continue as Ada</button>
+  <button name="user" value="lee">Continue as Lee</button>
+</form>
+<form method="post" action="/logout"><button>Sign out</button></form>

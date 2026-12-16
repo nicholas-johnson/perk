@@ -1,10 +1,93 @@
 <script>
   import { chapter } from "$sources";
+  onMount(() => {
+    const article = document.querySelector("article");
+    const owner = article.dataset.account || "guest";
+    const key = owner + ":" + article.dataset.chapterId;
+    const form = document.querySelector("#sync");
+    let pending, busy = false, saveTimer;
+    async function flush() {
+      if (busy || !pending || !form) return;
+      busy = true;
+      const item = pending;
+      const data = new FormData(form);
+      data.set("key",article.dataset.chapterId);
+      data.set("value",item.value);
+      data.set("write_id",item.id);
+      try {
+        const response = await fetch("/save",{method:"POST",body:data,headers:{"perk-client":"enhanced"},keepalive:true});
+        if ((await response.json()).type === "success" && item === pending) {
+          pending = null;
+          localStorage.removeItem(key + ":pending");
+        }
+      } catch {} finally {
+        busy = false;
+        if (pending && item !== pending) saveTimer = setTimeout(flush,800);
+      }
+    }
+    const paragraphs = Array.from(article.querySelectorAll("p[data-id]"));
+    let index = 0;
+    let timer;
+    function remember() {
+      const first = paragraphs.findIndex(p => p.getBoundingClientRect().bottom > size.getBoundingClientRect().bottom);
+      index = first < 0 ? Math.max(0, paragraphs.length - 1) : first;
+      if (!paragraphs.length) return;
+      const value = JSON.stringify({chapter:article.dataset.chapterId, id:paragraphs[index].dataset.id, index, progress:index/Math.max(1,paragraphs.length-1)});
+      try {
+        if (localStorage.getItem(key) === value) return;
+        localStorage.setItem(key,value);
+        if (form) {
+          pending = {value,id:crypto.randomUUID()};
+          localStorage.setItem(key + ":pending",JSON.stringify(pending));
+          clearTimeout(saveTimer);
+          saveTimer = setTimeout(flush,800);
+        }
+      } catch {}
+    }
+    function scroll() {
+      clearTimeout(timer);
+      timer = setTimeout(remember, 180);
+    }
+    const size = document.querySelector("#size");
+    function resize() {
+      const large = article.classList.toggle("large");
+      size.setAttribute("aria-pressed", String(large));
+      try { localStorage.setItem(owner + ":large", String(large)); } catch {}
+      paragraphs[index]?.scrollIntoView();
+    }
+    try {
+      pending = JSON.parse(localStorage.getItem(key + ":pending") || "null");
+      const saved = JSON.parse(pending?.value || article.dataset.saved || localStorage.getItem(key) || "{}");
+      flush();
+      const requested = location.hash.slice(1);
+      const find = id => id ? paragraphs.findIndex(p => p.dataset.id === id) : -1;
+      index = find(requested);
+      if (index < 0) index = find(saved.id);
+      if (index < 0) index = Math.max(0, Math.min(paragraphs.length - 1, Number(saved.index) || 0));
+      if (localStorage.getItem(owner + ":large") === "true") resize();
+      if (index) paragraphs[index]?.scrollIntoView();
+    } catch {}
+    size.hidden = false;
+    size.addEventListener("click", resize);
+    window.addEventListener("scroll", scroll);
+    function leave() { remember(); flush(); }
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("online", flush);
+    return () => {
+      clearTimeout(timer);
+      size.removeEventListener("click", resize);
+      window.removeEventListener("scroll", scroll);
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("online", flush);
+      clearTimeout(saveTimer);
+    };
+  });
 </script>
 <title>Between two tides</title>
-<a href="/work">Contents</a>
+<nav><a href="/work">Contents</a> <button hidden id="size" aria-pressed="false">Large type</button></nav>
 <DataSource source={chapter} load="server" let:data>
-  <article data-chapter-id={slug}>
+  {#if data.account}<form hidden id="sync" method="post" action="/save"></form>{/if}
+  <article data-chapter-id={slug} data-account={data.account} data-saved={data.saved}>
     <h1>{data.title}</h1>
     {#each data.paragraphs as item}
       <p dir="auto" data-id={item.id}>{item.text}</p>
@@ -14,5 +97,8 @@
 </DataSource>
 <style>
   body { margin: 2rem auto; max-width: 36rem; padding: 0 1rem; font: 1.25rem/1.6 Georgia, serif; color: #273b38; background: #fffaf1; }
+  nav { position: sticky; top: 0; background: #fffaf1; padding: .25rem 0; }
+  p { scroll-margin-top: 3rem; }
+  article.large { font-size: 1.45em; }
   a { color: #076257; }
 </style>

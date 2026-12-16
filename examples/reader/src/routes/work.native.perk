@@ -5,6 +5,8 @@
     <Button href="/chapter/fragment">Loose leaves</Button>
     <Button href="/chapter/preview">Beyond the headland (preview)</Button>
     <Button href="/chapter/missing">Missing entry (load error)</Button>
+    <Button href="/login">Test accounts</Button>
+    <Button href="/editor">Draft</Button>
   </Stack>
 </Screen>
 <style>

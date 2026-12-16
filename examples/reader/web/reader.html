@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Field Notes</title>
+<style>
+  body { color:#273b38; background:#fffaf1; font:1.25rem/1.6 Georgia,serif; margin:0 }
+  article { box-sizing:border-box; margin:auto; max-width:38rem; padding:1rem; overflow-wrap:anywhere }
+  h1 { font-size:1.6em }
+  article.large { font-size:1.45em }
+  article.pages { max-width:none; height:100dvh; column-width:calc(100vw - 2rem); column-gap:2rem; column-fill:auto; overflow-x:auto; scroll-snap-type:x mandatory }
+  article.pages p { scroll-snap-align:start }
+  p { margin:0 0 1em }
+</style>
+<article></article>
+<script>
+"use strict";
+const body = document.querySelector("article");
+let instance, chapter, paragraphs = [], saved = {}, last = "", timer, restoring = false, frame;
+const send = (type, value) => window.perk.postMessage(JSON.stringify({version:1, instance, type, value}));
+function render(data) {
+  chapter = data.id;
+  body.dataset.chapterId = chapter;
+  const heading = document.createElement("h1");
+  heading.textContent = data.title;
+  body.replaceChildren(heading);
+  paragraphs = data.paragraphs.map(({id,text}) => {
+    const p = document.createElement("p");
+    p.dir = "auto";
+    p.dataset.id = id;
+    p.textContent = text;
+    body.append(p);
+    return p;
+  });
+  if (data.preview) body.append("Preview only.");
+}
+function paged() { return body.classList.contains("pages"); }
+function restore() {
+  if (!paragraphs.length) return;
+  restoring = true;
+  clearTimeout(timer);
+  timer = null;
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => {
+    const match = saved.id ? paragraphs.findIndex(p => p.dataset.id === saved.id) : -1;
+    const index = match < 0 ? Math.min(paragraphs.length - 1, Math.max(0, Math.trunc(saved.index) || 0)) : match;
+    const p = paragraphs[index];
+    if (paged()) {
+      const start = p.getClientRects()[0]?.left || 0;
+      body.scrollLeft = Math.floor((start + body.scrollLeft) / innerWidth) * innerWidth;
+    } else if (index) p.scrollIntoView();
+    else scrollTo(0,0);
+    frame = requestAnimationFrame(() => { restoring = false; });
+  });
+}
+function report() {
+  if (restoring || !paragraphs.length) return;
+  const index = paragraphs.findIndex(p => {
+    const r = p.getBoundingClientRect();
+    return paged() ? r.right > 0 && r.left < innerWidth : r.bottom > 0;
+  });
+  if (index < 0) return;
+  saved = {chapter, id:paragraphs[index].dataset.id, index, progress:index/Math.max(1,paragraphs.length-1)};
+  const value = JSON.stringify(saved);
+  if (value !== last) send("position", last = value);
+}
+function moved() {
+  if (!restoring && !timer) timer = setTimeout(() => { timer = null; report(); }, 250);
+}
+addEventListener("scroll", moved);
+body.addEventListener("scroll", moved);
+addEventListener("resize", restore);
+body.addEventListener("load", restore, true);
+addEventListener("pagehide", report);
+addEventListener("message", event => {
+  if (event.source && event.source !== window) return;
+  let packet;
+  try { packet = JSON.parse(event.data); } catch { return; }
+  if (packet?.version !== 1) return;
+  const {type,value} = packet;
+  if (type === "ready" && !instance) {
+    instance = packet.instance;
+    send("ready",true);
+    return;
+  }
+  if (!instance || packet.instance !== instance) return;
+  if (type === "chapter") render(JSON.parse(value));
+  else if (type === "size") body.classList.toggle("large",value === "large");
+  else if (type === "mode") body.classList.toggle("pages",value === "pages");
+  else if (type === "restore" && value && value !== last) {
+    try { saved = JSON.parse(value) || {}; } catch { return; }
+  } else return;
+  restore();
+});
+</script>
+</html>
