@@ -5,7 +5,7 @@ section: Guides
 order: 503
 ---
 
-A Perk app deploys as a single native binary. It contains every compiled page, the browser modules, the runtime and the stylesheets, and it serves them over plain HTTP with axum. Put it behind a reverse proxy that terminates TLS, keep secure cookies on, and run exactly one instance. This guide covers each of those, plus the optional static export.
+A Perk app deploys as a single native binary. It contains every compiled page, the browser modules, the runtime and the stylesheets, and it serves them over plain HTTP with axum. Put it behind a reverse proxy that terminates TLS, keep secure cookies on, and choose a session store for your instance count. This guide covers each of those, plus the optional static export.
 
 There are no hosting integrations or deploy commands. Anything that can run a Linux binary and forward HTTP to it can run a Perk app.
 
@@ -57,14 +57,14 @@ Leave it on in production. The app never sees TLS itself, so it cannot tell whet
 
 The router adds none of these. Configure them in the proxy, or add axum or tower middleware to the router returned by `into_router` before you serve it:
 
-- **Compression.** Responses are not compressed. The runtime is 13,121 bytes uncompressed and about 4.7 KB gzipped.
+- **Compression.** Responses are not compressed. Use `perk routes` to check [JavaScript and gzip estimates per route](/docs/performance/#javascript-per-route).
 - **Access logs.** The app logs nothing per request. It prints `perk: upstream error: …` or `perk: internal error: …` to stderr when a page, source or action fails with `Upstream` or `Internal`; other errors are not logged.
 - **Request size limits and timeouts.** Not configured by Perk.
 - **Graceful shutdown.** The demo calls `axum::serve(listener, router)` without a shutdown signal. Add axum's `with_graceful_shutdown` in your own `main` if in-flight requests should finish.
 
 There is no built-in health check endpoint. A prerendered route such as `/` is cheap to probe, because it is served from memory.
 
-## Run one instance
+## Choose a session store
 
 Give the app a session file so a restart keeps signed-in visitors:
 
@@ -80,7 +80,7 @@ or `PERK_SESSIONS_STORE=file PERK_SESSIONS_PATH=/var/lib/members/sessions.json` 
 - **A restart keeps the session** when the new process opens the same file. The cookie, the user id and the CSRF token still match, so a form loaded before the restart still posts. The idle clock is stored too: a session unused for 12 hours is expired whether or not the process restarted.
 - **The file grows with sessions.** A session is created at sign-in, and also for an anonymous visitor the first time a request-time page renders a `<form method="post">`, because the form needs a CSRF token. Expired sessions (12 hours idle) are removed only when that id is presented again.
 
-A store shared by several instances is on the [roadmap](/docs/roadmap/). See [Sessions](/docs/sessions/).
+For multiple instances, enable the `redis` feature and point every replica at the same [Redis session store](/docs/sessions/#sharing-sessions-with-redis).
 
 ## Caching and CDNs
 
@@ -141,7 +141,7 @@ Request-time pages, their `__data.json`, requests with `?__only=` (client loads)
 - [ ] `cargo build --release` on the target platform.
 - [ ] `secure_cookies(true)` (the default), set explicitly in your `main`.
 - [ ] TLS terminated at the proxy, `Host` forwarded unchanged.
-- [ ] Exactly one instance, with a session file on a disk that survives a restart.
+- [ ] One instance with a persistent session file, or replicas sharing Redis.
 - [ ] Compression and access logging configured in the proxy or middleware.
 - [ ] CDN, if any, respects `private`, `no-store` and `Vary: Cookie`.
 - [ ] No session reads or `POST` forms on prerendered pages.

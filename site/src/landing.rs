@@ -118,7 +118,7 @@ pub fn render() -> LandingView {
 
     let features = [
         ("", "Readable before JavaScript", "Personalised pages arrive as finished HTML. A visitor on a slow phone reads their account before a single script is parsed.", "/docs/how-it-works/"),
-        (" b", "Zero JavaScript by default", "A page with no state and no handlers compiles to HTML and CSS only. Interactivity costs bytes only where you use it.", "/docs/blocks-and-updates/"),
+        (" b", "Zero JavaScript by default", "Rust can calculate a receipt total and render a plain POST form without sending a browser module. See how to measure each route.", "/docs/performance/#javascript-per-route"),
         ("", "One resolver, two paths", "Write a data source once in Rust. Server rendering calls it directly; client loading gets a generated endpoint that runs the same code with the same session.", "/docs/data-sources/"),
         ("", "Secure by default", "Opaque session cookies, rotation at sign-in, CSRF tokens injected into every POST form, origin checks, escaping everywhere, private caching.", "/docs/security/"),
         (" b", "A boundary you can trust", "Template expressions mean the same thing in Rust and JavaScript. Anything that can't is a build error that tells you what to do instead.", "/docs/expressions/"),

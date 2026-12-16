@@ -123,7 +123,7 @@ Its fields are filled from three places. Where two give the same name, the later
 </DataSource>
 ```
 
-`args={{ … }}` holds `name: expression` entries, or a bare `name` as shorthand for `name: name`. An expression can read literals and the route's `[param]`s. With `load="client"` it can also read `$state`; see [Client loading](/docs/client-loading/#arguments-from-state). It cannot read data from another source or an `{#each}` item, because that data does not exist yet when this source loads. Each source loads once per page, so two `<DataSource>`s for the same source must pass the same `args`. The compiler reports each of these mistakes.
+`args={{ … }}` holds `name: expression` entries, or a bare `name` as shorthand for `name: name`. An expression can read literals and the route's `[param]`s. With `load="client"` it can also read `$state`; see [Client loading](/docs/client-loading/#arguments-from-state). It cannot read data from another source or an `{#each}` item, because that data does not exist yet when this source loads. Two `<DataSource>`s for the same source must pass the same `args`. The compiler reports each of these mistakes.
 
 All three places speak one format, the query string's. Values are text, and serde converts them as it would a form: `"2"` becomes `2u32`, `"true"` becomes `true`, and a missing key is `None` for an `Option` or the `#[serde(default)]` value. A value that does not fit, such as `?page=two`, is a `400` with the message ``invalid arguments for `comments`: …``. Other keys in the query string are ignored, so don't use `#[serde(deny_unknown_fields)]`. Keys starting with `__` are reserved and never reach a resolver.
 
@@ -267,8 +267,8 @@ Each `ActivityItem` also has an `account_id`. No template reads it, so it is not
 ## Limitations in v0.7
 
 - Arguments are flat text values, as in a query string. Nested objects and lists are not supported.
-- A page loads each source once, with one set of `args`.
+- A page declares one set of `args` per source. Client sources can [reload with fresh values](/docs/client-loading/#dependency-keys).
 - There is no built-in caching of resolver results across requests. Each page request calls each server source once.
-- There are no JSON mutations; changes go through [form actions](/docs/form-actions/).
+- Sources handle reads. Use [form actions](/docs/form-actions/) for submissions or `App::command` for JSON writes.
 
 See the [roadmap](/docs/roadmap/) for what is planned.

@@ -4,18 +4,20 @@
 
 **Incredibly light SSR with flawless DX. The browser sees clean HTML, CSS, and JavaScript. The server sees only Rust.** Docs and tutorials: [perk-rs.com](https://perk-rs.com).
 
-A working first milestone of the Perk design proposal (November 2026).
 You write a page as a template, a script, and a stylesheet. At build time,
 `perk-compiler` turns it into a native Rust render function plus a small
 browser module for the interactive parts. The server sends HTML that reads
 correctly before any JavaScript runs.
 
-See the [implementation roadmap](roadmap/README.md) for priorities, design decisions and acceptance checks.
+**New in 0.7** · [Bind inputs and derive totals](examples/test-pages/src/routes/quantity.perk),
+[keep drafts when keyed rows move](examples/test-pages/src/routes/editor.perk)
+and [save a profile with or without JavaScript](examples/account-demo/src/routes/account/profile.perk).
+The [implementation roadmap](roadmap/README.md) covers completed milestones P0–P3 and the next work on routing and opt-in navigation.
 
 ```
 crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
 crates/perk            request context, sessions, CSRF, router, JS value semantics
-crates/perk-cli        the `perk` command: new, add, dev, check, routes, build, serve, native
+crates/perk-cli        the `perk` command: new, add, dev, check, types, routes, build, serve, native
 crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
 examples/account-demo     the proposal's static article and account page, with phone screens that sign in
 examples/hello            a greeting and a counter, as a page and a phone screen
@@ -651,7 +653,7 @@ The schema lives in the `perk-config` crate, which the compiler, runtime
 and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
 `Config`.
 
-## Not in this milestone
+## Current capabilities and limits
 
 - **Upstream service**: the accounts service is an in-memory stand-in with
   latency and call counters. A real HTTP client would replace

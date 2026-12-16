@@ -199,6 +199,7 @@ Create `src/routes/activity.perk`:
   </button>
 
   {#if open}
+    <button onclick={() => reload("activity")}>Refresh activity</button>
     <DataSource source={activity} load="client" let:data>
       <ul>
         {#each data.items as item}
@@ -234,7 +235,8 @@ Open [http://127.0.0.1:3000/activity](http://127.0.0.1:3000/activity) with your 
 
 1. Click the button. Its label changes to **Hide recent activity**, "Loading…" appears, and one request to `/activity/__data.json?__only=activity` shows up in the Network tab.
 2. About 800 ms later the list replaces "Loading…".
-3. Click **Hide**, then **Show** again. The list appears immediately and no new request is made. Each page keeps a source's data once it has loaded it. There's no way to refresh a client source yet; that's on the [roadmap](/docs/roadmap/).
+3. Click **Hide**, then **Show** again. The list appears immediately and no new request is made. Each page keeps a source's data once it has loaded it.
+4. Click **Refresh activity**. The `reload("activity")` handler requests the feed again without navigating. To refresh several related sources together, give them a shared [dependency key](/docs/client-loading/#dependency-keys).
 
 ## Step 6: Look at the endpoint
 

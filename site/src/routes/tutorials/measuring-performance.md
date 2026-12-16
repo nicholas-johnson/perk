@@ -335,10 +335,10 @@ route      mode      JS bytes CSS bytes
 How to read it:
 
 - **`/` and `/login` ship no JavaScript.** Neither has state, handlers or client sources. A form is plain HTML and works without a script.
-- **`/notes` now loads JavaScript** because of the `showNotices` toggle. `js_bytes` is the page's own module plus the shared runtime, uncompressed. The runtime is most of it, and it's the same file on every interactive page, so a browser downloads it once and caches it for a year (assets are content-hashed and served as `immutable`).
+- **`/notes` now loads JavaScript** because of the `showNotices` toggle. `js_bytes` is the page's own module plus the shared runtime, uncompressed. Other routes can also import separate modules for client loading, lifecycle hooks, enhanced forms or navigation. Count each shared URL once per visit. See [JavaScript per route](/docs/performance/#javascript-per-route).
 - **CSS bytes** are the page's `<style>` block, also uncompressed.
 
-To see what crosses the network after compression, fetch the files and compress them yourself:
+To estimate gzip size for the notes entry module alone, fetch it and compress it locally. Run `perk routes` for estimates that include shared modules.
 
 ```bash
 JS=$(curl -s -b jar.txt http://127.0.0.1:3000/notes | grep -o '/_perk/assets/notes[^"]*\.js')

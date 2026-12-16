@@ -29,9 +29,9 @@ Create `src/routes/counter.perk` and start with the script:
 `$state(0)` declares a reactive variable named `count` with the initial value `0`. Two rules apply here:
 
 - The declaration is a `let` at the top level of the script, not inside a function.
-- The initial value must be a literal: a string, a number, a boolean, or `null`.
+- Start with a literal such as `0`. Strings, booleans, `null`, arrays and objects also work.
 
-The second rule exists because the server renders the first version of the page. Rust has to know what `count` is before any JavaScript runs, so the value must mean the same thing in both languages. Arrays and objects in state aren't supported yet; see the [roadmap](/docs/roadmap/).
+The second rule exists because the server renders the first version of the page. Rust has to know what `count` is before any JavaScript runs, so the value must mean the same thing in both languages. A web page can also [initialise state from a server field](/docs/blocks-and-updates/#editing-server-records).
 
 ## Step 2: Show it and change it
 
@@ -143,7 +143,7 @@ return h; } },
 Here's how to read it:
 
 - **`$s` is the state store.** Your `let count = $state(0)` became a property on a reactive object. The compiler rewrote every read and write of `count`, including the ones inside `bump`, to `$s.count`. Assigning to it tells the runtime which state changed.
-- **`blocks`** holds one render function per block marker. Each lists its `deps`, the state it reads. When `count` changes, the runtime re-renders every block whose `deps` include `"count"` and replaces the HTML between its markers. Updates are batched in a microtask, so two assignments in one click cause one re-render.
+- **`blocks`** holds one render function per block marker. Each lists its `deps`, the state it reads. When `count` changes, the runtime re-renders every block whose `deps` include `"count"` and patches the DOM between its markers. Updates are batched in a microtask, so two assignments in one click cause one re-render.
 - **`handlers`** maps `h0`, `h1` and `h2` to your arrow functions.
 - **`ssr`** tells the runtime how to rebuild each block's scope from data the server sent. This page reads no server data, so every entry is empty. You'll see it fill up in [Editing a profile](/tutorials/profile-form/).
 
@@ -178,10 +178,7 @@ The compiler walked your template twice from the same tree:
 
 When the module loads, the runtime *adopts* the server's HTML. It doesn't re-render the page or replace anything. It finds the markers, records where each block starts and ends, and waits. Only a state change causes DOM work, and only inside the affected blocks.
 
-Two limits are worth knowing now:
-
-- An update replaces the whole block. If a focused input sits inside a block that re-renders, it loses focus. Keep inputs outside the blocks that change while someone types, where you can.
-- There are no keyed lists or per-attribute patches yet. Both are on the [roadmap](/docs/roadmap/).
+Inspect the count in the Elements panel as you click. Perk updates the text between the markers and keeps compatible elements in place. In an [editable list](/docs/blocks-and-updates/#editing-server-records), a stable key such as `row.id` lets the browser move the same input with its row, preserving focus and selection.
 
 ## Next steps
 

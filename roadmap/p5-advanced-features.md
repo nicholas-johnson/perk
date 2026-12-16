@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 1. Streaming | Flush ordered HTML from Rust first. Treat out-of-order replacement as a separate opt-in feature with a small browser helper. | Measure time to first useful content through a real proxy. Resolve authentication, redirects and status before sending headers. Keep essential content accessible without JS. |
 | 2. Richer expressions | Add selected pure helpers and collection operations with defined semantics across targets. Keep locale-sensitive formatting in Rust resolvers until parity is demonstrated. | Verify results and field projections. A helper must never cause a whole server object to be sent implicitly. |
-| 3. Component features | Add context, shared client state, `$bindable`, dynamic components from a known set, DOM actions and transitions. Prefer CSS where possible. | Scope server state to a request and measure the cost per feature. |
+| 3. Component features | Add context, shared client state, `$bindable`, dynamic components from a known set and transitions. Prefer CSS where possible. | Scope server state to a request and measure the cost per feature. |
 | 4. Typed remote operations | Generate typed clients for Rust commands and queries. Consider batching, optimistic updates and rollback after targeted invalidation works. | Demonstrate fewer requests on a real page and correct recovery from failed writes. |
 
 ## First experiment

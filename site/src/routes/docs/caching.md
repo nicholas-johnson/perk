@@ -78,7 +78,7 @@ Page modules, the shared runtime and stylesheets are served from `/_perk/assets/
 /_perk/assets/account.e04c88d1.css
 ```
 
-When the content changes, the name changes, and pages built from the new code link to the new name. So an asset URL always refers to the same bytes, and browsers and CDNs may keep it for a year without checking (`immutable`). The shared runtime is the same file for every page, so a visitor downloads it once for the whole site.
+When the content changes, the name changes, and pages built from the new code link to the new name. So an asset URL always refers to the same bytes, and browsers and CDNs may keep it for a year without checking (`immutable`). Pages that use the same shared module reuse its cached URL.
 
 Assets are compiled into the server binary. Pages link the stylesheet with `<link rel="stylesheet">`, and pages with a browser module preload it with `<link rel="modulepreload">`.
 
@@ -89,7 +89,7 @@ cache-control: private, no-store
 vary: Cookie
 ```
 
-`GET {page}/__data.json` responses are always treated as personalised, whether or not the resolvers read the session. The endpoint exists to deliver data on behalf of a session, and treating every response as private removes the chance of a public cache holding one user's data. The one exception is a prerendered page's static `__data.json`, written at build time with no session and served `public, max-age=300` like the page. The browser runtime does not rely on HTTP caching either: it keeps its own per-page cache and fetches each source, with each set of arguments, at most once per page load. See [Client loading](/docs/client-loading/#one-fetch-per-source-per-page).
+`GET {page}/__data.json` responses are always treated as personalised, whether or not the resolvers read the session. The endpoint exists to deliver data on behalf of a session, and treating every response as private removes the chance of a public cache holding one user's data. The one exception is a prerendered page's static `__data.json`, written at build time with no session and served `public, max-age=300` like the page. The browser runtime does not rely on HTTP caching either: it caches results by source and arguments for the current page. A retry, an explicit `reload` or a successful enhanced form with a matching dependency key can request fresh data. See [Client loading](/docs/client-loading/#one-fetch-per-source-per-page).
 
 ## Redirects and errors
 

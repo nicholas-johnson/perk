@@ -19,7 +19,7 @@ On 13 December 2026, release builds of Perk 0.4.0, Axum 0.8.9, Actix Web 4.23, G
 
 ### No JavaScript unless the page needs it
 
-A page gets a browser module only if it has a `$state` block, an event handler, or leftover script code. Otherwise the compiler emits no module and the page has no `<script>` tag. The demo's article, home and sign-in pages ship HTML and CSS only. The sign-in page posts a form, and forms work without JavaScript.
+A page can calculate totals in Rust and still ship zero JavaScript. State updates, event handlers, browser scripts, client loading, enhanced forms and opt-in navigation add code to routes that use them. The demo's article, home and sign-in pages ship HTML and CSS only. The sign-in page posts a form, and forms work without JavaScript.
 
 ### Server sources load concurrently, once
 
@@ -77,9 +77,18 @@ The header above is real: three consecutive requests to the demo's account page,
 
 ## JavaScript per route
 
-Run `perk routes` in the account demo. The account page uses a 4,885 B entry module, 5,769 B of core runtime and 2,119 B of client loading code. The total is 12,773 B before compression. The article and login form both ship zero JavaScript.
+The [browser budget check](https://github.com/nicholas-johnson/perk/blob/main/.github/scripts/browser-budget.py) measures a cold visit to each example. It counts each JavaScript URL once, estimates gzip per file and measures the inline JSON separately. These figures are for Perk 0.7 with development tools disabled.
 
-The profile page opts into a 3,630 B form module. Its total is 14,178 B with a 6,382 B CLI gzip estimate. Oxc minifies the shared production modules during the Rust build. Development builds keep readable names. The CLI compresses each asset separately. Shared modules are cached by URL. Externally hosted dependencies and unbundled user imports are outside these figures.
+| Example | JavaScript | Gzip estimate | Inline JSON |
+| --- | ---: | ---: | ---: |
+| Article, login or receipt | 0 B | 0 B | 0 B |
+| Counter | 6,884 B | 3,005 B | 0 B |
+| [Quantity editor](/docs/state-and-events/#derived-values-and-bindings) | 10,205 B | 3,754 B | 54 B |
+| [Keyed records](/docs/blocks-and-updates/#editing-server-records) | 15,450 B | 6,587 B | 135 B |
+| Account | 12,773 B | 5,272 B | 123 B |
+| [Enhanced profile](/docs/form-actions/#progressive-enhancement) | 14,178 B | 6,381 B | 49 B |
+
+Run `perk routes` in the account demo to see the breakdown. The account page uses a 4,885 B entry module, 5,769 B of core runtime and 2,119 B of client loading code. The profile page opts into a 3,630 B form module. Shared modules are cached by URL, so adding the two cold totals would count some files twice. Externally hosted dependencies and unbundled user imports are outside these figures.
 
 `Route::js_bytes` and `Route::css_bytes` expose uncompressed totals for [tests](/docs/testing/#test-prerendered-pages). Measure `perk-payload` in the rendered HTML separately because it depends on the request. The demo's signed-in Alice fixture currently adds 123 B of JSON.
 

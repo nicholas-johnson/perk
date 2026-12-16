@@ -20,7 +20,7 @@ A `{` always starts an expression. To show a literal brace, write the entity: `&
 
 ## Interpolation: `{expr}`
 
-`{expr}` inserts the value of an expression as text. The value is always HTML-escaped: `&`, `<`, `>`, `"` and `'` become entities, in Rust and in the browser alike. There is no way to insert raw HTML.
+`{expr}` inserts the value of an expression as text. The value is always HTML-escaped: `&`, `<`, `>`, `"` and `'` become entities, in Rust and in the browser alike. Only `{@html}` can insert raw HTML, and it requires server-loaded data.
 
 | Value | Renders as |
 | --- | --- |

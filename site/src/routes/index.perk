@@ -11,9 +11,9 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div>
-  <a class="badge" href="/docs/roadmap/"><b>v0.7</b> Current release →</a>
+  <a class="badge" href="/docs/roadmap/"><b>v0.7</b> What’s new →</a>
   <h1><span class="r">Proper Frontend DX with the speed of Rust.</span><br><span class="b">The browser sees clean HTML, CSS and JS.</span></h1>
-  <p class="sub">Write a page as a template, a script and a stylesheet. Perk compiles it into a native Rust renderer for the first response, tidy JavaScript for the client, Swift for iOS and Java for Android.</p>
+  <p class="sub">Write a Svelte-style template and let Rust render the first page. Perk sends JavaScript only for the interactions you use. Add a native screen on the same route for SwiftUI and Jetpack Compose.</p>
   <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="/tutorials/">Take the tutorials</a></div>
   <div class="install"><span>$</span> cargo run -p account-demo -- serve</div>
 </div>
@@ -23,13 +23,22 @@
 
 <DataSource source={landing} load="server" let:data>
 <section class="band reveal" aria-label="By the numbers"><div class="stats">
-<div class="stat"><b class="r">0 B</b><span>of JavaScript on a page with no state or handlers</span></div>
+<div class="stat"><b class="r">0 B</b><span>of JavaScript on the demo article and plain login form</span></div>
 <div class="stat"><b class="g">{data.jsBytes} B</b><span>page module for the account page, plus {data.runtimeKb} KiB of shared modules</span></div>
 <div class="stat"><b class="r">{data.fields}</b><span>server field handed to the browser. The compiler sends only what browser code reads</span></div>
 <div class="stat"><b class="g">1</b><span>upstream read per page view, asserted by the acceptance tests</span></div>
 </div></section>
 
-<section class="band reveal" id="compared"><div class="band-head"><p class="eyebrow">Compared</p><h2>One core. Nine servers. The numbers written down.</h2><p>On 13 December 2026 a cached page, a small render, and a 100-row catalog were measured against Axum, Actix Web, Go, Node, Fastify, Express, SvelteKit and Next.js. The server had one core. Perk's prerendered page did 120,850 requests per second. The catalog, rendered on every request, did 29,945, and the process stayed at 5.4 MB. SvelteKit's catalog did 2,459. Next.js did 272.</p></div>
+<section class="band reveal" id="release" aria-labelledby="release-title">
+<div class="band-head"><p class="eyebrow">New in Perk 0.7</p><h2 id="release-title">From the first edit to the saved change</h2><p>The test counter now loads 6,884 bytes of JavaScript, down from 14,600. Features like enhanced forms and client loading have their own modules.</p></div>
+<div class="cards">
+  <a class="card" href="/docs/state-and-events/#derived-values-and-bindings"><span class="num">bind:value</span><h3>Calculate a total</h3><p>Bind a quantity field and derive the price. Rust renders the initial total and the browser updates it as you type.</p></a>
+  <a class="card" href="/docs/blocks-and-updates/#editing-server-records"><span class="num">Keyed lists</span><h3>Keep a draft in focus</h3><p>Move a row without losing the cursor. Refresh the list and keep edits for records with matching IDs.</p></a>
+  <a class="card" href="/tutorials/profile-form/"><span class="num">use:enhance</span><h3>Save a profile</h3><p>Show field errors and refresh the saved name in place. With scripts off, the same Rust action handles a plain POST.</p></a>
+</div>
+</section>
+
+<section class="band reveal" id="compared"><div class="band-head"><p class="eyebrow">Compared</p><h2>One core. Nine servers. The numbers written down.</h2><p>On 13 December 2026 a cached page in Perk 0.4.0, a small render, and a 100-row catalog were measured against Axum, Actix Web, Go, Node, Fastify, Express, SvelteKit and Next.js. The server had one core. Perk's prerendered page did 120,850 requests per second. The catalog, rendered on every request, did 29,945, and the process stayed at 5.4 MB. SvelteKit's catalog did 2,459. Next.js did 272.</p></div>
 <div class="stats cmp-stats">
 <div class="stat"><b class="r">121k</b><span>requests per second, cached page, served from memory</span></div>
 <div class="stat"><b class="r">30k</b><span>requests per second, 100-row catalog, rendered every time</span></div>

@@ -1,9 +1,9 @@
 ---
 title: Editing a profile
-description: Toggle an editor with $state that reads server data from the handoff payload, then save it with a POST action that validates input, checks CSRF, and redirects.
+description: Build an editor from server data, then add inline validation and targeted refresh to a form that also works without JavaScript.
 order: 5
 level: Intermediate
-duration: 30 min
+duration: 40 min
 ---
 
 ## What you'll build
@@ -279,8 +279,7 @@ Open [http://127.0.0.1:3000/profile](http://127.0.0.1:3000/profile). You should 
 
 Now submit an empty name. Your browser stops you, because of `required`. Remove that check with the developer tools (or use `curl` in the next step) and you'll get the server's answer: a `400` page saying "Display name must be 1 to 60 characters." with a link back.
 
-> [!NOTE]
-> Validation errors show as a plain error page for now. There's no built-in way to re-render the form with the message beside the field and the visitor's input kept. Until there is, keep server rules simple and mirror them with HTML attributes such as `maxlength` and `required`. See the [roadmap](/docs/roadmap/).
+This action returns `Error::BadRequest`, so the browser leaves the form. In Step 8 you’ll return field errors instead. First, inspect how the current editor opens without a request.
 
 ## Step 7: Look at the payload and the token
 
@@ -333,7 +332,7 @@ Your action code only ever runs for the third row. The first two are refused bef
 
 ## What just happened
 
-**The handoff.** When the compiler saw a browser-rendered block (`{#if editing}`) reading server data (`data.displayName`, `data.bio`), it did two things. It added code to `render` that serializes just those fields from the `profile` view into the payload. And it gave the block an `ssr` entry that rebuilds `data` from the payload when the runtime adopts the page. The browser never fetches the profile, and the `profile` source still has no HTTP endpoint.
+**The handoff.** When the compiler saw a browser-rendered block (`{#if editing}`) reading server data (`data.displayName`, `data.bio`), it did two things. It added code to `render` that serializes just those fields from the `profile` view into the payload. And it gave the block an `ssr` entry that rebuilds `data` from the payload when the runtime adopts the page. Opening this editor needs no fetch.
 
 **The action.** `App::action` mounted a `POST` route. For every request it:
 
@@ -342,6 +341,75 @@ Your action code only ever runs for the third row. The first two are refused bef
 3. Calls your function, then turns `Ok(Redirect)` into a `303` and `Err(e)` into an error page with the matching status.
 
 The `SameSite=Lax` cookie, the origin check and the token are three separate defences against cross-site request forgery. You got all three without writing any of them.
+
+## Step 8: Save with or without JavaScript
+
+The editor so far needs a click handler to open. Move the form into the initial HTML so anyone can submit it. Then add `use:enhance` to show feedback and refresh the saved profile in place when JavaScript is available.
+
+Replace `src/actions.rs`. The existing route registration stays the same.
+
+```rust title=src/actions.rs
+use perk::{Error, Form, Invalid, Outcome, Redirect};
+
+type Ctx = perk::RequestContext<crate::AppState>;
+
+pub async fn update_profile(ctx: Ctx, form: Form) -> Result<Outcome, Error> {
+    let name = form.get("displayName").unwrap_or("").trim();
+    let bio = form.get("bio").unwrap_or("").trim();
+
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Ok(Outcome::Invalid(Invalid::field(
+            "displayName", "Display name must be 1 to 60 characters.",
+        )));
+    }
+    if bio.chars().count() > 280 {
+        return Ok(Outcome::Invalid(Invalid::field(
+            "bio", "Bio must be 280 characters or fewer.",
+        )));
+    }
+
+    ctx.profile.update(name, bio).await?;
+    Ok(Outcome::Success(Redirect::to("/profile")))
+}
+```
+
+Replace the script and markup in `src/routes/profile.perk`, keeping the stylesheet.
+
+```perk title=profile.perk
+<script>
+  import { profile } from "$sources";
+  let savedName = $state(profile.displayName);
+  let savedBio = $state(profile.bio);
+</script>
+
+<title>Profile</title>
+<main>
+  <h1>{savedName}</h1>
+  <p class="bio">{savedBio}</p>
+  <DataSource source={profile} load="server" depends="details" let:data>
+    <form method="post" action="/profile" use:enhance="details">
+      <label>Display name
+        <input name="displayName" maxlength="60" required aria-describedby="name-error"
+          value={feedback.displayName || feedback.bio ? values.displayName : data.displayName} />
+      </label>
+      <span id="name-error" data-perk-feedback="displayName" role="alert">{feedback.displayName}</span>
+      <label>Bio
+        <textarea name="bio" rows="3" maxlength="280" aria-describedby="bio-error">{feedback.displayName || feedback.bio ? values.bio : data.bio}</textarea>
+      </label>
+      <span id="bio-error" data-perk-feedback="bio" role="alert">{feedback.bio}</span>
+      <button>Save</button>
+      <span data-perk-status role="status"></span>
+    </form>
+  </DataSource>
+</main>
+```
+
+Try both paths with the Network tab open.
+
+1. **Disable JavaScript and reload.** Change the bio and enter just spaces for the name. The browser accepts a nonempty string, but Rust trims it. After the POST, check that the error sits beside the name and the bio still contains your edit. Both fields use the submitted `values` when either field fails. Correct the name and save to follow the redirect.
+2. **Enable JavaScript and reload.** Repeat the invalid edit. The form stays open and focus returns to the name. Correct it and save. Look for the POST followed by a data request with `__only=profile`. The heading and bio update without a document navigation.
+
+The [dependency key](/docs/client-loading/#dependency-keys) `details` connects the form to the source. The heading and paragraph read projected `$state` so they update after a successful save. If the connection drops after submitting, reload to check what the server saved before trying again.
 
 ## Next steps
 

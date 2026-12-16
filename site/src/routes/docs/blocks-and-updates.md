@@ -104,7 +104,7 @@ A `<DataSource load="client">` is always a block, with no state dependencies. It
 
 - **If it is visible in the server HTML**, Rust renders a `<p class="perk-loading" aria-busy="true">Loading…</p>` placeholder, and the runtime starts fetching as soon as the page module starts.
 - **If it is inside a state-dependent block**, nothing is fetched until that block first renders it. In the account demo, the activity feed is not requested until the visitor clicks "Show recent activity".
-- Each source is fetched **once per page load**. If a block is hidden and shown again, it reuses the data it already has.
+- The page caches results by source and arguments. Hiding and showing a block reuses the result. Call `reload("activity")` or refresh a [dependency key](/docs/client-loading/#dependency-keys) to fetch fresh data.
 - If the request fails, the block shows a `.perk-error` message with a Retry button, and keeps showing any data it had before.
 
 See [Loading in the browser](/docs/client-loading/) and [Styling](/docs/styling/) for the placeholder classes.
@@ -132,6 +132,6 @@ Either load it outside the `{#if}` and read it inside, or switch to `load="clien
 
 ## Looking at the runtime
 
-The shared runtime tracks state changes with a proxy, delegates events and adopts the server-rendered blocks. It updates block and handler records as the DOM changes. Client loading, lifecycle hooks and navigation have separate browser modules that pages import as needed.
+The shared runtime tracks state changes with a proxy, delegates events and adopts the server-rendered blocks. It updates block and handler records as the DOM changes. Client loading, lifecycle hooks, enhanced forms and navigation have separate browser modules that pages import as needed.
 
 See [Runtime API](/docs/runtime-api/) for the details and [Generated code](/docs/generated-code/) for what a page module looks like.

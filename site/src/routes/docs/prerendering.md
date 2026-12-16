@@ -127,7 +127,7 @@ So `into_router` and `build` fail instead of producing a page that was rendered 
 ```
 
 > [!NOTE]
-> On a page like this, an anonymous visitor's request for `account` gets `401`, and the region shows the error message and a Retry button. There is no way yet to show a friendlier signed-out state.
+> On a page like this, an anonymous visitor's request for `account` gets `401`, and the region shows the error message and a Retry button. Use a static `<template slot="failure">` with a sign-in link for a friendlier [failure message](/docs/client-loading/). It applies to all failures, including network errors.
 
 ### `ctx.user()` does not fail
 

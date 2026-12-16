@@ -289,7 +289,7 @@ Three limits remain:
 2. **Scale up, not out.** One Rust process on a multi-core machine handles a lot of traffic, because rendering is native code and every request runs on Tokio's thread pool. When you need more, use a bigger machine.
 3. **Sessions still expire.** A session unused for 12 hours is dropped, and the clock is stored in the file, so a restart does not extend it.
 
-A store that several instances share is on the [roadmap](/docs/roadmap/). A fully prerendered site, like the one in [A static blog](/tutorials/static-blog/), has none of these limits: copy `dist/` to any static host and you're done. Leaving out `session_store` puts sessions back in memory, and a restart signs everyone out.
+To run several instances, switch from the file to a [shared Redis session store](/docs/sessions/#sharing-sessions-with-redis). A fully prerendered site, like the one in [A static blog](/tutorials/static-blog/), has none of these limits: copy `dist/` to any static host and you're done. Leaving out `session_store` puts sessions back in memory, and a restart signs everyone out.
 
 ## What just happened
 

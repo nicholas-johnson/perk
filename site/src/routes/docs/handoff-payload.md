@@ -88,7 +88,7 @@ Prefer reading specific fields in handlers and browser blocks. A handler that pa
 
 ## When there is no payload
 
-The `#perk-payload` tag is only written when the page has a browser module and something needs handing off. A page with no state and no handlers has no module and no payload. A page with handlers that only touch `$state` has a module but no payload.
+The `#perk-payload` tag is only written when the page has a browser module and something needs handing off. A server-only receipt has no module and no payload. A simple counter initialised with `$state(0)` has a module but no payload. State seeded from a server source needs the projected fields in the payload.
 
 ## The CSRF token
 

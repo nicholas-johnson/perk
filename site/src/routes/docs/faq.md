@@ -56,7 +56,7 @@ No. The browser does not re-render the page on load. It finds the `<!--perk:…-
 
 ## How much JavaScript does a page ship?
 
-A page with no state, handlers or page script ships none: not even a `<script>` tag. An interactive page loads its own module (the account demo's is 685 bytes gzipped) plus the shared runtime (about 4.7 KB gzipped, cached across pages).
+The demo article and plain login form ship zero JavaScript. On a cold visit the test counter loads 6,884 B and the demo account loads 12,773 B before compression. Routes share hashed modules for the features they use.
 
 ## What does the browser learn about my data?
 

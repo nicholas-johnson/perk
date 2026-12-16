@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: What Perk is, the idea behind it, who it is for, and what state the first release is in.
+description: What Perk is, the idea behind it, who it is for, and what you can build in 0.7.
 section: Start here
 order: 101
 ---
@@ -58,7 +58,7 @@ What happens with this page:
 - The form inside the block reads `data.displayName`, and the browser may need to re-render it. So the compiler passes exactly that one field to the browser in a small JSON payload. Nothing else from the view crosses over.
 - The `<form method="post">` gets a CSRF token automatically, whether Rust or the browser renders it.
 
-A page with no state and no handlers gets no JavaScript at all, not even a `<script>` tag.
+Remove the toggle and render the plain form directly. Rust can then send the whole page without JavaScript.
 
 ## Who it is for
 
@@ -78,7 +78,8 @@ This is version 0.7. Version 0.3 was the **first milestone** of a [design propos
 What works today:
 
 - `.perk` pages with `{expr}`, `{#if}`, `{#each}`, `<DataSource>`, event handlers, `$state`, a per-page stylesheet scoped to the file that wrote it, layouts, `[param]`, `[...rest]` and `[[optional]]` segments, and components imported from `src/lib`.
-- Server-loaded and client-loaded data sources, with a minimal handoff payload.
+- [Bindings and derived values](/docs/state-and-events/#derived-values-and-bindings) for inputs and calculations, plus [keyed lists](/docs/blocks-and-updates/#editing-server-records) that keep drafts when rows move.
+- Server and client data sources with [targeted refresh](/docs/client-loading/#dependency-keys). [Enhanced forms](/docs/form-actions/#progressive-enhancement) can refresh just the saved data and show validation errors beside the fields.
 - Server-side sessions, with a file store that keeps a sign-in across a restart, CSRF-checked form actions, and sensible cache headers.
 - Prerendering of public pages to static HTML.
 - A `.native.perk` phone screen beside a web page: the same route and the same resolvers, a separate projection, and a session token for the phone. `perk native` builds the screens into an iOS app and an Android app, and every widget in them is a SwiftUI or Jetpack Compose view. A web reader stays a web page. See [Native screens](/docs/native-screens/) and the [phone app tutorial](/tutorials/phone-app/).

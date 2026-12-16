@@ -87,7 +87,7 @@ Any other field on the view, and anything the resolver read upstream, stays on t
 
 ### 5. Write the outputs
 
-For the whole app, the compiler writes one Rust file, `perk_generated.rs`, into `OUT_DIR`, plus content-hashed assets: a module per interactive page, one shared runtime, and a stylesheet per page with a `<style>`. A page with no blocks, no handlers and no leftover script gets **no module and no `<script>` tag**.
+For the whole app, the compiler writes one Rust file, `perk_generated.rs`, into `OUT_DIR`, plus content-hashed assets: a module per interactive page, shared modules for the features each page uses, and a stylesheet per page with a `<style>`. Pages that need no browser code get **no module and no `<script>` tag**.
 
 The generated file ends with `manifest()`, which returns a `perk::Manifest`: the routes, the embedded assets, the list of sources some page loads in the browser, and a dispatcher that calls those sources by name. See [Generated code](/docs/generated-code/).
 
