@@ -1,0 +1,18 @@
+<script>
+  import { note } from "$sources";
+  import NoteEditor from "$lib/NoteEditor.perk";
+  import NoteCard from "$lib/NoteCard.perk";
+  import NoteLine from "$lib/NoteLine.perk";
+
+  let draft = $state(note.text);
+  let compact = $state(false);
+  setContext("note", draft);
+</script>
+
+<title>Reading notes</title>
+<main>
+  <h1>Reading notes</h1>
+  <NoteEditor bind:value={draft} />
+  <button id="toggle" onclick={() => compact = !compact}>Change preview</button>
+  <svelte:component this={compact ? NoteLine : NoteCard} />
+</main>

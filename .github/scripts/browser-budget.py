@@ -39,7 +39,7 @@ def server(name):
             process.wait(timeout=10)
 
 
-def measure(fetch, path, max_js, max_json):
+def measure(fetch, path, max_js, max_json, *, navigation=False):
     html = fetch(path)
     if not max_js:
         assert b"<script" not in html, path
@@ -61,6 +61,12 @@ def measure(fetch, path, max_js, max_json):
         sources = json.loads(raw)["s"]
         if path in ("/account", "/account/profile"):
             assert sources == {"account": {"displayName": "Alice Liddell"}}
+        elif path == "/components":
+            assert sources == {"note": {"text": ""}}
+        elif path == "/shipping":
+            assert sources == {"shipping": {"stock": 7}}
+        elif path == "/notifications":
+            assert sources == {"account": {"displayName": "Alice Liddell"}, "preferences": {"days": 7}}
         elif path == "/editor":
             records = sources["records"]
             assert set(records) == {"heading", "items"}
@@ -69,6 +75,7 @@ def measure(fetch, path, max_js, max_json):
         elif path == "/quantity":
             assert sources == {"samples": {"nothing": None, "zero": 0, "empty": ""}}
     assert any(b"/forms." in url for url in assets) == (path == "/account/profile"), path
+    assert any(b"/navigation." in url for url in assets) == navigation, path
     js = sum(map(len, assets.values()))
     compressed = sum(len(gzip.compress(body, compresslevel=6)) for body in assets.values())
     print(f"{path}: JS {js} B, gzip {compressed} B, handoff {len(raw)} B")
@@ -81,6 +88,7 @@ with server("test-pages") as fetch:
     measure(fetch, "/list-client", 13106, 0)
     measure(fetch, "/receipt", 0, 0)
     measure(fetch, "/editor", 21800, 135)
+    measure(fetch, "/shipping", 7293, 30)
     measure(fetch, "/quantity", 13299, 54)
 with server("hello") as fetch:
     measure(fetch, "/", 10934, 0)
@@ -90,4 +98,16 @@ with server("account-demo") as fetch:
     token = re.search(rb'name="_csrf" value="([a-f0-9]+)"', login).group(1)
     fetch("/login", b"user=alice&_csrf=" + token)
     assert b"Alice Liddell" in measure(fetch, "/account", 13456, 123)
+    measure(fetch, "/notifications", 9499, 74)
     measure(fetch, "/account/profile", 14178, 49)
+with server("navigation-demo") as fetch:
+    measure(fetch, "/components", 7495, 26)
+    measure(fetch, "/catalogue", 0, 0)
+    measure(fetch, "/book/new", 0, 0)
+    measure(fetch, "/preview", 6591, 0, navigation=True)
+    measure(fetch, "/book/42/", 12753, 0, navigation=True)
+    measure(fetch, "/", 16052, 0, navigation=True)
+with server("streaming-demo") as fetch:
+    for path in ["/buffered", "/streaming", "/failure"]:
+        assert b"End of activity" in measure(fetch, path, 0, 0)
+    measure(fetch, "/client", 8506, 0)

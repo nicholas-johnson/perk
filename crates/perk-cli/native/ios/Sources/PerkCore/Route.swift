@@ -2,7 +2,7 @@ import Foundation
 
 /// One screen's route, as `screens.json` lists it.
 public struct Route: Equatable, Sendable {
-    /// `/blog/{slug}`, `/docs/{*path}`.
+    /// `/blog/{slug}`, `/users/{id=int}`, `/docs/{*path}`.
     public let path: String
     /// The dynamic segments' names, in path order.
     public let params: [String]
@@ -159,11 +159,14 @@ public enum Routes {
 
     /// Every path a route answers: an optional segment may be left out.
     private static func expand(_ route: Route) -> [[Bytes]] {
+        guard route.optional.count <= 8 else { return [] }
         let segs = split(Array(route.path.utf8), on: slash).filter { !$0.isEmpty }
         var out: [[Bytes]] = []
         for mask in 0..<(1 << route.optional.count) {
             let kept = segs.filter { seg in
-                guard let name = paramName(seg), let i = route.optional.firstIndex(where: { sameText($0, name) }) else { return true }
+                guard let key = paramName(seg) else { return true }
+                let name = key.prefix { $0 != "=" }
+                guard let i = route.optional.firstIndex(where: { $0.utf8.elementsEqual(name.utf8) }) else { return true }
                 return mask & (1 << i) != 0
             }
             if !out.contains(kept) { out.append(kept) }
@@ -171,24 +174,38 @@ public enum Routes {
         return out
     }
 
-    /// Matches decoded path segments against one concrete pattern. The rank
-    /// says how exact the match is, segment by segment: a literal is 0, a
-    /// `{param}` is 1 and a `{*rest}` is 2.
-    private static func match(_ pattern: [Bytes], _ segs: [String]) -> (rank: [UInt8], found: [Field])? {
+    private static func accepts(_ kind: Substring, _ value: String) -> Bool {
+        switch kind {
+        case "int": return value.utf8.allSatisfy { (48...57).contains($0) }
+        case "alpha": return value.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) }
+        case "uuid":
+            return value.utf8.count == 36 && value.utf8.enumerated().allSatisfy { i, b in
+                [8, 13, 18, 23].contains(i) ? b == UInt8(ascii: "-") : hex(b) != nil
+            }
+        default: return false
+        }
+    }
+
+    /// Smaller ranks win: literal, matched, plain, matched optional, optional, rest.
+    private static func match(_ pattern: [Bytes], _ segs: [String], _ optional: [String]) -> (rank: [UInt8], found: [Field])? {
         var rank: [UInt8] = []
         var found: [Field] = []
         for (i, pat) in pattern.enumerated() {
             if let name = paramName(pat, rest: true) {
                 // A rest parameter takes one or more trailing segments.
                 if i + 1 != pattern.count || segs.count <= i { return nil }
-                rank.append(2)
+                rank.append(5)
                 found.append(Field(name, segs[i...].joined(separator: "/")))
                 return (rank, found)
             }
             guard i < segs.count else { return nil }
             let seg = segs[i]
-            if let name = paramName(pat) {
-                rank.append(1)
+            if let key = paramName(pat) {
+                let parts = key.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                let name = String(parts[0])
+                if parts.count == 2 && !accepts(parts[1], seg) { return nil }
+                let base: UInt8 = optional.contains(name) ? 3 : 1
+                rank.append(parts.count == 2 ? base : base + 1)
                 found.append(Field(name, seg))
             } else if pat.elementsEqual(seg.utf8) {
                 rank.append(0)
@@ -200,14 +217,22 @@ public enum Routes {
     }
 
     private static func find(_ routes: [Route], _ path: Bytes) -> (route: Int, params: [Field])? {
+        let path = trimPath(path)
+        guard !zip(path, path.dropFirst()).contains(where: { $0 == slash && $1 == slash }) else { return nil }
         let segs = split(path, on: slash).filter { !$0.isEmpty }.map { percentDecode($0) }
         var best: (rank: [UInt8], index: Int, found: [Field])?
         for (index, route) in routes.enumerated() {
             for pattern in expand(route) {
-                guard let (rank, found) = match(pattern, segs) else { continue }
-                if best == nil || rank.lexicographicallyPrecedes(best!.rank) {
-                    best = (rank, index, found)
+                guard let (rank, found) = match(pattern, segs, route.optional) else { continue }
+                if let current = best {
+                    if rank == current.rank {
+                        let previous = routes[current.index]
+                        let omitted = route.params.count - found.count
+                        let prior = previous.params.count - current.found.count
+                        if omitted > prior || (omitted == prior && !route.path.utf8.lexicographicallyPrecedes(previous.path.utf8)) { continue }
+                    } else if !rank.lexicographicallyPrecedes(current.rank) { continue }
                 }
+                best = (rank, index, found)
             }
         }
         guard let best else { return nil }
@@ -220,7 +245,7 @@ public enum Routes {
 
     /// The screen a path opens, with its parameters. Among several routes
     /// that match, the most exact one wins, compared segment by segment from
-    /// the left; routes that are equally exact keep their listed order.
+    /// the left; ties favor fewer omissions, then the lexical path.
     public static func find(_ routes: [Route], _ path: String) -> (route: Int, params: [Field])? {
         find(routes, Array(path.utf8))
     }

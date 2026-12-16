@@ -474,8 +474,9 @@ fn error_page_is_not_a_route_and_reads_status_and_message() {
     let page = r.split("pub mod page_error").nth(1).unwrap();
     assert!(page.contains("Site") && page.contains("__input.param(\"status\")") && page.contains("__input.param(\"message\")"), "{page}");
 
-    let err = compile_tree("err-nested", &[("docs/error.perk", "<p>x</p>\n")]).unwrap_err();
-    assert!(err.contains("`error.perk` goes directly in `src/routes`"), "{err}");
+    let nested = compile_tree("err-nested", &[("docs/error.perk", "<p>{message}</p>"), ("docs/index.perk", "Page")]).unwrap();
+    assert!(nested.rust.contains("error_pages: vec![page_docs_error::render_boxed]"));
+    assert!(!nested.rust.contains("path: \"/docs/error\""));
     let err = compile_tree("err-pre", &[("error.perk", "<script context=\"module\">export const prerender = true;</script>\n<p>{status}</p>\n")]).unwrap_err();
     assert!(err.contains("rendered when an error happens"), "{err}");
 }
@@ -1389,4 +1390,100 @@ fn source_views_and_dependencies() {
     let script = format!("{}\n{}\n{}", browser_source(include_str!("loading.js"), false), include_str!("../tests/source_views.mjs"), page);
     let output = Command::new("node").args(["--input-type=module", "-e", &script]).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn navigation_api_is_scoped_and_opt_in() {
+    let src = r#"<script context="module">export const navigate = true;</script>
+<script>
+  beforeNavigate(({cancel}) => { if (window.blocked) cancel(); });
+  afterNavigate(({to}) => console.log(to));
+  $effect(() => console.log(page.url.pathname, navigating.to));
+</script>
+<button onclick={() => goto("/today")}>Visit</button>
+<button onclick={() => preloadData("/today")}>Preload</button>"#;
+    let result = compile_page(src, &OPTS).unwrap();
+    assert!(result.rust.contains("perk-navigation"));
+    let js = result.js.unwrap();
+    assert!(js.contains("const { afterNavigate, beforeNavigate, goto, navigating, page, preloadData } = startNav(__life);"), "{js}");
+    assert_eq!(js.matches("startNav(").count(), 1);
+    assert!(!js.contains("__LOADING__"));
+    crate::javascript::validate(&js, 0, false).unwrap();
+
+    let local = r#"<script context="module">export const navigate = true;</script>
+<script>const page = 1; function goto(url) { console.log(url); }</script>
+<button onclick={() => goto(page)}>Local</button>"#;
+    let js = compile_page(local, &OPTS).unwrap().js.unwrap();
+    assert!(!js.contains(" = startNav("));
+    crate::javascript::validate(&js, 0, false).unwrap();
+
+    let plain = compile_page("<a href='/today'>Visit</a>", &OPTS).unwrap();
+    assert!(plain.js.is_none() && !plain.rust.contains("perk-navigation"));
+}
+
+#[test]
+fn grouped_routes_apply_resets_and_boundary_chains() {
+    let tree = compile_tree("groups", &[
+        ("layout.perk", "<p>Outer</p><slot />"),
+        ("(dashboard)/layout.perk", r#"<script context="module">export const trailingSlash = 'always';</script><p>Desk</p><slot />"#),
+        ("(dashboard)/error.perk", "<p>{status}</p>"),
+        ("(dashboard)/books/layout.perk", "<p>Shelf</p><slot />"),
+        ("(dashboard)/books/error.perk", "<p>{message}</p>"),
+        ("(dashboard)/books/[id=int].perk", "<p>Book {id}</p>"),
+        ("(dashboard)/books/about@(dashboard).perk", "<p>About</p>"),
+        ("(dashboard)/books/print@.perk", "<p>Print</p>"),
+    ]).unwrap_or_else(|e| panic!("{e}"));
+    let module = |name: &str| tree.rust.split("pub mod page_").find(|chunk| chunk.starts_with(name)).unwrap();
+    let normal = module("_dashboard__books__id_int_ ");
+    assert!(normal.contains("Shelf") && normal.contains("Desk") && normal.contains("Outer"));
+    let reset = module("_dashboard__books_print_ ");
+    assert!(!reset.contains("Shelf") && !reset.contains("Desk") && !reset.contains("Outer"));
+    let named = module("_dashboard__books_about__dashboard_ ");
+    assert!(named.contains("Desk") && named.contains("Outer") && !named.contains("Shelf"));
+    let book = tree.rust.lines().find(|line| line.contains("path: \"/books/{id=int}\"")).unwrap();
+    assert!(book.contains("trailing_slash: \"always\""));
+    assert!(book.contains("vec![page__dashboard__books_error::render_boxed, page__dashboard__error::render_boxed]"));
+    assert!(tree.rust.lines().any(|line| line.contains("path: \"/books/print\"") && line.contains("trailing_slash: \"never\"")));
+}
+
+#[test]
+fn groups_and_matchers_report_conflicts_at_build_time() {
+    let a = "(users)/[[id=int]].perk";
+    let b = "(reports)/[key=int].perk";
+    let conflict = compile_tree("colliding-groups", &[(a, "A"),(b,"B")]).unwrap_err();
+    assert!(conflict.contains(a) && conflict.contains(b) && conflict.contains("both serve"), "{conflict}");
+    for path in ["(empty)/page@(unknown).perk", "(bad/one.perk", "[value=other].perk", "[...parts=int].perk"] {
+        assert!(route_info(std::path::Path::new(path)).is_err(), "{path}");
+    }
+    assert!(compile_page(r#"<script context="module">export const trailingSlash = "perhaps";</script>"#, &OPTS).is_err());
+}
+
+#[test]
+fn route_options_come_only_from_literal_exports() {
+    let page = parse::parse(r#"<script context="module">
+        // export const trailingSlash = "never";
+        const doc = "export const navigate = true";
+        export const trailingSlash = 'ignore' // both spellings
+        export const prerender = true;
+    </script>"#).unwrap_or_else(|d| panic!("{}", d.msg));
+    assert_eq!(page.trailing_slash, Some("ignore"));
+    assert_eq!(page.navigate, None);
+    assert_eq!(page.prerender, Some(true));
+}
+
+#[test]
+fn pure_helpers_accept_only_supported_operands() {
+    let page = compile_page("<p>{Math.max(1, Math.min(8, 3))}</p>", &OPTS).unwrap();
+    assert!(page.js.is_none());
+    for expr in ["Math.min(1)", "Math.max(1, 2, 3)", "Math.random()", "items.includes(1, 0)", "items.push(2)"] {
+        let src = format!("<script>let items = $state([1])</script>{{{expr}}}");
+        assert!(compile_page(&src, &OPTS).is_err(), "{expr}");
+    }
+    for expr in ["Math.min(n, data)", "items.includes(data)", "data.items.includes(n)", "data.includes(n)"] {
+        for load in ["server", "client"] {
+            let src = format!(r#"<script>import {{ cart }} from "$sources"; let n = $state(1); let items = $state([]);</script>
+                <DataSource source={{cart}} load="{load}" let:data>{{{expr}}}</DataSource>"#);
+            assert!(compile_page(&src, &OPTS).is_err(), "{src}");
+        }
+    }
 }

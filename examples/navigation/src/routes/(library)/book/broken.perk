@@ -1,0 +1,5 @@
+<script>import { unavailable } from "$sources";</script>
+<title>Unavailable book</title>
+<DataSource source={unavailable} load="server" let:data>
+  <h1>{data.title}</h1>
+</DataSource>

@@ -114,6 +114,322 @@
         "left": {
           "num": 1
         },
+        "op": "max",
+        "right": {
+          "left": {
+            "path": [
+              "n"
+            ]
+          },
+          "op": "min",
+          "right": {
+            "path": [
+              "obj",
+              "stock"
+            ]
+          }
+        }
+      },
+      "scope": {
+        "n": 12,
+        "obj": {
+          "stock": 7
+        }
+      },
+      "source": "Math.max(1, Math.min(n, obj.stock))",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "max",
+        "right": {
+          "left": {
+            "path": [
+              "n"
+            ]
+          },
+          "op": "min",
+          "right": {
+            "path": [
+              "obj",
+              "stock"
+            ]
+          }
+        }
+      },
+      "scope": {
+        "n": -2,
+        "obj": {
+          "stock": 7
+        }
+      },
+      "source": "Math.max(1, Math.min(n, obj.stock))",
+      "text": "1",
+      "truthy": true,
+      "value": 1
+    },
+    {
+      "expr": {
+        "left": {
+          "lit": "5"
+        },
+        "op": "min",
+        "right": {
+          "bool": true
+        }
+      },
+      "scope": {},
+      "source": "Math.min('5', true)",
+      "text": "1",
+      "truthy": true,
+      "value": 1
+    },
+    {
+      "expr": {
+        "left": {
+          "null": true
+        },
+        "op": "max",
+        "right": {
+          "left": {
+            "num": -1
+          },
+          "op": "*",
+          "right": {
+            "num": 9
+          }
+        }
+      },
+      "scope": {},
+      "source": "Math.max(null, -9)",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "min",
+        "right": {
+          "num": 5
+        }
+      },
+      "scope": {
+        "n": {
+          "$num": "NaN"
+        }
+      },
+      "source": "Math.min(n, 5)",
+      "text": "NaN",
+      "truthy": false,
+      "value": {
+        "$num": "NaN"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "max",
+        "right": {
+          "path": [
+            "n"
+          ]
+        }
+      },
+      "scope": {
+        "n": {
+          "$undefined": true
+        }
+      },
+      "source": "Math.max(1, n)",
+      "text": "NaN",
+      "truthy": false,
+      "value": {
+        "$num": "NaN"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "/",
+        "right": {
+          "left": {
+            "num": 0
+          },
+          "op": "min",
+          "right": {
+            "left": {
+              "num": -1
+            },
+            "op": "*",
+            "right": {
+              "num": 0
+            }
+          }
+        }
+      },
+      "scope": {},
+      "source": "1 / Math.min(0, -0)",
+      "text": "-Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "-Infinity"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "/",
+        "right": {
+          "left": {
+            "left": {
+              "num": -1
+            },
+            "op": "*",
+            "right": {
+              "num": 0
+            }
+          },
+          "op": "max",
+          "right": {
+            "num": 0
+          }
+        }
+      },
+      "scope": {},
+      "source": "1 / Math.max(-0, 0)",
+      "text": "Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "Infinity"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "items"
+          ]
+        },
+        "op": "includes",
+        "right": {
+          "path": [
+            "s"
+          ]
+        }
+      },
+      "scope": {
+        "items": [
+          "post",
+          "pickup"
+        ],
+        "s": "post"
+      },
+      "source": "items.includes(s)",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "items"
+          ]
+        },
+        "op": "includes",
+        "right": {
+          "path": [
+            "n"
+          ]
+        }
+      },
+      "scope": {
+        "items": [
+          "1",
+          null
+        ],
+        "n": 1
+      },
+      "source": "items.includes(n)",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "items"
+          ]
+        },
+        "op": "includes",
+        "right": {
+          "path": [
+            "n"
+          ]
+        }
+      },
+      "scope": {
+        "items": [
+          {
+            "$num": "NaN"
+          }
+        ],
+        "n": {
+          "$num": "NaN"
+        }
+      },
+      "source": "items.includes(n)",
+      "text": "true",
+      "truthy": true,
+      "value": true
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "items"
+          ]
+        },
+        "op": "includes",
+        "right": {
+          "path": [
+            "s"
+          ]
+        }
+      },
+      "scope": {
+        "items": [
+          "é"
+        ],
+        "s": "é"
+      },
+      "source": "items.includes(s)",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
         "op": "+",
         "right": {
           "left": {

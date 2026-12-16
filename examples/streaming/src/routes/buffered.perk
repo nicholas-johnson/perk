@@ -1,0 +1,15 @@
+<script>
+  import { activity } from "$sources";
+</script>
+<title>Recent activity</title>
+<main>
+  <h1 id="heading">Recent activity</h1>
+  <DataSource source={activity} load="server" let:data>
+    <ul id="activity">
+      {#each data.items as item}
+        <li>{item}</li>
+      {/each}
+    </ul>
+  </DataSource>
+  <footer>End of activity</footer>
+</main>

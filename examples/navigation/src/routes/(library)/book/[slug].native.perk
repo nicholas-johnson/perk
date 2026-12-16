@@ -1,0 +1,3 @@
+<Screen title="Collection">
+  <Text>Collection {slug}</Text>
+</Screen>

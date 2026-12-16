@@ -1,0 +1,3 @@
+<Screen title="Book">
+  <Text>Book {id}</Text>
+</Screen>

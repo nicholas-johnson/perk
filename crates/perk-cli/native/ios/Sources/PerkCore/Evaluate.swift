@@ -59,6 +59,17 @@ public enum Evaluate {
             }
             let b = rhs()
             switch op {
+            case "min", "max":
+                let x = a.number, y = b.number
+                if x.isNaN || y.isNaN { return .num(.nan) }
+                // A total comparison distinguishes -0 from +0.
+                return .num(x.isTotallyOrdered(belowOrEqualTo: y) == (op == "min") ? x : y)
+            case "includes":
+                guard case .list(let items) = a else { return .bool(false) }
+                return .bool(items.contains { item in
+                    if case .num(let x) = item, case .num(let y) = b, x.isNaN && y.isNaN { return true }
+                    return Val.strictEquals(item, b)
+                })
             case "+": return Val.add(a, b)
             case "-": return .num(a.number - b.number)
             case "*": return .num(a.number * b.number)

@@ -22,6 +22,8 @@ crates/perk-native-spec   what a phone screen means: the reference the iOS and A
 examples/account-demo     the proposal's static article and account page, with phone screens that sign in
 examples/hello            a greeting and a counter, as a page and a phone screen
 examples/todos            a to-do list stored per browser, with no page JavaScript, and as a phone screen
+examples/navigation       route matching, layout resets, navigation and shared component state
+examples/streaming        compare buffered, client-loaded and streamed activity lists
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for perk-rs.com (docs, tutorials, landing page)
 editors/vscode            syntax highlighting for .perk files in VS Code and Cursor
@@ -521,6 +523,23 @@ module has a `Params` struct, `{slug}` is in scope, and every source the page
 loads gets those parameters as arguments (a resolver reads them with an args
 struct, as in [Arguments](#arguments)). A dynamic page is prerendered for the
 values `App::entries` lists, and for any a prerendered page links to.
+
+### Routing and opt-in navigation
+
+The [reading room](examples/navigation) demonstrates groups, layout resets,
+parameter matchers, nested error pages and canonical slashes in the development
+checkout. Run `cargo run -p navigation-demo` and open http://127.0.0.1:3020.
+Only pages that opt in with `export const navigate = true` ship navigation JS.
+See [P4](roadmap/p4-routing-and-navigation.md) for browser and native checks.
+
+### Ordered HTML streaming and typed operations
+
+Run `cargo run -p streaming-demo` and open http://127.0.0.1:3030/streaming.
+Compare `/buffered` and `/client` with the same 500 ms activity resolver.
+The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
+expression helpers, shared component state and the account demo's
+[typed queries and commands](examples/account-demo/src/operations.toml).
+These features require the development checkout.
 
 ### Components
 

@@ -138,6 +138,7 @@ pub struct PageFile {
     /// `export const navigate = true` in the module script. Same-origin links
     /// swap the outlet instead of loading a new document.
     pub navigate: Option<bool>,
+    pub trailing_slash: Option<&'static str>,
 }
 
 const VOID: [&str; 13] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
@@ -158,6 +159,7 @@ struct Parser<'a> {
     next_id: usize,
     snippets: Vec<crate::composition::Snippet>,
     records: crate::composition::Records,
+    entrances: std::collections::BTreeSet<String>,
     depth: usize,
     /// Inside `<head>`: `<script>` is head content, not the page script.
     in_head: bool,
@@ -167,7 +169,7 @@ struct Parser<'a> {
 }
 
 pub fn parse(src: &str) -> Result<PageFile, Diag> {
-    let mut p = Parser { src, i: 0, next_id: 0, snippets: vec![], records: Default::default(), depth: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
+    let mut p = Parser { src, i: 0, next_id: 0, snippets: vec![], entrances: Default::default(), records: Default::default(), depth: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
     let (nodes, stop) = p.nodes()?;
     match stop {
         Stop::Eof => {}
@@ -182,32 +184,47 @@ pub fn parse(src: &str) -> Result<PageFile, Diag> {
     }
     let mut page = p.page;
     page.nodes = nodes;
+    crate::component_features::styles(&mut page.style, p.entrances);
     p.records.finish(&mut page)?;
     crate::lower::derived(&mut page)?;
     if let Some((src, pos)) = &page.module_script {
-        page.prerender = module_flag(src, *pos, "prerender")?;
-        page.navigate = module_flag(src, *pos, "navigate")?;
+        // Inspect literal exports only. Strings and comments in module scripts
+        // must not silently change a route's canonical URL or rendering mode.
+        use oxc_ast::ast::{BindingPatternKind, Declaration, Expression, Statement, VariableDeclarationKind};
+        let arena = oxc_allocator::Allocator::default();
+        let parsed = oxc_parser::Parser::new(&arena, src, oxc_span::SourceType::mjs()).parse();
+        if let Some(error) = parsed.errors.first() {
+            let offset = error.labels.as_ref().and_then(|labels| labels.first()).map_or(0, |label| label.offset());
+            return Err(Diag::new(*pos + offset.min(src.len()), format!("invalid module script: {error}")));
+        }
+        for statement in &parsed.program.body {
+            let Statement::ExportNamedDeclaration(export) = statement else { continue };
+            let Some(Declaration::VariableDeclaration(decl)) = &export.declaration else { continue };
+            if decl.kind != VariableDeclarationKind::Const { continue; }
+            for item in &decl.declarations {
+                let BindingPatternKind::BindingIdentifier(id) = &item.id.kind else { continue };
+                let name = id.name.as_str();
+                let at = *pos + id.span.start as usize;
+                match (name, &item.init) {
+                    ("prerender", Some(Expression::BooleanLiteral(v))) => page.prerender = Some(v.value),
+                    ("navigate", Some(Expression::BooleanLiteral(v))) => page.navigate = Some(v.value),
+                    ("prerender" | "navigate", _) => return Err(Diag::new(at, format!("`{name}` must be `true` or `false`"))),
+                    ("trailingSlash", value) => {
+                        let options = ["always", "never", "ignore"];
+                        page.trailing_slash = match value {
+                            Some(Expression::StringLiteral(v)) => options.into_iter().find(|s| *s == v.value.as_str()),
+                            _ => None,
+                        };
+                        if page.trailing_slash.is_none() {
+                            return Err(Diag::new(at, "`trailingSlash` must be \"always\", \"never\" or \"ignore\""));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
     Ok(page)
-}
-
-/// Reads `export const <name> = true` (or `false`) from a module script.
-/// Anything else after the assignment is an error. A missing name is `None`.
-fn module_flag(src: &str, base: usize, name: &str) -> Result<Option<bool>, Diag> {
-    let marker = format!("export const {name}");
-    let Some(i) = src.find(&marker) else {
-        return Ok(None);
-    };
-    let rest = src[i + marker.len()..].trim_start();
-    let value = rest.strip_prefix('=').map(str::trim_start).unwrap_or("");
-    let word: String = value.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-    let after = value[word.len()..].trim_start();
-    let ends = after.is_empty() || after.starts_with(';') || after.starts_with('\n');
-    match word.as_str() {
-        "true" if ends => Ok(Some(true)),
-        "false" if ends => Ok(Some(false)),
-        _ => Err(Diag::new(base + i, format!("`{name}` must be `true` or `false`")).help(format!("write `export const {name} = true;` (or `false`); it is read by the compiler, not run"))),
-    }
 }
 
 /// Elements a `<head>` block may hold.
@@ -491,7 +508,7 @@ impl<'a> Parser<'a> {
         let tag = r[..name_len].to_owned();
         self.i += name_len;
 
-        let component = tag.starts_with(|c: char| c.is_ascii_uppercase());
+        let component = tag == "svelte:component" || tag.starts_with(|c: char| c.is_ascii_uppercase());
         let mut attrs = Vec::new();
         let self_closing;
         loop {
@@ -661,6 +678,9 @@ impl<'a> Parser<'a> {
         if tag == "TextField" {
             crate::native::lower_binding(&mut attrs, pos)?;
         }
+        if tag == "svelte:component" {
+            return crate::component_features::dynamic(attrs, children, pos, || self.id()).map(Some);
+        }
         if component {
             return self.component(tag, attrs, children, pos).map(Some);
         }
@@ -683,6 +703,7 @@ impl<'a> Parser<'a> {
             check_title(&children, pos)?;
         }
         let id = self.id();
+        crate::component_features::entrance(&mut attrs, pos, &mut self.entrances)?;
         crate::lower::directives(&tag, &mut attrs, pos)?;
         if tag == "textarea" && attrs.iter().any(|a| a.name == "bind:value") && !children.is_empty() {
             return Err(Diag::new(pos,"a bound textarea cannot also have content"));
@@ -727,9 +748,10 @@ impl<'a> Parser<'a> {
                 },
                 ("load", AttrValue::Static(v)) => {
                     load = Some(match v.as_str() {
+                        "stream" => { views.stream = true; Load::Server }
                         "server" => Load::Server,
                         "client" => Load::Client,
-                        _ => return Err(Diag::new(pos, "`load` must be \"server\" or \"client\"")),
+                        _ => return Err(Diag::new(pos, "`load` must be \"server\", \"stream\" or \"client\"")),
                     })
                 }
                 (n, AttrValue::Bare) if n.starts_with("let:") => bind = n[4..].to_owned(),

@@ -11,6 +11,8 @@ use std::fmt::Write as _;
 
 #[path = "drafts.rs"]
 mod drafts;
+#[path = "streaming.rs"]
+mod streaming;
 
 use crate::Diag;
 use crate::expr::{Expr, Op};
@@ -334,7 +336,8 @@ pub struct PageOutput {
     pub prerender: bool,
     pub server_sources: Vec<String>,
     pub client_sources: Vec<String>,
-    /// The page loads at least one source, so it gets `__data.json`.
+    pub streaming: bool,
+    /// The page loads a source other than stream, so it gets `__data.json`.
     pub has_data: bool,
     /// The page has a `<form method="post">`.
     pub post_form: bool,
@@ -352,6 +355,7 @@ struct Gen<'a> {
     row_reads: BTreeMap<String, BTreeMap<String, RowRead>>,
     events: BTreeSet<String>,
     server_sources: Vec<String>,
+    streams: BTreeMap<String, String>,
     client_sources: BTreeSet<String>,
     /// Fields of server-loaded sources that browser code reads: the inline payload.
     browser_shapes: BTreeMap<String, Shape>,
@@ -418,6 +422,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         row_reads: BTreeMap::new(),
         events: BTreeSet::new(),
         server_sources: Vec::new(),
+        streams: BTreeMap::new(),
         client_sources: BTreeSet::new(),
         browser_shapes: BTreeMap::new(),
         uses: BTreeMap::new(),
@@ -453,6 +458,10 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         scope.push(("pages".into(), Binding::Markdown));
     }
     let mut body = String::new();
+    if navigate {
+        let marker = rs_str(r#"<meta name="perk-navigation" content="1">"#);
+        let _ = writeln!(body, "__head.push(0, None, {marker}.into());");
+    }
     g.rs_nodes(&nodes, &scope, &mut body)?;
 
     // Every field any template on the page reads, per source: what
@@ -461,6 +470,12 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     reads(&nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
 
     g.drafts(&nodes, &script.rest, &mut data_shapes)?;
+    if !g.streams.is_empty() && prerender {
+        return Err(Diag::new(0, "streamed sources require a request-rendered page").help("use load=\"server\" when prerendering"));
+    }
+    if let Some(source) = g.streams.keys().find(|name| g.uses.contains_key(*name)) {
+        return Err(Diag::new(0, format!("streamed source `{source}` must be used once and cannot seed state")));
+    }
     let state_names: Vec<String> = g.state.iter().map(|(n, _)| n.clone()).collect();
     let rewritten = script::rewrite_state(&script.rest, &state_names);
     let user_js = script::rename_free(&rewritten, "reload", "__perkReload");
@@ -471,7 +486,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     let js = needs_js.then(|| g.js_module(&user_js, navigate));
     let has_data = !g.uses.is_empty();
     let declaration = g.declaration(&data_shapes);
-    Ok(PageOutput { declaration, rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data, post_form: g.post_form })
+    Ok(PageOutput { declaration, rust, js, streaming: !g.streams.is_empty(), css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data, post_form: g.post_form })
 }
 
 /// The phone screen: a state struct, a widget document, and the data
@@ -503,6 +518,7 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
         row_reads: BTreeMap::new(),
         events: BTreeSet::new(),
         server_sources: Vec::new(),
+        streams: BTreeMap::new(),
         client_sources: BTreeSet::new(),
         browser_shapes: BTreeMap::new(),
         uses: BTreeMap::new(),
@@ -933,6 +949,29 @@ impl Gen<'_> {
 
     // ---------------------------------------------------------------- Rust
 
+    // Never infer a whole source or loop row from a helper. Membership
+    // operates on a local list, so it cannot request an array of server records.
+    fn check_helper(&self, op: Op, a: &Expr, b: &Expr, scope: &Scope) -> Result<(), Diag> {
+        if !matches!(op, Op::Min | Op::Max | Op::Includes) { return Ok(()); }
+        let mut paths = Vec::new();
+        full_paths(a, &mut paths);
+        full_paths(b, &mut paths);
+        for (root, fields, pos) in paths {
+            if fields.is_empty() && matches!(lookup(scope, root), Some(Binding::ServerSource(_) | Binding::ClientSource(_) | Binding::Loop)) {
+                return Err(Diag::new(pos, "a helper needs a specific field, not a whole data binding"));
+            }
+        }
+        if op == Op::Includes {
+            let list = matches!(a, Expr::Path { root, segs, .. } if segs.is_empty() && self.is_state(root, scope)
+                && self.state.iter().any(|(name, value)| name == root && matches!(value, Expr::List(_))));
+            if !list {
+                let pos = match a { Expr::Path { pos, .. } => *pos, _ => 0 };
+                return Err(Diag::new(pos, "includes needs a local $state array").help("declare a list such as let methods = $state(['post', 'pickup'])"));
+            }
+        }
+        Ok(())
+    }
+
     fn rs_val(&self, e: &Expr, scope: &Scope) -> Result<String, Diag> {
         const J: &str = "::perk::js";
         Ok(match e {
@@ -981,8 +1020,11 @@ impl Gen<'_> {
             }
             Expr::Not(x) => format!("{J}::Val::Bool(!({}).truthy())", self.rs_val(x, scope)?),
             Expr::Bin(op, a, b) => {
+                self.check_helper(*op, a, b, scope)?;
                 let (a, b) = (self.rs_val(a, scope)?, self.rs_val(b, scope)?);
                 match op {
+                    Op::Min | Op::Max => format!("{J}::extreme(&({a}), &({b}), {})", *op == Op::Max),
+                    Op::Includes => format!("{J}::includes(&({a}), &({b}))"),
                     Op::Add => format!("{J}::add(&({a}), &({b}))"),
                     Op::Sub => format!("{J}::Val::Num(({a}).to_number() - ({b}).to_number())"),
                     Op::Mul => format!("{J}::Val::Num(({a}).to_number() * ({b}).to_number())"),
@@ -1122,6 +1164,7 @@ impl Gen<'_> {
                     }
                     self.native_nodes(body, &inner)?;
                 }
+                Node::Source { views, pos, .. } if views.stream => return Err(Diag::new(*pos, "native screens cannot stream HTML")),
                 Node::Source { source, load, bind, body, pos, args, .. } => {
                     self.use_source(source, *load, args, *pos, scope)?;
                     let binding = match load {
@@ -1252,6 +1295,7 @@ impl Gen<'_> {
                 }
                 out.push_str("}\n");
             }
+            Node::Source { views, .. } if views.stream => self.stream_section(node, scope, out)?,
             Node::Source { source, load: Load::Server, bind, body, pos, args, views, .. } => {
                 for key in &views.depends {
                     self.dependencies.entry(key.clone()).or_default().insert(source.clone());
@@ -1712,8 +1756,12 @@ impl Gen<'_> {
             Expr::Optional(x) => self.js_val(x, scope)?,
             Expr::Not(x) => format!("!({})", self.js_val(x, scope)?),
             Expr::Bin(op, a, b) => {
+                self.check_helper(*op, a, b, scope)?;
                 let (a, b) = (self.js_val(a, scope)?, self.js_val(b, scope)?);
                 match op {
+                    Op::Min => format!("globalThis.Math.min({a}, {b})"),
+                    Op::Max => format!("globalThis.Math.max({a}, {b})"),
+                    Op::Includes => format!("({a}).includes({b})"),
                     Op::Add => format!("(({a}) + ({b}))"),
                     Op::Sub => format!("(({a}) - ({b}))"),
                     Op::Mul => format!("(({a}) * ({b}))"),
@@ -2026,9 +2074,11 @@ impl Gen<'_> {
             out.push_str(&markdown_consts(md));
         }
         let fields: Vec<String> = self.params.iter().map(|p| format!("    pub {}: ::std::string::String,\n", raw_ident(p))).collect();
+        if !self.streams.is_empty() { out.push_str("#[derive(Clone)]\n"); }
         let _ = writeln!(out, "pub struct Params {{\n{}}}\n", fields.concat());
         let init: Vec<String> = self.params.iter().map(|p| format!("{}: __input.param({}).to_owned()", raw_ident(p), rs_str(p))).collect();
         let params_init = format!("let params = Params {{ {} }};\n", init.join(", "));
+        for function in self.streams.values() { out.push_str(function); }
         for name in self.uses.keys() {
             out.push_str(&self.args_fn(name)?);
         }
@@ -2050,6 +2100,9 @@ impl Gen<'_> {
         }
         out.push_str("let __sources_time = __t0.elapsed();\nlet __t1 = ::std::time::Instant::now();\n");
         out.push_str("let mut out = ::std::string::String::with_capacity(4096);\nlet mut __head = ::perk::Head::new();\n");
+        if !self.streams.is_empty() {
+            out.push_str("let mut __sections: Vec<(usize, ::perk::BoxFut<'static, String>)> = Vec::new();\n");
+        }
         self.seed_rust(&mut out);
         out.push_str(&coalesce(body, "out.push_str(\"", "\");"));
 
@@ -2082,8 +2135,12 @@ impl Gen<'_> {
         } else {
             out.push_str("let __payload: Option<String> = None;\n");
         }
-        out.push_str("let html = ::perk::document_with(&__head, CSS, &out, __payload.as_deref(), JS);\n");
-        out.push_str("Ok(::perk::Page { html, sources_time: __sources_time, render_time: __t1.elapsed() })\n}\n");
+        if self.streams.is_empty() {
+            out.push_str("let html = ::perk::document_with(&__head, CSS, &out, __payload.as_deref(), JS);\nlet stream = None;\n");
+        } else {
+            out.push_str("let (shell, offset) = ::perk::document_parts(&__head, CSS, &out, __payload.as_deref(), JS);\nlet html = String::new();\nlet stream = Some(::perk::HtmlStream::new(shell, offset, __sections));\n");
+        }
+        out.push_str("Ok(::perk::Page { html, stream, sources_time: __sources_time, render_time: __t1.elapsed() })\n}\n");
         let _ = writeln!(
             out,
             "pub fn render_boxed<'a>(ctx: &'a {ctx_ty}, __input: &'a ::perk::RouteInput) -> ::perk::BoxFut<'a, ::std::result::Result<::perk::Page, ::perk::Error>> {{ Box::pin(render(ctx, __input)) }}"
@@ -2208,10 +2265,14 @@ impl Gen<'_> {
         }
         let hooks = ["$effect", "onMount", "onDestroy", "tick"];
         let mut used = BTreeSet::new();
+        let mut navigation = BTreeSet::new();
+        let api = ["goto", "beforeNavigate", "afterNavigate", "preloadData", "page", "navigating"];
         for body in std::iter::once(user_js).chain(self.handlers.values().map(String::as_str)) {
             for id in script::idents(body) {
                 if hooks.contains(&id.name.as_str()) {
                     used.insert(id.name);
+                } else if navigate && api.contains(&id.name.as_str()) {
+                    navigation.insert(id.name);
                 }
             }
         }
@@ -2223,6 +2284,13 @@ impl Gen<'_> {
             if !used.is_empty() {
                 let _ = writeln!(out, "const {{ {} }} = __life;", used.into_iter().collect::<Vec<_>>().join(", "));
             }
+        }
+        if navigate {
+            navigation.retain(|name| crate::javascript::references(user_js, Some(name)).is_empty());
+            if !navigation.is_empty() {
+                let _ = write!(out, "const {{ {} }} = ", navigation.into_iter().collect::<Vec<_>>().join(", "));
+            }
+            out.push_str(if lifecycle { "startNav(__life);\n" } else { "startNav();\n" });
         }
         self.initial_js(&mut out, self.uses_reload);
         if !user_js.trim().is_empty() {
@@ -2265,9 +2333,6 @@ impl Gen<'_> {
             let _ = writeln!(out, "{k}: {v},");
         }
         out.push_str("},\n});\n");
-        if navigate {
-            out.push_str("startNav();\n");
-        }
         out
     }
 }

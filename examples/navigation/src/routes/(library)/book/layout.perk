@@ -1,0 +1,2 @@
+<head><title template="%s · Library">Library</title></head>
+<article id="shelf"><slot /></article>

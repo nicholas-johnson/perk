@@ -207,8 +207,8 @@ After the page modules comes `manifest()`. This is the account demo's, from `exa
 pub fn manifest() -> ::perk::Manifest<crate::AppState> {
     ::perk::Manifest {
         routes: vec![
-            ::perk::Route { path: "/account", params: &[], prerender: false, render: page_account::render_boxed, data: Some(page_account::data_boxed), native_data: None, js_bytes: 8938, css_bytes: 849 },
-            ::perk::Route { path: "/article", params: &[], prerender: true, render: page_article::render_boxed, data: None, native_data: None, js_bytes: 0, css_bytes: 666 },
+            ::perk::Route { path: "/account", params: &[], optional: &[], trailing_slash: "never", error_pages: vec![], prerender: false, render: page_account::render_boxed, data: Some(page_account::data_boxed), native_data: None, js_bytes: 8938, css_bytes: 849 },
+            ::perk::Route { path: "/article", params: &[], optional: &[], trailing_slash: "never", error_pages: vec![], prerender: true, render: page_article::render_boxed, data: None, native_data: None, js_bytes: 0, css_bytes: 666 },
             // …
         ],
         assets: vec![

@@ -282,3 +282,13 @@ pub async fn records(ctx: &Ctx) -> Result<RecordsView, Error> {
         }).collect();
     Ok(RecordsView { items, heading: format!("Revision {revision}") })
 }
+
+#[derive(Serialize)]
+pub struct ShippingView {
+    pub stock: u32,
+    pub internal_cost: u32,
+}
+
+pub async fn shipping(_ctx: &Ctx) -> Result<ShippingView, Error> {
+    Ok(ShippingView { stock: 7, internal_cost: 1234 })
+}

@@ -74,17 +74,18 @@ fn segments(route: &str) -> Result<Vec<&str>, String> {
         return Ok(Vec::new());
     }
     let segs: Vec<&str> = route.split('/').collect();
+    // Check file safety here. The compiler owns matcher names, parameter
+    // grammar, optional/rest constraints and layout reset semantics.
     for (i, s) in segs.iter().enumerate() {
-        if let Some(name) = segment_param(s) {
-            let ok = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-            if !ok {
-                return Err(format!("`[{name}]` must be a plain identifier such as `[slug]`"));
-            }
-            if s.starts_with("[...") && i + 1 != segs.len() {
-                return Err("a rest parameter has to be the last segment".into());
-            }
-        } else if s.is_empty() || s.starts_with('.') || !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
-            return Err(format!("`{s}` can't be a route segment: use letters, digits, `-`, `_` and `.`, or `[param]`"));
+        let last = i + 1 == segs.len();
+        let base = if last { s.split('@').next().unwrap() } else { *s };
+        let plain = base.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        let group = base.starts_with('(') && base.ends_with(')');
+        let param = base.starts_with('[') && base.ends_with(']');
+        if base.is_empty() || base.starts_with('.') || !(plain || group || param)
+            || !s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]()=@".contains(c))
+            || (!last && s.contains('@')) {
+            return Err(format!("invalid route segment `{s}`"));
         }
     }
     if segs.last() == Some(&"layout") {
@@ -93,31 +94,15 @@ fn segments(route: &str) -> Result<Vec<&str>, String> {
     Ok(segs)
 }
 
-fn segment_param(seg: &str) -> Option<&str> {
-    if let Some(name) = seg.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) {
-        return Some(name);
-    }
-    if let Some(name) = seg.strip_prefix("[...").and_then(|s| s.strip_suffix(']')) {
-        return Some(name);
-    }
-    seg.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
-}
-
-fn url(segs: &[&str]) -> String {
-    let parts: Vec<String> = segs.iter().map(|s| {
-        if s.starts_with("[...") {
-            segment_param(s).map(|p| format!("{{*{p}}}")).unwrap_or_else(|| (*s).to_owned())
-        } else if let Some(p) = segment_param(s) {
-            format!("{{{p}}}")
-        } else {
-            (*s).to_owned()
-        }
-    }).collect();
-    format!("/{}", parts.join("/"))
+fn info(file: &Path) -> Result<(String, Vec<String>), String> {
+    perk_compiler::route_info(file.strip_prefix("src/routes").unwrap()).map_err(|d| d.msg)
 }
 
 fn page(route: &str) -> Result<Plan, String> {
     let segs = segments(route)?;
+    if segs.last().is_some_and(|s| s.starts_with('(')) {
+        return Err("a route group is a directory; give the page a name such as (shop)/index".into());
+    }
     let routes = Path::new("src/routes");
     let (file, conflicts) = match segs.split_last() {
         None => (routes.join("index.perk"), vec![routes.join("index.perk")]),
@@ -128,25 +113,32 @@ fn page(route: &str) -> Result<Plan, String> {
             (flat.clone(), vec![flat, nested])
         }
     };
-    let param = segs.iter().find_map(|s| s.strip_prefix('[').and_then(|s| s.strip_suffix(']')));
-    let title = match segs.iter().rev().find(|s| !s.starts_with('[')) {
-        Some(s) => title_case(s),
-        None => "Home".into(),
-    };
+    let (pattern, params) = info(&file)?;
+    let title = pattern.split('/').rev()
+        .find(|s| !s.is_empty() && !s.starts_with('{'))
+        .map(title_case).unwrap_or_else(|| "Home".into());
     let mut body = format!("<title>{title}</title>\n\n<h1>{title}</h1>\n");
-    match param {
-        // `{…}` in a template is an expression, so show the segment as `[p]`.
-        Some(p) => body.push_str(&format!("<p>This page serves <code>/{}</code>. Here <code>{p}</code> is <strong>{{{p}}}</strong>.</p>\n", segs.join("/"))),
-        None => body.push_str(&format!("<p>This page serves <code>{}</code>. Edit it in <code>{}</code>.</p>\n", url(&segs), file.display())),
+    if let Some(p) = params.first() {
+        // Show route file syntax without group directories or layout resets.
+        let parts = segs.iter().filter(|s| !s.starts_with('('))
+            .map(|s| s.split('@').next().unwrap()).collect::<Vec<_>>();
+        let display = format!("/{}", parts.strip_suffix(&["index"]).unwrap_or(&parts).join("/"));
+        body.push_str(&format!("<p>This page serves <code>{display}</code>. Here <code>{p}</code> is <strong>{{{p}}}</strong>.</p>\n"));
+    } else {
+        body.push_str(&format!("<p>This page serves <code>{pattern}</code>. Edit it in <code>{}</code>.</p>\n", file.display()));
     }
-    Ok(Plan { note: format!("serves {}", url(&segs)), file, conflicts, body })
+    Ok(Plan { note: format!("serves {pattern}"), file, conflicts, body })
 }
 
 fn layout(dir: &str) -> Result<Plan, String> {
     let segs = segments(dir)?;
+    if segs.iter().any(|s| s.contains('@')) {
+        return Err("a layout reset belongs on a page".into());
+    }
     let file = segs.iter().fold(PathBuf::from("src/routes"), |d, s| d.join(s)).join("layout.perk");
     let body = "<header>\n  <a href=\"/\">Home</a>\n</header>\n<slot />\n".to_owned();
-    let scope = if segs.is_empty() { "every page".into() } else { format!("every page under {}", url(&segs)) };
+    let (pattern, _) = info(&file.with_file_name("index.perk"))?;
+    let scope = if segs.is_empty() { "every page".into() } else { format!("pages under {pattern} in {}", file.parent().unwrap().display()) };
     Ok(Plan { note: format!("wraps {scope}"), conflicts: vec![file.clone()], file, body })
 }
 
@@ -203,6 +195,20 @@ mod tests {
         assert!(p.body.contains("<code>/blog/[slug]</code>"));
         assert!(p.body.contains("<strong>{slug}</strong>"));
         assert_eq!(page("/").unwrap().file, Path::new("src/routes/index.perk"));
+    }
+
+    #[test]
+    fn grouped_pages_use_compiler_urls_and_bare_parameter_names() {
+        let p = page("(shop)/product/[id=int]@(shop)").unwrap();
+        assert_eq!(p.file, Path::new("src/routes/(shop)/product/[id=int]@(shop).perk"));
+        assert_eq!(p.note, "serves /product/{id=int}");
+        assert!(p.body.contains("<strong>{id}</strong>"));
+        assert!(page("blog/[[slug=alpha]]").unwrap().body.contains("{slug}"));
+        assert!(page("docs/[...path]").unwrap().body.contains("{path}"));
+        assert!(layout("(shop)").is_ok());
+        assert!(page("blog/[id=invalid]").is_err());
+        assert!(page("blog/show@(missing)").is_err());
+        assert!(page("(group)/../escape").is_err());
     }
 
     #[test]

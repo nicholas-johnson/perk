@@ -502,6 +502,64 @@
       "optional": [],
       "params": [],
       "path": "/login"
+    },
+    {
+      "optional": [],
+      "params": [
+        "name"
+      ],
+      "path": "/users/{name}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "id"
+      ],
+      "path": "/users/{id=int}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "id"
+      ],
+      "path": "/users/{id=uuid}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "code"
+      ],
+      "path": "/users/{code=alpha}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/users/new"
+    },
+    {
+      "optional": [
+        "year"
+      ],
+      "params": [
+        "year"
+      ],
+      "path": "/reports/{year=int}"
+    },
+    {
+      "optional": [
+        "id"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/orders/{id=int}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "slug"
+      ],
+      "path": "/orders/{slug}"
     }
   ],
   "routes_with_rest": [
@@ -578,6 +636,64 @@
       "optional": [],
       "params": [],
       "path": "/login"
+    },
+    {
+      "optional": [],
+      "params": [
+        "name"
+      ],
+      "path": "/users/{name}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "id"
+      ],
+      "path": "/users/{id=int}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "id"
+      ],
+      "path": "/users/{id=uuid}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "code"
+      ],
+      "path": "/users/{code=alpha}"
+    },
+    {
+      "optional": [],
+      "params": [],
+      "path": "/users/new"
+    },
+    {
+      "optional": [
+        "year"
+      ],
+      "params": [
+        "year"
+      ],
+      "path": "/reports/{year=int}"
+    },
+    {
+      "optional": [
+        "id"
+      ],
+      "params": [
+        "id"
+      ],
+      "path": "/orders/{id=int}"
+    },
+    {
+      "optional": [],
+      "params": [
+        "slug"
+      ],
+      "path": "/orders/{slug}"
     }
   ],
   "targets": [
@@ -597,6 +713,346 @@
         "path": "/",
         "query": [],
         "route": "/"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/%30%31/?tab=a",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "id",
+            "01"
+          ]
+        ],
+        "path": "/users/%30%31",
+        "query": [
+          [
+            "tab",
+            "a"
+          ]
+        ],
+        "route": "/users/{id=int}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "id",
+            "01"
+          ]
+        ],
+        "path": "/users/%30%31",
+        "query": [
+          [
+            "tab",
+            "a"
+          ]
+        ],
+        "route": "/users/{id=int}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/new",
+      "target": {
+        "kind": "screen",
+        "params": [],
+        "path": "/users/new",
+        "query": [],
+        "route": "/users/new"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [],
+        "path": "/users/new",
+        "query": [],
+        "route": "/users/new"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/Ada",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "code",
+            "Ada"
+          ]
+        ],
+        "path": "/users/Ada",
+        "query": [],
+        "route": "/users/{code=alpha}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "code",
+            "Ada"
+          ]
+        ],
+        "path": "/users/Ada",
+        "query": [],
+        "route": "/users/{code=alpha}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/a%2Fb",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "a/b"
+          ]
+        ],
+        "path": "/users/a%2Fb",
+        "query": [],
+        "route": "/users/{name}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "a/b"
+          ]
+        ],
+        "path": "/users/a%2Fb",
+        "query": [],
+        "route": "/users/{name}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/caf%C3%A9",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "café"
+          ]
+        ],
+        "path": "/users/caf%C3%A9",
+        "query": [],
+        "route": "/users/{name}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "café"
+          ]
+        ],
+        "path": "/users/caf%C3%A9",
+        "query": [],
+        "route": "/users/{name}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/１２",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "１２"
+          ]
+        ],
+        "path": "/users/１２",
+        "query": [],
+        "route": "/users/{name}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "１２"
+          ]
+        ],
+        "path": "/users/１２",
+        "query": [],
+        "route": "/users/{name}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users//23",
+      "target": {
+        "kind": "web",
+        "url": "/users//23"
+      },
+      "with_rest": {
+        "kind": "web",
+        "url": "/users//23"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/123e4567-e89b-12D3-a456-426614174000",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "id",
+            "123e4567-e89b-12D3-a456-426614174000"
+          ]
+        ],
+        "path": "/users/123e4567-e89b-12D3-a456-426614174000",
+        "query": [],
+        "route": "/users/{id=uuid}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "id",
+            "123e4567-e89b-12D3-a456-426614174000"
+          ]
+        ],
+        "path": "/users/123e4567-e89b-12D3-a456-426614174000",
+        "query": [],
+        "route": "/users/{id=uuid}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/users/123e4567-e89b-12D3-a456-42661417400G",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "123e4567-e89b-12D3-a456-42661417400G"
+          ]
+        ],
+        "path": "/users/123e4567-e89b-12D3-a456-42661417400G",
+        "query": [],
+        "route": "/users/{name}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "name",
+            "123e4567-e89b-12D3-a456-42661417400G"
+          ]
+        ],
+        "path": "/users/123e4567-e89b-12D3-a456-42661417400G",
+        "query": [],
+        "route": "/users/{name}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/reports",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "year",
+            ""
+          ]
+        ],
+        "path": "/reports",
+        "query": [],
+        "route": "/reports/{year=int}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "year",
+            ""
+          ]
+        ],
+        "path": "/reports",
+        "query": [],
+        "route": "/reports/{year=int}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/reports/2026",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "year",
+            "2026"
+          ]
+        ],
+        "path": "/reports/2026",
+        "query": [],
+        "route": "/reports/{year=int}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "year",
+            "2026"
+          ]
+        ],
+        "path": "/reports/2026",
+        "query": [],
+        "route": "/reports/{year=int}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/reports/-1",
+      "target": {
+        "kind": "web",
+        "url": "/reports/-1"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "rest",
+            "reports/-1"
+          ]
+        ],
+        "path": "/reports/-1",
+        "query": [],
+        "route": "/{*rest}"
+      }
+    },
+    {
+      "current": "/",
+      "href": "/orders/123",
+      "target": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "123"
+          ]
+        ],
+        "path": "/orders/123",
+        "query": [],
+        "route": "/orders/{slug}"
+      },
+      "with_rest": {
+        "kind": "screen",
+        "params": [
+          [
+            "slug",
+            "123"
+          ]
+        ],
+        "path": "/orders/123",
+        "query": [],
+        "route": "/orders/{slug}"
       }
     },
     {

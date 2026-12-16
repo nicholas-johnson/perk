@@ -1,0 +1,9 @@
+[query.viewer]
+output = { name = "string" }
+
+[query.digest]
+output = { days = "u32" }
+
+[command.save_digest]
+input = { days = "u32" }
+output = { days = "u32" }

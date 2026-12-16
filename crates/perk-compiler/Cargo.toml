@@ -21,3 +21,5 @@ oxc_mangler = "0.95"
 oxc_parser = "0.95"
 oxc_semantic = "0.95"
 oxc_span = "0.95"
+serde = { version = "1", features = ["derive"] }
+toml = "1"

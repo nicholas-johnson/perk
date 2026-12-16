@@ -2,7 +2,7 @@
 //!
 //! Every expression here has defined behaviour in both targets: field reads,
 //! arithmetic, ternaries, optional paths, nullish fallback, `!`, `&&`, `||`, strict equality and relational
-//! comparison. Calls are rejected with a diagnostic that points the author at a
+//! comparison, two-argument Math.min/max, and array membership. Other calls are rejected with a diagnostic that points the author at a
 //! derived field on the resolver. Event handlers are not parsed here; they are
 //! arbitrary JavaScript and only ever run in the browser.
 
@@ -28,6 +28,9 @@ pub enum Expr {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Op {
+    Min,
+    Max,
+    Includes,
     Add,
     Sub,
     Mul,
@@ -136,7 +139,7 @@ fn tokenize(src: &str, base: usize) -> Result<Vec<Tok>, Diag> {
             i += 1;
             out.push(Tok::Str(val));
         } else {
-            const PUNCT: &[&str] = &["??", "?.", "?", ":", "++", "--", "+", "-", "*", "/", "%", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", ".", "(", ")"];
+            const PUNCT: &[&str] = &["??", "?.", "?", ":", "++", "--", "+", "-", "*", "/", "%", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", ".", "(", ")", ","];
             let rest = &src[i..];
             let Some(p) = PUNCT.iter().find(|p| rest.starts_with(**p)) else {
                 let ch = rest.chars().next().unwrap();
@@ -329,6 +332,33 @@ impl Parser {
                         }
                     }
                     if matches!(self.toks.get(self.i), Some(Tok::Punct("(", _))) {
+                        // Treat the small allow-list as binary operators, so scope,
+                        // substitution and field projection visit the operands only.
+                        if !optional && segs.len() == 1 {
+                            let method = segs[0].as_str();
+                            if name == "Math" && matches!(method, "min" | "max") {
+                                self.i += 1;
+                                let a = self.conditional()?;
+                                if !self.eat(",") {
+                                    return Err(Diag::new(p, format!("Math.{method} expects two arguments")));
+                                }
+                                let b = self.conditional()?;
+                                if !self.eat(")") {
+                                    return Err(Diag::new(p, format!("Math.{method} expects two arguments")));
+                                }
+                                let op = if method == "min" { Op::Min } else { Op::Max };
+                                return Ok(Expr::Bin(op, Box::new(a), Box::new(b)));
+                            }
+                            if method == "includes" {
+                                self.i += 1;
+                                let needle = self.conditional()?;
+                                if !self.eat(")") {
+                                    return Err(Diag::new(p, "includes expects one argument"));
+                                }
+                                let list = Expr::Path { root: name, segs: vec![], pos: p };
+                                return Ok(Expr::Bin(Op::Includes, Box::new(list), Box::new(needle)));
+                            }
+                        }
                         let callee = std::iter::once(name.as_str())
                             .chain(segs.iter().map(String::as_str))
                             .collect::<Vec<_>>()

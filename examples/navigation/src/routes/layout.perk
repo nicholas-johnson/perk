@@ -1,0 +1,10 @@
+<header id="brand"><a href="/">Reading room</a></header>
+<slot />
+<style global>
+  :root { font: 112.5%/1.6 system-ui, sans-serif; color: #16282b; background: #f5f4ee; }
+  body { max-width: 42rem; margin: auto; padding: 2rem; }
+  a { color: #036b64; }
+  nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-block: 1.25rem; }
+  button, input { font: inherit; padding: .3rem .6rem; }
+  #brand { font-weight: 700; border-bottom: 1px solid #bacbc9; padding-bottom: .75rem; }
+</style>

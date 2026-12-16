@@ -160,6 +160,8 @@ pub fn eval(expr: &Value, scope: &Scope) -> Val {
             "??" => return if matches!(a, Val::Undefined | Val::Null) { rhs() } else { a },
             "&&" => return Val::Bool(a.truthy() && rhs().truthy()),
             "||" => return Val::Bool(a.truthy() || rhs().truthy()),
+            "min" | "max" => return js::extreme(&a, &rhs(), op == "max"),
+            "includes" => return js::includes(&a, &rhs()),
             "+" => return js::add(&a, &rhs()),
             "-" => return Val::Num(a.to_number() - rhs().to_number()),
             "*" => return Val::Num(a.to_number() * rhs().to_number()),

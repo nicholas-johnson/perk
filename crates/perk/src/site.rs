@@ -18,97 +18,30 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use crate::app::Route;
 use crate::data::RouteInput;
 
-/// Splits a route pattern such as `/docs/{slug}` into segments.
-fn pattern_segs(pattern: &str) -> Vec<&str> {
-    pattern.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect()
+/// Choose the most specific pattern independent of filesystem order. The
+/// browser, crawler and native data endpoints use the same comparison.
+pub(crate) fn select<'a, T>(routes: impl Iterator<Item=(&'a str, &'a [&'a str], T)>, path: &str) -> Option<(T, Vec<(String, String)>)> {
+    routes.filter_map(|(pattern, optional, entry)| {
+        let (score, params) = perk_config::routing::match_path(pattern, optional, path)?;
+        Some(((score, std::cmp::Reverse(pattern)), entry, params))
+    }).max_by(|a,b| a.0.cmp(&b.0)).map(|(_,entry,params)| (entry,params))
 }
 
-/// The route that serves `path` (percent-encoded, without query or
-/// fragment), and its decoded parameters. A fixed segment beats a
-/// parameter, as in the router. Optional segments may be absent, and a
-/// `{*name}` segment takes the rest of the path.
 pub(crate) fn match_route<S>(routes: &[Route<S>], path: &str) -> Option<(usize, Vec<(String, String)>)> {
-    let segs: Vec<&str> = path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
-    let mut best: Option<(usize, Vec<(String, String)>)> = None;
-    for (i, r) in routes.iter().enumerate() {
-        for concrete in expand_optional(r.path, r.optional) {
-            let Some(params) = match_pattern(&concrete, &segs) else { continue };
-            if best.as_ref().is_none_or(|(_, b)| params.len() < b.len()) {
-                best = Some((i, params));
-            }
-        }
-    }
-    best
+    select(routes.iter().enumerate().map(|(i,r)| (r.path, r.optional, i)), path)
 }
 
-fn match_pattern(pattern: &str, segs: &[&str]) -> Option<Vec<(String, String)>> {
-    let pat = pattern_segs(pattern);
-    if let Some(last) = pat.last()
-        && let Some(name) = last.strip_prefix("{*").and_then(|n| n.strip_suffix('}'))
-    {
-        let head = &pat[..pat.len() - 1];
-        if segs.len() < head.len() {
-            return None;
-        }
-        let mut params = Vec::new();
-        for (p, s) in head.iter().zip(segs.iter()) {
-            if let Some(name) = one_param(p) {
-                params.push((name.to_owned(), percent_decode(s)));
-            } else if p != s {
-                return None;
-            }
-        }
-        let rest = segs[head.len()..].iter().map(|s| percent_decode(s)).collect::<Vec<_>>().join("/");
-        if rest.is_empty() {
-            return None;
-        }
-        params.push((name.to_owned(), rest));
-        return Some(params);
-    }
-    if pat.len() != segs.len() {
-        return None;
-    }
-    let mut params = Vec::new();
-    for (p, s) in pat.iter().zip(segs.iter()) {
-        if let Some(name) = one_param(p) {
-            params.push((name.to_owned(), percent_decode(s)));
-        } else if p != s {
-            return None;
-        }
-    }
-    Some(params)
-}
-
-fn one_param(seg: &str) -> Option<&str> {
-    let name = seg.strip_prefix('{')?.strip_suffix('}')?;
-    if name.is_empty() || name.starts_with('*') { None } else { Some(name) }
-}
-
-/// Every path `pattern` answers when `optional` names may be absent.
-pub(crate) fn expand_optional(pattern: &str, optional: &[&str]) -> Vec<String> {
-    if optional.is_empty() {
-        return vec![pattern.to_owned()];
-    }
-    let segs: Vec<&str> = pattern.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect();
-    let mut out = Vec::new();
-    let n = optional.len();
-    for mask in 0..(1usize << n) {
-        let mut kept = Vec::new();
-        for seg in &segs {
-            if let Some(name) = one_param(seg).or_else(|| seg.strip_prefix("{*").and_then(|n| n.strip_suffix('}')))
-                && let Some(i) = optional.iter().position(|o| *o == name)
-                && mask & (1 << i) == 0
-            {
-                continue;
-            }
-            kept.push(*seg);
-        }
-        let path = if kept.is_empty() { "/".to_owned() } else { format!("/{}", kept.join("/")) };
-        if !out.contains(&path) {
-            out.push(path);
-        }
-    }
-    out
+/// Generated Params structs represent an absent optional segment as "".
+pub(crate) fn entry_url(pattern: &str, optional: &[&str], params: &[(String, String)]) -> Result<String, String> {
+    if optional.is_empty() { return fill(pattern, params); }
+    let present: Vec<_> = params.iter().filter(|(key, value)| {
+        !value.is_empty() || !optional.contains(&key.as_str())
+    }).cloned().collect();
+    let parts = pattern.split('/').filter(|part| {
+        let name = part.trim_matches(['{', '}']).split('=').next().unwrap_or("");
+        !part.starts_with('{') || !optional.contains(&name) || present.iter().any(|(key, _)| key == name)
+    }).collect::<Vec<_>>().join("/");
+    fill(if parts.is_empty() { "/" } else { &parts }, &present)
 }
 
 /// Fills a pattern's `{name}` segments with percent-encoded values.
@@ -119,7 +52,15 @@ pub(crate) fn fill(pattern: &str, params: &[(String, String)]) -> Result<String,
             return Err(format!("{pattern}: `{name}` is empty"));
         }
         let star = format!("{{*{name}}}");
-        let slot = format!("{{{name}}}");
+        let mut slot = format!("{{{name}}}");
+        for segment in pattern.split('/') {
+            if let Some(kind) = segment.strip_prefix(&format!("{{{name}=")).and_then(|s| s.strip_suffix('}')) {
+                if !perk_config::routing::matches(kind, value) {
+                    return Err(format!("{pattern}: `{value}` does not match `{kind}` for `{name}`"));
+                }
+                slot = segment.to_owned();
+            }
+        }
         if out.contains(&star) {
             if value.is_empty() {
                 return Err(format!("{pattern}: `{name}` is empty"));
@@ -154,24 +95,7 @@ pub(crate) fn encode_segment(s: &str) -> String {
     out
 }
 
-pub(crate) fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
+pub(crate) use perk_config::routing::percent_decode;
 
 /// `/docs/caching/` and `/docs/caching` are the same page.
 pub(crate) fn normalize(path: &str) -> &str {
@@ -634,7 +558,7 @@ mod tests {
     }
 
     fn route(path: &'static str, params: &'static [&'static str], prerender: bool) -> Route<()> {
-        Route { path, params, optional: &[], prerender, render: never, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
+        Route { path, params, trailing_slash: "never", error_pages: vec![], optional: &[], prerender, render: never, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
     }
 
     #[tokio::test]
@@ -729,5 +653,32 @@ mod tests {
         let html = r##"<a href="intro/">i</a><a href="../nope">n</a><a href="#here">h</a>"##;
         let l = links(html, "/docs", &Base::Root);
         assert_eq!(l, vec![("/docs/intro".into(), None), ("/nope".into(), None), (String::new(), Some("here".into()))]);
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn matching_and_entries_agree_on_decoded_values_and_precedence() {
+        let patterns = [
+            ("/book/{*rest}", &[][..]),
+            ("/book/{slug}", &[][..]),
+            ("/book/{id=int}", &[][..]),
+            ("/book/new", &[][..]),
+            ("/book/{year=int}", &["year"][..]),
+        ];
+        let matched = |path| select(patterns.iter().enumerate().map(|(i, &(p, o))| (p, o, i)), path).unwrap();
+        assert_eq!(matched("/book/42/").0, 2);
+        assert_eq!(matched("/book/%34%32").1, [("id".into(), "42".into())]);
+        assert_eq!(matched("/book/new").0, 3);
+        assert_eq!(matched("/book/novel").0, 1);
+        assert_eq!(matched("/book/a/b").0, 0);
+        assert_eq!(matched("/book").0, 4);
+        assert_eq!(entry_url("/{id=int}", &["id"], &[("id".into(),"".into())]).unwrap(), "/");
+        assert_eq!(entry_url("/book/{year=int}", &["year"], &[("year".into(),"".into())]).unwrap(), "/book");
+        assert_eq!(fill("/book/{id=int}", &[("id".into(),"23".into())]).unwrap(), "/book/23");
+        assert!(fill("/book/{id=int}", &[("id".into(),"words".into())]).is_err());
     }
 }

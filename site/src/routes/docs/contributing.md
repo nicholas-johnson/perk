@@ -84,6 +84,8 @@ cargo run -p account-demo -- serve 127.0.0.1:3000
 
 ## Guidelines for changes
 
+Keep framework APIs reusable across applications. Describe the capability in terms another app can use and test it with synthetic fixtures. Keep product names, private service contracts, business rules and migration plans in the application repository. For example, Perk can provide typed messages for an embedded view while each application defines the messages it accepts.
+
 - **Keep both renderers in agreement.** Any change to template semantics must change the Rust walk and the JavaScript walk in `codegen.rs` together, and anything the Rust side evaluates must go through `perk::js` so it matches the browser. Add a test showing both produce the same text.
 - **Prefer a diagnostic to a surprise.** If a construct cannot be supported correctly yet, reject it at compile time with a message and a `help` line that tells the author what to do instead. The existing diagnostics in `expr.rs` and `codegen.rs` show the style: say what is wrong, then why, then the fix.
 - **Do not grow the payload or the endpoint surface by accident.** The acceptance tests assert exactly what reaches the browser. If your change sends more, explain why.

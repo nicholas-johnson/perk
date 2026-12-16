@@ -25,6 +25,7 @@ Everything below is exported from the crate root unless it says `perk::js`.
 | `login_path` | `fn login_path(self, path: impl Into<String>) -> Self` | Where to send a visitor when something returns `Error::Unauthorized`. Default `/login`. |
 | `upload_limit` | `fn upload_limit(self, bytes: usize) -> Self` | Maximum form body, text and files together, in bytes. Default 8 MiB. `[server] upload_limit` sets the same number; this call wins. A `command` body stays at 1 MiB. |
 | `session_store` | `fn session_store(self, store: SessionStore) -> Self` | Replaces the in-memory store. Under `perk dev`, the dev session file is left in place. |
+| `command` | `fn command<F, Fut>(self, path: &str, f: F) -> Self` | Registers a same-origin JSON POST. Send `Content-Type: application/json`. In the development checkout other content types return 400. See [Typed remote operations](/docs/data-sources/#typed-remote-operations). |
 | `action` | `fn action<F, Fut, R>(self, path: &str, f: F) -> Self` | Registers a `POST` form action. `F: Fn(RequestContext<S>, Form) -> Fut`, `Fut: Future<Output = R> + Send`. Return `Result<Redirect, Error>` or `Result<Outcome, Error>`. |
 | `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled HTML routes, for reporting or tests. Phone screens live on the manifest, not in this list. |
 | `state` | `fn state(&self) -> Arc<S>` | A handle on the shared state, for example to read counters in tests. |
@@ -159,6 +160,7 @@ pub struct Manifest<S> {
     pub native_data: Vec<NativeData<S>>,
     /// `src/routes/404.perk`, if the app has one.
     pub not_found: Option<RenderFn<S>>,
+    pub error_page: Option<RenderFn<S>>,
     /// `src/routes/404.native.perk`, the phone's not-found screen, as JSON.
     pub native_not_found: Option<&'static str>,
     /// `[build] output = "static"`.
@@ -167,9 +169,12 @@ pub struct Manifest<S> {
 
 pub struct Route<S> {
     pub path: &'static str,
-    /// The dynamic segments' names, in path order. `path` has `{name}` for each.
+    /// Dynamic names in path order. A matched path can contain `{id=int}`.
     pub params: &'static [&'static str],
+    pub optional: &'static [&'static str],
     pub prerender: bool,
+    pub trailing_slash: &'static str,
+    pub error_pages: Vec<RenderFn<S>>,
     pub render: RenderFn<S>,
     /// The web page's `__data.json`, when it loads any source. `?__client=web` uses this.
     pub data: Option<DataFn<S>>,
@@ -183,6 +188,7 @@ pub struct Route<S> {
 pub struct Screen {
     pub path: &'static str,
     pub params: &'static [&'static str],
+    pub optional: &'static [&'static str],
     /// Widget tree, initial state and style, as JSON. Not HTML.
     pub document: &'static str,
 }
@@ -190,6 +196,7 @@ pub struct Screen {
 pub struct NativeData<S> {
     pub path: &'static str,
     pub params: &'static [&'static str],
+    pub optional: &'static [&'static str],
     pub data: DataFn<S>,
 }
 
@@ -200,6 +207,7 @@ pub struct Asset {
 }
 
 pub struct Page {
+    pub stream: Option<perk::HtmlStream>,
     pub html: String,
     /// Wall time spent waiting on resolvers.
     pub sources_time: Duration,

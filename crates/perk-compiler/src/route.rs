@@ -70,7 +70,7 @@ struct Parsed {
     display: String,
     src: String,
     page: PageFile,
-    /// Axum path for a page. Empty when the path failed to classify.
+    /// Public pattern for a page. Empty when the path failed to classify.
     /// A rest segment is `{*name}`. An optional segment is `{name}`.
     pattern: String,
     params: Vec<Param>,
@@ -81,6 +81,7 @@ struct Parsed {
     classified: bool,
     source_names: Vec<String>,
     state_names: Vec<String>,
+    providers: crate::component_features::Names,
     /// Component imports in this file, resolved to absolute paths.
     component_imports: Vec<CompImport>,
     /// `$state` for the second and later uses of a component on this page.
@@ -150,9 +151,15 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
                 (String::new(), Vec::new(), false)
             }
         };
-        parsed.push(Parsed { rel, display, src, page, pattern, params, client, route_rel, layout: false, classified, source_names: Vec::new(), state_names: Vec::new(), component_imports: Vec::new(), instance_prelude: String::new(), md: None });
+        parsed.push(Parsed { rel, display, src, page, pattern, params, client, route_rel, layout: false, classified, source_names: Vec::new(), state_names: Vec::new(), providers: Default::default(), component_imports: Vec::new(), instance_prelude: String::new(), md: None });
     }
     for f in &mut parsed {
+        if f.client == Client::Web {
+            match crate::component_features::contexts(&mut f.page.script, false) {
+                Ok(providers) => f.providers = providers,
+                Err(d) => errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src)),
+            }
+        }
         let Some((src, pos)) = &f.page.script else {
             continue;
         };
@@ -160,6 +167,12 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
             Ok(s) => {
                 f.source_names = s.sources;
                 f.state_names = s.state.into_iter().map(|(n, _)| n).collect();
+                for state in f.providers.values() {
+                    if !f.state_names.contains(state) {
+                        let d = Diag::new(*pos, format!("setContext needs a $state variable declared here, found `{state}`"));
+                        errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
+                    }
+                }
                 let from = routes_dir.join(&f.rel);
                 for c in s.components {
                     match component::resolve(&from, &c.spec, &component::lib_dir(routes_dir), c.pos) {
@@ -206,10 +219,7 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
                 errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
             }
         } else if f.client == Client::Web && f.route_rel.file_name().is_some_and(|n| n == "error.perk") {
-            if f.route_rel != Path::new("error.perk") {
-                let d = Diag::new(0, "`error.perk` goes directly in `src/routes`").help("one page answers every HTML error other than a missing page");
-                errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
-            } else if f.page.prerender == Some(true) {
+            if f.page.prerender == Some(true) {
                 let d = Diag::new(0, "`error.perk` is rendered when an error happens").help("remove `export const prerender`");
                 errors.push_str(&d.render(&format!("src/routes/{}", f.display), &f.src));
             }
@@ -218,21 +228,24 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
 
     let mut patterns: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, f) in parsed.iter().enumerate() {
-        if f.layout || !f.classified || f.rel == Path::new("404.perk") || f.rel == Path::new("error.perk") {
+        if f.layout || !f.classified || f.rel == Path::new("404.perk") || f.rel.ends_with("error.perk") {
             continue;
         }
         // An optional segment is also the path with that segment removed,
         // so `blog/[[slug]].perk` clashes with `blog/index.perk`.
         for concrete in expand_patterns(&f.pattern, &f.params) {
-            let key = format!("{}:{concrete}", f.client.as_str());
-            patterns.entry(key).or_default().push(i);
+            let key = shape_key(&concrete, f.client);
+            let owners = patterns.entry(key).or_default();
+            // Adjacent optional parameters can yield the same shape for a single page.
+            if owners.last() != Some(&i) { owners.push(i); }
         }
     }
     for (pattern, idxs) in &patterns {
         if idxs.len() > 1 {
             let names: Vec<&str> = idxs.iter().map(|i| parsed[*i].display.as_str()).collect();
             let f = &parsed[idxs[1]];
-            let shown = pattern.split_once(':').map(|(_, p)| p).unwrap_or(pattern);
+            let shown = expand_patterns(&f.pattern, &f.params).into_iter()
+                .find(|p| shape_key(p, f.client) == *pattern).unwrap();
             let d = Diag::new(0, format!("`{}` and `{}` both serve `{shown}`", names[0], names[1])).help("an `index.perk` and a file of the same name are the same route; keep one. A `.native.perk` file is the phone screen for that path, not a second page");
             if names.len() > 2 {
                 errors.push_str(&format!("`{}` also serves `{shown}`\n", names[2..].join("`, `")));
@@ -280,7 +293,7 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
     if errors.is_empty() {
         for f in &mut parsed {
             let mut diags = Vec::new();
-            f.instance_prelude = components.expand(&mut f.page.nodes, &f.component_imports, &mut diags);
+            f.instance_prelude = components.expand(&mut f.page.nodes, &f.component_imports, &f.state_names, &mut diags);
             for d in diags {
                 errors.push_str(&render_diag(&spans, &d));
             }
@@ -329,9 +342,13 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
             continue;
         }
         let pattern = f.pattern.clone();
-        let error_page = f.client == Client::Web && f.route_rel == Path::new("error.perk");
+        let error_page = f.client == Client::Web && f.route_rel.ends_with("error.perk");
         let names: Vec<String> = if error_page {
-            vec!["status".into(), "message".into()]
+            let mut names = vec!["status".to_owned(), "message".to_owned()];
+            for p in &f.params {
+                if !names.contains(&p.name) { names.push(p.name.clone()); }
+            }
+            names
         } else {
             f.params.iter().map(|p| p.name.clone()).collect()
         };
@@ -344,7 +361,10 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
             errors.push_str(&msg);
             continue;
         }
-        let (page, layout_css) = compose(&layouts, f, &components, f.client, &mut buf, &mut spans);
+        let (page, layout_css) = match compose(&layouts, f, &components, f.client, &mut buf, &mut spans) {
+            Ok(result) => result,
+            Err(msg) => { errors.push_str(&msg); continue; }
+        };
         let not_found = f.route_rel == Path::new("404.perk");
         if f.client == Client::Native {
             if let Err(d) = native::check_view(&page, &names) {
@@ -409,6 +429,7 @@ fn load_markdown(rel: &Path, display: &str, src: &str, render: markdown::RenderF
         classified: true,
         source_names: Vec::new(),
         state_names: Vec::new(),
+        providers: Default::default(),
         component_imports: Vec::new(),
         instance_prelude: String::new(),
         md: Some(MdFile { fields: matter.fields, order: matter.order, headings: rendered.headings, search: rendered.search, samples: rendered.samples }),
@@ -554,12 +575,39 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
     Ok(())
 }
 
+fn shape_key(concrete: &str, client: Client) -> String {
+    let shape = concrete.split('/').map(|part| {
+        if part.starts_with("{*") { "{*}" }
+        else if part.starts_with('{') { part.split_once('=').map_or("{}", |(_, kind)| kind) }
+        else { part }
+    }).collect::<Vec<_>>().join("/");
+    format!("{}:{shape}", client.as_str())
+}
+
+fn group(name: &str) -> bool {
+    name.strip_prefix('(').and_then(|n| n.strip_suffix(')')).is_some_and(|n|
+        !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
+}
+
 fn route_pattern(rel: &Path) -> Result<(String, Vec<Param>), Diag> {
-    let segs = stem_segs(rel);
+    let mut segs = stem_segs(rel);
+    if let Some((stem, reset)) = segs.last().and_then(|s| s.split_once('@')) {
+        if stem.is_empty() || stem == "layout" || (!reset.is_empty() && (!group(reset) || !segs[..segs.len()-1].iter().any(|dir| dir == reset))) {
+            return Err(Diag::new(0, "a layout reset needs a page name and an ancestor group").help("use page@.perk or page@(group).perk"));
+        }
+        let stem = stem.to_string();
+        *segs.last_mut().unwrap() = stem;
+    }
     let mut params = Vec::new();
     let mut parts = Vec::new();
     let mut seen_rest = false;
     for (i, seg) in segs.iter().enumerate() {
+        if i + 1 < segs.len() && (seg.starts_with('(') || seg.ends_with(')')) {
+            if !group(seg) {
+                return Err(Diag::new(0, format!("invalid route group `{seg}`")));
+            }
+            continue;
+        }
         if i + 1 == segs.len() && seg == "index" {
             continue;
         }
@@ -574,9 +622,12 @@ fn route_pattern(rel: &Path) -> Result<(String, Vec<Param>), Diag> {
                 seen_rest = true;
                 parts.push(format!("{{*{}}}", param.name));
             } else {
-                parts.push(format!("{{{}}}", param.name));
+                parts.push(format!("{{{}}}", seg.trim_matches(['[', ']'])));
             }
             params.push(param);
+            if params.iter().filter(|p| p.kind == ParamKind::Optional).count() > 8 {
+                return Err(Diag::new(0, "a route can have at most eight optional segments"));
+            }
         } else {
             parts.push(seg.clone());
         }
@@ -589,34 +640,7 @@ fn route_pattern(rel: &Path) -> Result<(String, Vec<Param>), Diag> {
 /// with that segment removed.
 fn expand_patterns(pattern: &str, params: &[Param]) -> Vec<String> {
     let optional: Vec<&str> = params.iter().filter(|p| p.kind == ParamKind::Optional).map(|p| p.name.as_str()).collect();
-    if optional.is_empty() {
-        return vec![pattern.to_owned()];
-    }
-    let segs: Vec<&str> = pattern.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect();
-    let mut out = Vec::new();
-    let n = optional.len();
-    for mask in 0..(1usize << n) {
-        let mut kept = Vec::new();
-        for seg in &segs {
-            if let Some(name) = brace_name(seg)
-                && let Some(i) = optional.iter().position(|o| *o == name)
-                && mask & (1 << i) == 0
-            {
-                continue;
-            }
-            kept.push(*seg);
-        }
-        let path = if kept.is_empty() { "/".to_owned() } else { format!("/{}", kept.join("/")) };
-        if !out.contains(&path) {
-            out.push(path);
-        }
-    }
-    out
-}
-
-fn brace_name(seg: &str) -> Option<&str> {
-    let inner = seg.strip_prefix('{')?.strip_suffix('}')?;
-    Some(inner.strip_prefix('*').unwrap_or(inner))
+    perk_config::routing::expand_optional(pattern, &optional)
 }
 
 fn stem_segs(rel: &Path) -> Vec<String> {
@@ -630,7 +654,7 @@ fn dynamic_name(seg: &str) -> Result<Option<Param>, Diag> {
         if name.starts_with("...") {
             return Err(Diag::new(0, format!("`{seg}` is not a parameter")).help("an optional segment is `[[slug]]`. A rest parameter is `[...slug]`"));
         }
-        param_name(name)?;
+        let name = matched_name(name)?;
         return Ok(Some(Param { name: name.to_owned(), kind: ParamKind::Optional }));
     }
     if seg.starts_with("[...") && seg.ends_with(']') && seg.len() >= 6 {
@@ -639,13 +663,23 @@ fn dynamic_name(seg: &str) -> Result<Option<Param>, Diag> {
         return Ok(Some(Param { name: name.to_owned(), kind: ParamKind::Rest }));
     }
     if let Some(name) = seg.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        param_name(name)?;
+        let name = matched_name(name)?;
         return Ok(Some(Param { name: name.to_owned(), kind: ParamKind::Dynamic }));
     }
     if seg.contains('[') || seg.contains(']') {
         return Err(Diag::new(0, format!("`{seg}` is not a valid route segment")));
     }
     Ok(None)
+}
+
+fn matched_name(segment: &str) -> Result<&str, Diag> {
+    let name = match segment.split_once('=') {
+        Some((name, "int" | "alpha" | "uuid")) => name,
+        Some((_, kind)) => return Err(Diag::new(0, format!("unknown parameter matcher `{kind}`")).help("choose int, alpha or uuid")),
+        None => segment,
+    };
+    param_name(name)?;
+    Ok(name)
 }
 
 fn param_name(name: &str) -> Result<(), Diag> {
@@ -801,6 +835,12 @@ fn layout_chain(files: &[Parsed], page: &Path, client: Client) -> Vec<usize> {
         }
     }
     dirs.reverse();
+    if let Some((_, target)) = page.file_stem().and_then(|n| n.to_str()).and_then(|s| s.split_once('@')) {
+        if target.is_empty() { return Vec::new(); }
+        if let Some(i) = dirs.iter().rposition(|d| d.ends_with(target)) {
+            dirs.truncate(i + 1);
+        }
+    }
     let name = match client {
         Client::Web => "layout.perk",
         Client::Native => "layout.native.perk",
@@ -821,11 +861,8 @@ fn link_matches(page: &PreparedPage, href: &str) -> bool {
 
 /// Paths an optional pattern also answers, with those segments removed.
 fn expand_optional(pattern: &str, optional: &[String]) -> Vec<String> {
-    if optional.is_empty() {
-        return vec![pattern.to_owned()];
-    }
-    let params: Vec<Param> = optional.iter().map(|name| Param { name: name.clone(), kind: ParamKind::Optional }).collect();
-    expand_patterns(pattern, &params)
+    let names: Vec<&str> = optional.iter().map(String::as_str).collect();
+    perk_config::routing::expand_optional(pattern, &names)
 }
 
 /// A static link to a route the other client has and this one does not.
@@ -849,12 +886,18 @@ fn check_links(pages: &[PreparedPage], spans: &[Span]) -> String {
     errors
 }
 
-fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client, buf: &mut String, spans: &mut Vec<Span>) -> (PageFile, Vec<(String, String)>) {
+fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client, buf: &mut String, spans: &mut Vec<Span>) -> Result<(PageFile, Vec<(String, String)>), String> {
+    let mut env = crate::component_features::Names::new();
     let mut claimed = BTreeSet::new();
     let mut node_layers = Vec::new();
     let mut preludes = Vec::new();
     for f in layouts.iter().copied().chain(std::iter::once(page)) {
         let mut tree = f.page.nodes.clone();
+        env.extend(f.providers.clone());
+        if !f.component_imports.is_empty() {
+            crate::component_features::connect(&mut tree,&env)
+                .map_err(|msg| Diag::new(0,msg).render(&format!("src/routes/{}", f.display), &f.src))?;
+        }
         let prelude = component::disambiguate(&mut tree, &f.instance_prelude, &f.component_imports, components, &mut claimed, &f.state_names);
         node_layers.push(tree);
         preludes.push(prelude);
@@ -978,9 +1021,10 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client,
         nodes,
         // The page's own setting, else the nearest layout's.
         prerender: page.page.prerender.or_else(|| layouts.iter().rev().find_map(|l| l.page.prerender)),
+        trailing_slash: page.page.trailing_slash.or_else(|| layouts.iter().rev().find_map(|l| l.page.trailing_slash)),
         navigate: page.page.navigate.or_else(|| layouts.iter().rev().find_map(|l| l.page.navigate)),
     };
-    (file, layout_css)
+    Ok((file, layout_css))
 }
 
 /// The attribute that records which file a `<head>`, `<html />` or `<body />`
@@ -1220,4 +1264,10 @@ fn shift_expr(e: &mut Expr, delta: usize) {
         }
         Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::Null => {}
     }
+}
+
+/// Public pattern and parameter names of a file relative to `src/routes`.
+pub fn route_info(relative: &Path) -> Result<(String, Vec<String>), Diag> {
+    let (pattern, params) = route_pattern(&native::route_rel(relative))?;
+    Ok((pattern, params.into_iter().map(|p| p.name).collect()))
 }

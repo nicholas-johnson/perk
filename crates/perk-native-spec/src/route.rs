@@ -50,27 +50,7 @@ fn has_scheme(href: &str) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
 }
 
-/// Decodes `%XX`. A `%` that does not start two hex digits stays as it is,
-/// and bytes that are not UTF-8 become U+FFFD.
-pub fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let (Some(hi), Some(lo)) = (hex(b[i + 1]), hex(b[i + 2]))
-        {
-            out.push(hi * 16 + lo);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
+pub use perk::config::routing::percent_decode;
 
 /// A query string as pairs: `a=1&b=two+words`. A `+` is a space.
 pub fn parse_query(raw: &str) -> Vec<(String, String)> {
@@ -110,76 +90,13 @@ pub fn form_encode(pairs: &[(String, String)]) -> String {
     out
 }
 
-/// Every path a route answers: an optional segment may be left out.
-fn expand(route: &Route) -> Vec<Vec<&str>> {
-    let segs: Vec<&str> = route.path.split('/').filter(|s| !s.is_empty()).collect();
-    let optional: Vec<&str> = route.optional.iter().map(String::as_str).collect();
-    let mut out = Vec::new();
-    for mask in 0..(1usize << optional.len()) {
-        let kept: Vec<&str> = segs
-            .iter()
-            .copied()
-            .filter(|seg| {
-                let name = seg.strip_prefix('{').and_then(|s| s.strip_suffix('}'));
-                match name.and_then(|n| optional.iter().position(|o| *o == n)) {
-                    Some(i) => mask & (1 << i) != 0,
-                    None => true,
-                }
-            })
-            .collect();
-        if !out.contains(&kept) {
-            out.push(kept);
-        }
-    }
-    out
-}
-
-/// Matches decoded path segments against one concrete pattern. The rank
-/// says how exact the match is, segment by segment: a literal is 0, a
-/// `{param}` is 1 and a `{*rest}` is 2.
-fn match_pattern(pattern: &[&str], segs: &[String]) -> Option<(Vec<u8>, Vec<(String, String)>)> {
-    let mut rank = Vec::new();
-    let mut found = Vec::new();
-    for (i, pat) in pattern.iter().enumerate() {
-        if let Some(name) = pat.strip_prefix("{*").and_then(|s| s.strip_suffix('}')) {
-            // A rest parameter takes one or more trailing segments.
-            if i + 1 != pattern.len() || segs.len() <= i {
-                return None;
-            }
-            rank.push(2);
-            found.push((name.to_owned(), segs[i..].join("/")));
-            return Some((rank, found));
-        }
-        let seg = segs.get(i)?;
-        if let Some(name) = pat.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
-            rank.push(1);
-            found.push((name.to_owned(), seg.clone()));
-        } else if pat == seg {
-            rank.push(0);
-        } else {
-            return None;
-        }
-    }
-    (segs.len() == pattern.len()).then_some((rank, found))
-}
-
-/// The screen a path opens, with its parameters. Among several routes that
-/// match, the most exact one wins, compared segment by segment from the
-/// left; routes that are equally exact keep their listed order.
+/// Prefer more specific routes, breaking ties by the pattern's UTF-8 bytes.
 pub fn find(routes: &[Route], path: &str) -> Option<(usize, Vec<(String, String)>)> {
-    let segs: Vec<String> = path.split('/').filter(|s| !s.is_empty()).map(percent_decode).collect();
-    let mut best: Option<(Vec<u8>, usize, Vec<(String, String)>)> = None;
-    for (index, route) in routes.iter().enumerate() {
-        for pattern in expand(route) {
-            let Some((rank, found)) = match_pattern(&pattern, &segs) else {
-                continue;
-            };
-            if best.as_ref().is_none_or(|(b, _, _)| rank < *b) {
-                best = Some((rank, index, found));
-            }
-        }
-    }
-    let (_, index, found) = best?;
+    let (_, index, found) = routes.iter().enumerate().filter_map(|(index, route)| {
+        let optional = route.optional.iter().map(String::as_str).collect::<Vec<_>>();
+        let (score, found) = perk::config::routing::match_path(&route.path, &optional, path)?;
+        Some(((score, std::cmp::Reverse(&route.path)), index, found))
+    }).max_by(|a, b| a.0.cmp(&b.0))?;
     // Every parameter of the route has a value. An optional one left out is `""`.
     let params = routes[index].params.iter().map(|name| (name.clone(), found.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()).unwrap_or_default())).collect();
     Some((index, params))

@@ -18,6 +18,10 @@ pub mod js;
 pub mod markdown;
 mod session;
 mod site;
+mod stream;
+pub use stream::HtmlStream;
+#[doc(hidden)]
+pub use app::document_parts;
 
 pub use app::{ActionReply, App, Asset, BoxFut, BuildReport, DataFn, FileContext, Form, Invalid, Manifest, NativeData, Outcome, Page, Prerendered, PublicFile, Redirect, RenderFn, Route, RouteParams, Screen, Upload, by_host, data_path, document, document_with};
 pub use socket::{LiveSocket, SocketHub};
@@ -63,6 +67,7 @@ macro_rules! config {
 /// Re-exports used by generated code, so applications need not depend on them.
 #[doc(hidden)]
 pub mod __private {
+    pub use serde;
     pub use serde_json;
     pub use tokio::try_join;
 }

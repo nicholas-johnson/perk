@@ -1,0 +1,3 @@
+<script context="module">export const prerender = true;</script>
+<title>Archive</title>
+<h1>Archive {rest}</h1>

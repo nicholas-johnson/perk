@@ -1,70 +1,254 @@
-// `export const navigate = true` on a page. A same-origin link fetches the
-// next document, swaps `[data-perk-outlet]` (or `<main>`, or the body) and
-// updates history. The layout outside the outlet stays.
-export function startNav() {
-  if (globalThis.__perkNavActive) return;
-  globalThis.__perkNavActive = true;
-  function outlet() {
-    return document.querySelector("[data-perk-outlet]") || document.querySelector("main") || document.body;
+// One listener set per document. A fresh API scope is created by each entry
+// module, including repeat visits to a page whose imports are already cached.
+let active, current, pending, activating, restoring;
+let sequence = 0, index = 0;
+const positions = new Map(), warming = new Set();
+const route = Symbol("route");
+
+function local(url) {
+  return url.origin === location.origin && /^https?:$/.test(url.protocol) && !url.username && !url.password;
+}
+
+function link(event) {
+  const a = event.target.closest?.("a[href]");
+  if (!a || event.defaultPrevented || a.target && a.target !== "_self" ||
+      a.hasAttribute("download") || a.relList.contains("external") ||
+      a.closest("[data-perk-reload],[data-sveltekit-reload]") ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
+  let url;
+  try { url = new URL(a.getAttribute("href"), document.baseURI); }
+  catch { return; }
+  if (!local(url) || (url.pathname === location.pathname && url.search === location.search && url.href.includes("#"))) return;
+  return { a, url };
+}
+
+function request(url, signal) {
+  return fetch(url, { signal, mode: "same-origin", credentials: "same-origin", headers: { accept: "text/html" } });
+}
+
+// Warm the browser's HTTP cache only. Never retain personalised HTML across
+// requests or activate page code / actions during a speculative read.
+async function preloadData(href) {
+  const url = new URL(href, location.href);
+  if (!local(url) || warming.has(url.href)) return false;
+  warming.add(url.href);
+  try {
+    const res = await request(url);
+    await res.arrayBuffer();
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    warming.delete(url.href);
   }
-  let visit = 0;
-  async function go(url, push) {
-    const id = ++visit;
-    let res;
-    try {
-      res = await fetch(url, { headers: { accept: "text/html" }, credentials: "same-origin" });
-    } catch {
-      if (id === visit) location.href = url.href;
-      return;
-    }
-    if (id !== visit) return;
-    if (!res.ok) {
-      location.href = url.href;
-      return;
-    }
-    const html = await res.text();
-    if (id !== visit) return;
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const next = doc.querySelector("[data-perk-outlet]") || doc.querySelector("main") || doc.body;
-    const current = outlet();
-    // Stop subscriptions even when the destination has no script. Resolve
-    // assets before moving the body, which also moves its inert script tags.
-    const entry = [...doc.querySelectorAll('script[type=module][src]')].at(-1);
-    const payload = doc.getElementById("perk-payload");
-    globalThis.__perkStop?.();
-    document.getElementById("perk-payload")?.remove();
-    if (current === document.body) {
-      document.body.replaceChildren(...next.childNodes);
-    } else {
-      current.replaceWith(next);
-    }
-    document.title = doc.title;
-    if (push) history.pushState({}, "", url.pathname + url.search + url.hash);
-    if (payload && !document.contains(payload)) document.body.appendChild(payload);
-    if (entry) {
-      const tag = document.createElement("script");
-      tag.type = "module";
-      // A new fragment gives each visit its own module instance while
-      // preserving the HTTP cache key and sharing all imported runtimes.
-      const src = new URL(entry.getAttribute("src"), url);
-      src.hash = "perk-" + id;
-      tag.src = src.href;
-      tag.onload = tag.onerror = () => tag.remove();
-      document.body.appendChild(tag);
-    }
+}
+
+function intent(event) {
+  const target = link(event);
+  if (!target || navigator.connection?.saveData) return;
+  const owner = target.a.closest("[data-perk-preload-data],[data-sveltekit-preload-data]");
+  if (!owner || event.relatedTarget instanceof Node && target.a.contains(event.relatedTarget)) return;
+  const mode = owner.dataset.perkPreloadData ?? owner.dataset.sveltekitPreloadData;
+  if (mode === "hover" || mode === "" || (mode === "tap" && event.type === "pointerdown")) {
+    void preloadData(target.url);
   }
-  document.addEventListener("click", (ev) => {
-    const a = ev.target.closest?.("a[href]");
-    if (!a || a.target || a.hasAttribute("download") || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
-    let url;
-    try {
-      url = new URL(a.href, location.href);
-    } catch {
-      return;
-    }
-    if (url.origin !== location.origin) return;
-    ev.preventDefault();
-    go(url, true);
+}
+
+function remember() {
+  history.replaceState({ ...history.state, __perkIndex: index }, "");
+}
+
+function observe() {
+  globalThis.__perkTrack?.(route);
+}
+
+function changed() {
+  active?.life?.update(new Set([route]));
+}
+
+function install() {
+  current = new URL(location.href);
+  index = history.state?.__perkIndex ?? 0;
+  remember();
+  history.scrollRestoration = "manual";
+  addEventListener("scroll", () => {
+    if (!activating && history.state?.__perkIndex === index) positions.set(index, [scrollX, scrollY]);
   });
-  addEventListener("popstate", () => go(new URL(location.href), false));
+  document.addEventListener("click", event => {
+    const target = link(event);
+    if (!target) return;
+    event.preventDefault();
+    void go(target.url, "link");
+  });
+  for (const type of ["pointerover", "pointerdown", "focusin"]) document.addEventListener(type, intent);
+  addEventListener("popstate", event => {
+    if (restoring) {
+      restoring = false;
+      return;
+    }
+    const url = new URL(location.href);
+    const next = event.state?.__perkIndex;
+    if (current.pathname === url.pathname && current.search === url.search && current.hash !== url.hash) {
+      // A browser-owned fragment change should leave the document intact.
+      if (pending) {
+        ++sequence;
+        pending.controller.abort();
+        pending = null;
+      }
+      positions.set(index, [scrollX, scrollY]);
+      current = url;
+      index = next ?? index + 1;
+      if (next == null) remember();
+      else if (positions.has(index)) scrollTo(...positions.get(index));
+      changed();
+      return;
+    }
+    void go(url, "popstate", {}, next);
+  });
+}
+
+// Only adopt documents produced by an opted-in Perk page. Other scripts,
+// document policies and base URLs require a real browser navigation.
+function destination(doc, url) {
+  if (!doc.head.querySelector('meta[name="perk-navigation"][content="1"]') ||
+      doc.querySelector("base,meta[http-equiv]")) return;
+  const scripts = doc.querySelectorAll('script:not(#perk-payload[type="application/json"]):not([src="/_perk/dev.js"])');
+  if (scripts.length !== 1 || scripts[0].type !== "module") return;
+  const src = new URL(scripts[0].getAttribute("src"), url);
+  if (!local(src) || !src.pathname.includes("/_perk/assets/")) return;
+  return src;
+}
+
+function focusPage(id) {
+  const node = (id && document.getElementById(id)) || document.querySelector("[autofocus]") || document.querySelector("h1") || document.querySelector("main") || document.body;
+  const temporary = node.tabIndex < 0 && !node.hasAttribute("tabindex");
+  if (temporary) node.setAttribute("tabindex", "-1");
+  node.focus({ preventScroll: true });
+  if (temporary) node.addEventListener("blur", () => node.removeAttribute("tabindex"), { once: true });
+}
+
+function announce() {
+  const region = document.createElement("div");
+  region.setAttribute("data-perk-announcer", "");
+  region.setAttribute("aria-live", "polite");
+  region.setAttribute("aria-atomic", "true");
+  region.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
+  document.body.append(region);
+  requestAnimationFrame(() => { region.textContent = document.title || location.pathname; });
+}
+
+async function go(url, type, options = {}, next) {
+  if (!local(url)) return false;
+  const pop = type === "popstate";
+  let cancelled = false;
+  const visit = { from: new URL(current), to: new URL(url), type };
+  for (const guard of active?.before ?? []) guard({ ...visit, cancel() { cancelled = true; } });
+  if (cancelled) {
+    if (pending) {
+      ++sequence;
+      pending.controller.abort();
+      pending = null;
+      changed();
+    }
+    if (pop) {
+      if (next != null && next !== index) {
+        restoring = true;
+        history.go(index - next);
+      } else history.replaceState(history.state, "", current);
+    }
+    return false;
+  }
+  // Entry modules may contain arbitrary top-level JS. Never let a previous
+  // import execute against a newer DOM while that module is still loading.
+  const full = () => {
+    if (activating || pop || options.replaceState) location.replace(url.href);
+    else location.assign(url.href);
+    return false;
+  };
+  if (activating) return full();
+  pending?.controller.abort();
+  const controller = new AbortController();
+  const id = ++sequence;
+  pending = { ...visit, controller };
+  changed();
+  try {
+    const res = await request(url, controller.signal);
+    if (id !== sequence) return false;
+    if (!res.ok || res.status === 204 || !res.headers.get("content-type")?.startsWith("text/html") ||
+        res.headers.has("content-disposition") || res.headers.has("content-security-policy")) return full();
+    const html = await res.text();
+    if (id !== sequence) return false;
+    const final = new URL(res.url);
+    final.hash ||= url.hash;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const src = destination(doc, final);
+    if (!src) return full();
+    const focus = options.keepFocus && document.activeElement?.id;
+    const position = [scrollX, scrollY];
+    positions.set(index, position);
+    activating = { ...visit, to: final };
+    globalThis.__perkStop?.();
+    active = null;
+    if (pop || options.replaceState) {
+      index = next ?? index;
+      history.replaceState({ ...history.state, __perkIndex: index }, "", final);
+    } else {
+      history.pushState({ __perkIndex: ++index }, "", final);
+      positions.delete(index);
+    }
+    current = final;
+    pending = null;
+    const sheets = [...doc.head.querySelectorAll('link[rel="stylesheet"]')].map(sheet =>
+      new Promise((resolve, reject) => {
+        sheet.onload = resolve;
+        sheet.onerror = reject;
+      }));
+    // DOMParser scripts are inert. Re-evaluate just the compiled page module
+    // with a fresh fragment, retaining shared module and HTTP cache identity.
+    document.documentElement.replaceWith(doc.documentElement);
+    src.hash = "perk-" + id;
+    await Promise.all([import(src.href), ...sheets]);
+    if (!active) return full();
+    focusPage(focus);
+    const saved = pop ? positions.get(index) : options.noScroll && position;
+    if (saved) scrollTo(...saved);
+    else {
+      const anchor = final.hash && document.getElementById(decodeURIComponent(final.hash.slice(1)));
+      if (anchor) anchor.scrollIntoView();
+      else scrollTo(0, 0);
+    }
+    announce();
+    const details = activating;
+    activating = null;
+    // A failed application callback must not turn a completed visit into a second GET.
+    for (const callback of active.after) {
+      try { callback(details); } catch (error) { queueMicrotask(() => { throw error; }); }
+    }
+    return true;
+  } catch {
+    if (id !== sequence) return false;
+    pending = null;
+    changed();
+    return full();
+  }
+}
+
+export function startNav(life) {
+  if (!current) install();
+  const scope = active = { life, before: new Set(), after: new Set() };
+  if (!activating) queueMicrotask(() => {
+    if (scope === active) for (const callback of scope.after) callback({ type: "enter", from: null, to: new URL(current) });
+  });
+  return {
+    goto: (href, options) => scope === active ? go(new URL(href, location.href), "goto", options) : Promise.resolve(false),
+    preloadData,
+    beforeNavigate(fn) { scope.before.add(fn); return () => scope.before.delete(fn); },
+    afterNavigate(fn) { scope.after.add(fn); return () => scope.after.delete(fn); },
+    page: { get url() { observe(); return new URL(current); } },
+    navigating: {
+      get from() { observe(); return pending?.from ?? null; },
+      get to() { observe(); return pending?.to ?? null; },
+      get type() { observe(); return pending?.type ?? null; },
+    },
+  };
 }

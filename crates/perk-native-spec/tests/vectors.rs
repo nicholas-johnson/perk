@@ -74,7 +74,10 @@ fn state_of(tagged: &Value) -> BTreeMap<String, Val> {
 const NAMES: &[&str] = &["a", "b", "c", "n", "s", "flag", "name", "count", "items", "obj"];
 
 fn script() -> String {
-    let lets: String = NAMES.iter().map(|n| format!("  let {n} = $state(null);\n")).collect();
+    let lets: String = NAMES.iter().map(|n| {
+        let seed = if *n == "items" { "[]" } else { "null" };
+        format!("  let {n} = $state({seed});\n")
+    }).collect();
     format!("<script>\n{lets}</script>\n")
 }
 
@@ -98,6 +101,22 @@ fn expression_cases() -> Vec<(&'static str, Value)> {
         ("c.missing", json!({})),
         ("c", json!({})),
     ];
+    for (expr, state) in [
+        ("Math.max(1, Math.min(n, obj.stock))", json!({"n": 12, "obj": {"stock": 7}})),
+        ("Math.max(1, Math.min(n, obj.stock))", json!({"n": -2, "obj": {"stock": 7}})),
+        ("Math.min('5', true)", json!({})),
+        ("Math.max(null, -9)", json!({})),
+        ("Math.min(n, 5)", json!({"n": nan})),
+        ("Math.max(1, n)", json!({"n": undefined})),
+        ("1 / Math.min(0, -0)", json!({})),
+        ("1 / Math.max(-0, 0)", json!({})),
+        ("items.includes(s)", json!({"items": ["post", "pickup"], "s": "post"})),
+        ("items.includes(n)", json!({"items": ["1", null], "n": 1})),
+        ("items.includes(n)", json!({"items": [nan], "n": nan})),
+        ("items.includes(s)", json!({"items": ["é"], "s": "e\u{301}"})),
+    ] {
+        cases.push((expr, state));
+    }
     // Shared arithmetic, nullish and conditional expressions.
     for expr in ["1 + 2 * 3", "(1 + 2) * 3", "5 - 8", "-5 % 2", "1 / 0", "0 / 0", "7 % 0", "'sum=' + (2 + 3)", "'8' - true", "null + 'x'", "a ? 0 : b ? 1 : 2", "a?.name ?? 'n/a'"] {
         cases.push((expr, json!({ "a": null, "b": true })));
@@ -525,12 +544,33 @@ fn routes() {
         route("/shop/{category}/{item}", &["category", "item"], &["category", "item"]),
         route("/{*rest}", &["rest"], &[]),
         route("/login", &[], &[]),
+        route("/users/{name}", &["name"], &[]),
+        route("/users/{id=int}", &["id"], &[]),
+        route("/users/{id=uuid}", &["id"], &[]),
+        route("/users/{code=alpha}", &["code"], &[]),
+        route("/users/new", &[], &[]),
+        route("/reports/{year=int}", &["year"], &["year"]),
+        route("/orders/{id=int}", &["id"], &["id"]),
+        route("/orders/{slug}", &["slug"], &[]),
     ];
     // Without the catch-all, a path with no screen is a web page.
     let no_rest: Vec<Route> = routes.iter().filter(|r| r.path != "/{*rest}").cloned().collect();
 
     let hrefs = [
         ("/", "/"),
+        ("/", "/users/%30%31/?tab=a"),
+        ("/", "/users/new"),
+        ("/", "/users/Ada"),
+        ("/", "/users/a%2Fb"),
+        ("/", "/users/caf%C3%A9"),
+        ("/", "/users/１２"),
+        ("/", "/users//23"),
+        ("/", "/users/123e4567-e89b-12D3-a456-426614174000"),
+        ("/", "/users/123e4567-e89b-12D3-a456-42661417400G"),
+        ("/", "/reports"),
+        ("/", "/reports/2026"),
+        ("/", "/reports/-1"),
+        ("/", "/orders/123"),
         ("/", "/todos"),
         ("/", "/todos/"),
         ("/", "/todos?show=open"),
@@ -630,4 +670,16 @@ fn routes() {
 
     let routes_json = |rs: &[Route]| rs.iter().map(|r| json!({ "path": r.path, "params": r.params, "optional": r.optional })).collect::<Vec<_>>();
     check("routes.json", &json!({ "v": 1, "routes": routes_json(&no_rest), "routes_with_rest": routes_json(&routes), "targets": targets, "queries": queries, "encoded": encoded, "data_urls": data_urls }));
+}
+
+#[test]
+fn grouped_screen_retains_matchers_and_plain_parameter_names() {
+    let screens = compile("grouped", &[
+        ("(staff)/reports/[[year=int]].native.perk".into(),
+         "<Screen><Text>{year}</Text></Screen>".into()),
+    ]);
+    let screen = &screens["screens"][0];
+    assert_eq!(screen["path"], "/reports/{year=int}");
+    assert_eq!(screen["params"], json!(["year"]));
+    assert_eq!(screen["optional"], json!(["year"]));
 }

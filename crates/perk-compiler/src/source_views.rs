@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Debug, Clone, Default)]
 pub struct SourceViews {
+    pub stream: bool,
     pub depends: Vec<String>,
     pub pending: Option<Vec<Node>>,
     pub failure: Option<Vec<Node>>,
@@ -58,10 +59,14 @@ impl SourceViews {
                     continue;
                 }
             };
+            let is_failure = slot == Some("failure");
             let Node::Element(e) = node else {
                 unreachable!()
             };
-            if load != Load::Client {
+            if self.stream && !is_failure {
+                return Err(Diag::new(e.pos, "streamed sources only support a failure template"));
+            }
+            if !self.stream && load != Load::Client {
                 return Err(Diag::new(
                     e.pos,
                     "source feedback templates require load=\"client\"",
@@ -80,6 +85,14 @@ impl SourceViews {
                 ));
             }
             *target = Some(e.children);
+        }
+        if self.stream {
+            if !self.depends.is_empty() {
+                return Err(Diag::new(pos, "streamed sources cannot be refreshed from the browser"));
+            }
+            if self.failure.as_ref().is_none_or(|nodes| nodes.iter().all(|n| matches!(n, Node::Text(t) if t.trim().is_empty()))) {
+                return Err(Diag::new(pos, "a streamed source needs a nonempty <template slot=\"failure\"> fallback"));
+            }
         }
         match (empty_when, empty) {
             (None, None) => Ok(body),

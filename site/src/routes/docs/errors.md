@@ -103,7 +103,9 @@ It is not a route: `/404` is not served. It is wrapped in the root layout, alway
 <p><a href="/">Back to the home page</a></p>
 ```
 
-It sits directly in `src/routes`, next to `404.perk`, and the root layout wraps it. A page render that returns `Unauthorized` still redirects to the login path. JSON errors, including `__data.json` and `App::command`, stay JSON. Without `error.perk`, Perk sends the minimal page above. If rendering `error.perk` fails, Perk sends that same page, so an error page cannot loop.
+Place `error.perk` in a route directory to handle failures there. A matched page tries the closest error page first, including error pages in route groups. If a boundary fails, Perk tries the next ancestor and finally the root error page or its built-in HTML. The original HTTP status is preserved.
+
+For example, a resolver on `(library)/book/broken.perk` that returns `Error::Upstream` displays `(library)/book/error.perk` with status 502 and the public message. An unmatched URL still uses the root `404.perk`. An unauthorised page redirects to sign-in. Data endpoints and commands return JSON errors.
 
 ## Unauthorized becomes a sign-in redirect
 

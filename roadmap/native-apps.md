@@ -4,9 +4,26 @@
 
 A route can have a web page, a phone screen or both. Keep the shared route and Rust data source while allowing each view to request its own fields. The [native compiler](../crates/perk-compiler/src/native.rs) produces a screen document bundled with the app. SwiftUI and Jetpack Compose draw the controls.
 
+## Native by design
+
+The native app owns startup, navigation, screen composition and lifecycle. Perk should let developers use anything they could use in a hand-written iOS or Android app, including platform views, native SDKs, system services and custom Swift or Kotlin code. The shared widget catalogue is a starting point. Platform-specific capabilities can be useful even when only one platform offers them.
+
+A WebView is one such platform view. It can fill the available screen when that suits the task. The distinction is who owns the app. The native navigation stack presents and dismisses the view and handles Back. Embedded content can manage its own focus, selection and scrolling. Wrapping the entire website and its navigation in a WebView falls outside this design.
+
+The native runtime must work without a browser or JavaScript engine. Embedded content may run its own JavaScript under an explicit policy. Apps that never request web content should incur no bridge or browser asset cost.
+
+### Proposed WebView widget
+
+- Let an app declare a trusted HTTPS origin or bundle local assets. Make navigation, permissions and access to native capabilities explicit.
+- Provide typed, versioned messages in both directions. Validate the active document, sending frame, origin, payload size and message schema. Let each app define its own messages and decide which operations to authorise.
+- Preserve view identity across native updates. Expose readiness, failure, suspension, dismissal and renderer loss. Invalidate the bridge on navigation and disposal.
+- Test with local fixtures. Verify that focus survives a native control update, a stale message is ignored and a failed load can recover.
+
+The widget and general native extension API are proposals. Applications own the content, service integrations, identity rules and persistence policies.
+
 ## Shared syntax
 
-For each new construct, define the expected value or action in [perk-native-spec](../crates/perk-native-spec). Add test vectors and implement them in [Swift](../crates/perk-cli/native/ios) and [Kotlin](../crates/perk-cli/native/android) before advertising support.
+For each new portable construct, define the expected value or action in [perk-native-spec](../crates/perk-native-spec). Add test vectors and implement them in [Swift](../crates/perk-cli/native/ios) and [Kotlin](../crates/perk-cli/native/android) before advertising support.
 
 | Proposed construct | Native behaviour |
 | --- | --- |
@@ -27,4 +44,4 @@ Defer push notifications, purchases, offline writes and store submission automat
 
 ## Compatibility checks
 
-Version incompatible screen document changes. Test an older installed client against a newer server, including the minimum-version response. Verify a phone-only route emits zero browser assets and that neither view receives fields used exclusively by the other. See [native screens](../site/src/routes/docs/native-screens.md) for current behaviour.
+Version incompatible screen document changes. Test an older installed client against a newer server, including the minimum-version response. Verify that a phone-only route generates no implicit browser assets. Track resources deliberately bundled for an embedded view separately. Check that each view receives only its own fields. See [native screens](../site/src/routes/docs/native-screens.md) for current behaviour.

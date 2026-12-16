@@ -1,0 +1,12 @@
+<script context="module">
+  export const prerender = true;
+</script>
+<title>Catalogue</title>
+<h1>Catalogue</h1>
+<nav>
+  <a href="/">Desk</a>
+  <a href="/book/new">New arrivals</a>
+  <a href="/book/42/">Book 42</a>
+  <a href="/book/essays">Essays</a>
+  <a href="/book/history/2026">Archive</a>
+</nav>

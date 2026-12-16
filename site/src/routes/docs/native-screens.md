@@ -11,11 +11,13 @@ An unmarked `.perk` file stays a web page. Nothing in an existing app has to cha
 
 The word *native* on this page means the phone. A web page's render function is still ordinary Rust; that is a different use of the word, and the [introduction](/docs/introduction/) uses it that way.
 
-`perk native` builds the screens into a phone app for iOS and for Android. Each widget is a SwiftUI view or a Jetpack Compose view. Nothing is drawn in a web view. The [phone app tutorial](/tutorials/phone-app/) builds one from an empty directory, and [CLI](/docs/cli/#perk-native) lists the commands.
+`perk native` builds the screens into a phone app for iOS and for Android. SwiftUI and Jetpack Compose provide the app shell, navigation and built-in controls. The native runtime requires no browser or JavaScript engine. The [phone app tutorial](/tutorials/phone-app/) builds one from an empty directory, and [CLI](/docs/cli/#perk-native) lists the commands.
+
+Perk’s design leaves room for any view or service available to a native app. A native app could present a WebView at any size and retain control of navigation and lifecycle. The [WebView widget is proposed](/docs/roadmap/#what-runs-where). It is not available in the current screen schema.
 
 ## The same path, a second file
 
-The URL comes from the shared stem. `account.native.perk` is `/account`, the same route as `account.perk`. `blog/[slug].native.perk` is `/blog/{slug}`. The two files cannot drift into two URLs.
+The compiler pairs web and native views by public route pattern. [Route groups and layout resets](/docs/pages-and-routes/#route-groups-and-layout-resets) can put the two files in different directories. Swift and Kotlin match `[id=int]`, `[name=alpha]` and `[id=uuid]` with the same precedence as Rust. A trailing slash selects the same screen. `account.native.perk` is `/account`, the same route as `account.perk`. `blog/[slug].native.perk` is `/blog/{slug}`. The two files cannot drift into two URLs.
 
 | File | What it is |
 | --- | --- |
@@ -107,7 +109,7 @@ There are two events. `onclick` on a `<Button>` assigns `$state`. `oninput` on a
 
 Use `<TextField bind:value={name} />` for the same edit as the last line. The compiler generates the value and input action together. The target must be a single writable state variable. Even with a number keyboard, native text fields emit strings.
 
-A handler is one assignment to `$state`: `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. `formatDate(sort)`, a block body and any other JavaScript are rejected, because the phone has no JavaScript engine to run them. On the web, handlers stay arbitrary JavaScript and stay in the browser.
+A handler is one assignment to `$state`: `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. `formatDate(sort)`, a block body and any other JavaScript are rejected, because native handlers use Perk’s expression evaluator. On the web, handlers stay arbitrary JavaScript and stay in the browser.
 
 A `<Button>` does one thing. Besides `onclick`:
 

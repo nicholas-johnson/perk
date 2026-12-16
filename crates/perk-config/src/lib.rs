@@ -47,6 +47,8 @@
 //! `#[serde(deny_unknown_fields, default)]`), and list it in
 //! [`RUNTIME_SECTIONS`] if the environment may override it.
 
+pub mod routing;
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -160,7 +162,7 @@ pub struct SessionsConfig {
     /// Session cookie name. Default: `perk_session`.
     #[serde(default = "default_cookie_name")]
     pub cookie: String,
-    /// `Domain` attribute, such as `.fictionite.com` or `.lvh.me`.
+    /// `Domain` attribute, such as `.example.com` or `.lvh.me`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain: Option<String>,
     /// `Max-Age` in minutes. Absent: the cookie lasts for the browser session.

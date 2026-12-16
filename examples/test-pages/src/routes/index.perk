@@ -8,6 +8,7 @@
 <p>Small pages, one feature each. The tests in <code>examples/test-pages/tests</code> check every one of them on the server, and check that the browser renders the same HTML as Rust.</p>
 <ul>
   <li><a href="/editor">editor</a> — keyed rows, server drafts and lifecycle</li>
+  <li><a href="/shipping">shipping</a> — quantity limits and delivery method membership</li>
   <li><a href="/quantity">quantity</a> — TypeScript, bindings and derived totals</li>
   <li><a href="/receipt">receipt</a> — server-only arithmetic and local constants</li>
   <li><a href="/static">static</a>: a prerendered page with no JavaScript</li>

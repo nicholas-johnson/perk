@@ -1,0 +1,4 @@
+<script>
+  let { value = $bindable() } = $props();
+</script>
+<label>Reading note <input id="note" bind:value={value} /></label>

@@ -2,7 +2,7 @@ package dev.perk.core
 
 /** One screen's route, as `screens.json` lists it. */
 data class Route(
-    /** `/blog/{slug}`, `/docs/{*path}`. */
+    /** `/blog/{slug}`, `/users/{id=int}`, `/docs/{*path}`. */
     val path: String,
     /** The dynamic segments' names, in path order. */
     val params: List<String> = emptyList(),
@@ -199,11 +199,12 @@ object Routes {
 
     /** Every path a route answers: an optional segment may be left out. */
     private fun expand(route: Route): List<List<String>> {
+        if (route.optional.size > 8) return emptyList()
         val segs = route.path.split('/').filter { it.isNotEmpty() }
         val out = ArrayList<List<String>>()
         for (mask in 0 until (1 shl route.optional.size)) {
             val kept = segs.filter { seg ->
-                val i = paramName(seg)?.let { route.optional.indexOf(it) } ?: -1
+                val i = paramName(seg)?.substringBefore('=')?.let { route.optional.indexOf(it) } ?: -1
                 i < 0 || mask and (1 shl i) != 0
             }
             if (kept !in out) out.add(kept)
@@ -211,12 +212,21 @@ object Routes {
         return out
     }
 
-    /**
-     * Matches decoded path segments against one concrete pattern. The rank
-     * says how exact the match is, segment by segment: a literal is 0, a
-     * `{param}` is 1 and a `{*rest}` is 2.
-     */
-    private fun match(pattern: List<String>, segs: List<String>): Pair<List<Int>, List<Field>>? {
+    private fun accepts(kind: String, value: String): Boolean = when (kind) {
+        "int" -> value.all { it in '0'..'9' }
+        "alpha" -> value.all { it in 'a'..'z' || it in 'A'..'Z' }
+        "uuid" -> value.length == 36 && value.indices.all { i ->
+            val c = value[i]
+            when (i) {
+                8, 13, 18, 23 -> c == '-'
+                else -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+            }
+        }
+        else -> false
+    }
+
+    /** Smaller ranks win: literal, matched, plain, matched optional, optional, rest. */
+    private fun match(pattern: List<String>, segs: List<String>, optional: List<String>): Pair<List<Int>, List<Field>>? {
         val rank = ArrayList<Int>()
         val found = ArrayList<Field>()
         for ((i, pat) in pattern.withIndex()) {
@@ -224,14 +234,18 @@ object Routes {
             if (rest != null) {
                 // A rest parameter takes one or more trailing segments.
                 if (i + 1 != pattern.size || segs.size <= i) return null
-                rank.add(2)
+                rank.add(5)
                 found.add(Field(rest, segs.subList(i, segs.size).joinToString("/")))
                 return rank to found
             }
             if (i >= segs.size) return null
-            val name = paramName(pat)
-            if (name != null) {
-                rank.add(1)
+            val key = paramName(pat)
+            if (key != null) {
+                val name = key.substringBefore('=')
+                val matched = '=' in key
+                if (matched && !accepts(key.substringAfter('='), segs[i])) return null
+                val base = if (name in optional) 3 else 1
+                rank.add(if (matched) base else base + 1)
                 found.add(Field(name, segs[i]))
             } else if (pat == segs[i]) {
                 rank.add(0)
@@ -250,13 +264,23 @@ object Routes {
     }
 
     private fun find(routes: List<Route>, path: ByteArray): Pair<Int, List<Field>>? {
-        val segs = split(path, SLASH).filter { it.isNotEmpty() }.map { percentDecode(it) }
+        val trimmed = trimPath(path)
+        if ((1 until trimmed.size).any { trimmed[it - 1] == SLASH && trimmed[it] == SLASH }) return null
+        val segs = split(trimmed, SLASH).filter { it.isNotEmpty() }.map { percentDecode(it) }
         var best: Triple<List<Int>, Int, List<Field>>? = null
         for ((index, route) in routes.withIndex()) {
             for (pattern in expand(route)) {
-                val (rank, found) = match(pattern, segs) ?: continue
+                val (rank, found) = match(pattern, segs, route.optional) ?: continue
                 val current = best
-                if (current == null || precedes(rank, current.first)) best = Triple(rank, index, found)
+                if (current != null) {
+                    if (rank == current.first) {
+                        val previous = routes[current.second]
+                        val omitted = route.params.size - found.size
+                        val prior = previous.params.size - current.third.size
+                        if (omitted > prior || (omitted == prior && route.path >= previous.path)) continue
+                    } else if (!precedes(rank, current.first)) continue
+                }
+                best = Triple(rank, index, found)
             }
         }
         val (_, index, found) = best ?: return null
@@ -267,7 +291,7 @@ object Routes {
     /**
      * The screen a path opens, with its parameters. Among several routes
      * that match, the most exact one wins, compared segment by segment from
-     * the left; routes that are equally exact keep their listed order.
+     * the left; ties favor fewer omissions, then the lexical path.
      */
     fun find(routes: List<Route>, path: String): Pair<Int, List<Field>>? = find(routes, bytes(path))
 

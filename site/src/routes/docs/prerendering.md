@@ -165,6 +165,8 @@ In the server, a prerendered dynamic route serves the stored HTML for the values
 
 **Prior art.** Next.js has `generateStaticParams`, Astro `getStaticPaths`, and SvelteKit `entries` plus a crawler. Perk takes the last approach: a typed list in Rust, with the crawl as a backstop and a link checker.
 
+[Parameter matchers](/docs/pages-and-routes/#parameter-matchers) apply to explicit entries and links the crawler discovers. For a route `(library)/book/[id=int].perk`, use digits for the `id` field in `Params`. The link `/book/42/` produces `book/42/index.html`. Group directories never appear in the output path.
+
 ## Links are checked
 
 While crawling, Perk checks every link on every prerendered page:

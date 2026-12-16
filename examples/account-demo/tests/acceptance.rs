@@ -431,3 +431,48 @@ fn strip_scope(html: &str) -> String {
     out.push_str(rest);
     out
 }
+
+#[tokio::test]
+async fn operations_validate_inputs_and_isolate_queries_and_sessions() {
+    use serde_json::{json, Value};
+    let (router, _) = setup().await;
+    let alice = sign_in(&router, "alice").await;
+    let bob = sign_in(&router, "bob").await;
+    let command = "/_perk/command/save_digest";
+    let query = "/_perk/query";
+    let req = |url: &str, cookie: &str, input: Value| {
+        Request::post(url)
+            .header(header::HOST, "localhost")
+            .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, "http://localhost")
+            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .body(Body::from(input.to_string())).unwrap()
+    };
+    let responses = |r: Res| {
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(r.header("cache-control"), "no-store");
+        serde_json::from_str::<Value>(&r.body).unwrap()
+    };
+    let anon = send(&router, req(command, "", json!({"days":2}))).await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+    let mut cross = req(command, &alice, json!({"days":4}));
+    cross.headers_mut().insert(header::ORIGIN, "https://example.org".parse().unwrap());
+    assert_eq!(send(&router, cross).await.status, StatusCode::FORBIDDEN);
+    let mut plain = req(command, &alice, json!({"days":4}));
+    plain.headers_mut().insert(header::CONTENT_TYPE, "text/plain".parse().unwrap());
+    assert_eq!(send(&router, plain).await.status, StatusCode::BAD_REQUEST);
+    for invalid in [json!([3]), json!({"days":"3"}), json!({"days":3,"id":"bob"}), json!({"days":-1}), json!({"days":8})] {
+        assert_eq!(send(&router, req(command, &alice, invalid)).await.status, StatusCode::BAD_REQUEST);
+    }
+    let saved = send(&router, req(command, &alice, json!({"days":3}))).await;
+    assert_eq!(responses(saved), json!({"days":3}));
+    let batch = json!([["viewer",{}],["save_digest",{"days":5}],["digest",{}]]);
+    for (cookie, name, days) in [(&alice, "Alice Liddell", 3), (&bob, "Bob Marley", 7)] {
+        let result = responses(send(&router, req(query, cookie, batch.clone())).await);
+        assert_eq!(result[0], json!({"value":{"name":name}}));
+        assert_eq!(result[1]["status"], 400, "queries cannot invoke commands");
+        assert_eq!(result[2], json!({"value":{"days":days}}));
+    }
+    let oversized = Value::Array(vec![json!(["viewer",{}]); 33]);
+    assert_eq!(send(&router, req(query, &alice, oversized)).await.status, StatusCode::BAD_REQUEST);
+}

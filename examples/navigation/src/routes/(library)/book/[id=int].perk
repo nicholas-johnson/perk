@@ -1,0 +1,24 @@
+<script context="module">
+  export const navigate = true;
+  export const prerender = true;
+  export const trailingSlash = "always";
+</script>
+<script>
+  let count = $state(0);
+</script>
+<head>
+  <title>Book {id}</title>
+  <meta name="description" content="Catalogue entry {id}">
+  <link rel="canonical" href="/book/{id}/">
+</head>
+<html lang="en-GB" />
+<body class="book" />
+<h1>Book {id}</h1>
+<button id="read" onclick={() => count++}>Read {count}</button>
+<nav>
+  <a id="back" href="/">Back to desk</a>
+  <a id="next" href="/preview">Preview</a>
+</nav>
+<style>
+  h1 { color: #873512; }
+</style>

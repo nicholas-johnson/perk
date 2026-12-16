@@ -47,6 +47,7 @@ pub struct Component {
     pub defaults: BTreeMap<String, Expr>,
     /// Names the template reads that are not state or a local binding.
     pub props: BTreeSet<String>,
+    bindable: BTreeSet<String>,
     /// Names that really contribute to rendered markup, excluding callbacks.
     data_props: BTreeSet<String>,
     /// Identifiers handlers read that are not state or a local binding.
@@ -68,6 +69,7 @@ pub struct Set {
     uses: RefCell<BTreeMap<PathBuf, u32>>,
     /// Extra `$state` declarations for the second and later uses.
     scripts: RefCell<String>,
+    targets: RefCell<Vec<(String,usize)>>,
 }
 
 /// `$lib` is the `lib` directory next to the routes directory (`src/lib`
@@ -125,7 +127,7 @@ pub fn load(routes_dir: &Path, roots: &[(PathBuf, CompImport)], errors: &mut Str
             errors.push_str(&d);
         }
     }
-    Set { by_path, uses: RefCell::new(BTreeMap::new()), scripts: RefCell::new(String::new()) }
+    Set { by_path, uses: RefCell::new(BTreeMap::new()), scripts: RefCell::new(String::new()), targets: RefCell::default() }
 }
 
 fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport, resolved: Option<PathBuf>, by_path: &mut BTreeMap<PathBuf, Component>, stack: &mut Vec<PathBuf>, errors: &mut String) -> Result<(), String> {
@@ -174,6 +176,11 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         Ok(s) => s,
         Err(d) => return Err(d.render(&display, &src)),
     };
+    let aliases = crate::component_features::contexts(&mut page.script, true)
+        .map_err(|d| d.render(&display,&src))?;
+    if !aliases.is_empty() {
+        rename_nodes(&mut page.nodes, &aliases, &mut vec![]);
+    }
     let declared = if let Some((body, pos)) = &mut page.script {
         crate::composition::extract_props(body, *pos).map_err(|d| d.render(&display, &src))?
     } else { Default::default() };
@@ -188,7 +195,10 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         },
         None => (String::new(), Vec::new(), Vec::new(), BTreeMap::new(), Vec::new()),
     };
-    let state_set: BTreeSet<String> = state.iter().cloned().collect();
+    let state_set: BTreeSet<String> = state.iter().chain(aliases.values()).cloned().collect();
+    if let Some(conflict) = aliases.keys().find(|name| declared.names.contains(*name) || state.contains(*name)) {
+        return Err(Diag::new(0,format!("context name `{conflict}` is already declared")).render(&display, &src));
+    }
     let (mut props, handler_names) = free_names(&page.nodes, &state_set);
     let data_props = props.clone();
     if let Some(name) = declared.names.intersection(&state_set).next() {
@@ -213,6 +223,7 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
             defaults,
             props,
             data_props,
+            bindable: declared.bindable,
             handler_names,
             protected: state_set,
             default_slot,
@@ -312,10 +323,18 @@ impl Set {
 
     /// Replaces `<Name>` in a route file with that component's template.
     /// Returns `$state` declarations for the second and later uses on this page.
-    pub fn expand(&self, nodes: &mut Vec<Node>, imports: &[CompImport], diags: &mut Vec<Diag>) -> String {
+    pub fn expand(&self, nodes: &mut Vec<Node>, imports: &[CompImport], state: &[String], diags: &mut Vec<Diag>) -> String {
         self.uses.borrow_mut().clear();
         self.scripts.borrow_mut().clear();
         expand_nodes(nodes, imports, self, diags, &mut Vec::new());
+        if !self.targets.borrow().is_empty() {
+            let names = instance_names(imports,self,&self.scripts.borrow());
+            for (name,pos) in self.targets.borrow_mut().drain(..) {
+                if !state.contains(&name) && !names.contains(&name) && !name.starts_with(crate::component_features::PREFIX) {
+                    diags.push(Diag::new(pos, format!("component binding `{name}` requires a writable $state variable")));
+                }
+            }
+        }
         self.scripts.borrow().clone()
     }
 }
@@ -473,6 +492,33 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     let mut events: Vec<(String, String, usize)> = Vec::new();
     let mut carried_slot: Option<String> = None;
     for a in attrs {
+        if let Some(prop) = a.name.strip_prefix("bind:") {
+            if !comp.bindable.contains(prop) {
+                diags.push(Diag::new(pos,format!("prop `{prop}` on <{name}> must declare $bindable()")));
+                continue;
+            }
+            let target = match &a.value {
+                AttrValue::Bare => Some(prop),
+                AttrValue::Parts(parts) => match parts.as_slice() {
+                    [Part::Expr(Expr::Path {root,segs,..})] if segs.is_empty() => Some(root.as_str()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some(target) = target else {
+                diags.push(Diag::new(pos, "component binding needs a single writable $state variable"));
+                continue;
+            };
+            set.targets.borrow_mut().push((target.to_owned(),pos));
+            if provided.insert(prop.to_owned(), Expr::Path {root:target.to_owned(),segs:vec![],pos}).is_some() {
+                diags.push(Diag::new(pos,format!("duplicate binding `{prop}`")));
+            }
+            continue;
+        }
+        if comp.bindable.contains(&a.name) {
+            diags.push(Diag::new(pos,format!("use bind:{} for the $bindable prop",a.name)));
+            continue;
+        }
         if a.name == "..." {
             if let AttrValue::Parts(parts) = &a.value
                 && let [Part::Expr(e @ Expr::Path {..})] = parts.as_slice()
@@ -537,6 +583,10 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     }
     for prop in &comp.props {
         if provided.contains_key(prop) || callbacks.contains_key(prop) {
+            continue;
+        }
+        if comp.bindable.contains(prop) {
+            diags.push(Diag::new(pos, format!("missing bind:{prop} on <{name}>")));
             continue;
         }
         if let Some(Expr::Path {root, segs, pos}) = spread && comp.data_props.contains(prop) {
@@ -752,7 +802,7 @@ fn meaningful(nodes: &[Node]) -> bool {
     })
 }
 
-fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, callbacks: &BTreeMap<String,String>, protected: &BTreeSet<String>, bound: &mut Vec<String>) -> Result<(), Diag> {
+pub(crate) fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, callbacks: &BTreeMap<String,String>, protected: &BTreeSet<String>, bound: &mut Vec<String>) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
@@ -825,6 +875,9 @@ pub(crate) fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protec
                 return Err(Diag::new(*pos, format!("`{root}` is `$state` in a component, so it cannot be a prop")));
             }
             let mut parent = props[root].clone();
+            if let Some(name) = parent.roots().iter().find(|n| bound.contains(n)) {
+                return Err(Diag::new(*pos, format!("local `{name}` shadows the supplied component value")));
+            }
             if segs.is_empty() {
                 *expr = parent;
                 return Ok(());
@@ -871,7 +924,7 @@ pub(crate) fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protec
 fn rewrite_handler(js: &str, props: &BTreeMap<String, Expr>, callbacks: &BTreeMap<String,String>, bound: &[String], pos: usize) -> Result<String, Diag> {
     let mut out = String::with_capacity(js.len());
     let mut last = 0;
-    for u in script::idents(js) {
+    for u in crate::javascript::references_with_dependencies(js, None, props) {
         if bound.contains(&u.name) { continue; }
         if let Some(callback) = callbacks.get(&u.name) {
             if u.write { return Err(Diag::new(pos+u.start,"a callback prop is read-only")); }
@@ -884,6 +937,9 @@ fn rewrite_handler(js: &str, props: &BTreeMap<String, Expr>, callbacks: &BTreeMa
         let Some(expr) = props.get(&u.name) else {
             continue;
         };
+        if let Some(name) = u.captured.first().or_else(|| bound.iter().find(|n| expr.roots().contains(n))) {
+            return Err(Diag::new(pos + u.start, format!("local `{name}` shadows the supplied component value")));
+        }
         if !inlineable(expr) {
             return Err(Diag::new(pos, format!("`{}` in this handler has to be a literal, a variable or a field", u.name)).help("the prop's value is pasted into the handler. Pass `name={user}` or `name=\"Ada\"`, not `name={a && b}`"));
         }
@@ -933,6 +989,9 @@ pub(crate) fn expr_source(e: &Expr) -> String {
         Expr::Not(inner) => format!("!({})", expr_source(inner)),
         Expr::Bin(op, a, b) => {
             let op = match op {
+                crate::expr::Op::Min => return format!("globalThis.Math.min({}, {})", expr_source(a), expr_source(b)),
+                crate::expr::Op::Max => return format!("globalThis.Math.max({}, {})", expr_source(a), expr_source(b)),
+                crate::expr::Op::Includes => return format!("({}).includes({})", expr_source(a), expr_source(b)),
                 crate::expr::Op::Coalesce => "??",
                 crate::expr::Op::Add => "+",
                 crate::expr::Op::Sub => "-",

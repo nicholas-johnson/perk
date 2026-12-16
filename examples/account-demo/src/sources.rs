@@ -41,3 +41,15 @@ pub async fn activity(ctx: &Ctx) -> Result<ActivityView, Error> {
     let records = ctx.accounts_service.activity(&user.id).await?;
     Ok(ActivityView { items: records.into_iter().map(|r| ActivityItem { description: r.description, account_id: r.account_id }).collect() })
 }
+
+#[derive(Serialize)]
+pub struct Preferences {
+    pub days: u32,
+}
+
+pub async fn preferences(ctx: &Ctx) -> Result<Preferences, Error> {
+    ctx.require_user()?;
+    Ok(Preferences {
+        days: ctx.get("digest_days").and_then(|s| s.parse().ok()).unwrap_or(7),
+    })
+}

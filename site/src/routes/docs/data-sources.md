@@ -211,13 +211,61 @@ Perk adds a second boundary: only fields a template reads are ever serialized. I
 A page chooses how to load each source:
 
 - `load="server"` calls the resolver while rendering the HTML. See [Server loading](/docs/server-loading/).
+- `load="stream"` sends a late section in the original HTML response in the development checkout. See [Ordered HTML streaming](/docs/server-loading/#ordered-html-streaming).
 - `load="client"` renders a loading placeholder, and the browser fetches the data from the page's `__data.json`, which calls the same resolver with the same session and args. See [Client loading](/docs/client-loading/).
 
 You write the resolver once. The authorization check, the upstream call and the shape of the view are identical on both paths. This is why the acceptance test can show that Alice and Bob each see only their own data through both the HTML and the endpoint.
 
+## Typed remote operations
+
+The development checkout generates Rust types and browser functions from `src/operations.toml`. Use a source for initial HTML. Use an operation for a later query or command with a specific public result.
+
+```toml
+[query.viewer]
+output = { name = "string" }
+
+[query.digest]
+output = { days = "u32" }
+
+[command.save_digest]
+input = { days = "u32" }
+output = { days = "u32" }
+```
+
+Fields are required. Supported types are `string`, `bool`, `i32` and `u32`. Use lower-case identifiers. Omit `input` for a zero-argument operation. Implement each function in `src/operations.rs` and declare `pub mod operations` at the crate root. For instance, the query below reads a session preference.
+
+```rust
+use crate::generated::operations::digest;
+use perk::{Error, RequestContext};
+
+pub async fn digest(
+    ctx: RequestContext<crate::AppState>,
+    _: digest::Input,
+) -> Result<digest::Output, Error> {
+    ctx.require_user()?;
+    let days = ctx.get("digest_days").and_then(|s| s.parse().ok()).unwrap_or(7);
+    Ok(digest::Output { days })
+}
+```
+
+The [account demo handlers](https://github.com/nicholas-johnson/perk/blob/main/examples/account-demo/src/operations.rs) implement both reads and writes. Wrap `perk::App::new(generated::manifest(), state)` with `generated::operations::register(...)` when building your app. Each handler checks permissions and returns a generated output struct containing only declared public fields. The server rejects unknown input fields.
+
+Import by name in a page script. Generate the ambient declarations with [perk types](/docs/cli/#perk-types). The compiler includes client code only in pages importing operations.
+
+```ts
+import { viewer, digest, save_digest } from "$operations";
+
+const [reader, settings] = await Promise.all([viewer(), digest()]);
+const saved = await save_digest({ days: 3 });
+```
+
+In the demo, `viewer` and `digest` share a single JSON POST to `/_perk/query`. Queries issued together share a batch of up to 32, run in order and resolve or reject individually. Keep query handlers read-only. Commands go separately to `/_perk/command/<name>`. Both paths use the current session, same-origin checks, `application/json` and uncached responses.
+
+The [notification settings page](https://github.com/nicholas-johnson/perk/blob/main/examples/account-demo/src/routes/notifications.perk) shows a tentative value during a save and restores the previous value if the request fails. A lost reply can still mean the server committed the change. Refresh the summary to check. The generated client never retries a write automatically.
+
 ## The data endpoint
 
-Every route that loads at least one source answers `GET {route}/__data.json`, in the spirit of SvelteKit. It is the page's backend-for-frontend: the browser runtime uses it for client loads and retries, and you can call it from tests or tools.
+Every route that loads at least one ordinary server or client source answers `GET {route}/__data.json`, in the spirit of SvelteKit. It is the page's backend-for-frontend: the browser runtime uses it for client loads and retries, and you can call it from tests or tools.
 
 **URL.** The page's path plus `/__data.json`: `/account/__data.json`, `/blog/notes/__data.json`, and `/__data.json` for `/`. A route with no sources has no endpoint, so the path is a `404`.
 

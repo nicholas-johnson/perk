@@ -1,0 +1,16 @@
+<script>
+  import { failed } from "$sources";
+</script>
+<title>Recent activity</title>
+<main>
+  <h1 id="heading">Recent activity</h1>
+  <DataSource source={failed} load="stream" let:data>
+    <template slot="failure"><p id="fallback">Activity unavailable.</p></template>
+    <ul id="activity">
+      {#each data.items as item}
+        <li>{item}</li>
+      {/each}
+    </ul>
+  </DataSource>
+  <footer>End of activity</footer>
+</main>

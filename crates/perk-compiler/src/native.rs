@@ -706,22 +706,7 @@ pub fn site_path(href: &str) -> Option<String> {
 
 /// `pattern` is `/blog/{slug}` or `/docs/{*path}`. `path` is a concrete URL.
 pub fn matches_route(pattern: &str, path: &str) -> bool {
-    let pat: Vec<&str> = if pattern == "/" { Vec::new() } else { pattern.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect() };
-    let segs: Vec<&str> = if path == "/" { Vec::new() } else { path.trim_start_matches('/').split('/').filter(|s| !s.is_empty()).collect() };
-    if let Some(last) = pat.last()
-        && last.starts_with("{*")
-        && last.ends_with('}')
-        && last.len() > 3
-    {
-        let head = &pat[..pat.len() - 1];
-        // A rest parameter matches one or more trailing segments.
-        return segs.len() > head.len() && head.iter().zip(segs.iter()).all(|(a, b)| is_one_segment(a) || *a == *b);
-    }
-    pat.len() == segs.len() && pat.iter().zip(segs).all(|(a, b)| is_one_segment(a) || *a == b)
-}
-
-fn is_one_segment(seg: &str) -> bool {
-    seg.starts_with('{') && seg.ends_with('}') && !seg.contains('*') && seg.len() > 2
+    perk_config::routing::match_path(pattern, &[], path).is_some()
 }
 
 /// Static `href` values in a view.
@@ -1039,6 +1024,9 @@ pub fn expr_json(e: &Expr) -> String {
         Expr::Cond(test, yes, no) => format!("{{\"test\":{},\"yes\":{},\"no\":{}}}", expr_json(test), expr_json(yes), expr_json(no)),
         Expr::Bin(op, a, b) => {
             let op = match op {
+                Op::Min => "min",
+                Op::Max => "max",
+                Op::Includes => "includes",
                 Op::Add => "+",
                 Op::Sub => "-",
                 Op::Mul => "*",

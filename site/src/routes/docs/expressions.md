@@ -63,6 +63,27 @@ The names available include `$state` and `$derived` variables declared in the pa
 {/if}
 ```
 
+### Portable helpers
+
+The development checkout supports two-argument `Math.min` and `Math.max` and one-argument `.includes()` on a local state array. Rust, browser JavaScript, Swift and Kotlin use the same operations. The browser only needs the stock field in this example.
+
+```perk title=shipping.perk
+<script>
+  import { shipping } from "$sources";
+  let requested = $state(12);
+  let methods = $state(["pickup", "post"]);
+  let method = $state("post");
+</script>
+<input type="number" bind:value={requested} />
+<input bind:value={method} />
+<DataSource source={shipping} load="server" let:data>
+  <p>Quantity: {Math.max(1, Math.min(requested ?? 1, data.stock))}</p>
+  <p>{methods.includes(method) ? "Available" : "Choose pickup or post"}</p>
+</DataSource>
+```
+
+Membership compares scalar values with JavaScript SameValueZero semantics. A server list cannot be the receiver. Compute membership in the resolver if the list contains private records.
+
 ## What you cannot write
 
 | Not supported | Do this instead |

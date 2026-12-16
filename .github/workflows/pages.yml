@@ -32,14 +32,18 @@ jobs:
         run: cargo test --workspace
       - name: Check browser budgets and serve without Node
         run: |
-          cargo build --locked -p test-pages -p hello -p account-demo
+          cargo build --locked -p test-pages -p hello -p account-demo -p navigation-demo -p streaming-demo -p perk-cli
           python3 .github/scripts/browser-budget.py target/debug
-      - name: Verify keyed edits and progressive forms in Chrome
+      - name: Check operation types and browser behaviour
         run: |
-          npm install --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund playwright-core@1.66.0
+          npm install --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund playwright-core@1.66.0 typescript@5.9.3
           export NODE_PATH="$RUNNER_TEMP/node_modules" CHROME_BIN="$(command -v google-chrome)"
+          target/debug/perk types --operations -p account-demo > "$RUNNER_TEMP/operations.d.ts"
+          "$RUNNER_TEMP/node_modules/.bin/tsc" --noEmit --strict --target es2022 "$RUNNER_TEMP/operations.d.ts" examples/account-demo/tests/operations.ts
           node examples/test-pages/tests/editor.cjs
           node examples/account-demo/tests/profile.cjs
+          node examples/navigation/tests/navigation.cjs
+          HTTPD=off RUNS=1 node examples/streaming/tests/benchmark.cjs
       - name: Build the site
         run: cargo run --release -p site -- build site/dist
       - uses: actions/upload-pages-artifact@v3

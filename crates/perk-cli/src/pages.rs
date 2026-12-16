@@ -17,10 +17,11 @@ reports any errors. Rust code is not compiled; use `cargo check` for that.
 ";
 
 pub const TYPES_USAGE: &str = "\
-usage: perk types [-p <package>]
+usage: perk types [--operations] [-p <package>]
 
 Writes TypeScript declarations for web routes, browser data and action replies
 to standard output. For example, `perk types > src/perk.d.ts`.
+Use `perk types --operations > src/operations.d.ts` for the $operations module.
 
   -p, --package   the application (default: the one in this directory)
 ";
@@ -53,11 +54,13 @@ fn check_dir(ws: &Workspace) -> std::path::PathBuf {
     ws.target.join("perk-check").join(&ws.package)
 }
 
-pub fn types(args: Vec<String>) -> Result<(), CliError> {
+pub fn types(mut args: Vec<String>) -> Result<(), CliError> {
+    let operations = args.iter().any(|arg| arg == "--operations");
+    args.retain(|arg| arg != "--operations");
     let package = package_arg(args)?;
     let ws = cargo::app(package.as_deref())?;
     compile_app(&ws)?;
-    let types = std::fs::read_to_string(check_dir(&ws).join("perk.d.ts")).map_err(|e| e.to_string())?;
+    let types = std::fs::read_to_string(check_dir(&ws).join(if operations { "operations.d.ts" } else { "perk.d.ts" })).map_err(|e| e.to_string())?;
     print!("{types}");
     Ok(())
 }

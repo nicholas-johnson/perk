@@ -1,0 +1,8 @@
+<script>
+  const text = getContext("note");
+</script>
+<article in:fly>
+  <h2>Reading note</h2>
+  <p id="card">{text}</p>
+  <button id="clear" onclick={() => text = ""}>Clear</button>
+</article>

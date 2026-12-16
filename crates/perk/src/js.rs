@@ -314,6 +314,21 @@ pub fn strict_eq(a: &Val, b: &Val) -> bool {
     }
 }
 
+/// The two-argument Math.min and Math.max forms. Preserve signed zeros
+/// and propagate NaN, including NaN from numeric coercion.
+pub fn extreme(a: &Val, b: &Val, max: bool) -> Val<'static> {
+    let (a, b) = (a.to_number(), b.to_number());
+    if a.is_nan() || b.is_nan() { return Val::Num(f64::NAN); }
+    Val::Num(if a.total_cmp(&b).is_gt() == max { a } else { b })
+}
+
+/// Array.includes compares scalars with SameValueZero.
+pub fn includes(list: &Val, needle: &Val) -> Val<'static> {
+    Val::Bool(matches!(list, Val::List(xs) if xs.iter().any(|item|
+        strict_eq(item, needle) || matches!((item, needle), (Val::Num(a), Val::Num(b)) if a.is_nan() && b.is_nan())
+    )))
+}
+
 /// The abstract relational comparison behind `<`, `<=`, `>` and `>=`.
 /// `None` means the comparison involves `NaN` and every operator is false.
 fn compare(a: &Val, b: &Val) -> Option<Ordering> {

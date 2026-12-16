@@ -1,0 +1,4 @@
+<main id="desk"><slot /></main>
+<style>
+  #desk { border-left: 4px solid #12625e; padding: 0 1.5rem; }
+</style>

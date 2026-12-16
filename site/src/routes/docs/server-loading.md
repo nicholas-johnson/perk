@@ -74,6 +74,34 @@ See [Errors](/docs/errors/) for the exact pages and what is logged.
 > [!NOTE]
 > All server sources load up front, even ones inside an `{#if}` branch that ends up not rendering. The condition is evaluated after the data arrives, so the renderer cannot know in advance which branches it will need. If a source is expensive and often unused, load it on the client instead.
 
+## Ordered HTML streaming
+
+In the development checkout after 0.7.0, use `load="stream"` for a slow, nonessential section on a request-rendered web page. The response can show the heading while Rust waits for the list. The visitor can read both with scripts disabled.
+
+```perk title=activity.perk
+<script>
+  import { activity } from "$sources";
+</script>
+<h1>Recent activity</h1>
+<DataSource source={activity} load="stream" let:data>
+  <template slot="failure"><p>Activity unavailable.</p></template>
+  <ul>
+    {#each data.items as item}
+      <li>{item}</li>
+    {/each}
+  </ul>
+</DataSource>
+<footer>End of activity</footer>
+```
+
+Resolve authentication, redirects, cookies and status in ordinary server sources first. A deferred resolver must be read-only. Once the heading has been sent, a late failure can only display the required static fallback. The response keeps its original status. The footer follows the list or fallback.
+
+Streamed sections run one at a time in document order. Dropping the HTTP body cancels pending work. The response uses `private, no-store`. Server timing covers work before streaming starts. Deferred fields never enter the handoff or the page's JSON endpoint.
+
+Use a source once per page in this mode. Its section can render server markup, conditionals and loops. Forms, scripts, head tags, stateful blocks, nested sources, prerendered pages and phone screens cannot use this mode. Keep `load="server"` when you need the whole result before responding.
+
+A buffering proxy can erase the early paint benefit. In the [local benchmark](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p5-advanced-features.md#proxy-measurements), the median heading paint through Apache was 12 ms. Holding the full response before forwarding it raised that to 528 ms. Measure through your own proxy before choosing a loading mode.
+
 ## Timing
 
 Each server-rendered response carries a `Server-Timing` header that separates waiting from rendering:

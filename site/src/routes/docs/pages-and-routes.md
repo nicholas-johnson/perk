@@ -29,10 +29,9 @@ Directories nest as deeply as you like. Files are discovered in sorted order. A 
 
 A few details worth knowing:
 
-- **A trailing slash redirects.** Routes are registered without one. `/blog/first-post/` answers `308 Permanent Redirect` to `/blog/first-post`, keeping the query string. A static host serves `blog/first-post/index.html` at the slash form, so links in either form work in both places.
-- **`account.perk` and `account/index.perk` both mean `/account`.** Do not create both: axum panics when `into_router()` registers the same path twice. `account.native.perk` is allowed beside either of them: it is the phone screen, not a second HTML route.
-- **Keep file names to letters, digits, `-` and `_`, plus `[param]`, `[...rest]` and `[[optional]]` segments.** The compiler turns each page's path into a Rust module name by replacing every other character with `_`. That means `blog/first-post.perk` and `blog/first_post.perk` would produce the same module name and fail to compile, and so would `blog/[slug].perk` and `blog/_slug_.perk`.
-- **The URL keeps the file name as written**, hyphens included, so `first-post.perk` serves `/first-post`. A `[slug]` segment serves `{slug}`.
+- **A trailing slash redirects by default.** The Rust server redirects `/blog/first-post/` to `/blog/first-post` with status 308, keeping the query string. A static host controls its own directory redirects.
+- **`account.perk` and `account/index.perk` both mean `/account`.** A collision reports both files at build time. A web page and its phone screen can share the same URL.
+- Use ordinary file names for fixed paths, such as `first-post.perk` for `/first-post`. Use [dynamic segments](#dynamic-segments) for variable paths.
 
 ## Layouts
 
@@ -54,6 +53,21 @@ A layout may use the same template constructs as a page. Its `<style>` becomes [
 A layout's module script can set `export const prerender = true` (or `false`) for every page under it; a page's own setting wins. See [Prerendered pages](#prerendered-pages).
 
 A layout can write a [`<head>` block](#the-document-head) like a page. Where both set the same tag, the page's wins.
+
+## Route groups and layout resets
+
+> [!NOTE]
+> The routing additions and navigation APIs on this page are in the development checkout after 0.7.0.
+
+A directory in parentheses organises files and contributes its layout without adding a URL segment. In the example below, `(library)` has a layout, and its `book` subdirectory has another. A root layout wraps both.
+
+| File under `src/routes` | URL | Layouts applied |
+| --- | --- | --- |
+| `(library)/book/[id=int].perk` | `/book/42` | Root, library and book |
+| `(library)/book/new@(library).perk` | `/book/new` | Root and library |
+| `(desk)/preview@.perk` | `/preview` | None |
+
+The suffix `@` resets all layouts. A suffix such as `@(library)` keeps the named ancestor group and its parents. Reset suffixes belong on the page file. A group name uses ASCII letters, digits, hyphens or underscores. The compiler checks for ambiguous routes after removing group names and expanding optional segments.
 
 ## Markdown pages
 
@@ -142,6 +156,44 @@ A prop can also be inferred from a name the component's template reads. Pass a s
 
 A component can add to the [document head](#the-document-head), with tags that read its props. `export const prerender` belongs on a page or a layout, not a component. A layout and a page under it can import the same component. Each use still has its own `$state`. Importing the same name twice in one script is an error.
 
+### Sharing component state
+
+In the development checkout a component can explicitly bind a prop to a parent's writable state. The editor component declares its binding with `$bindable()`. The parent must supply it.
+
+```svelte title=NoteEditor.perk
+<script>
+  let { value = $bindable() } = $props();
+</script>
+<label>Note <input bind:value={value} /></label>
+```
+
+Use a top-level `setContext` on the page or layout to make that same state visible to a descendant preview. The key is a quoted identifier and the value is state declared in the same file.
+
+```svelte title=components.perk
+<script>
+  import NoteEditor from "$lib/NoteEditor.perk";
+  import NoteLine from "$lib/NoteLine.perk";
+  import NoteCard from "$lib/NoteCard.perk";
+  let draft = $state("");
+  let compact = $state(false);
+  setContext("note", draft);
+</script>
+<NoteEditor bind:value={draft} />
+<button onclick={() => compact = !compact}>Switch</button>
+<svelte:component this={compact ? NoteLine : NoteCard} />
+```
+
+The compiler resolves the two imported alternatives and connects each consumer to its nearest provider. Each request has independent state. Read a context alias in markup or an inline handler.
+
+```svelte title=NoteLine.perk
+<script>
+  const text = getContext("note");
+</script>
+<p in:fade>{text}</p>
+```
+
+Bare `in:fade` and `in:fly` use CSS animations and respect reduced-motion preferences. They run when an element enters the document. An update that reuses an element does not replay its entrance.
+
 ## Dynamic segments
 
 A directory or file named `[param]` is one URL segment. `blog/[slug].perk` and `blog/[slug]/index.perk` are both `/blog/{slug}`; do not create both. The name must be a Rust identifier, and not `self`, `super`, `crate` or `Self`.
@@ -177,6 +229,53 @@ A client-loaded source on this page is fetched from `/blog/notes/__data.json?__o
 A route may contain several `[param]` segments: `blog/[type]/[slug].perk` is `/blog/{type}/{slug}`. `[...path]` takes the rest of the path and has to be the last segment. `[[slug]]` is optional: the router also serves the path with that segment left out, and the missing name is an empty string. A dynamic page can be prerendered for the values you list; see [Prerendering dynamic routes](/docs/prerendering/#dynamic-routes).
 
 If rendering a dynamic page returns `Error::Unauthorized`, `next` is the path that was requested, with the captured segment percent-encoded (`/blog/a%20b`), not the pattern `/blog/{slug}`.
+
+### Parameter matchers
+
+Use `[id=int]` to accept only unsigned ASCII digits. The value stays a string, so `/book/007` gives `id` the value `"007"`. The other built-in matchers are `alpha` for ASCII letters and `uuid` for hexadecimal groups of lengths 8, 4, 4, 4 and 12 separated by hyphens. Matchers run on decoded segments. An optional parameter can also have a matcher, as in `[[year=int]]`. A route supports up to eight optional segments.
+
+At the first differing segment, the most specific matching route wins. The order is fixed text, matched parameter, plain parameter, matched optional, plain optional and finally rest. Equal scores favour fewer omitted segments. For example, `/book/new` selects `new.perk`, `/book/42` selects `[id=int].perk`, `/book/essays` selects `[slug].perk` and `/book/history/2026` selects `[...rest].perk`.
+
+The prerender crawler and phone clients use the same ordering. The [navigation demo](https://github.com/nicholas-johnson/perk/tree/main/examples/navigation) exercises these paths.
+
+### Trailing slashes
+
+Set `export const trailingSlash = "always"` in the module script to require a slash. The default `"never"` removes it. Use `"ignore"` to serve either form without a redirect. Page options override the closest retained layout. Redirects preserve query strings. Data endpoints always end in `/__data.json`. A static export still writes directory index files.
+
+## Client navigation
+
+Ordinary links work without a navigation module. Opt in on both pages or a shared layout to visit another Rust-rendered page within the current browser document.
+
+```perk title=desk.perk
+<script context="module">
+  export const navigate = true;
+  export const trailingSlash = "never";
+</script>
+<script>
+  let draft = $state("");
+  beforeNavigate(({ cancel }) => {
+    if (draft && !confirm("Discard the note?")) cancel();
+  });
+</script>
+
+<label>Note <input bind:value={draft} /></label>
+<a href="/book/42/" data-perk-preload-data="hover">Book 42</a>
+<button onclick={() => goto("/catalogue")}>Catalogue</button>
+```
+
+Perk fetches HTML with the current same-origin session. It tears down the old page, replaces the full document tree including layouts, metadata and stylesheets, and starts the destination module. The latest visit wins. Browser history restores scroll position. Focus moves to an autofocus target, the heading, the main region or the document body. A polite live region announces the title.
+
+| Browser API | Behaviour |
+| --- | --- |
+| `goto(href, options)` | Visit a same-origin URL. Options include `replaceState`, `noScroll` and `keepFocus`. Give the focused control the same ID on both pages for `keepFocus`. |
+| `beforeNavigate(fn)` | Inspect `from`, `to` and `type`. Call `cancel()` synchronously to stop a managed visit. |
+| `afterNavigate(fn)` | Runs on arrival, including initial entry with `type` set to `"enter"` and `from` set to `null`. Both registration functions return a function that removes the callback. |
+| `page.url`, `navigating.to`, `navigating.from`, `navigating.type` | Read in page scripts or handlers. Read in `$effect` to track updates. The pending fields are `null` at rest. |
+| `preloadData(href)` | Make a same-origin GET to warm the browser HTTP cache. The destination script does not run. A private, uncached response may need another GET on click. |
+
+Use `data-perk-preload-data="hover"` on a link or ancestor for pointer hover and keyboard focus. Use `"tap"` for pointer down. The `data-sveltekit-preload-data` spelling also works. Use `data-perk-reload` for an ordinary full visit.
+
+External links, downloads, modified clicks and same-page fragments stay under browser control. A page without the opt-in marker, a document with additional scripts or an incompatible response requires a full visit. Navigation guards only cover managed visits. Page state and layout instances are recreated on arrival.
 
 ## What a page renders
 
@@ -309,7 +408,7 @@ See [Prerendering](/docs/prerendering/) for building a static site and deploying
 
 ## Not found and other errors
 
-Any path that is not a page, an action, an asset, a public file, a file route or a page's `__data.json` gets the 404 page. Write your own as `src/routes/404.perk`: it is wrapped in the root layout, prerendered, served with status 404, and written as `404.html` by `App::build`. Other HTML errors use `src/routes/error.perk`, which can read `status` and `message` and is rendered for that request. Without either file, Perk sends a minimal page. See [Errors](/docs/errors/).
+Any path that is not a page, an action, an asset, a public file, a file route or a page's `__data.json` gets the 404 page. Write your own as `src/routes/404.perk`: it is wrapped in the root layout, prerendered, served with status 404, and written as `404.html` by `App::build`. A matched page that fails uses the nearest `error.perk`, which can read `status` and `message`. Without either file, Perk sends a minimal page. See [Errors](/docs/errors/).
 
 ## Summary
 
@@ -317,4 +416,4 @@ Any path that is not a page, an action, an asset, a public file, a file route or
 - Perk writes the document shell; you write the body.
 - A `<title>`, or a `<head>` block, sets the document head; the innermost file wins.
 - `export const prerender = true` in `<script context="module">` renders a page, or every page under a layout, once.
-- `src/routes/404.perk` is the not-found page. `src/routes/error.perk` is every other HTML error.
+- `src/routes/404.perk` is the not-found page. Nested `error.perk` files handle page rendering errors before the root error page.

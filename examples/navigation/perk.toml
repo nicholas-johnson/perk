@@ -1,0 +1,6 @@
+[server]
+addr = "127.0.0.1:3020"
+
+[native]
+name = "Reading room"
+id = "dev.perk.readingroom"

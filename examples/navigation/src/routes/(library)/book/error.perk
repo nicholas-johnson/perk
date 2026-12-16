@@ -1,0 +1,3 @@
+<title>Library error</title>
+<h1>Library error {status}</h1>
+<p>{message}</p>

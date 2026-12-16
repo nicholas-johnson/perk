@@ -11,7 +11,6 @@ use axum::Router;
 use axum::extract::FromRequest;
 use tower::ServiceExt;
 use axum::body::Body;
-use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderValue, Response, StatusCode, header};
 use axum::routing::{get, post};
 
@@ -28,6 +27,8 @@ pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A rendered page plus the timings the renderer measured.
 pub struct Page {
+    /// Ordered response body when streaming. Buffered pages set this to None.
+    pub stream: Option<crate::HtmlStream>,
     pub html: String,
     /// Wall time spent waiting on resolvers (mostly upstream latency).
     pub sources_time: Duration,
@@ -50,6 +51,10 @@ pub struct Route<S> {
     /// path with each combination of these removed. A missing name is `""`.
     pub optional: &'static [&'static str],
     pub prerender: bool,
+    /// Canonical HTML URLs. Data URLs never carry a trailing slash.
+    pub trailing_slash: &'static str,
+    /// Nearest directory first. The manifest stores the root error page.
+    pub error_pages: Vec<RenderFn<S>>,
     pub render: RenderFn<S>,
     /// The page's data endpoint, when it loads any source.
     pub data: Option<DataFn<S>>,
@@ -758,10 +763,10 @@ impl<S: Send + Sync + 'static> App<S> {
             match routes.iter().find(|r| r.path == *pattern) {
                 None => errors.push(format!("entries for {pattern}: no such route")),
                 Some(r) if !r.prerender => errors.push(format!("entries for {pattern}: the page is not prerendered; add `export const prerender = true` to it or its layout")),
-                Some(_) => match f(self.state.clone()).await {
+                Some(r) => match f(self.state.clone()).await {
                     Ok(list) => {
                         for params in list {
-                            match crate::site::fill(pattern, &params) {
+                            match crate::site::entry_url(pattern, r.optional, &params) {
                                 Ok(url) => seeds.push((url, Some(crate::site::ENTRY.to_owned()))),
                                 Err(e) => errors.push(format!("entries for {e}")),
                             }
@@ -931,66 +936,26 @@ impl<S: Send + Sync + 'static> App<S> {
         });
         let mut router = Router::new();
 
-        for route in route_table.iter() {
-            let dynamic = !route.params.is_empty() || !route.optional.is_empty();
-            let prerendered = route.prerender;
-            for concrete in crate::site::expand_optional(route.path, route.optional) {
-                let path = concrete.clone();
-                if route.data.is_some() || route.native_data.is_some() {
-                    let web = route.data;
-                    let native = route.native_data;
-                    let shared = shared.clone();
-                    let page_data = page_data.clone();
-                    let path = path.clone();
-                    router = router.route(
-                        &data_path(&path),
-                        get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
-                            let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                            serve_data(&shared, &path, prerendered, web, native, &page_data, &input, &headers).await
-                        }),
-                    );
-                }
-                let shared = shared.clone();
-                let pages = pages.clone();
-                let render = route.render;
-                let pattern = path.clone();
-                router = router.route(
-                    &path,
-                    get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
-                        if prerendered {
-                            let url = if dynamic { request_path(&pattern, &params.0) } else { pattern.clone() };
-                            if let Some(html) = pages.get(&url) {
-                                return static_html(html.clone());
-                            }
-                        }
-                        let ctx = shared.context(&headers);
-                        let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                        match render(&ctx, &input).await {
-                            Ok(page) => html_response(page, &ctx),
-                            Err(Error::Unauthorized) => {
-                                let next = if dynamic { request_path(&pattern, &input.params) } else { pattern.clone() };
-                                redirect(&format!("{}?next={next}", shared.login_path), ctx.take_set_cookies())
-                            }
-                            Err(e) => shared.error(&e, Some(&ctx)).await,
-                        }
-                    }),
-                );
-            }
-        }
-
-        for native in self.manifest.native_data {
-            let data = native.data;
-            for concrete in crate::site::expand_optional(native.path, native.optional) {
-                let path = concrete.clone();
-                let shared = shared.clone();
-                let page_data = page_data.clone();
-                router = router.route(
-                    &data_path(&path),
-                    get(move |params: Params, headers: HeaderMap, RawQuery(query): RawQuery| async move {
-                        let input = RouteInput { params: params.0, query: query_pairs(query.as_deref().unwrap_or("")) };
-                        serve_data(&shared, &path, false, None, Some(data), &page_data, &input, &headers).await
-                    }),
-                );
+        // Axum cannot register competing /{id=int} and /{slug} routes,
+        // or a data suffix after a rest segment. Select page patterns in
+        // one place, using the same matcher as the prerender crawler.
+        let web = Arc::new(PageRouter {
+            shared: shared.clone(),
+            fixed: route_table.iter().enumerate().filter(|(_, r)| r.params.is_empty())
+                .map(|(i,r)| (r.path, i)).collect(),
+            native: self.manifest.native_data,
+            screens: self.manifest.screens,
+            pages: pages.clone(),
+            page_data,
+        });
+        let serve = move |uri: axum::http::Uri, headers: HeaderMap| {
+            let web = web.clone();
+            async move { web.visit(&uri, &headers).await }
+        };
+        // A registered POST at the same URL would bypass the GET fallback.
+        for path in self.actions.iter().map(|a| &a.0).chain(self.commands.iter().map(|a| &a.0)) {
+            if crate::site::match_route(&route_table, path).is_some() {
+                router = router.route(path, get(serve.clone()));
             }
         }
 
@@ -1027,6 +992,12 @@ impl<S: Send + Sync + 'static> App<S> {
                     async move {
                         if !same_origin(&headers) {
                             return shared.error(&Error::Forbidden, Some(&shared.context(&headers))).await;
+                        }
+                        // JSON commands rely on the non-simple content type for browser POSTs.
+                        let content_type = headers.get(header::CONTENT_TYPE)
+                            .and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("");
+                        if !content_type.trim().eq_ignore_ascii_case("application/json") {
+                            return json_error(&Error::BadRequest("expected application/json".into()));
                         }
                         let bytes = match axum::body::to_bytes(request.into_body(), 1024 * 1024).await {
                             Ok(b) => b,
@@ -1176,22 +1147,7 @@ impl<S: Send + Sync + 'static> App<S> {
         }
 
         router = router.layer(axum::extract::DefaultBodyLimit::max(self.upload_limit));
-        let fallback = shared.clone();
-        router = router.fallback(move |uri: axum::http::Uri| async move {
-            // `/docs/caching/` is the page at `/docs/caching`, as on a static host.
-            let path = uri.path();
-            if path.len() > 1 && path.ends_with('/') {
-                let mut to = path.trim_end_matches('/').to_owned();
-                if to.is_empty() {
-                    to.push('/');
-                }
-                if let Some(q) = uri.query() {
-                    to = format!("{to}?{q}");
-                }
-                return Response::builder().status(StatusCode::PERMANENT_REDIRECT).header(header::LOCATION, HeaderValue::from_str(&to).unwrap_or(HeaderValue::from_static("/"))).body(Body::empty()).unwrap();
-            }
-            fallback.error(&Error::NotFound, None).await
-        });
+        router = router.fallback(get(serve));
         // An app older than `[native] min_version` is turned away before
         // anything else looks at its request.
         if let Some(gate) = gate {
@@ -1296,7 +1252,7 @@ async fn serve_data<S>(
     // A prerendered page's web data is fixed at build time, except for
     // sources the browser asks for by name. The phone screen is never that file.
     if client == Client::Web && prerendered && input.only().is_none() {
-        if let Some(json) = page_data.get(&data_path(&request_path(path, &input.params))) {
+        if let Some(json) = page_data.get(&data_path(path)) {
             return static_json(json.clone());
         }
     }
@@ -1339,22 +1295,9 @@ pub fn data_path(route: &str) -> String {
     format!("{}/{}", route.trim_end_matches('/'), crate::data::defaults::DATA_FILE)
 }
 
-/// A route's parameters, in path order. Empty for a fixed route.
-struct Params(Vec<(String, String)>);
-
-impl<B: Send + Sync> axum::extract::FromRequestParts<B> for Params {
-    type Rejection = Response<Body>;
-
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &B) -> Result<Self, Self::Rejection> {
-        use axum::extract::rejection::RawPathParamsRejection;
-        match axum::extract::RawPathParams::from_request_parts(parts, state).await {
-            // Values arrive percent-decoded.
-            Ok(raw) => Ok(Params(raw.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect())),
-            Err(RawPathParamsRejection::InvalidUtf8InPathParam(_)) => Err(error_page(&Error::BadRequest("Invalid path.".into()))),
-            Err(_) => Ok(Params(Vec::new())),
-        }
-    }
-}
+#[path = "page_router.rs"]
+mod page_router;
+use page_router::PageRouter;
 
 fn html_error<S>(page: Page, ctx: &RequestContext<S>, e: &Error) -> Response<Body> {
     let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
@@ -1367,26 +1310,14 @@ fn html_error<S>(page: Page, ctx: &RequestContext<S>, e: &Error) -> Response<Bod
 fn html_response<S>(page: Page, ctx: &RequestContext<S>) -> Response<Body> {
     let timing = format!("sources;dur={:.3}, render;dur={:.3}", page.sources_time.as_secs_f64() * 1000.0, page.render_time.as_secs_f64() * 1000.0);
     let mut res = Response::builder().header(header::CONTENT_TYPE, "text/html; charset=utf-8").header("server-timing", timing);
-    res = cache_headers(res, ctx.is_personalised());
-    apply_cookies(res, ctx.take_set_cookies()).body(Body::from(page.html)).unwrap()
+    // A deferred read might use the session after headers have gone out.
+    res = cache_headers(res, page.stream.is_some() || ctx.is_personalised());
+    let body = match page.stream {
+        Some(stream) => Body::from_stream(stream),
+        None => Body::from(page.html),
+    };
+    apply_cookies(res, ctx.take_set_cookies()).body(body).unwrap()
 }
-
-/// Replaces each `{name}` or `{*name}` in an axum pattern with its captured value.
-fn request_path(pattern: &str, params: &[(String, String)]) -> String {
-    let mut out = pattern.to_owned();
-    for (name, value) in params {
-        let star = format!("{{*{name}}}");
-        if out.contains(&star) {
-            let encoded = value.split('/').map(encode_segment).collect::<Vec<_>>().join("/");
-            out = out.replacen(&star, &encoded, 1);
-        } else {
-            out = out.replacen(&format!("{{{name}}}"), &encode_segment(value), 1);
-        }
-    }
-    out
-}
-
-use crate::site::encode_segment;
 
 fn query_pairs(q: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -1712,6 +1643,11 @@ pub fn document(title: &str, css: &[&str], body: &str, payload: Option<&str>, js
 /// The HTML document around a page body, with the head the page built.
 /// Called by generated code.
 pub fn document_with(head: &crate::Head, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> String {
+    document_parts(head, css, body, payload, js).0
+}
+
+#[doc(hidden)]
+pub fn document_parts(head: &crate::Head, css: &[&str], body: &str, payload: Option<&str>, js: Option<&str>) -> (String, usize) {
     let mut out = String::with_capacity(body.len() + 1024);
     out.push_str("<!doctype html>\n");
     out.push_str(&head.html_open());
@@ -1727,6 +1663,7 @@ pub fn document_with(head: &crate::Head, css: &[&str], body: &str, payload: Opti
     out.push_str("</head>\n");
     out.push_str(&head.body_open());
     out.push('\n');
+    let start = out.len();
     out.push_str(body);
     if let Some(p) = payload {
         out.push_str("\n<script type=\"application/json\" id=\"perk-payload\">");
@@ -1737,7 +1674,7 @@ pub fn document_with(head: &crate::Head, css: &[&str], body: &str, payload: Opti
         out.push_str(&format!("\n<script type=\"module\" src=\"{js}\"></script>"));
     }
     out.push_str("\n</body>\n</html>\n");
-    out
+    (out, start)
 }
 
 #[cfg(test)]
@@ -1755,6 +1692,7 @@ mod form_tests {
     fn page<'a>(ctx: &'a crate::RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
         Box::pin(async move {
             Ok(Page {
+                stream: None,
                 html: format!("TOKEN={} ERR={} VAL={}", ctx.csrf_token(), ctx.form_field("error", "name"), ctx.form_field("value", "name")),
                 sources_time: Duration::ZERO,
                 render_time: Duration::ZERO,
@@ -1777,6 +1715,8 @@ mod form_tests {
             params: &[],
             optional: &[],
             prerender: false,
+            trailing_slash: "never",
+            error_pages: vec![],
             render: page,
             data: None,
             native_data: None,
@@ -2102,7 +2042,7 @@ mod error_page_tests {
     use crate::data::RouteInput;
 
     fn missing<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
-        Box::pin(async { Ok(Page { html: "MISSING".into(), sources_time: Duration::ZERO, render_time: Duration::ZERO }) })
+        Box::pin(async { Ok(Page { stream: None, html: "MISSING".into(), sources_time: Duration::ZERO, render_time: Duration::ZERO }) })
     }
 
     fn forbid<'a>(_: &'a RequestContext<()>, _: &'a RouteInput) -> crate::BoxFut<'a, Result<Page, Error>> {
@@ -2120,17 +2060,42 @@ mod error_page_tests {
             if status == "500" {
                 return Err(Error::Internal("the error page broke".into()));
             }
-            Ok(Page { html: format!("ERR {status} {message}"), sources_time: Duration::ZERO, render_time: Duration::ZERO })
+            Ok(Page { stream: None, html: format!("ERR {status} {message}"), sources_time: Duration::ZERO, render_time: Duration::ZERO })
         })
     }
 
     fn route(path: &'static str, render: RenderFn<()>) -> Route<()> {
-        Route { path, params: &[], optional: &[], prerender: false, render, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
+        Route { path, params: &[], optional: &[], trailing_slash: "never", error_pages: vec![], prerender: false, render, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
     }
 
     async fn body(res: Response<Body>) -> String {
         let bytes = axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap();
         String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn files_and_data_take_precedence_over_catch_all_pages() {
+        let mut rest = route("/{*parts}", missing);
+        rest.params = &["parts"];
+        rest.trailing_slash = "always";
+        let mut either = route("/both", missing);
+        either.trailing_slash = "ignore";
+        let router = App::new(Manifest {
+            routes: vec![rest, either],
+            assets: vec![Asset { path: "/app.js", body: "script", content_type: "text/javascript" }],
+            public: vec![], screens: vec![], native_data: vec![],
+            not_found: None, error_page: None, native_not_found: None, static_output: false,
+        }, ()).into_router().await.unwrap();
+        let visit = |path: &str| router.clone().oneshot(Request::get(path).body(Body::empty()).unwrap());
+        let data = visit("/posts/__data.json/?__only=posts").await.unwrap();
+        assert_eq!(data.status(), StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(data.headers()["location"], "/posts/__data.json?__only=posts");
+        assert_eq!(visit("/posts/__data.json").await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(body(visit("/app.js").await.unwrap()).await, "script");
+        assert_eq!(visit("/posts").await.unwrap().headers()["location"], "/posts/");
+        for path in ["/both", "/both/"] {
+            assert_eq!(visit(path).await.unwrap().status(), StatusCode::OK);
+        }
     }
 
     #[tokio::test]

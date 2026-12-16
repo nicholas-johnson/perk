@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 36, "{paths:?}");
+    assert_eq!(paths.len(), 37, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -589,4 +589,20 @@ async fn projected_drafts_share_one_resolver_and_exclude_internal_fields() {
     let next: serde_json::Value = serde_json::from_str(&reload.body).unwrap();
     assert_eq!(next["s"]["records"]["items"][1], serde_json::json!({"id":2, "title":"Bravo 1"}));
     assert!(!reload.body.contains("server only"));
+}
+
+#[tokio::test]
+async fn shipping_helpers_only_project_the_stock_count() {
+    let router = router().await;
+    let page = send(&router, get("/shipping", None)).await;
+    let expected = serde_json::json!({"shipping": {"stock": 7}});
+    assert_eq!(page.payload().unwrap()["s"], expected);
+    for client in ["web", "native"] {
+        let url = format!("/shipping/__data.json?__client={client}");
+        let response = send(&router, get(&url, None)).await;
+        assert_eq!(response.status, StatusCode::OK);
+        let data: serde_json::Value = serde_json::from_str(&response.body).unwrap();
+        assert_eq!(data["s"], expected);
+    }
+    assert!(!page.body.contains("1234"));
 }

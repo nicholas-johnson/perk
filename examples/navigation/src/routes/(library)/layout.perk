@@ -1,0 +1,7 @@
+<main id="library">
+  <p>Library</p>
+  <slot />
+</main>
+<style>
+  #library { padding: 1rem; background: #fbe9d4; }
+</style>

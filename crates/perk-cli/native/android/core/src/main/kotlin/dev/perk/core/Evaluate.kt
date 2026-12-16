@@ -43,6 +43,15 @@ object Evaluate {
                 "??" -> return if (a === Val.Null || a === Val.Undefined) rhs() else a
                 "&&" -> return Val.Bool(a.truthy && rhs().truthy)
                 "||" -> return Val.Bool(a.truthy || rhs().truthy)
+                "min" -> return Val.Num(kotlin.math.min(a.number, rhs().number))
+                "max" -> return Val.Num(kotlin.math.max(a.number, rhs().number))
+                "includes" -> {
+                    val needle = rhs()
+                    return Val.Bool(a is Val.Arr && a.items.any {
+                        Val.strictEquals(it, needle) ||
+                            (it is Val.Num && needle is Val.Num && it.value.isNaN() && needle.value.isNaN())
+                    })
+                }
                 "+" -> return Val.add(a, rhs())
                 "-" -> return Val.Num(a.number - rhs().number)
                 "*" -> return Val.Num(a.number * rhs().number)

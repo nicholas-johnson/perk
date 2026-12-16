@@ -1,0 +1,62 @@
+<script lang="ts">
+  import { account, preferences } from "$sources";
+  import { viewer, digest, save_digest as save } from "$operations";
+
+  let name = $state(account.displayName);
+  let days = $state(preferences.days);
+  let draft = $state(preferences.days);
+  let busy = $state(false);
+  let status = $state("");
+
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    try {
+      const [reader, settings] = await Promise.all([viewer(), digest()]);
+      name = reader.name;
+      draft = days = settings.days;
+      status = "Up to date.";
+    } catch {
+      status = "Could not refresh. Check your session.";
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function submit() {
+    if (busy) return;
+    busy = true;
+    const previous = days;
+    days = draft;
+    status = "Saving…";
+    try {
+      const result = await save({ days: draft });
+      days = result.days;
+      status = "Saved.";
+    } catch (error) {
+      days = previous;
+      status = error.status === 400 ? error.message : "Save unconfirmed. Refresh to check.";
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<title>Notification settings</title>
+<main>
+  <a href="/account">Account</a>
+  <h1>Notification settings</h1>
+  <p>Reader <strong id="reader">{name}</strong></p>
+  <p>Digest interval in days <strong id="interval">{days}</strong></p>
+  <label>New interval (1–7)
+    <input type="number" bind:value={draft} disabled={busy} />
+  </label>
+  <button id="save" onclick={submit} disabled={busy}>Save</button>
+  <button id="refresh" onclick={refresh} disabled={busy}>Refresh summary</button>
+  <p role="status">{status}</p>
+</main>
+<style>
+  main { max-width: 40rem; margin: 2rem auto; padding: 1rem; font: 1.1rem/1.5 system-ui; }
+  button, input { font: inherit; padding: .4rem; }
+  input { width: 4rem; }
+</style>

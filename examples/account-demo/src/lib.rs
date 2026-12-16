@@ -1,6 +1,7 @@
 //! The proposal's first milestone: a static article and the account page.
 
 pub mod actions;
+pub mod operations;
 pub mod sources;
 pub mod upstream;
 
@@ -17,7 +18,7 @@ pub struct AppState {
 
 pub fn app(upstream_latency: Duration, secure_cookies: bool) -> perk::App<AppState> {
     let state = AppState { accounts_service: upstream::AccountsService::demo(upstream_latency) };
-    perk::App::new(generated::manifest(), state)
+    generated::operations::register(perk::App::new(generated::manifest(), state))
         .secure_cookies(secure_cookies)
         .action("/account/profile", actions::update_profile)
         .action("/login", actions::login)

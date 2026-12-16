@@ -1,0 +1,7 @@
+<Screen title="Reading room">
+  <Stack>
+    <Button href="/book/42/">Book 42</Button>
+    <Button href="/book/essays">Essays</Button>
+    <Button href="/book/new">New arrivals</Button>
+  </Stack>
+</Screen>

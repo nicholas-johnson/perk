@@ -1,13 +1,13 @@
 ---
 title: Roadmap
-description: What shipped in Perk 0.7, what comes next for routing and navigation, and current limits.
+description: What shipped in Perk 0.7, what the development checkout adds in P4 and P5, and current limits.
 section: Project
 order: 702
 ---
 
 **Perk 0.7 completes P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
-**Next up is P4**, covering routing and opt-in navigation. P5 lists proposals that still need evidence. For features you can use now, see [what exists today](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**P4 and P5 are implemented in the development checkout.** The published 0.7.0 crates cover P0 through P3. For features you can use now, see [what exists today](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
 The [implementation roadmap on GitHub](https://github.com/nicholas-johnson/perk/tree/main/roadmap) breaks each milestone into tasks and acceptance checks.
 
@@ -17,7 +17,9 @@ The [implementation roadmap on GitHub](https://github.com/nicholas-johnson/perk/
 | --- | --- |
 | Server | Compile every initial web render to Rust. Resolvers, actions and request handling stay in Rust. No Node process, embedded JavaScript engine or runtime evaluation of application scripts. |
 | Browser | Send HTML and CSS first. Generate JavaScript for the interactions the route uses. Ordinary links and POST forms keep working with scripts disabled. |
-| iOS and Android | Keep separate `.native.perk` views backed by SwiftUI and Jetpack Compose. Share routes, data contracts and supported expression semantics. Ship screen descriptions inside the app. No WebView or JavaScript engine. |
+| iOS and Android | Keep separate `.native.perk` views backed by SwiftUI and Jetpack Compose. Share routes, data contracts and supported expression semantics. The native app owns navigation, screen composition and lifecycle. Its core runs without a browser or JavaScript engine. |
+
+**Native by design.** Perk aims to support the full range of platform capabilities, including native SDKs, custom views and embedded web content. A proposed WebView widget could occupy a region or a full screen while native code controls navigation and lifecycle. See [Native screens](/docs/native-screens/) for current support.
 
 **Syntax parity has a boundary.** A browser handler can call arbitrary JavaScript. An expression that affects the first HTML must compile to Rust. A shared expression on a phone must also have a native implementation. Reject unsupported expressions at build time and suggest a resolver field or a browser handler. Never silently defer missing HTML to the browser.
 
@@ -64,20 +66,22 @@ Native screens use the same operators and support `<TextField bind:value={draft}
 
 ### P4. Improve routing and opt-in navigation
 
-**Planned.** Today, pages can opt into outlet swaps with `export const navigate = true`. P4 would add route groups, layout resets, parameter matchers, nested error pages and a configurable trailing-slash policy. Keep URL matching consistent across SSR, prerendering and native deep links.
+**Complete in the development checkout.** [Route groups and layout resets](/docs/pages-and-routes/#route-groups-and-layout-resets), parameter matchers, nested error pages and trailing slash settings work in the Rust compiler and router. The prerender crawler, Swift and Kotlin share the same route precedence.
 
-For pages that opt into navigation, first handle head and stylesheet updates, teardown, back and forward, scroll, focus and screen-reader announcements. Then add `goto`, navigation guards, reactive route state and intent-based preloading. Leave snapshots and shallow routing until the core navigation behaviour is reliable.
-
-**Done when** a direct visit and a client navigation produce the same page, title and styles. A slow response cannot replace a newer navigation. A route using ordinary links pays zero navigation JS.
+[Opt-in navigation](/docs/pages-and-routes/#client-navigation) updates layouts, head and styles, handles history and focus, and announces the destination. The navigation demo tests guards, preloading, repeat visits and stale responses in Chromium. Snapshots and shallow routing remain separate proposals.
 
 ### P5. Add advanced capabilities on demand
 
-| Priority within P5 | Approach | Condition for shipping |
-| --- | --- | --- |
-| 1. Streaming | Flush ordered HTML from Rust first. Treat out-of-order replacement as a separate opt-in feature with a small browser helper. | Measure time to first useful content through a real proxy. Resolve authentication, redirects and status before sending headers. Keep essential content accessible without JS. |
-| 2. Richer expressions | Add selected pure helpers and collection operations with defined semantics across targets. Keep locale-sensitive formatting in Rust resolvers until parity is demonstrated. | Verify results and field projections. A helper must never cause a whole server object to be sent implicitly. |
-| 3. Component features | Add context, shared client state, `$bindable`, dynamic components from a known set and transitions. Prefer CSS where possible. | Scope server state to a request and measure the cost per feature. |
-| 4. Typed remote operations | Generate typed clients for Rust commands and queries. Consider batching, optimistic updates and rollback after targeted invalidation works. | Demonstrate fewer requests on a real page and correct recovery from failed writes. |
+**Implemented in the development checkout.** The [P5 measurements](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p5-advanced-features.md) cover a real reverse proxy, request counts and browser module sizes.
+
+| Capability | Supported scope |
+| --- | --- |
+| [Ordered HTML streaming](/docs/server-loading/#ordered-html-streaming) | Optional late sections in one Rust response, with a static failure message and zero extra JS. |
+| [Portable helpers](/docs/expressions/#portable-helpers) | Two-argument `Math.min` and `Math.max` and scalar membership in local lists. |
+| [Component state](/docs/pages-and-routes/#sharing-component-state) | Explicit bindings, page and layout context, two imported component alternatives and CSS entrances. |
+| [Remote operations](/docs/data-sources/#typed-remote-operations) | Generated Rust and TypeScript contracts, batched queries and separate commands with application-controlled rollback. |
+
+Out-of-order HTML replacement, arbitrary helper functions and runtime component lookup remain separate proposals.
 
 ## Work that can proceed in parallel
 
@@ -159,7 +163,7 @@ These work, with constraints worth knowing:
 - **State declarations are top-level.** Perk accepts literals and, on web pages, field paths on imported server sources. Oxc checks JavaScript syntax and scopes, while Perk checks the narrower expression language used in templates.
 - **The first use of a component keeps its `$state` names.** Further uses on the page get their own. A `let name = "…"` is a default prop, and an event on the tag lands on the root element. See [Components](/docs/pages-and-routes/#components).
 - **`&&` and `||` produce booleans** in templates. See [Expressions](/docs/expressions/#and-return-booleans).
-- **The module script is read, not run.** The compiler reads `export const prerender` and `export const navigate` from it.
+- **The module script is read, not run.** The compiler reads literal `prerender` and `navigate` exports, plus `trailingSlash` in the development checkout.
 - **One `<style>` per page.** A second one silently replaces the first.
 - **Delegated `stopPropagation`.** Stopping propagation in a Perk handler does not stop Perk handlers on ancestor elements.
 

@@ -94,6 +94,7 @@ pub fn render(snippets: &[Snippet], call: &str, pos: usize) -> Result<Vec<Node>,
 #[derive(Default)]
 pub(crate) struct Props {
     pub names: BTreeSet<String>,
+    pub bindable: BTreeSet<String>,
     pub defaults: BTreeMap<String, Expr>,
 }
 
@@ -153,7 +154,16 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
                         let BindingPatternKind::BindingIdentifier(id) = &a.left.kind else {
                             return Err(bad());
                         };
-                        (id, Some(a.right.span()))
+                        if let Expression::CallExpression(call) = &a.right
+                            && matches!(&call.callee, Expression::Identifier(id) if id.name == "$bindable") {
+                            if !call.arguments.is_empty() || call.optional || decl.kind != VariableDeclarationKind::Let {
+                                return Err(Diag::new(at, "declare a writable prop with let { value = $bindable() } = $props()"));
+                            }
+                            props.bindable.insert(id.name.to_string());
+                            (id, None)
+                        } else {
+                            (id, Some(a.right.span()))
+                        }
                     }
                     _ => return Err(bad()),
                 };

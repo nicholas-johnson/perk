@@ -329,3 +329,16 @@ async fn quantity_updates_through_the_emitted_bindings() {
     assert!(result.status.success(), "{}",String::from_utf8_lossy(&result.stderr));
     std::fs::remove_dir_all(&page.dir).ok();
 }
+
+#[tokio::test]
+async fn shipping_limits_and_membership_follow_edits() {
+    let Some(node) = node() else { return };
+    let page = load(&router().await, "/shipping").await;
+    let blocks = ssr_blocks(&page.html.body);
+    let quantity = &blocks.iter().find(|(_, text)| text == "7").unwrap().0;
+    let method = &blocks.iter().find(|(_, text)| text == "Available").unwrap().0;
+    let changed = run(node, &page, &keys(&blocks), json!({"requested": -1, "method": "express"}), json!({}));
+    assert_eq!(changed[quantity], "1");
+    assert_eq!(changed[method], "Choose pickup or post");
+    std::fs::remove_dir_all(&page.dir).ok();
+}

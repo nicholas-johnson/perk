@@ -1,0 +1,4 @@
+<script>
+  const text = getContext("note");
+</script>
+<p in:fade>Note <strong id="line">{text}</strong></p>

@@ -15,7 +15,7 @@ A phone app called Greeter, for iOS and for Android, from one Perk project:
 - a debug app that redraws when you save a screen;
 - a signed `.aab` for Google Play and a signed `.ipa` for the App Store.
 
-The screens are `.native.perk` files next to the web pages. Each widget in them is a SwiftUI view on iOS and a Jetpack Compose view on Android. Nothing is drawn in a web view, and you write no Swift or Kotlin.
+The screens are `.native.perk` files next to the web pages. Each widget in them is a SwiftUI view on iOS and a Jetpack Compose view on Android. This example uses only built-in controls, so you write no Swift or Kotlin.
 
 The server is the same Perk app. The phone calls the resolvers and actions the web pages already use.
 
@@ -100,7 +100,7 @@ A phone app opens at `/`, so it needs a screen there. Create `src/routes/index.n
 Three things differ from a web page:
 
 - **The tags are widgets.** There are nine: `Screen`, `Stack`, `Row`, `Text`, `Image`, `List`, `Scroll`, `Button` and `TextField`. HTML tags are an error here.
-- **A handler is one assignment.** `count += 1` runs on the phone, which has no JavaScript engine. Anything more than an assignment to `$state` is a compile error.
+- **A handler is one assignment.** `count += 1` runs in the native expression evaluator. Anything more than an assignment to `$state` is a compile error.
 - **`<style>` is not CSS.** Sizes are plain numbers, and `role: title` asks for the platform's own title text. `label` is what a screen reader says for a button that shows only a symbol.
 
 The file name gives the screen the same path as `index.perk`. `perk routes` now shows both clients on `/`:

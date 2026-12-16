@@ -1,0 +1,194 @@
+// Chromium integration test against the compiled Rust server, with Node absent from its PATH.
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { chromium } = require("playwright-core");
+
+async function snapshot(page) {
+  return page.evaluate(() => ({
+    title: document.title,
+    heading: document.querySelector("h1").textContent,
+    lang: document.documentElement.lang,
+    body: document.body.className,
+    description: document.querySelector('meta[name="description"]')?.content,
+    canonical: document.querySelector('link[rel="canonical"]')?.href,
+    styles: [...document.styleSheets].map(sheet => sheet.href),
+    color: getComputedStyle(document.querySelector("h1")).color,
+    layouts: [...document.querySelectorAll("main, article, header")].map(node => node.id),
+  }));
+}
+
+async function check(browser, origin) {
+  const direct = await browser.newPage({ javaScriptEnabled: false });
+  const expected = new Map();
+  for (const path of ["/", "/book/42/", "/preview", "/book/7/?from=desk", "/catalogue"]) {
+    const response = await direct.goto(origin + path);
+    assert.equal(response.status(), 200, path);
+    assert.equal(direct.url(), origin + path);
+    expected.set(path, await snapshot(direct));
+  }
+  assert.equal(expected.get("/book/42/").title, "Book 42 · Library");
+  assert.equal(expected.get("/preview").layouts.includes("brand"), false);
+  await direct.close();
+
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [], requests = [];
+  page.on("pageerror", err => errors.push(err.message));
+  page.on("request", req => requests.push(req));
+  await page.context().addCookies([{ url: origin, name: "reader", value: "one" }]);
+  // Track actual subscriptions across visits, including after leaving the desk.
+  await page.addInitScript(() => {
+    const add = window.addEventListener, remove = window.removeEventListener;
+    const subscriptions = new Set();
+    window.readers = subscriptions;
+    window.addEventListener = function(type, fn, ...rest) {
+      if (type === "reading") subscriptions.add(fn);
+      return add.call(this, type, fn, ...rest);
+    };
+    window.removeEventListener = function(type, fn, ...rest) {
+      if (type === "reading") subscriptions.delete(fn);
+      return remove.call(this, type, fn, ...rest);
+    };
+  });
+  await page.goto(origin);
+  await page.waitForFunction(() => document.querySelector("#route")?.textContent === "/");
+  await page.evaluate(() => { window.originalDocument = document; });
+  const sameDocument = () => page.evaluate(() => window.originalDocument === document);
+  async function arrived(path) {
+    await page.waitForURL(origin + path);
+    await page.waitForFunction(title =>
+      document.querySelector("[data-perk-announcer]")?.textContent === title, expected.get(path).title);
+    assert.equal(await sameDocument(), true, path);
+    assert.deepEqual(await snapshot(page), expected.get(path));
+    assert.equal(await page.evaluate(() => window.readers.size), path === "/" ? 1 : 0);
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), "H1");
+  }
+  const click = selector => page.locator(selector).evaluate(el => el.click());
+  const reading = () => page.evaluate(() => window.dispatchEvent(new Event("reading")));
+  await reading();
+  await page.waitForFunction(() => document.querySelector("#events").textContent === "1");
+  const old = await page.locator("#events").elementHandle();
+
+  // Hover warms HTTP caches with the current session, without running a page script.
+  const warm = page.waitForRequest(origin + "/book/8/");
+  await page.hover("#intent");
+  const request = await warm;
+  assert.equal(request.method(), "GET");
+  assert.match((await request.allHeaders()).cookie, /reader=one/);
+  assert.equal(page.url(), origin + "/");
+
+  await page.fill("#draft", "Unsaved");
+  await click("#book");
+  assert.equal(await page.inputValue("#draft"), "Unsaved");
+  assert.equal(page.url(), origin + "/");
+  assert.equal(requests.some(req => req.url() === origin + "/book/42/"), false);
+  await page.fill("#draft", "");
+  await page.evaluate(() => scrollTo(0, 400));
+  await click("#book");
+  await arrived("/book/42/");
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await reading();
+  assert.equal(await old.evaluate(el => el.isConnected), false);
+  await page.click("#read");
+  assert.equal(await page.textContent("#read"), "Read 1");
+  await page.goBack();
+  await arrived("/");
+  await page.waitForFunction(() => scrollY === 400);
+  await reading();
+  assert.equal(await page.textContent("#events"), "1");
+  await page.fill("#draft", "Guard forward");
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error("Forward guard did not restore the desk")), 4000);
+    const restored = () => {
+      if (location.pathname === "/") {
+        window.removeEventListener("popstate", restored);
+        clearTimeout(timeout);
+        resolve();
+      }
+    };
+    window.addEventListener("popstate", restored);
+    history.forward();
+  }));
+  assert.equal(await page.inputValue("#draft"), "Guard forward");
+  await page.fill("#draft", "");
+  await page.goForward();
+  await arrived("/book/42/");
+  await click("#back");
+  await arrived("/");
+
+  // The intercepted GET reaches Rust but cannot commit after a newer navigation.
+  let unblock;
+  const blocked = new Promise(resolve => { unblock = resolve; });
+  await page.route(origin + "/book/42/", async route => {
+    const response = await route.fetch();
+    await blocked;
+    await route.fulfill({ response }).catch(() => {}); // The newer visit aborts this GET.
+  }, { times: 1 });
+  const length = await page.evaluate(() => history.length);
+  await click("#book");
+  await page.waitForFunction(() => document.querySelector("#pending")?.textContent === "/book/42/");
+  await click("#preview");
+  await arrived("/preview");
+  unblock();
+  await page.waitForLoadState("networkidle");
+  assert.equal(page.url(), origin + "/preview");
+  assert.equal(await page.evaluate(() => history.length), length + 1);
+  await click("#back");
+  await arrived("/");
+  await click("#go");
+  await arrived("/book/7/?from=desk");
+  await click("#back");
+  await arrived("/");
+  await click("#fragment");
+  await page.waitForURL(origin + "/#notes");
+  assert.equal(await sameDocument(), true);
+  assert.equal(await page.evaluate(() => scrollY > 0), true);
+  await page.click("#catalogue");
+  await page.waitForURL(origin + "/catalogue");
+  assert.equal(await sameDocument(), false);
+  assert.deepEqual(await snapshot(page), expected.get("/catalogue"));
+  assert.equal(requests.every(req => req.method() === "GET"), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Direct HTML, guards, preload, history, layout resets, races and full navigation passed");
+}
+
+async function notes(browser, origin) {
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on("pageerror", err => errors.push(err.message));
+  await page.goto(origin + "/components?initial=Original");
+  assert.equal(await page.inputValue("#note"), "Original");
+  assert.equal(await page.textContent("#card"), "Original");
+  await page.fill("#note", "Edited");
+  assert.equal(await page.textContent("#card"), "Edited");
+  await page.click("#toggle");
+  assert.equal(await page.textContent("#line"), "Edited");
+  assert.equal(await page.locator("[data-perk-in]").evaluate(el => getComputedStyle(el).animationName), "none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.click("#toggle");
+  assert.equal(await page.locator("article").evaluate(el => getComputedStyle(el).animationName), "perk-in-fly");
+  await page.click("#clear");
+  assert.equal(await page.inputValue("#note"), "");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Shared notes, bindings, component switching and reduced motion passed");
+}
+
+async function main() {
+  const server = spawn("target/debug/navigation-demo", ["serve", "127.0.0.1:0"], { env: { PATH: "" } });
+  let browser;
+  try {
+    const [output] = await once(server.stdout, "data");
+    const origin = output.toString().trim().split(" ").pop();
+    browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    await check(browser, origin);
+    await notes(browser, origin);
+  } finally {
+    server.kill();
+    await browser?.close();
+  }
+}
+main().catch(err => { console.error(err); process.exitCode = 1; });

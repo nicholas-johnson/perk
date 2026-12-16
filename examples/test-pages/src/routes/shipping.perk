@@ -1,0 +1,16 @@
+<script>
+  import { shipping } from "$sources";
+  let requested = $state(12);
+  let methods = $state(["pickup", "post"]);
+  let method = $state("post");
+  let available = $derived(methods.includes(method));
+</script>
+
+<title>Shipping options</title>
+<h1>Shipping options</h1>
+<label>Requested quantity <input type="number" bind:value={requested} /></label>
+<label>Method <input bind:value={method} /></label>
+<DataSource source={shipping} load="server" let:data>
+  <p>Quantity to ship: <output id="quantity">{Math.max(1, Math.min(requested ?? 1, data.stock))}</output></p>
+  <p id="method">{available ? "Available" : "Choose pickup or post"}</p>
+</DataSource>

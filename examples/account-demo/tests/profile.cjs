@@ -142,6 +142,60 @@ async function exercise(browser, origin, enabled) {
   await page.close();
 }
 
+async function operations(browser, origin) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const requests = [], errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().startsWith(origin + "/_perk/")) requests.push(req);
+  });
+  await page.goto(origin + "/login");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(origin + "/account");
+  await page.goto(origin + "/notifications");
+  const interval = page.locator("#interval");
+  const status = page.locator("[role=status]");
+  const draft = page.locator("input");
+  assert.equal(await interval.textContent(), "7");
+  assert.equal(requests.length, 0);
+  await page.click("#refresh");
+  await status.filter({ hasText: "Up to date" }).waitFor();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].postDataJSON(), [["viewer", {}], ["digest", {}]]);
+  const command = origin + "/_perk/command/save_digest";
+  await draft.fill("3");
+  await page.click("#save");
+  await status.filter({ hasText: "Saved." }).waitFor();
+  assert.equal(await interval.textContent(), "3");
+  assert.equal(requests[1].url(), command);
+  // Delay a rejected write long enough to inspect the optimistic value.
+  let release;
+  const pending = new Promise(done => { release = done; });
+  await page.route(command, async route => { await pending; await route.continue(); }, { times: 1 });
+  await draft.fill("9");
+  await page.click("#save");
+  assert.equal(await interval.textContent(), "9");
+  assert.equal(await draft.isDisabled(), true);
+  release();
+  await status.filter({ hasText: "1 to 7" }).waitFor();
+  assert.equal(await interval.textContent(), "3");
+  assert.equal(await draft.inputValue(), "9");
+  // The next command commits but its response never arrives. A read reconciles it.
+  await page.route(command, async route => { await route.fetch(); await route.abort(); }, { times: 1 });
+  await draft.fill("4");
+  await page.click("#save");
+  await status.filter({ hasText: "Save unconfirmed" }).waitFor();
+  assert.equal(await interval.textContent(), "3");
+  await page.click("#refresh");
+  await status.filter({ hasText: "Up to date" }).waitFor();
+  assert.equal(await interval.textContent(), "4");
+  assert.equal(requests.filter(req => req.url() === command).length, 3);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Batched queries, optimistic edit, rollback and uncertain save passed");
+}
+
 async function main() {
   const cwd = mkdtempSync(join(tmpdir(), "perk-profile-"));
   const server = spawn(resolve("target/debug/account-demo"), ["serve", "127.0.0.1:0"], { cwd, env: { PATH: "" } });
@@ -150,6 +204,7 @@ async function main() {
     const [output] = await once(server.stdout, "data");
     const origin = output.toString().trim().split(" ").pop();
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    await operations(browser, origin);
     for (const enabled of [false, true]) {
       await exercise(browser, origin, enabled);
       console.log("Profile passed", enabled ? "with enhancement" : "without JavaScript");

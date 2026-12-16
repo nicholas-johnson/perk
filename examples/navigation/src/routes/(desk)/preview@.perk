@@ -1,0 +1,17 @@
+<script context="module">
+  export const navigate = true;
+  export const trailingSlash = "never";
+</script>
+<head>
+  <title>Print preview</title>
+  <meta name="description" content="Preview without layouts">
+</head>
+<body class="preview" />
+<main>
+  <h1>Print preview</h1>
+  <a href="/" id="back">Return to the desk</a>
+</main>
+<style>
+  main { max-width: 36rem; margin: 10vh auto; font: 125%/1.6 Georgia, serif; }
+  h1 { color: #422053; }
+</style>

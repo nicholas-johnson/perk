@@ -81,7 +81,15 @@ perk add layout blog          # src/routes/blog/layout.perk
 perk add component UserCard   # src/lib/UserCard.perk
 ```
 
-`add page /` creates the home page, and `add layout /` the app-wide layout. Routes follow the same rules as the compiler (see [Pages and routes](/docs/pages-and-routes/)): several `[param]` segments, a rest segment (`[...slug]`) in last place, and optional segments (`[[slug]]`). `layout` is not a page name. `add` refuses to overwrite a file, and refuses a page whose route an `index.perk` already serves. Component names are PascalCase.
+`add page /` creates the home page, and `add layout /` the app-wide layout. Routes follow the same rules as the compiler (see [Pages and routes](/docs/pages-and-routes/)): several `[param]` segments, a rest segment (`[...slug]`) in last place, and optional segments (`[[slug]]`). `layout` is not a page name. `add` refuses to overwrite a file, and refuses a page whose route an `index.perk` already serves. The CLI shares the compiler's route parser. Quote paths containing brackets or parentheses in the shell.
+
+```sh
+perk add layout '(library)'
+perk add page '(library)/book/[id=int]'
+perk add page '(library)/book/new@(library)'
+```
+
+Component names are PascalCase.
 
 ### perk dev
 
@@ -112,9 +120,13 @@ Runs the page compiler directly on `src/routes` and `src/lib`, with the app's `p
 
 ```bash
 perk types > src/perk.d.ts
+# In the development checkout, for apps with src/operations.toml
+perk types --operations > src/operations.d.ts
 ```
 
 Run this in the app directory after changing routes or templates. Use `-p <package>` to select a workspace app. Perk also generates the declarations in Cargo's `OUT_DIR` on each build.
+
+When a contract exists, the default output includes an `Operations` interface. The `--operations` option emits a declaration for the [typed remote operations](/docs/data-sources/#typed-remote-operations) module.
 
 For a route pattern `R` from `perk routes`, use `Params<R>` for URL parameters, `Handoff<R>` for the inline JSON or `null`, and `ClientSources<R>` for client-loaded sources. Field paths follow the compiler's projections. Leaf values have type `unknown` because Rust resolver return types are compiled later. Narrow them before use.
 
@@ -137,10 +149,11 @@ function greeting(payload: Handoff<"/account">): string {
 $ perk routes
 route             clients      mode      JS bytes CSS bytes  JS breakdown (page/core/load/nav/life/forms)  gzip
 /account/profile  web          request      14178       564  2660/5769/2119/0/0/3630                      6382
-/account          web, native  request      12773       976  4885/5769/2119/0/0/0                         5273
+/account          web, native  request      12773       976  4885/5769/2119/0/0/0                         5265
 /article          web          static           0       678  0/0/0/0/0/0                                  0
 /                 web, native  static           0       622  0/0/0/0/0/0                                  0
 /login            web, native  request          0       622  0/0/0/0/0/0                                  0
+/notifications    web          request       9499       256  3730/5769/0/0/0/0                            4022
 ```
 
 `web`, `native`, or `web, native` says which view files exist. `static` routes are prerendered once; `request` routes render per request. A phone-only screen is `screen`: it is not an HTML route. JS bytes include the page, core runtime, loader, navigation, lifecycle and form modules used on a cold visit. The last column estimates their combined size in bytes after gzip compression. CSS bytes leave out the Tailwind stylesheet. See [Performance](/docs/performance/#javascript-per-route) and [Native screens](/docs/native-screens/).
