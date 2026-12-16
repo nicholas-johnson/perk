@@ -41,10 +41,10 @@ Two dependencies matter:
 
 ```toml
 [dependencies]
-perk = "0.6"
+perk = "0.7"
 
 [build-dependencies]
-perk-compiler = "0.6"
+perk-compiler = "0.7"
 ```
 
 `perk-compiler` runs at build time. It does not link the server runtime. It does depend on `perk-markdown`, which turns a `.md` route into HTML. `perk` is linked into your binary. The generated code reaches `serde_json` and `tokio::try_join!` through `perk`, so you do not need `serde_json` yourself unless your own code uses it. You will want `serde` (for views), `tokio`, and `axum` (to serve the router).
