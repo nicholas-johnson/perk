@@ -1,0 +1,12 @@
+<Screen title="Between two tides">
+  <Stack>
+    <Button href="/chapter/coast">The salt path</Button>
+    <Button href="/chapter/journey">A thousand islands</Button>
+    <Button href="/chapter/fragment">Loose leaves</Button>
+    <Button href="/chapter/preview">Beyond the headland (preview)</Button>
+    <Button href="/chapter/missing">Missing entry (load error)</Button>
+  </Stack>
+</Screen>
+<style>
+  Stack { padding: 16; gap: 12; }
+</style>

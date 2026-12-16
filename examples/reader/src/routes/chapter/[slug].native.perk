@@ -1,0 +1,20 @@
+<script>
+  import { chapter } from "$sources";
+</script>
+<Screen title="Between two tides">
+  <Scroll>
+    <Stack>
+      <DataSource source={chapter} load="server" let:data>
+        <Text class="title">{data.title}</Text>
+        {#each data.paragraphs as item}
+          <Text>{item.text}</Text>
+        {/each}
+        {#if data.preview}<Text>Preview only.</Text>{/if}
+      </DataSource>
+    </Stack>
+  </Scroll>
+</Screen>
+<style>
+  Stack { gap: 14; padding: 20; }
+  Text.title { role: title; }
+</style>

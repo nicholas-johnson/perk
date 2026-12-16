@@ -1423,6 +1423,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "reader"
+version = "0.7.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "perk",
+ "perk-compiler",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "redis"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

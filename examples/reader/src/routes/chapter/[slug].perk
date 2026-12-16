@@ -1,0 +1,18 @@
+<script>
+  import { chapter } from "$sources";
+</script>
+<title>Between two tides</title>
+<a href="/work">Contents</a>
+<DataSource source={chapter} load="server" let:data>
+  <article data-chapter-id={slug}>
+    <h1>{data.title}</h1>
+    {#each data.paragraphs as item}
+      <p dir="auto" data-id={item.id}>{item.text}</p>
+    {/each}
+    {#if data.preview}<aside>Preview only. <a href="/work">Return to contents</a></aside>{/if}
+  </article>
+</DataSource>
+<style>
+  body { margin: 2rem auto; max-width: 36rem; padding: 0 1rem; font: 1.25rem/1.6 Georgia, serif; color: #273b38; background: #fffaf1; }
+  a { color: #076257; }
+</style>
