@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 pub(super) struct Views {
     ids: BTreeSet<String>,
+    guarded: bool,
     pub(super) loop_depth: usize,
 }
 
@@ -109,6 +110,9 @@ impl Views {
         }
         if get("guard").is_some() && (policy == "restricted" || literal("guard")? != "confirm") {
             return Err(error("guard requires confirm and a scripted document"));
+        }
+        if get("guard").is_some() && std::mem::replace(&mut self.guarded, true) {
+            return Err(error("only one WebView per screen may guard navigation"));
         }
         let mut bindings = BTreeSet::new();
         for (name, prefix) in [("send", "value-"), ("receive", "on")] {
@@ -258,6 +262,12 @@ mod tests {
         let view = r#"<WebView id="panel" policy="local" asset="shell.html" />"#;
         for (body, reason) in [
             (format!("{view}{view}"), "unique"),
+            (
+                r#"<WebView id="a" policy="local" asset="a.html" guard="confirm" />
+                <WebView id="b" policy="local" asset="b.html" guard="confirm" />"#
+                    .to_owned(),
+                "guard navigation",
+            ),
             (format!("<Scroll>{view}</Scroll>"), "viewport"),
             (format!("{{#each items as item}}{view}{{/each}}"), "loops"),
         ] {

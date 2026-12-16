@@ -70,8 +70,9 @@ public struct URLSessionTransport: Transport {
         for (name, value) in request.headers {
             r.setValue(value, forHTTPHeaderField: name)
         }
-        let multipart = request.headers["Content-Type"]?.hasPrefix("multipart/") == true
-        let delegate = request.headers["perk-save"] == "1" || request.headers["perk-notification"] == "1" || multipart ? NoRedirect() : nil
+        // Native redirects are explicit JSON results. Never forward a
+        // credential or a POST body to a second HTTP destination.
+        let delegate = request.method == "POST" || request.headers["Authorization"] != nil ? NoRedirect() : nil
         let (data, response) = try await session.data(for: r, delegate: delegate)
         return HTTPResponse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
     }
@@ -120,6 +121,16 @@ public final class Client {
         if href.hasPrefix("//") { return "https:" + href }
         if href.hasPrefix("/") { return server + href }
         return href
+    }
+
+    private func validAction(_ action: String) -> Bool {
+        guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\"),
+              !action.utf8.contains(where: { $0 <= 32 || $0 == 127 }),
+              let parts = URLComponents(string: action, encodingInvalidCharacters: false),
+              parts.host == nil, parts.scheme == nil, parts.fragment == nil,
+              !parts.path.hasPrefix("//"), !parts.path.contains("\\"),
+              !parts.path.utf8.contains(where: { $0 < 32 || $0 == 127 }) else { return false }
+        return true
     }
 
     private func headers() -> [String: String] {
@@ -179,7 +190,7 @@ public final class Client {
 
     @MainActor
     func notify(action: String, fields: [Field]) async {
-        guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\") else { return }
+        guard validAction(action) else { return }
         var h = headers()
         h["Content-Type"] = "application/x-www-form-urlencoded"
         h["perk-notification"] = "1"
@@ -192,7 +203,7 @@ public final class Client {
     /// A preference cannot change session state or follow an action redirect.
     @MainActor
     func savePreference(action: String, fields: [Field]) async -> SaveResult {
-        guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\") else { return .failed }
+        guard validAction(action) else { return .failed }
         var h = headers()
         h["Content-Type"] = "application/x-www-form-urlencoded"
         h["perk-save"] = "1"
@@ -213,12 +224,10 @@ public final class Client {
     /// the stored one: signing in sets it, signing out clears it.
     @MainActor
     public func post(action: String, fields: [Field], upload: Upload? = nil) async -> Result<PostResult, Failure> {
+        guard validAction(action) else { return .failure(.message("Invalid action destination.")) }
         var h = headers()
         let body: Data
         if let upload {
-            guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\") else {
-                return .failure(.message("Invalid upload destination."))
-            }
             let boundary = "Perk-" + UUID().uuidString
             h["Content-Type"] = "multipart/form-data; boundary=" + boundary
             body = upload.multipart(fields, boundary: boundary)
@@ -226,7 +235,7 @@ public final class Client {
             h["Content-Type"] = "application/x-www-form-urlencoded"
             body = Data(Routes.formEncode(fields).utf8)
         }
-        let result = await send(HTTPRequest(method: "POST", url: url(action), headers: h, body: body))
+        let result = await send(HTTPRequest(method: "POST", url: server + action, headers: h, body: body))
         if case .success = result, Task.isCancelled || h["Authorization"] != headers()["Authorization"] {
             return .failure(.message("This action belongs to a previous session."))
         }

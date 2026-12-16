@@ -101,9 +101,9 @@ class AppModel(
     private fun href(s: ScreenSession) = if (s.query.isEmpty()) s.path else s.path + "?" + Routes.formEncode(s.query)
 
     /** Never reuse a mounted private view after a session transition. */
-    private fun reconcileAccount() {
+    private fun reconcileAccount(): Boolean {
         saves.reconcileIdentity()
-        if (identity == client.tokens.token) return
+        if (identity == client.tokens.token) return false
         val revoke = identity != null
         identity = client.tokens.token
         parked.clear()
@@ -114,6 +114,15 @@ class AppModel(
         browserLogin = null
         onIdentityChanged()
         if (stack.size > 1) stack = stack.dropLast(1).map { session(href(it)) } + stack.last()
+        return true
+    }
+
+    /** Reconcile credentials even after navigation, but never redirect a different screen. */
+    private fun acceptReply(from: ScreenSession): Boolean {
+        val changed = reconcileAccount()
+        if (stack.lastOrNull() === from) return true
+        if (changed) reloadCurrent()
+        return false
     }
 
     fun deliver(url: String, notification: Boolean = false): Boolean {
@@ -242,11 +251,14 @@ class AppModel(
      * the action answers with.
      */
     suspend fun post(action: String, fields: List<Arg>, from: ScreenSession) {
-        if (from.posting) return
+        if (from.posting || stack.lastOrNull() !== from) return
         from.posting = true
-        val answer = client.post(action, fields.mapNotNull { arg -> arg.text?.let { Field(arg.name, it) } })
-        from.posting = false
-        reconcileAccount()
+        val answer = try {
+            client.post(action, fields.mapNotNull { arg -> arg.text?.let { Field(arg.name, it) } })
+        } finally {
+            from.posting = false
+        }
+        if (!acceptReply(from)) return
         when (answer) {
             is Answer.Ok -> {
                 val destination = intended?.takeIf { it.first == from.id && client.tokens.token != null }?.second
@@ -270,8 +282,7 @@ class AppModel(
             } finally {
                 from.posting = false
             }
-            reconcileAccount()
-            if (stack.lastOrNull() !== from) return@launch
+            if (!acceptReply(from)) return@launch
             done(answer is Answer.Ok)
             when (answer) {
                 is Answer.Ok -> answer.value.redirect?.let { redirect -> from.beforeLeaving { follow(redirect, from) } }
@@ -290,11 +301,8 @@ class AppModel(
      * page does in a browser.
      */
     private fun follow(redirect: String?, from: ScreenSession) {
-        val at = stack.indexOf(from)
-        if (at < 0) {
-            reloadCurrent()
-            return
-        }
+        if (stack.lastOrNull() !== from) return
+        val at = stack.lastIndex
         when (val target = Routes.target(manifest.routes, from.path, redirect ?: "")) {
             is Target.Screen -> {
                 val existing = (at downTo 0).firstOrNull { stack[it].path == target.path && stack[it].query == target.query }
@@ -334,9 +342,12 @@ class AppModel(
             // user, so going back does not land on it again.
             val at = stack.indexOf(from)
             val target = Routes.target(manifest.routes, from.path, config.loginPath)
-            if (at < 0 || target !is Target.Screen || target.path == from.path) {
-                if (at < 0) reloadCurrent()
-                false
+            if (at != stack.lastIndex) {
+                if (stack.lastOrNull()?.view?.value?.phase == ScreenSession.Phase.Loading) reloadCurrent()
+                true
+            } else if (target !is Target.Screen || target.path == from.path) {
+                from.unauthorized()
+                true
             } else {
                 val login = session(target)
                 intended = login.id to href(from)

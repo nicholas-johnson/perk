@@ -116,6 +116,16 @@ class Client(
         else -> href
     }
 
+    /** Only an absolute path on the configured origin may carry a bearer token. */
+    private fun localAction(action: String): Boolean {
+        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return false
+        val uri = runCatching { java.net.URI(action) }.getOrNull() ?: return false
+        if (uri.isAbsolute || uri.rawAuthority != null || uri.rawFragment != null) return false
+        val path = uri.path ?: return false
+        return !path.startsWith("//") && '\\' !in path && path.none { it.isISOControl() } &&
+            path.split('/').none { it == "." || it == ".." }
+    }
+
     private fun headers(): MutableMap<String, String> {
         val h = linkedMapOf("Perk-Client" to "native", "Perk-App-Version" to version, "Accept" to "application/json")
         val token = tokens.token
@@ -179,7 +189,7 @@ class Client(
 
     /** Registration does not follow a redirect or change the app's session. */
     internal suspend fun pushEvent(action: String, event: String, token: String): Boolean {
-        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return false
+        if (!localAction(action)) return false
         if (event !in setOf("token", "denied", "failed") || (event == "token") != token.isNotEmpty()) return false
         val h = headers()
         h["Content-Type"] = "application/x-www-form-urlencoded"
@@ -196,12 +206,12 @@ class Client(
     internal enum class SaveResult { SUCCESS, TRANSIENT, FAILED }
 
     /** Side-effect free for the local session. A save can never sign in or navigate. */
-    internal suspend fun savePreference(action: String, key: String, value: String, id: String): SaveResult {
-        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return SaveResult.FAILED
+    internal suspend fun savePreference(action: String, key: String, value: String, id: String, profile: String): SaveResult {
+        if (!localAction(action)) return SaveResult.FAILED
         val h = headers()
         h["Content-Type"] = "application/x-www-form-urlencoded"
         h["Perk-Save"] = "1"
-        val body = Routes.formEncode(listOf(Field("key", key), Field("value", value), Field("write_id", id)))
+        val body = Routes.formEncode(listOf(Field("key", key), Field("value", value), Field("write_id", id), Field("scope", profile)))
         val request = HttpRequest("POST", server + action, h, body.toByteArray())
         return try {
             val response = withContext(io) { transport.send(request) }
@@ -225,14 +235,15 @@ class Client(
      * the stored one: signing in sets it, signing out clears it.
      */
     suspend fun post(action: String, fields: List<Field>): Answer<PostResult> {
+        if (!localAction(action)) return Answer.Failed(Failure.Message("Invalid action destination."))
         val h = headers()
         h["Content-Type"] = "application/x-www-form-urlencoded"
         val body = Routes.formEncode(fields).toByteArray(Charsets.UTF_8)
-        return submit(HttpRequest("POST", url(action), h, body))
+        return submit(HttpRequest("POST", server + action, h, body))
     }
 
     internal suspend fun upload(action: String, fields: List<Field>, name: String, file: SelectedFile): Answer<PostResult> {
-        if (!action.startsWith('/') || action.startsWith("//") || '\\' in action || file.bytes.size > 16 * 1024 * 1024) {
+        if (!localAction(action) || file.bytes.size > 16 * 1024 * 1024) {
             return Answer.Failed(Failure.Message("Invalid upload destination or file size."))
         }
         val boundary = "perk-" + java.util.UUID.randomUUID()

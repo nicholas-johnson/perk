@@ -16,5 +16,6 @@ serde_json = "1"
 perk-compiler = { path = "../../crates/perk-compiler" }
 
 [dev-dependencies]
+perk-native-spec = { path = "../../crates/perk-native-spec" }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

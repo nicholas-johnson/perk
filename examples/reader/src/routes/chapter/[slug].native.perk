@@ -23,7 +23,7 @@
     {/if}
     <WebView id="body" policy="local" asset="reader.html"
       send="chapter:string,size:string,mode:string,restore:string"
-      value-chapter={data.document} value-size={size} value-mode={mode} value-restore={anchor || data.saved}
+      value-chapter={data.document} value-size={size} value-mode={mode} value-restore={anchor ? anchor : data.saved}
       receive="position:string" onposition={(value) => anchor = value}
       onstatus={(value) => status = value} />
   </DataSource>

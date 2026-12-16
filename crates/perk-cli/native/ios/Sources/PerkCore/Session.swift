@@ -11,6 +11,7 @@ import Observation
 public final class ScreenSession: Identifiable {
     public enum Phase: Equatable, Sendable {
         /// The `load="server"` sources are on their way. Nothing is drawn yet.
+        case signedOut
         case loading
         case ready
         /// The first load failed. The screen offers Retry.
@@ -49,6 +50,15 @@ public final class ScreenSession: Identifiable {
     private var generation = 0
     private var loadTask: Task<Void, Never>?
     private var paused = false
+
+    func closePrivateContent() {
+        cancelQueries()
+        screen = nil
+        entries = []
+        arrived = [:]
+        resolved = Resolved()
+        phase = .signedOut
+    }
 
     func cancelQueries() {
         paused = true
@@ -158,7 +168,7 @@ public final class ScreenSession: Identifiable {
         switch phase {
         case .ready: load(resetState: resetState, quiet: true)
         case .failed: retry()
-        case .loading, .notFound: break
+        case .loading, .notFound, .signedOut: break
         }
     }
 

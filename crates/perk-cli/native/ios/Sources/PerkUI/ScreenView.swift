@@ -18,6 +18,8 @@ struct ScreenView: View {
     @ViewBuilder
     private var content: some View {
         switch session.phase {
+        case .signedOut:
+            ContentUnavailableView("Signed out", systemImage: "lock", description: Text("Sign in again to continue."))
         case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

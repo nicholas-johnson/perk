@@ -1430,6 +1430,7 @@ dependencies = [
  "http-body-util",
  "perk",
  "perk-compiler",
+ "perk-native-spec",
  "serde",
  "serde_json",
  "tokio",

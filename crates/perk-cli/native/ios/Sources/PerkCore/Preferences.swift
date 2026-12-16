@@ -65,8 +65,10 @@ final class Preferences {
     private let defaults: UserDefaults
     private var records: [PreferenceKey: PreferenceRecord] = [:]
     private var tasks: [PreferenceKey: Task<Void, Never>] = [:]
+    private var acknowledgements: [PreferenceKey: (String) -> Void] = [:]
     private var listeners: [PreferenceKey: (String) -> Void] = [:]
     private var attempts: [PreferenceKey: Int] = [:]
+    private var generations: [PreferenceKey: UUID] = [:]
     private weak var client: Client?
 
     init(_ client: Client, defaults: UserDefaults = .standard) {
@@ -74,10 +76,13 @@ final class Preferences {
         self.defaults = defaults
     }
 
-    func load(_ key: PreferenceKey, initial: String, status: @escaping (String) -> Void) -> String {
+    func load(_ key: PreferenceKey, initial: String, status: @escaping (String) -> Void, saved: ((String) -> Void)? = nil) -> String {
+        acknowledgements[key] = saved
         listeners[key] = status
+        generations[key] = UUID()
         if let record = records[key] {
-            if record.pending != nil && tasks[key] == nil && attempts[key, default: 0] < 4 { schedule(key) }
+            if record.manualOnly == true { notify(key, "failed") }
+            else if record.pending != nil && tasks[key] == nil && attempts[key, default: 0] < 4 { schedule(key) }
             return record.local
         }
         let saved = defaults.data(forKey: key.storage).flatMap { try? JSONDecoder().decode(PreferenceRecord.self, from: $0) }
@@ -100,7 +105,8 @@ final class Preferences {
     }
 
     func edit(_ key: PreferenceKey, value: String) {
-        guard records[key]?.local != value else { return }
+        guard let previous = records[key]?.local, !sameText(previous, value) else { return }
+        generations[key] = UUID()
         records[key]?.edit(value, id: key.action == nil ? nil : UUID().uuidString)
         save(key)
         attempts[key] = 0
@@ -115,6 +121,7 @@ final class Preferences {
     func retry(_ key: PreferenceKey) {
         guard key.retryable, records[key]?.pending != nil else { return }
         attempts[key] = 0
+        generations[key] = UUID()
         records[key]?.manualOnly = nil
         save(key)
         schedule(key, delay: .zero)
@@ -130,6 +137,8 @@ final class Preferences {
         tasks.removeValue(forKey: key)?.cancel()
         records[key]?.restart()
         listeners.removeValue(forKey: key)
+        acknowledgements[key] = nil
+        generations[key] = nil
     }
 
     func identityChanged() {
@@ -139,13 +148,23 @@ final class Preferences {
             tasks.removeValue(forKey: key)?.cancel()
             records.removeValue(forKey: key)
             listeners.removeValue(forKey: key)
+            acknowledgements[key] = nil
+            generations[key] = nil
             attempts.removeValue(forKey: key)
         }
     }
 
-    private func notify(_ key: PreferenceKey, _ status: String) {
+    private func notify(_ key: PreferenceKey, _ status: String, acknowledged: String? = nil) {
         // Re-resolving a screen during its own rebuild would lose the edit.
-        Task { [weak self] in self?.listeners[key]?(status) }
+        guard listeners[key] != nil else { return }
+        let generation = UUID()
+        generations[key] = generation
+        Task { [weak self] in
+            guard let self, self.generations[key] == generation else { return }
+            if let acknowledged { self.acknowledgements[key]?(acknowledged) }
+            guard self.generations[key] == generation else { return }
+            self.listeners[key]?(status)
+        }
     }
 
     private func schedule(_ key: PreferenceKey, delay: Duration = .milliseconds(800)) {
@@ -163,7 +182,7 @@ final class Preferences {
               let value = records[key]?.local, let id = records[key]?.begin() else { return }
         notify(key, "saving")
         let result = await client.savePreference(action: action, fields: [
-            Field("key", key.name), Field("value", value), Field("write_id", id),
+            Field("key", key.name), Field("value", value), Field("write_id", id), Field("scope", key.scope),
         ])
         guard !Task.isCancelled, PreferenceKey.account(client) == key.account, records[key]?.active == id else { return }
         tasks[key] = nil
@@ -171,7 +190,7 @@ final class Preferences {
         if let newer = records[key]?.pending, newer != id {
             schedule(key)
         } else if result == .success {
-            notify(key, "saved")
+            notify(key, "saved", acknowledged: value)
         } else if result == .transient && key.retryable && attempts[key, default: 0] < 3 {
             attempts[key, default: 0] += 1
             notify(key, "retrying")
@@ -216,10 +235,13 @@ extension ScreenSession {
                     if let previous = old?.key, previous.scope != key.scope || previous.account != key.account {
                         preferences.suspend(previous)
                     }
-                    let restored = preferences.load(key, initial: initial) { [weak self] status in
+                    let restored = preferences.load(key, initial: initial, status: { [weak self] status in
                         guard let self, self.preferenceBindings[w.id]?.key == key else { return }
                         self.send(id: w.id, event: "status", value: status)
-                    }
+                    }, saved: { [weak self] value in
+                        guard let self, self.preferenceBindings[w.id]?.key == key else { return }
+                        self.send(id: w.id, event: "saved", value: value)
+                    })
                     if !sameText(restored, value) {
                         changes.append((w.id, restored))
                         binding.value = restored
@@ -232,7 +254,12 @@ extension ScreenSession {
             }
         }
         walk(tree)
-        if preferenceBindings.contains(where: { current[$0.key]?.key != $0.value.key }) { preferences.flush() }
+        var removed = false
+        for (id, old) in preferenceBindings where current[id]?.key != old.key {
+            if !old.key.scope.isEmpty || old.key.account != "guest" { preferences.suspend(old.key) }
+            removed = true
+        }
+        if removed { preferences.flush() }
         preferenceBindings = current
         return changes
     }

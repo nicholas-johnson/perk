@@ -201,6 +201,11 @@ class ScreenSession internal constructor(
         state.value = View(Phase.Loading, Resolved.EMPTY, false)
     }
 
+    internal fun unauthorized() {
+        clearPrivateState()
+        phase = Phase.Failed(Failure.Unauthorized.text)
+    }
+
     internal fun resumeScreen() {
         if (phase == Phase.Ready) rebuild() else reload(resetState = false)
     }
@@ -286,7 +291,7 @@ class ScreenSession internal constructor(
     }
 
     /** Resolves the tree, and asks for any source the tree now needs. */
-    private class Binding(val entry: Preferences.Entry, var value: String, var retry: Json?, val status: (String) -> Unit)
+    private class Binding(val entry: Preferences.Entry, var value: String, var retry: Json?, val status: (String, String) -> Unit)
     private val bindings = mutableMapOf<String, Binding>()
     private val defaults = mutableMapOf<String, String>()
 
@@ -326,8 +331,8 @@ class ScreenSession internal constructor(
                         initial?.let { Evaluate.eval(it, Scope(emptyMap(), params)).text } ?: value
                     }
                     val restore = entry.local ?: fallback
-                    val next = Binding(entry, restore, retry) { status ->
-                        if (model.view.value.stack.lastOrNull() === this && bindings[id]?.entry === entry) send(id, "status", status)
+                    val next = Binding(entry, restore, retry) { event, text ->
+                        if (model.view.value.stack.lastOrNull() === this && bindings[id]?.entry === entry) send(id, event, text)
                     }
                     bindings[id] = next
                     entry.report = next.status

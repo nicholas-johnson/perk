@@ -64,6 +64,7 @@ class PreferencesTest {
         assertEquals("1", request.headers["Perk-Save"])
         assertEquals("https://app.test/save", request.url)
         assertTrue(request.body!!.decodeToString().startsWith("key=note&value=two&write_id="))
+        assertTrue(request.body.decodeToString().endsWith("&scope=work"))
         assertContentEquals(request.body, server.requests.last().body)
         assertSame(original, app.front)
         assertNull(tokens.token)
@@ -117,6 +118,7 @@ class PreferencesTest {
             val next = launchApp()
             advanceUntilIdle()
             assertNull(tokens.token)
+            assertEquals("auto failed", (next.widget("Text").children.single() as ResolvedNode.Text).text)
             assertEquals(1, server.requests.size)
             server.answer = { 200 to """{"type":"success"}""" }
             next.front.send(next.widget("Button").id, "click")
@@ -138,6 +140,40 @@ class PreferencesTest {
             assertContentEquals(server.requests.first().body, server.requests.last().body)
             app.close()
         }
+    }
+
+    @Test fun exactAcknowledgmentAndStatusOnlyReachCurrentBinding() = runTest {
+        val client = Client("https://app.test", "1", tokens, server, StandardTestDispatcher(testScheduler))
+        val prefs = Preferences(client, store, this)
+        val widget = ResolvedNode.Widget("Preference", "0", mapOf(
+            "key" to Json.Str("draft"), "action" to Json.Str("/save"), "scope" to Json.Str("profile & 1"),
+        ), emptyMap(), emptyList(), null, emptyList())
+        val record = prefs.bind(widget)!!
+        val events = mutableListOf<Pair<String, String>>()
+        record.report = { name, value -> events.add(name to value) }
+        val text = "newest & %\n🌍"
+        server.answer = {
+            if (server.requests.size == 1) record.edit(text)
+            200 to """{"type":"success"}"""
+        }
+        record.edit("first")
+        record.edit("other")
+        record.edit("first")
+        advanceUntilIdle()
+        assertEquals(2, events.count { it.second == "queued" })
+        assertEquals(listOf("saved" to text), events.filter { it.first == "saved" })
+        assertTrue(server.requests.last().body!!.decodeToString().endsWith("&scope=profile+%26+1"))
+        events.clear()
+        record.edit("later")
+        record.stop()
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+        assertEquals(2, server.requests.size)
+        val local = prefs.bind(widget.copy(attrs = mapOf("key" to Json.Str("local"))))!!
+        local.report = { name, value -> events.add(name to value) }
+        local.edit("local")
+        advanceUntilIdle()
+        assertEquals(listOf("status" to "saved"), events)
     }
 
     @Test fun noReplayOnSessionChange() = runTest {

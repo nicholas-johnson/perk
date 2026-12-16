@@ -206,6 +206,22 @@ public final class AppModel {
         session.posting = false
         if case .failure(.message) = result, previous != client.tokens.token { return false }
         let changed = previous != client.tokens.token
+        if stack.last !== session {
+            if case .failure(.unauthorized) = result {
+                _ = handle(.unauthorized, from: session)
+                return false
+            }
+            // The user navigated while this post was pending. Apply any
+            // identity transition but never follow the stale redirect.
+            if changed, let active = stack.last {
+                intended = nil
+                notificationIdentityChanged?(client.tokens.token != nil)
+                let fresh = self.session(for: client.tokens.token == nil ? config.loginPath : active.path)
+                resetHistory(keeping: fresh)
+                fresh.start()
+            }
+            return false
+        }
         switch result {
         case .success(let answer):
             let redirect = answer.redirect ?? (changed && client.tokens.token != nil ? intended : nil)
@@ -310,8 +326,14 @@ public final class AppModel {
             notificationIdentityChanged?(false)
             // The login screen takes the place of the screen that needed a
             // user, so going back does not land on it again.
-            guard index(of: session) != nil, case .screen(let route, let path, let params, let query) = Routes.target(manifest.routes, current: session.path, href: config.loginPath), !sameText(path, session.path) else {
-                return false
+            guard stack.last === session, case .screen(let route, let path, let params, let query) = Routes.target(manifest.routes, current: session.path, href: config.loginPath), !sameText(path, session.path) else {
+                intended = nil
+                signingIn = nil
+                for old in stacks.values.joined() { old.closePrivateContent() }
+                let closed = ScreenSession(document: nil, path: config.loginPath, params: [:], query: [], client: client, app: self)
+                closed.closePrivateContent()
+                stacks = [selected: [closed]]
+                return true
             }
             intended = session.path + (session.query.isEmpty ? "" : "?" + Routes.formEncode(session.query))
             let login = self.session(route: route, path: path, params: params, query: query)

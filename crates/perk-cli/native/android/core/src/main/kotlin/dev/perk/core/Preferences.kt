@@ -105,7 +105,8 @@ internal class Preferences(
             saved?.pending?.takeIf { retryable && saved.action == action && action != null })
         var local: String? = saved?.value
             private set
-        var report: ((String) -> Unit)? = null
+        var report: ((String, String) -> Unit)? = null
+        private var revision = 0L
         private var timer: Job? = null
         private var request: Job? = null
         private var retries = if (saved?.manualOnly == true) 4 else 0
@@ -125,6 +126,7 @@ internal class Preferences(
 
         fun edit(value: String) {
             if (!current()) return
+            revision++
             local = value
             if (action == null) record.local = value else record.edit(UUID.randomUUID().toString(), value)
             retries = 0
@@ -133,17 +135,19 @@ internal class Preferences(
             schedule(750)
         }
 
-        private fun status(value: String) {
-            val snapshot = local
+        private fun status(value: String, event: String = "status") {
+            val snapshot = revision
+            val listener = report ?: return
             scope.launch {
                 // Never send a status handler recursively during resolution.
                 yield()
-                if (current() && local == snapshot) report?.invoke(value)
+                if (current() && revision == snapshot && report === listener) listener(event, value)
             }
         }
 
         fun retry(manual: Boolean = false) {
-            if (!retryable || record.pending == null || record.active != null || (!manual && retries == 4)) return
+            if (!retryable || record.pending == null || record.active != null) return
+            if (!manual && retries == 4) return status("failed")
             if (manual) {
                 retries = 0
                 save()
@@ -167,7 +171,7 @@ internal class Preferences(
                 status("saving")
                 request = scope.launch send@ {
                     if (!current()) return@send
-                    val result = client.savePreference(action, key, value, id)
+                    val result = client.savePreference(action, key, value, id, profile)
                     if (!current()) return@send
                     val ok = result == Client.SaveResult.SUCCESS
                     val canReplay = retryable && result == Client.SaveResult.TRANSIENT
@@ -175,8 +179,10 @@ internal class Preferences(
                         schedule(750)
                         return@send
                     }
-                    if (ok) status("saved")
-                    else if (canReplay && retries < 3) {
+                    if (ok) {
+                        status(value, "saved")
+                        status("saved")
+                    } else if (canReplay && retries < 3) {
                         retries++
                         status("retrying")
                         schedule(1000L shl retries)

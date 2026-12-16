@@ -28,6 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.perk.core.*
@@ -121,6 +122,43 @@ internal fun WebWidget(w: ResolvedNode.Widget) {
     }
 }
 
+/** Only delete Perk's disposable profiles. WebKit can retain a loaded profile
+ * until the process exits, so sweep orphans before the first mount as well. */
+private object DocumentProfiles {
+    private const val PREFIX = "perk-ephemeral-"
+    private var swept = false
+
+    private fun remove(store: ProfileStore, name: String) {
+        try {
+            store.deleteProfile(name)
+        } catch (_: IllegalStateException) {
+            // Loaded profiles may still be held by the renderer until process exit.
+        }
+    }
+
+    fun attach(view: WebView): String {
+        val store = ProfileStore.getInstance()
+        if (!swept) {
+            swept = true
+            store.allProfileNames.filter { it.startsWith(PREFIX) }.forEach { name ->
+                remove(store, name)
+            }
+        }
+        val name = PREFIX + UUID.randomUUID()
+        WebViewCompat.setProfile(view, name)
+        return name
+    }
+
+    fun release(name: String) {
+        val store = ProfileStore.getInstance()
+        store.getProfile(name)?.let { profile ->
+            profile.cookieManager.removeAllCookies(null)
+            profile.webStorage.deleteAllData()
+        }
+        remove(store, name)
+    }
+}
+
 private class Document(
     val policy: WebPolicy,
     val session: ScreenSession,
@@ -140,6 +178,7 @@ private class Document(
     private val origin: String = requireNotNull(WebPolicy.origin(url))
     private val bridge = WebBridge(policy.receive)
     private var browser: WebView? = null
+    private var profile: String? = null
     private var started = false
     private var registered = false
     private var paused = false
@@ -162,6 +201,14 @@ private class Document(
     fun create(context: Context): WebView {
         val view = WebView(context)
         browser = view
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            profile = runCatching { DocumentProfiles.attach(view) }.getOrNull()
+        }
+        // Local shells use a unique non-network origin even on older devices.
+        if (profile == null && policy.source != null) {
+            fail("Update Android System WebView to isolate remote content.")
+            return view
+        }
         view.webViewClient = this
         with(view.settings) {
             allowContentAccess = false
@@ -173,7 +220,8 @@ private class Document(
             blockNetworkLoads = policy.asset != null
             javaScriptEnabled = policy.scripts
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+        val cookies = if (profile != null) WebViewCompat.getProfile(view).cookieManager else CookieManager.getInstance()
+        cookies.setAcceptThirdPartyCookies(view, false)
         if (policy.bridged) {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                 fail("Update Android System WebView to open this document.")
@@ -267,6 +315,8 @@ private class Document(
             view.webViewClient = WebViewClient()
         }
         view.destroy()
+        profile?.let(DocumentProfiles::release)
+        profile = null
     }
 
     fun fail(message: String, state: String = "failed") {

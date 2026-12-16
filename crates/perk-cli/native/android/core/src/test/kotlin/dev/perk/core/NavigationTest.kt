@@ -28,7 +28,7 @@ class NavigationTest {
          "tabs":[{"label":"First","path":"/"},{"label":"Second","path":"/other"}],"push_action":"/device"}
     """))
 
-    private fun TestScope.launchApp(): AppModel {
+    private fun TestScope.launchApp(settings: AppConfig = config): AppModel {
         val cases = read("screens.json")["cases"]!!.array!!
         val routes = listOf("/", "/other", "/detail", "/login", "/protected").map { route ->
             val name = if (route == "/protected") "todos" else "counter"
@@ -37,7 +37,7 @@ class NavigationTest {
         }
         val manifest = Manifest(Json.Obj(mapOf("v" to Json.Num(1.0), "screens" to Json.Arr(routes))))
         val dispatcher = StandardTestDispatcher(testScheduler)
-        return AppModel(config, manifest, MemoryTokenStore(), server, dispatcher, dispatcher).also { runCurrent() }
+        return AppModel(settings, manifest, MemoryTokenStore(), server, dispatcher, dispatcher).also { runCurrent() }
     }
 
     private val AppModel.front get() = view.value.stack.last()
@@ -105,6 +105,58 @@ class NavigationTest {
         val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
         assertEquals(challenge, query["challenge"])
         app.close()
+    }
+
+    @Test fun latePostAndLateGuardCannotRemoveANewerEditor() = runTest {
+        val app = launchApp()
+        val source = app.front
+        server.answer = {
+            app.open("/detail", source)
+            200 to """{"redirect":"/other"}"""
+        }
+        app.post("/save", emptyList(), source)
+        advanceUntilIdle()
+        assertEquals("/detail", app.front.path)
+        app.pop(1)
+        advanceUntilIdle()
+        var confirm: (() -> Unit)? = null
+        source.confirmLeave = { confirm = it }
+        server.answer = { 200 to """{"redirect":"/other"}""" }
+        app.post("/save", emptyList(), source)
+        source.confirmLeave = null
+        app.open("/detail", source)
+        assertNotNull(confirm).invoke()
+        advanceUntilIdle()
+        assertEquals("/detail", app.front.path)
+        app.close()
+    }
+
+    @Test fun revokedContentDisappearsEvenWithNoLoginScreen() = runTest {
+        val app = launchApp(AppConfig("https://app.example", "1", loginPath = "/absent"))
+        app.client.tokens.token = "old"
+        app.resume()
+        server.answer = { 200 to """{"s":{}}""" }
+        app.open("/protected", app.front)
+        advanceUntilIdle()
+        assertEquals(ScreenSession.Phase.Ready, app.front.view.value.phase)
+        server.answer = { 401 to "{}" }
+        app.resume()
+        advanceUntilIdle()
+        assertIs<ScreenSession.Phase.Failed>(app.front.view.value.phase)
+        assertTrue(app.front.view.value.resolved.tree.isEmpty())
+        assertNull(app.client.tokens.token)
+        app.close()
+    }
+
+    @Test fun nonlocalActionsAreRejectedBeforeSendingAnyRequest() = runTest {
+        val client = Client("https://app.test", "1", MemoryTokenStore("private"), server, StandardTestDispatcher(testScheduler))
+        for (path in listOf("https://other.test", "//other.test", "/\\user", "/%2fother.test", "/%5cuser", "abc", "/#a", "/%00", "/a/../x")) {
+            assertIs<Answer.Failed>(client.post(path, emptyList()))
+            assertFalse(client.pushEvent(path, "denied", ""))
+            assertEquals(Client.SaveResult.FAILED, client.savePreference(path, "key", "value", "id", "guest"))
+            assertIs<Answer.Failed>(client.upload(path, emptyList(), "file", SelectedFile("name", "image/png", byteArrayOf())))
+        }
+        assertTrue(server.requests.isEmpty())
     }
 
     @Test fun staleRepliesNeverClearOrReplaceNewCredentials() = runTest {

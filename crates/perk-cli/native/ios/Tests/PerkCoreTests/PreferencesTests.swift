@@ -88,6 +88,28 @@ final class PreferencesTests: XCTestCase {
     }
 
     @MainActor
+    func testStaleCallbacksAreDropped() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = FakeServer()
+        let client = Client(server: "https://app.test", version: "1.0", tokens: MemoryTokenStore(), transport: server)
+        let key = PreferenceKey(server: client.server, account: "guest", scope: "test", name: "x", action: "/save", retryable: true)
+        let store = Preferences(client, defaults: defaults)
+        var statuses: [String] = []
+        _ = store.load(key, initial: "", status: { statuses.append($0) }, saved: { _ in XCTFail() })
+        store.edit(key, value: "first")
+        store.edit(key, value: "second")
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(statuses, ["queued"])
+        store.edit(key, value: "third")
+        store.suspend(key)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(statuses, ["queued"])
+    }
+
+    @MainActor
     func testCoalescingAndRestart() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -104,13 +126,16 @@ final class PreferencesTests: XCTestCase {
         first = nil
         let second = Preferences(client, defaults: defaults)
         var status = ""
-        XCTAssertEqual(second.load(key, initial: "") { status = $0 }, "two")
+        var saved: [String] = []
+        XCTAssertEqual(second.load(key, initial: "", status: { status = $0 }, saved: { saved.append($0) }), "two")
         second.flush()
         for _ in 0..<100 where status != "saved" { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(status, "saved")
         XCTAssertEqual(server.lines, ["POST /save"])
+        XCTAssertEqual(saved, ["two"])
         XCTAssertEqual(server.requests.first?.headers["perk-save"], "1")
         let body = try XCTUnwrap(server.requests.first?.body)
+        XCTAssertTrue(String(decoding: body, as: UTF8.self).hasSuffix("&scope=test"))
         XCTAssertTrue(String(decoding: body, as: UTF8.self).hasPrefix("key=x&value=two&write_id="))
         client.tokens.token = "new-account"
         second.identityChanged()

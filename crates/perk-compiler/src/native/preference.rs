@@ -14,6 +14,9 @@ pub(super) fn check(e: &Element) -> Result<(), Diag> {
             return Err(error(&format!("{name} cannot be empty")));
         }
     }
+    if get("onsaved").is_some() && get("action").is_none() {
+        return Err(error("onsaved requires a server action"));
+    }
     if let Some(attr) = get("action") {
         if !super::input::local_action(&attr.value) {
             return Err(error("action must be a literal path on this server"));

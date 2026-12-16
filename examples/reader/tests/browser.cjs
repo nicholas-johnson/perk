@@ -73,7 +73,10 @@ async function fixtures(browser) {
   await page.evaluate(() => {deliver("theme","night");deliver("back","id");});
   assert.equal(await page.locator("textarea").evaluate(e=>e.selectionStart),caret);
   assert.equal(await page.evaluate(() => window.messages.at(-1).type),"edit");
-  await page.evaluate(() => deliver("sync","saved"));
+  const edit = await page.evaluate(() => window.messages.at(-1).value);
+  await page.evaluate(() => { deliver("sync","saved"); deliver("ack","stale"); });
+  assert.equal(await page.evaluate(() => window.messages.at(-1).type),"edit");
+  await page.evaluate(value => deliver("ack", value), edit);
   assert.equal(await page.evaluate(() => window.messages.at(-1).type),"dismiss");
   await page.close();
 }

@@ -205,12 +205,16 @@ pub mod sources {
     #[derive(Serialize)]
     pub struct Draft {
         pub text: String,
+        pub plain: String,
     }
 
     pub async fn draft(ctx: &perk::RequestContext<super::AppState>) -> Result<Draft, perk::Error> {
         ctx.require_user()?;
-        Ok(Draft {
-            text: super::read(ctx, "draft"),
-        })
+        let text = super::read(ctx, "draft");
+        let plain = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|value| value["text"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| text.clone());
+        Ok(Draft { text, plain })
     }
 }

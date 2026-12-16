@@ -259,7 +259,7 @@ const SPECS: &[Widget] = &[
     Widget { name: "FilePicker", attrs: &["accept", "action", "class", "fields", "label", "maxBytes", "name"], events: &["onstatus"], content: Content::None },
     Widget { name: "Image", attrs: &["alt", "class", "src"], events: &[], content: Content::None },
     Widget { name: "List", attrs: &["class"], events: &[], content: Content::Any },
-    Widget { name: "Preference", attrs: &["action", "key", "retry", "retryable", "scope", "value"], events: &["oninput", "onstatus"], content: Content::None },
+    Widget { name: "Preference", attrs: &["action", "key", "retry", "retryable", "scope", "value"], events: &["oninput", "onsaved", "onstatus"], content: Content::None },
     Widget { name: "Row", attrs: &["class", "href"], events: &[], content: Content::Any },
     Widget { name: "Screen", attrs: &["class", "title"], events: &[], content: Content::Any },
     Widget { name: "Scroll", attrs: &["class"], events: &[], content: Content::Any },
