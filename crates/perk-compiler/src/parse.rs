@@ -675,8 +675,11 @@ impl<'a> Parser<'a> {
                 return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and {takers}", a.name)));
             }
         }
-        if tag == "TextField" {
-            crate::native::lower_binding(&mut attrs, pos)?;
+        if matches!(tag.as_str(), "TextField" | "Preference") {
+            if tag == "Preference" && !attrs.iter().any(|a| a.name == "bind:value") {
+                return Err(Diag::new(pos, "`<Preference>` requires `bind:value` to restore local state"));
+            }
+            crate::native::lower_binding(&tag, &mut attrs, pos)?;
         }
         if tag == "svelte:component" {
             return crate::component_features::dynamic(attrs, children, pos, || self.id()).map(Some);

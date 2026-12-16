@@ -14,6 +14,7 @@ use crate::expr::{self, Expr, Op};
 use crate::parse::{AttrValue, Node, PageFile, Part};
 use crate::script;
 
+mod preference;
 mod webview;
 
 /// Which client a view file is for.
@@ -34,7 +35,7 @@ impl Client {
 
 /// Widgets a native screen may use. These names are reserved: the parser
 /// treats them as elements, not as components, on every client.
-pub const WIDGETS: &[&str] = &["Button", "Image", "List", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
+pub const WIDGETS: &[&str] = &["Button", "Image", "List", "Preference", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
 
 pub fn is_widget(name: &str) -> bool {
     WIDGETS.contains(&name)
@@ -151,10 +152,10 @@ fn split_ident(s: &str) -> Option<(String, &str)> {
 
 /// Use the normal value attribute and edit action on both platforms. The
 /// assignment checker subsequently verifies that the target is writable state.
-pub(crate) fn lower_binding(attrs: &mut Vec<crate::parse::Attr>, pos: usize) -> Result<(), Diag> {
+pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos: usize) -> Result<(), Diag> {
     let Some(index) = attrs.iter().position(|a| a.name == "bind:value") else { return Ok(()) };
     if attrs.iter().enumerate().any(|(i, a)| i != index && matches!(a.name.as_str(), "bind:value" | "value" | "oninput")) {
-        return Err(Diag::new(pos, "`bind:value` already sets `value` and `oninput` on `<TextField>`"));
+        return Err(Diag::new(pos, format!("`bind:value` already sets `value` and `oninput` on `<{tag}>`")));
     }
     let attr = &mut attrs[index];
     if matches!(attr.value, AttrValue::Bare) {
@@ -166,7 +167,7 @@ pub(crate) fn lower_binding(attrs: &mut Vec<crate::parse::Attr>, pos: usize) -> 
             _ => None,
         },
         _ => None,
-    }.ok_or_else(|| Diag::new(pos, "bind a TextField to a single `$state` variable").help("write `<TextField bind:value={draft} />`"))?;
+    }.ok_or_else(|| Diag::new(pos, format!("bind a {tag} to a single `$state` variable")).help("write `bind:value={draft}`"))?;
     attr.name = "value".into();
     attrs.push(crate::parse::Attr {
         name: "oninput".into(),
@@ -256,6 +257,7 @@ const SPECS: &[Widget] = &[
     Widget { name: "Button", attrs: &["action", "class", "disabled", "fields", "href", "label"], events: &["onclick"], content: Content::Any },
     Widget { name: "Image", attrs: &["alt", "class", "src"], events: &[], content: Content::None },
     Widget { name: "List", attrs: &["class"], events: &[], content: Content::Any },
+    Widget { name: "Preference", attrs: &["action", "key", "retry", "retryable", "scope", "value"], events: &["oninput", "onstatus"], content: Content::None },
     Widget { name: "Row", attrs: &["class", "href"], events: &[], content: Content::Any },
     Widget { name: "Screen", attrs: &["class", "title"], events: &[], content: Content::Any },
     Widget { name: "Scroll", attrs: &["class"], events: &[], content: Content::Any },
@@ -315,7 +317,7 @@ fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
 /// `inside` names the widgets around it, outermost first.
 fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
     let Some(w) = spec(&e.tag) else {
-        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, TextField, Scroll and WebView"));
+        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, TextField, Scroll, WebView and Preference"));
     };
     let tag = w.name;
     if tag == "Screen"
@@ -328,7 +330,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
     }
     match w.content {
         Content::None if !is_blank(&e.children) => {
-            let example = if tag == "WebView" { r#"<WebView id="panel" policy="local" asset="index.html" />"# } else if tag == "Image" { "<Image src=\"/logo.png\" alt=\"Perk\" />" } else { "<TextField value={name} oninput={(text) => name = text} />" };
+            let example = if tag == "Preference" { r#"<Preference key="label" bind:value={label} />"# } else if tag == "WebView" { r#"<WebView id="panel" policy="local" asset="index.html" />"# } else if tag == "Image" { "<Image src=\"/logo.png\" alt=\"Perk\" />" } else { "<TextField value={name} oninput={(text) => name = text} />" };
             return Err(Diag::new(e.pos, format!("`<{tag}>` takes no content")).help(format!("write `{example}`")));
         }
         Content::Text => {
@@ -380,6 +382,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
                 return Err(Diag::new(e.pos, "`fields` are sent with an `action`, and this `<Button>` has none").help("write `<Button action=\"/add\" fields={{ text: draft }}>`"));
             }
         }
+        "Preference" => preference::check(e)?,
         "Image" if !has("src") => {
             return Err(Diag::new(e.pos, "`<Image>` needs `src`").help("write `<Image src=\"/logo.png\" alt=\"Perk\" />`"));
         }
@@ -396,6 +399,7 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
                 return Err(Diag::new(pos, "`fields` takes an object").help("write `fields={{ id: item.id, text: draft }}`. Each name is a form field the action reads"));
             }
         }
+        "retryable" if tag == "Preference" => {}
         "disabled" => {
             if !matches!(value, AttrValue::Bare) && !one_expr(value) {
                 return Err(Diag::new(pos, "`disabled` is written bare or as one expression").help("write `disabled` or `disabled={count === 0}`"));

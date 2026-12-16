@@ -1,0 +1,196 @@
+[
+  {
+    "name": "coalesce and ignore late acknowledgements",
+    "retryable": true,
+    "steps": [
+      {
+        "active": null,
+        "id": "a",
+        "local": "first",
+        "op": "edit",
+        "pending": "a",
+        "value": "first"
+      },
+      {
+        "active": "a",
+        "local": "first",
+        "op": "begin",
+        "pending": "a"
+      },
+      {
+        "active": "a",
+        "id": "b",
+        "local": "second",
+        "op": "edit",
+        "pending": "b",
+        "value": "second"
+      },
+      {
+        "active": "a",
+        "id": "c",
+        "local": "third",
+        "op": "edit",
+        "pending": "c",
+        "value": "third"
+      },
+      {
+        "active": "a",
+        "local": "third",
+        "op": "begin",
+        "pending": "c"
+      },
+      {
+        "active": null,
+        "id": "a",
+        "local": "third",
+        "op": "ack",
+        "pending": "c"
+      },
+      {
+        "active": "c",
+        "local": "third",
+        "op": "begin",
+        "pending": "c"
+      },
+      {
+        "active": "c",
+        "id": "a",
+        "local": "third",
+        "op": "ack",
+        "pending": "c"
+      },
+      {
+        "active": null,
+        "id": "c",
+        "local": "third",
+        "op": "ack",
+        "pending": null
+      }
+    ]
+  },
+  {
+    "name": "retry newest value after restart",
+    "retryable": true,
+    "steps": [
+      {
+        "active": null,
+        "id": "a",
+        "local": "first",
+        "op": "edit",
+        "pending": "a",
+        "value": "first"
+      },
+      {
+        "active": "a",
+        "local": "first",
+        "op": "begin",
+        "pending": "a"
+      },
+      {
+        "active": null,
+        "id": "a",
+        "local": "first",
+        "op": "fail",
+        "pending": "a"
+      },
+      {
+        "active": null,
+        "local": "first",
+        "op": "restart",
+        "pending": "a"
+      },
+      {
+        "active": "a",
+        "local": "first",
+        "op": "begin",
+        "pending": "a"
+      },
+      {
+        "active": "a",
+        "id": "b",
+        "local": "",
+        "op": "edit",
+        "pending": "b",
+        "value": ""
+      },
+      {
+        "active": null,
+        "local": "",
+        "op": "restart",
+        "pending": "b"
+      },
+      {
+        "active": "b",
+        "local": "",
+        "op": "begin",
+        "pending": "b"
+      },
+      {
+        "active": null,
+        "id": "b",
+        "local": "",
+        "op": "ack",
+        "pending": null
+      }
+    ]
+  },
+  {
+    "name": "do not replay ordinary operations",
+    "retryable": false,
+    "steps": [
+      {
+        "active": null,
+        "id": "a",
+        "local": "first",
+        "op": "edit",
+        "pending": "a",
+        "value": "first"
+      },
+      {
+        "active": "a",
+        "local": "first",
+        "op": "begin",
+        "pending": "a"
+      },
+      {
+        "active": null,
+        "id": "a",
+        "local": "first",
+        "op": "fail",
+        "pending": null
+      },
+      {
+        "active": null,
+        "local": "first",
+        "op": "begin",
+        "pending": null
+      },
+      {
+        "active": null,
+        "id": "b",
+        "local": "second",
+        "op": "edit",
+        "pending": "b",
+        "value": "second"
+      },
+      {
+        "active": "b",
+        "local": "second",
+        "op": "begin",
+        "pending": "b"
+      },
+      {
+        "active": null,
+        "local": "second",
+        "op": "restart",
+        "pending": null
+      },
+      {
+        "active": null,
+        "local": "second",
+        "op": "begin",
+        "pending": null
+      }
+    ]
+  }
+]

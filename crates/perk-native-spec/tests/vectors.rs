@@ -413,7 +413,7 @@ fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) 
 #[test]
 fn screens() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("screens");
-    let files: Vec<(String, String)> = ["webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
+    let files: Vec<(String, String)> = ["preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
         .iter()
         .map(|name| {
             let rel = format!("{name}.native.perk");
@@ -445,6 +445,13 @@ fn screens() {
     let picks = json!({ "items": [{ "id": "a", "text": "Ada" }, { "id": "b", "text": "Bea 😀" }] });
 
     let cases = vec![
+        run("preferences", document(&compiled, "/preferences"), &[], vec![
+            Step::Event(&[0, 0], "input", Some("light")),
+            Step::Event(&[0, 1], "input", Some("restored")),
+            Step::Event(&[0, 2], "input", Some("edited")),
+            Step::Event(&[0, 1], "status", Some("failed")),
+            Step::Event(&[0, 3], "click", None),
+        ]),
         run("webview", document(&compiled, "/webview"), &[], vec![
             Step::Event(&[0, 0], "status", Some("ready")),
             Step::Event(&[0, 0], "position", Some("12")),
@@ -721,4 +728,41 @@ fn webview() {
         add(name, message.to_string(), expected);
     }
     check("webview.json", &json!(cases));
+}
+
+#[test]
+fn preferences() {
+    use perk_native_spec::preference::Record;
+    let cases = [
+        ("coalesce and ignore late acknowledgements", true, vec![
+            ("edit","a","first"), ("begin","",""), ("edit","b","second"), ("edit","c","third"),
+            ("begin","",""), ("ack","a",""), ("begin","",""), ("ack","a",""), ("ack","c",""),
+        ]),
+        ("retry newest value after restart", true, vec![
+            ("edit","a","first"), ("begin","",""), ("fail","a",""), ("restart","",""),
+            ("begin","",""), ("edit","b",""), ("restart","",""), ("begin","",""), ("ack","b",""),
+        ]),
+        ("do not replay ordinary operations", false, vec![
+            ("edit","a","first"), ("begin","",""), ("fail","a",""), ("begin","",""),
+            ("edit","b","second"), ("begin","",""), ("restart","",""), ("begin","",""),
+        ]),
+    ];
+    let vectors: Vec<_> = cases.into_iter().map(|(name, retryable, events)| {
+        let mut record = Record::default();
+        let steps: Vec<_> = events.into_iter().map(|(op,id,value)| {
+            match op {
+                "edit" => record.edit(id,value),
+                "begin" => { record.begin(); }
+                "ack" | "fail" => { record.finish(id, op == "ack", retryable); }
+                "restart" => record.restart(retryable),
+                _ => unreachable!(),
+            }
+            let mut step = json!({"op":op, "local":record.local, "pending":record.pending, "active":record.active});
+            if !id.is_empty() { step["id"] = json!(id); }
+            if op == "edit" { step["value"] = json!(value); }
+            step
+        }).collect();
+        json!({"name":name,"retryable":retryable,"steps":steps})
+    }).collect();
+    check("preferences.json", &json!(vectors));
 }

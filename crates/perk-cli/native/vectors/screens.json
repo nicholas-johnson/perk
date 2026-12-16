@@ -3,6 +3,742 @@
     {
       "document": {
         "state": {
+          "display": {
+            "lit": "auto"
+          },
+          "draft": {
+            "lit": ""
+          },
+          "result": {
+            "lit": ""
+          },
+          "retries": {
+            "num": 0
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {},
+            "children": [
+              {
+                "attrs": {
+                  "key": {
+                    "lit": "display"
+                  },
+                  "value": {
+                    "path": [
+                      "display"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "display"
+                  }
+                },
+                "widget": "Preference"
+              },
+              {
+                "attrs": {
+                  "action": {
+                    "lit": "/save"
+                  },
+                  "key": {
+                    "lit": "note"
+                  },
+                  "retry": {
+                    "path": [
+                      "retries"
+                    ]
+                  },
+                  "retryable": true,
+                  "scope": {
+                    "lit": "work"
+                  },
+                  "value": {
+                    "path": [
+                      "draft"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "draft"
+                  },
+                  "status": {
+                    "expr": {
+                      "path": [
+                        "value"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "value",
+                    "set": "result"
+                  }
+                },
+                "widget": "Preference"
+              },
+              {
+                "attrs": {
+                  "value": {
+                    "path": [
+                      "draft"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "draft"
+                  }
+                },
+                "widget": "TextField"
+              },
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "text": "Retry"
+                  }
+                ],
+                "on": {
+                  "click": {
+                    "expr": null,
+                    "op": "++",
+                    "set": "retries"
+                  }
+                },
+                "widget": "Button"
+              },
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "expr": {
+                      "path": [
+                        "display"
+                      ]
+                    }
+                  },
+                  {
+                    "text": " "
+                  },
+                  {
+                    "expr": {
+                      "path": [
+                        "result"
+                      ]
+                    }
+                  }
+                ],
+                "on": {},
+                "widget": "Text"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 1
+      },
+      "name": "preferences",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "key": "display",
+                      "value": "auto"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "action": "/save",
+                      "key": "note",
+                      "retry": "0",
+                      "retryable": true,
+                      "scope": "work",
+                      "value": ""
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "value": ""
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Retry"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "auto"
+                      }
+                    ],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "display": "auto",
+            "draft": "",
+            "result": "",
+            "retries": 0
+          }
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "key": "display",
+                      "value": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "action": "/save",
+                      "key": "note",
+                      "retry": "0",
+                      "retryable": true,
+                      "scope": "work",
+                      "value": ""
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "value": ""
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Retry"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "light"
+                      }
+                    ],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "display": "light",
+            "draft": "",
+            "result": "",
+            "retries": 0
+          },
+          "value": "light"
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "key": "display",
+                      "value": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "action": "/save",
+                      "key": "note",
+                      "retry": "0",
+                      "retryable": true,
+                      "scope": "work",
+                      "value": "restored"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "value": "restored"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Retry"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "light"
+                      }
+                    ],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "display": "light",
+            "draft": "restored",
+            "result": "",
+            "retries": 0
+          },
+          "value": "restored"
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.2",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "key": "display",
+                      "value": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "action": "/save",
+                      "key": "note",
+                      "retry": "0",
+                      "retryable": true,
+                      "scope": "work",
+                      "value": "edited"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "value": "edited"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Retry"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "light"
+                      }
+                    ],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "display": "light",
+            "draft": "edited",
+            "result": "",
+            "retries": 0
+          },
+          "value": "edited"
+        },
+        {
+          "do": "event",
+          "event": "status",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "key": "display",
+                      "value": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "action": "/save",
+                      "key": "note",
+                      "retry": "0",
+                      "retryable": true,
+                      "scope": "work",
+                      "value": "edited"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "value": "edited"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Retry"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "light failed"
+                      }
+                    ],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "display": "light",
+            "draft": "edited",
+            "result": "failed",
+            "retries": 0
+          },
+          "value": "failed"
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.3",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "key": "display",
+                      "value": "light"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "action": "/save",
+                      "key": "note",
+                      "retry": "1",
+                      "retryable": true,
+                      "scope": "work",
+                      "value": "edited"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input",
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "Preference"
+                  },
+                  {
+                    "attrs": {
+                      "value": "edited"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Retry"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "light failed"
+                      }
+                    ],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "display": "light",
+            "draft": "edited",
+            "result": "failed",
+            "retries": 1
+          }
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
           "current": {
             "lit": ""
           },

@@ -1,0 +1,14 @@
+<script>
+  let display = $state("auto");
+  let draft = $state("");
+  let result = $state("");
+  let retries = $state(0);
+</script>
+<Screen>
+  <Preference key="display" bind:value={display} />
+  <Preference key="note" scope="work" bind:value={draft}
+    action="/save" retryable retry={retries} onstatus={(value) => result = value} />
+  <TextField bind:value={draft} />
+  <Button onclick={() => retries++}>Retry</Button>
+  <Text>{display} {result}</Text>
+</Screen>
