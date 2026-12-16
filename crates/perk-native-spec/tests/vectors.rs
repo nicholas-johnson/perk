@@ -413,7 +413,7 @@ fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) 
 #[test]
 fn screens() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("screens");
-    let files: Vec<(String, String)> = ["preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
+    let files: Vec<(String, String)> = ["upload", "preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
         .iter()
         .map(|name| {
             let rel = format!("{name}.native.perk");
@@ -445,6 +445,13 @@ fn screens() {
     let picks = json!({ "items": [{ "id": "a", "text": "Ada" }, { "id": "b", "text": "Bea 😀" }] });
 
     let cases = vec![
+        run("upload", document(&compiled, "/upload"), &[], vec![
+            Step::Event(&[0, 0], "input", Some("line one\nline two 📷")),
+            Step::Event(&[0, 1], "status", Some("cancelled")),
+            Step::Event(&[0, 1], "status", Some("tooLarge")),
+            Step::Event(&[0, 1], "status", Some("failed")),
+            Step::Event(&[0, 1], "status", Some("uploaded")),
+        ]),
         run("preferences", document(&compiled, "/preferences"), &[], vec![
             Step::Event(&[0, 0], "input", Some("light")),
             Step::Event(&[0, 1], "input", Some("restored")),
@@ -765,4 +772,33 @@ fn preferences() {
         json!({"name":name,"retryable":retryable,"steps":steps})
     }).collect();
     check("preferences.json", &json!(vectors));
+}
+
+#[test]
+fn uploads() {
+    use perk_native_spec::upload::Selection;
+    let cases = [
+        ("cancel without sending", vec![("cancel", 0)]),
+        ("reject over limit", vec![("pick", 9)]),
+        ("retry at limit", vec![("pick", 8), ("fail", 0), ("retry", 0), ("success", 0)]),
+        ("cancel replacement", vec![("pick", 7), ("fail", 0), ("cancel", 0), ("retry", 0), ("success", 0)]),
+        ("oversize replacement", vec![("pick", 6), ("fail", 0), ("pick", 10)]),
+    ];
+    let vectors: Vec<_> = cases.into_iter().map(|(name, events)| {
+        let mut selection = Selection::default();
+        let steps: Vec<_> = events.into_iter().map(|(op,bytes)| {
+            match op {
+                "pick" => selection.pick(bytes, 8),
+                "retry" => selection.retry(),
+                "cancel" => selection.cancel(),
+                "success" | "fail" => selection.finish(op == "success"),
+                _ => unreachable!(),
+            }
+            let mut step = json!({"op":op, "status":selection.status, "retained":selection.retained});
+            if op == "pick" { step["bytes"] = json!(bytes); }
+            step
+        }).collect();
+        json!({"name":name,"maxBytes":8,"steps":steps})
+    }).collect();
+    check("uploads.json", &json!(vectors));
 }

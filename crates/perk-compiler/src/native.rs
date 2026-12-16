@@ -14,6 +14,7 @@ use crate::expr::{self, Expr, Op};
 use crate::parse::{AttrValue, Node, PageFile, Part};
 use crate::script;
 
+mod input;
 mod preference;
 mod webview;
 
@@ -35,7 +36,7 @@ impl Client {
 
 /// Widgets a native screen may use. These names are reserved: the parser
 /// treats them as elements, not as components, on every client.
-pub const WIDGETS: &[&str] = &["Button", "Image", "List", "Preference", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
+pub const WIDGETS: &[&str] = &["Button", "FilePicker", "Image", "List", "Preference", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
 
 pub fn is_widget(name: &str) -> bool {
     WIDGETS.contains(&name)
@@ -255,6 +256,7 @@ struct Widget {
 
 const SPECS: &[Widget] = &[
     Widget { name: "Button", attrs: &["action", "class", "disabled", "fields", "href", "label"], events: &["onclick"], content: Content::Any },
+    Widget { name: "FilePicker", attrs: &["accept", "action", "class", "fields", "label", "maxBytes", "name"], events: &["onstatus"], content: Content::None },
     Widget { name: "Image", attrs: &["alt", "class", "src"], events: &[], content: Content::None },
     Widget { name: "List", attrs: &["class"], events: &[], content: Content::Any },
     Widget { name: "Preference", attrs: &["action", "key", "retry", "retryable", "scope", "value"], events: &["oninput", "onstatus"], content: Content::None },
@@ -264,14 +266,14 @@ const SPECS: &[Widget] = &[
     Widget { name: "Stack", attrs: &["class"], events: &[], content: Content::Any },
     Widget { name: "Text", attrs: &["class"], events: &[], content: Content::Text },
     Widget { name: "WebView", attrs: &["id", "policy", "src", "asset", "class", "external", "send", "receive", "guard"], events: &["onstatus"], content: Content::None },
-    Widget { name: "TextField", attrs: &["class", "kind", "label", "placeholder", "value"], events: &["oninput"], content: Content::None },
+    Widget { name: "TextField", attrs: &["class", "kind", "label", "multiline", "placeholder", "rows", "value"], events: &["oninput"], content: Content::None },
 ];
 
 /// Keyboards and entry modes a `<TextField kind>` can ask for.
 pub const FIELD_KINDS: &[&str] = &["text", "email", "number", "password", "url"];
 
 /// Widgets that cannot sit inside a `<Button>`: a press has one target.
-const NOT_IN_BUTTON: &[&str] = &["Button", "List", "Scroll", "TextField", "WebView"];
+const NOT_IN_BUTTON: &[&str] = &["Button", "FilePicker", "List", "Scroll", "TextField", "WebView"];
 
 fn spec(tag: &str) -> Option<&'static Widget> {
     SPECS.iter().find(|w| w.name == tag)
@@ -317,7 +319,7 @@ fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
 /// `inside` names the widgets around it, outermost first.
 fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
     let Some(w) = spec(&e.tag) else {
-        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, TextField, Scroll, WebView and Preference"));
+        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, FilePicker, TextField, Scroll, WebView and Preference"));
     };
     let tag = w.name;
     if tag == "Screen"
@@ -330,7 +332,13 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
     }
     match w.content {
         Content::None if !is_blank(&e.children) => {
-            let example = if tag == "Preference" { r#"<Preference key="label" bind:value={label} />"# } else if tag == "WebView" { r#"<WebView id="panel" policy="local" asset="index.html" />"# } else if tag == "Image" { "<Image src=\"/logo.png\" alt=\"Perk\" />" } else { "<TextField value={name} oninput={(text) => name = text} />" };
+            let example = match tag {
+                "FilePicker" => r#"<FilePicker label="Upload" name="file" action="/upload" />"#,
+                "Preference" => r#"<Preference key="label" bind:value={label} />"#,
+                "WebView" => r#"<WebView id="panel" policy="local" asset="index.html" />"#,
+                "Image" => r#"<Image src="/logo.png" alt="Perk" />"#,
+                _ => r#"<TextField value={name} oninput={(text) => name = text} />"#,
+            };
             return Err(Diag::new(e.pos, format!("`<{tag}>` takes no content")).help(format!("write `{example}`")));
         }
         Content::Text => {
@@ -382,6 +390,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
                 return Err(Diag::new(e.pos, "`fields` are sent with an `action`, and this `<Button>` has none").help("write `<Button action=\"/add\" fields={{ text: draft }}>`"));
             }
         }
+        "FilePicker" | "TextField" => input::check(e)?,
         "Preference" => preference::check(e)?,
         "Image" if !has("src") => {
             return Err(Diag::new(e.pos, "`<Image>` needs `src`").help("write `<Image src=\"/logo.png\" alt=\"Perk\" />`"));
@@ -399,6 +408,7 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
                 return Err(Diag::new(pos, "`fields` takes an object").help("write `fields={{ id: item.id, text: draft }}`. Each name is a form field the action reads"));
             }
         }
+        "multiline" if tag == "TextField" => {}
         "retryable" if tag == "Preference" => {}
         "disabled" => {
             if !matches!(value, AttrValue::Bare) && !one_expr(value) {

@@ -1,0 +1,107 @@
+[
+  {
+    "maxBytes": 8,
+    "name": "cancel without sending",
+    "steps": [
+      {
+        "op": "cancel",
+        "retained": false,
+        "status": "cancelled"
+      }
+    ]
+  },
+  {
+    "maxBytes": 8,
+    "name": "reject over limit",
+    "steps": [
+      {
+        "bytes": 9,
+        "op": "pick",
+        "retained": false,
+        "status": "tooLarge"
+      }
+    ]
+  },
+  {
+    "maxBytes": 8,
+    "name": "retry at limit",
+    "steps": [
+      {
+        "bytes": 8,
+        "op": "pick",
+        "retained": true,
+        "status": "uploading"
+      },
+      {
+        "op": "fail",
+        "retained": true,
+        "status": "failed"
+      },
+      {
+        "op": "retry",
+        "retained": true,
+        "status": "uploading"
+      },
+      {
+        "op": "success",
+        "retained": false,
+        "status": "uploaded"
+      }
+    ]
+  },
+  {
+    "maxBytes": 8,
+    "name": "cancel replacement",
+    "steps": [
+      {
+        "bytes": 7,
+        "op": "pick",
+        "retained": true,
+        "status": "uploading"
+      },
+      {
+        "op": "fail",
+        "retained": true,
+        "status": "failed"
+      },
+      {
+        "op": "cancel",
+        "retained": true,
+        "status": "cancelled"
+      },
+      {
+        "op": "retry",
+        "retained": true,
+        "status": "uploading"
+      },
+      {
+        "op": "success",
+        "retained": false,
+        "status": "uploaded"
+      }
+    ]
+  },
+  {
+    "maxBytes": 8,
+    "name": "oversize replacement",
+    "steps": [
+      {
+        "bytes": 6,
+        "op": "pick",
+        "retained": true,
+        "status": "uploading"
+      },
+      {
+        "op": "fail",
+        "retained": true,
+        "status": "failed"
+      },
+      {
+        "bytes": 10,
+        "op": "pick",
+        "retained": false,
+        "status": "tooLarge"
+      }
+    ]
+  }
+]

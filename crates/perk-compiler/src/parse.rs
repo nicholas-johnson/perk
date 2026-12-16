@@ -110,7 +110,7 @@ pub enum AttrValue {
         pos: usize,
     },
     /// `{{ name: expr, … }}`. `<DataSource args>` takes one, and so does a
-    /// native `<Button fields>`.
+    /// native `<Button fields>` or `<FilePicker fields>`.
     Object {
         entries: Vec<(String, Expr)>,
     },
@@ -669,9 +669,9 @@ impl<'a> Parser<'a> {
             return Ok(Some(Node::Slot { name, pos }));
         }
         if tag != "DataSource" {
-            // A native `<Button fields={{ … }}>` is the other place an object goes.
-            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. }) && !(tag == "Button" && a.name == "fields")) {
-                let takers = if crate::native::is_widget(&tag) { "only `<Button fields>` and `<DataSource args>` take one" } else { "only `<DataSource args>` takes one" };
+            // Native action widgets accept a form field object.
+            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. }) && !(matches!(tag.as_str(), "Button" | "FilePicker") && a.name == "fields")) {
+                let takers = if crate::native::is_widget(&tag) { "only `<Button fields>`, `<FilePicker fields>` and `<DataSource args>` take one" } else { "only `<DataSource args>` takes one" };
                 return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and {takers}", a.name)));
             }
         }

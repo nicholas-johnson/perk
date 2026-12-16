@@ -3,6 +3,547 @@
     {
       "document": {
         "state": {
+          "caption": {
+            "lit": ""
+          },
+          "status": {
+            "lit": ""
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {},
+            "children": [
+              {
+                "attrs": {
+                  "label": {
+                    "lit": "Caption"
+                  },
+                  "multiline": true,
+                  "rows": {
+                    "lit": "4"
+                  },
+                  "value": {
+                    "path": [
+                      "caption"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "caption"
+                  }
+                },
+                "widget": "TextField"
+              },
+              {
+                "attrs": {
+                  "accept": {
+                    "lit": "image/*"
+                  },
+                  "action": {
+                    "lit": "/upload"
+                  },
+                  "label": {
+                    "lit": "Attach image"
+                  },
+                  "maxBytes": {
+                    "lit": "1048576"
+                  },
+                  "name": {
+                    "lit": "photo"
+                  }
+                },
+                "children": [],
+                "fields": [
+                  {
+                    "name": "caption",
+                    "value": {
+                      "path": [
+                        "caption"
+                      ]
+                    }
+                  }
+                ],
+                "on": {
+                  "status": {
+                    "expr": {
+                      "path": [
+                        "s"
+                      ]
+                    },
+                    "op": "=",
+                    "param": "s",
+                    "set": "status"
+                  }
+                },
+                "widget": "FilePicker"
+              },
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "expr": {
+                      "path": [
+                        "status"
+                      ]
+                    }
+                  }
+                ],
+                "on": {},
+                "widget": "Text"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 1
+      },
+      "name": "upload",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Caption",
+                      "multiline": true,
+                      "rows": "4",
+                      "value": ""
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {
+                      "accept": "image/*",
+                      "action": "/upload",
+                      "label": "Attach image",
+                      "maxBytes": "1048576",
+                      "name": "photo"
+                    },
+                    "children": [],
+                    "fields": [
+                      [
+                        "caption",
+                        ""
+                      ]
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "FilePicker"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [],
+                    "id": "0.2",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "caption": "",
+            "status": ""
+          }
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Caption",
+                      "multiline": true,
+                      "rows": "4",
+                      "value": "line one\nline two 📷"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {
+                      "accept": "image/*",
+                      "action": "/upload",
+                      "label": "Attach image",
+                      "maxBytes": "1048576",
+                      "name": "photo"
+                    },
+                    "children": [],
+                    "fields": [
+                      [
+                        "caption",
+                        "line one\nline two 📷"
+                      ]
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "FilePicker"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [],
+                    "id": "0.2",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "caption": "line one\nline two 📷",
+            "status": ""
+          },
+          "value": "line one\nline two 📷"
+        },
+        {
+          "do": "event",
+          "event": "status",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Caption",
+                      "multiline": true,
+                      "rows": "4",
+                      "value": "line one\nline two 📷"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {
+                      "accept": "image/*",
+                      "action": "/upload",
+                      "label": "Attach image",
+                      "maxBytes": "1048576",
+                      "name": "photo"
+                    },
+                    "children": [],
+                    "fields": [
+                      [
+                        "caption",
+                        "line one\nline two 📷"
+                      ]
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "FilePicker"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "cancelled"
+                      }
+                    ],
+                    "id": "0.2",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "caption": "line one\nline two 📷",
+            "status": "cancelled"
+          },
+          "value": "cancelled"
+        },
+        {
+          "do": "event",
+          "event": "status",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Caption",
+                      "multiline": true,
+                      "rows": "4",
+                      "value": "line one\nline two 📷"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {
+                      "accept": "image/*",
+                      "action": "/upload",
+                      "label": "Attach image",
+                      "maxBytes": "1048576",
+                      "name": "photo"
+                    },
+                    "children": [],
+                    "fields": [
+                      [
+                        "caption",
+                        "line one\nline two 📷"
+                      ]
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "FilePicker"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "tooLarge"
+                      }
+                    ],
+                    "id": "0.2",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "caption": "line one\nline two 📷",
+            "status": "tooLarge"
+          },
+          "value": "tooLarge"
+        },
+        {
+          "do": "event",
+          "event": "status",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Caption",
+                      "multiline": true,
+                      "rows": "4",
+                      "value": "line one\nline two 📷"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {
+                      "accept": "image/*",
+                      "action": "/upload",
+                      "label": "Attach image",
+                      "maxBytes": "1048576",
+                      "name": "photo"
+                    },
+                    "children": [],
+                    "fields": [
+                      [
+                        "caption",
+                        "line one\nline two 📷"
+                      ]
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "FilePicker"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "failed"
+                      }
+                    ],
+                    "id": "0.2",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "caption": "line one\nline two 📷",
+            "status": "failed"
+          },
+          "value": "failed"
+        },
+        {
+          "do": "event",
+          "event": "status",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Caption",
+                      "multiline": true,
+                      "rows": "4",
+                      "value": "line one\nline two 📷"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {
+                      "accept": "image/*",
+                      "action": "/upload",
+                      "label": "Attach image",
+                      "maxBytes": "1048576",
+                      "name": "photo"
+                    },
+                    "children": [],
+                    "fields": [
+                      [
+                        "caption",
+                        "line one\nline two 📷"
+                      ]
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "status"
+                    ],
+                    "style": {},
+                    "widget": "FilePicker"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "uploaded"
+                      }
+                    ],
+                    "id": "0.2",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "caption": "line one\nline two 📷",
+            "status": "uploaded"
+          },
+          "value": "uploaded"
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
           "display": {
             "lit": "auto"
           },

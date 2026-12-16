@@ -1203,7 +1203,7 @@ fn native_widgets_take_a_closed_set_of_attributes() {
         ("<Screen><Button action=\"/add\" fields={{ n: missing }}>Hi</Button></Screen>", "`missing` is not defined here"),
         ("<Screen><Button disabled=\"yes\">Hi</Button></Screen>", "`disabled` is written bare or as one expression"),
         ("<Screen><Row href><Text>Hi</Text></Row></Screen>", "`href` on `<Row>` needs a value"),
-        ("<Screen><Stack fields={{ n }}><Text>Hi</Text></Stack></Screen>", "only `<Button fields>` and `<DataSource args>` take one"),
+        ("<Screen><Stack fields={{ n }}><Text>Hi</Text></Stack></Screen>", "only `<Button fields>`, `<FilePicker fields>` and `<DataSource args>` take one"),
     ];
     for (i, (body, want)) in cases.iter().enumerate() {
         let src = format!("{state}{body}\n");

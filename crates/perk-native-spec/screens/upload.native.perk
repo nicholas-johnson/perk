@@ -1,0 +1,11 @@
+<script>
+  let caption = $state("");
+  let status = $state("");
+</script>
+<Screen>
+  <TextField label="Caption" multiline rows="4" bind:value={caption} />
+  <FilePicker label="Attach image" name="photo" action="/upload"
+    maxBytes="1048576" accept="image/*" fields={{ caption: caption }}
+    onstatus={(s) => status = s} />
+  <Text>{status}</Text>
+</Screen>

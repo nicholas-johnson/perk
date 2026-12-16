@@ -48,6 +48,7 @@ use serde_json::{Map, Value, json};
 
 pub mod preference;
 pub mod route;
+pub mod upload;
 pub mod webview;
 
 /// A template value, with JavaScript's rules for truthiness and text.

@@ -1,0 +1,127 @@
+//! Literal limits and destinations are fixed by the installed app. Text
+//! submitted alongside a file still uses normal field expressions.
+use super::{AttrValue, Diag, decode_entities, static_value};
+use crate::parse::Element;
+use std::collections::BTreeSet;
+
+pub(super) fn local_action(value: &AttrValue) -> bool {
+    let Some(path) = static_value(value).map(|s| decode_entities(&s)) else {
+        return false;
+    };
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && !path.contains(['\\', '?', '#'])
+        && !path.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !path.split('/').any(|segment| matches!(segment, "." | ".."))
+}
+
+fn field_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+pub(super) fn check(e: &Element) -> Result<(), Diag> {
+    let get = |name: &str| e.attrs.iter().find(|a| a.name == name).map(|a| &a.value);
+    let error = |reason: &str| Diag::new(e.pos, format!("invalid `<{}>`: {reason}", e.tag));
+    let literal = |name| {
+        get(name)
+            .and_then(static_value)
+            .map(|s| decode_entities(&s))
+            .ok_or_else(|| error(&format!("provide a literal `{name}`")))
+    };
+    if e.tag == "TextField" {
+        if let Some(mode) = get("multiline") {
+            if !matches!(mode, AttrValue::Bare)
+                || (get("kind").is_some() && literal("kind")? != "text")
+            {
+                return Err(error("use bare `multiline` with a plain text field"));
+            }
+            if get("rows").is_some()
+                && !literal("rows")?
+                    .parse::<u32>()
+                    .is_ok_and(|n| (2..=20).contains(&n))
+            {
+                return Err(error("rows must be between 2 and 20"));
+            }
+        } else if get("rows").is_some() {
+            return Err(error("rows requires multiline"));
+        }
+        return Ok(());
+    }
+    if get("label")
+        .is_none_or(|a| static_value(a).is_some_and(|s| decode_entities(&s).trim().is_empty()))
+    {
+        return Err(error("provide a label for the file picker"));
+    }
+    if !get("action").is_some_and(local_action) {
+        return Err(error("action must be a literal path on this server"));
+    }
+    if get("accept").is_some() && !matches!(literal("accept")?.as_str(), "*/*" | "image/*") {
+        return Err(error("accept must be */* or image/*"));
+    }
+    if get("maxBytes").is_some()
+        && !literal("maxBytes")?
+            .parse::<u32>()
+            .is_ok_and(|n| (1..=16777216).contains(&n))
+    {
+        return Err(error("maxBytes must be between 1 and 16777216"));
+    }
+    let name = literal("name")?;
+    let mut names = BTreeSet::from([name.as_str()]);
+    if !field_name(&name) {
+        return Err(error("use an ASCII identifier for the file field name"));
+    }
+    if let Some(AttrValue::Object { entries }) = get("fields") {
+        for (field, _) in entries {
+            if !field_name(field) || !names.insert(field.as_str()) {
+                return Err(error("use distinct ASCII identifiers for multipart fields"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::compile_tree;
+
+    #[test]
+    fn invalid_editor_and_upload_attributes() {
+        for (widget, reason) in [
+            (r#"TextField rows="4""#, "requires multiline"),
+            (r#"TextField multiline rows="1""#, "between 2 and 20"),
+            (r#"TextField multiline kind="password""#, "plain text"),
+            (r#"FilePicker name="file" action="/post""#, "label"),
+            (
+                r#"FilePicker label="Add" name="photo" action={draft}"#,
+                "literal path",
+            ),
+            (
+                r#"FilePicker label="Add" name="photo" action="/post" fields={{photo:draft}}"#,
+                "distinct",
+            ),
+            (
+                r#"FilePicker label="Add" name="file" action="/post" accept="audio/*""#,
+                "accept",
+            ),
+            (
+                r#"FilePicker label="Add" name="file" action="/post" maxBytes="0""#,
+                "maxBytes",
+            ),
+            (
+                r#"FilePicker label="Add" name="file" action="/post" maxBytes="16777217""#,
+                "maxBytes",
+            ),
+            (
+                r#"FilePicker label="Add" name="a&#10;b" action="/post""#,
+                "identifier",
+            ),
+        ] {
+            let source =
+                format!("<script>let draft = $state('')</script><Screen><{widget} /></Screen>");
+            let error =
+                compile_tree("input-invalid", &[("index.native.perk", &source)]).unwrap_err();
+            assert!(error.contains(reason), "{widget}: {error}");
+        }
+    }
+}

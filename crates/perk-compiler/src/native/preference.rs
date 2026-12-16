@@ -15,15 +15,7 @@ pub(super) fn check(e: &Element) -> Result<(), Diag> {
         }
     }
     if let Some(attr) = get("action") {
-        let path = static_value(&attr.value)
-            .map(|s| decode_entities(&s))
-            .unwrap_or_default();
-        if !path.starts_with('/')
-            || path.starts_with("//")
-            || path.contains(['\\', '?', '#'])
-            || path.chars().any(|c| c.is_whitespace() || c.is_control())
-            || path.split('/').any(|segment| matches!(segment, "." | ".."))
-        {
+        if !super::input::local_action(&attr.value) {
             return Err(error("action must be a literal path on this server"));
         }
     }
