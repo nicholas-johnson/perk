@@ -7,6 +7,7 @@
     <Button href="/chapter/missing">Missing entry (load error)</Button>
     <Button href="/login">Test accounts</Button>
     <Button href="/editor">Draft</Button>
+    <Button href="/attachment">Image check</Button>
   </Stack>
 </Screen>
 <style>

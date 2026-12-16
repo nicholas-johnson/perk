@@ -1,0 +1,20 @@
+<script>
+  import { entries } from "$sources";
+  let term = $state("");
+</script>
+<Screen title="Search the logbook">
+  <TextField label="Search entries" bind:value={term} />
+  <List>
+    <DataSource source={entries} load="client" args={{ term }} let:data>
+      {#each data.items as item (item.id)}
+        <Row href="/chapter/journey"><Text>{item.title}</Text></Row>
+      {:else}
+        <Text>No matching entries</Text>
+      {/each}
+      {#if data.next}<Button more="entries">Load more</Button>{/if}
+    </DataSource>
+  </List>
+</Screen>
+<style>
+  Screen { padding: 12; gap: 8; }
+</style>

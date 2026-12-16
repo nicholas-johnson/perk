@@ -76,6 +76,15 @@ pub fn app() -> perk::App<AppState> {
     perk::App::new(generated::manifest(), AppState::default())
         .action("/login", login)
         .action("/save", save)
+        .action("/check-image", |_, form| async move {
+            let file = form
+                .file("photo")
+                .ok_or_else(|| Error::BadRequest("Choose a file.".into()))?;
+            if file.bytes.is_empty() || file.bytes.len() > 1_048_576 {
+                return Err(Error::BadRequest("Choose a file up to 1 MiB.".into()));
+            }
+            Ok(Redirect::to("/work"))
+        })
         .action("/logout", |ctx, _| async move {
             ctx.logout();
             Ok(Redirect::to("/"))
@@ -84,6 +93,54 @@ pub fn app() -> perk::App<AppState> {
 
 pub mod sources {
     use serde::{Deserialize, Serialize};
+
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    pub struct EntriesArgs {
+        term: String,
+        cursor: String,
+    }
+
+    #[derive(Serialize)]
+    pub struct Entry {
+        pub id: String,
+        pub title: String,
+    }
+
+    #[derive(Serialize)]
+    pub struct Entries {
+        pub items: Vec<Entry>,
+        pub next: String,
+        pub term: String,
+    }
+
+    pub async fn entries(_: &super::Context, args: EntriesArgs) -> Result<Entries, perk::Error> {
+        let start = match args.cursor.as_str() {
+            "" => 4,
+            raw => raw
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (4..=2000).contains(n))
+                .ok_or_else(|| perk::Error::BadRequest("Invalid cursor.".into()))?,
+        };
+        let term = args.term.trim().to_lowercase();
+        let mut matches = (start..=2000)
+            .map(|i| (i, format!("Day {i} · Harbour log")))
+            .filter(|(_, title)| title.to_lowercase().contains(&term));
+        let items = matches
+            .by_ref()
+            .take(20)
+            .map(|(i, title)| Entry {
+                id: format!("p{i}"),
+                title,
+            })
+            .collect();
+        let next = matches
+            .next()
+            .map(|(i, _)| i.to_string())
+            .unwrap_or_default();
+        Ok(Entries { items, next, term })
+    }
 
     #[derive(Deserialize)]
     pub struct ChapterArgs {

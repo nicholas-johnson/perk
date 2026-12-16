@@ -1,0 +1,8 @@
+<title>Image check</title>
+<h1>Image check</h1>
+<p>Choose a test image. The server checks the size and discards it.</p>
+<form method="post" action="/check-image" enctype="multipart/form-data">
+  <label>Caption <textarea name="caption" rows="4"></textarea></label>
+  <label>Image <input type="file" name="photo" accept="image/*" /></label>
+  <button>Check image</button>
+</form>

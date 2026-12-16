@@ -1,0 +1,21 @@
+<script>
+  import { entries } from "$sources";
+</script>
+<title>Search the logbook</title>
+<h1>Search the logbook</h1>
+<form method="get"><label>Search entries <input name="term" /></label><button>Search</button></form>
+<DataSource source={entries} load="server" let:data>
+  <ul>
+    {#each data.items as item (item.id)}
+      <li><a href="/chapter/journey#{item.id}">{item.title}</a></li>
+    {:else}
+      <li>No matching entries</li>
+    {/each}
+  </ul>
+  {#if data.next}
+    <form method="get">
+      <input type="hidden" name="term" value={data.term} />
+      <button name="cursor" value={data.next}>Next page</button>
+    </form>
+  {/if}
+</DataSource>

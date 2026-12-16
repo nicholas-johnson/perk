@@ -1,0 +1,14 @@
+<script>
+  let caption = $state("");
+  let status = $state("");
+</script>
+<Screen title="Image check">
+  <Text>Choose a test image. The server checks the size and discards it.</Text>
+  <TextField label="Caption" multiline rows="4" bind:value={caption} />
+  <FilePicker label="Check image" name="photo" action="/check-image"
+    maxBytes="1048576" accept="image/*" fields={{ caption }} onstatus={(s) => status = s} />
+  <Text>{status}</Text>
+</Screen>
+<style>
+  Screen { padding: 16; gap: 12; }
+</style>

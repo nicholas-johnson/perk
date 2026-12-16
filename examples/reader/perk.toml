@@ -4,3 +4,8 @@ addr = "127.0.0.1:3040"
 [native]
 name = "Field Notes"
 id = "dev.perk.reader"
+tabs = [
+    { label = "Library", path = "/" },
+    { label = "Search", path = "/search" },
+    { label = "Account", path = "/login" },
+]
