@@ -46,7 +46,7 @@ error: `formatDate(…)` cannot be rendered by the Rust server renderer
 
 ### A computed initial value is rejected
 
-`$state(items)` and `$state(1 + 2)` fail because the server renders the initial value. Use a literal string, number, boolean, `null`, array or object. `$state(-1)` is a negative number and is allowed.
+`$state(items)` and `$state(1 + 2)` fail because the server renders the initial value. On the web you can use a field from an imported server source, such as `$state(records.items)`. Otherwise use a literal string, number, boolean, `null`, array or object. `$state(-1)` is a negative number and is allowed.
 
 ### A block cannot see the loop item
 
@@ -111,7 +111,7 @@ Check what the browser actually receives in the `perk-payload` script tag or the
 
 ### Typing in an input loses focus
 
-A state change re-renders every block that reads that state, replacing its DOM. If an input updates state that the block containing the input also reads, the input is replaced and loses focus. Keep the input outside the block that displays the state. Finer-grained updates are on the [roadmap](/docs/roadmap/).
+Check that each editable row has a unique, stable key. Changing the key, removing a branch or changing the element type can create a new input. Use `bind:value` on the existing input. See [Blocks and updates](/docs/blocks-and-updates/#editing-server-records).
 
 ### "Loading…" never goes away
 

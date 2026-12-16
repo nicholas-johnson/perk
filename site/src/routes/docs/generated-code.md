@@ -226,4 +226,4 @@ pub fn manifest() -> ::perk::Manifest<crate::AppState> {
 
 ## Asset names
 
-Asset files are named `<stem>.<hash>.<ext>`. The stem is the page path relative to the routes directory with every non-alphanumeric character replaced by `_`, so `docs/getting-started.perk` gives `docs_getting_started`. The hash is the top 32 bits of a 64-bit FNV-1a hash of the final file contents, as 8 hex digits. The runtime is `runtime.<hash>.js`, shared by every page. Since a name changes whenever the contents do, the router can serve `/_perk/assets/` with a one-year `immutable` cache lifetime.
+Asset files are named `<stem>.<hash>.<ext>`. The stem is the page path relative to the routes directory with every non-alphanumeric character replaced by `_`, so `docs/getting-started.perk` gives `docs_getting_started`. The hash is the top 32 bits of a 64-bit FNV-1a hash of the final file contents, as 8 hex digits. The compiler shares core, loading and navigation modules across the pages that use them. Since a name changes whenever the contents do, the router can serve `/_perk/assets/` with a one-year `immutable` cache lifetime.

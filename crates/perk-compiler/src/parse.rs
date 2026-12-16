@@ -2,6 +2,9 @@
 //! the markup template with `{expr}`, `{#if}`, `{#each}` and `<DataSource>`.
 
 use crate::Diag;
+#[path = "source_views.rs"]
+mod source_views;
+use source_views::SourceViews;
 use crate::expr::{self, Expr};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,6 +41,7 @@ pub enum Node {
     Source {
         id: usize,
         source: String,
+        views: Box<SourceViews>,
         load: Load,
         bind: String,
         /// `args={{ name: expr, … }}`, in written order.
@@ -144,12 +148,16 @@ enum Stop {
     Else(String, usize),
     EndIf(usize),
     EndEach(usize),
+    EndSnippet(usize),
+    EndKey(usize),
 }
 
 struct Parser<'a> {
     src: &'a str,
     i: usize,
     next_id: usize,
+    snippets: Vec<crate::composition::Snippet>,
+    records: crate::composition::Records,
     depth: usize,
     /// Inside `<head>`: `<script>` is head content, not the page script.
     in_head: bool,
@@ -159,7 +167,7 @@ struct Parser<'a> {
 }
 
 pub fn parse(src: &str) -> Result<PageFile, Diag> {
-    let mut p = Parser { src, i: 0, next_id: 0, depth: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
+    let mut p = Parser { src, i: 0, next_id: 0, snippets: vec![], records: Default::default(), depth: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
     let (nodes, stop) = p.nodes()?;
     match stop {
         Stop::Eof => {}
@@ -168,10 +176,14 @@ pub fn parse(src: &str) -> Result<PageFile, Diag> {
         }
         Stop::Else(_, pos) => return Err(Diag::new(pos, "`{:else}` outside `{#if}`")),
         Stop::EndIf(pos) => return Err(Diag::new(pos, "`{/if}` without `{#if}`")),
+        Stop::EndKey(pos) => return Err(Diag::new(pos, "`{/key}` without `{#key}`")),
+        Stop::EndSnippet(pos) => return Err(Diag::new(pos, "`{/snippet}` without `{#snippet}`")),
         Stop::EndEach(pos) => return Err(Diag::new(pos, "`{/each}` without `{#each}`")),
     }
     let mut page = p.page;
     page.nodes = nodes;
+    p.records.finish(&mut page)?;
+    crate::lower::derived(&mut page)?;
     if let Some((src, pos)) = &page.module_script {
         page.prerender = module_flag(src, *pos, "prerender")?;
         page.navigate = module_flag(src, *pos, "navigate")?;
@@ -255,6 +267,15 @@ impl<'a> Parser<'a> {
     }
 
     fn nodes(&mut self) -> Result<(Vec<Node>, Stop), Diag> {
+        let mut constants = Vec::new();
+        let outer = self.snippets.len();
+        let (mut nodes, stop) = self.siblings(&mut constants)?;
+        self.snippets.truncate(outer);
+        crate::lower::constants(&mut nodes, constants)?;
+        Ok((nodes, stop))
+    }
+
+    fn siblings(&mut self, constants: &mut Vec<crate::lower::Local>) -> Result<(Vec<Node>, Stop), Diag> {
         let mut nodes = Vec::new();
         loop {
             let r = self.rest();
@@ -284,12 +305,51 @@ impl<'a> Parser<'a> {
                     nodes.push(self.if_block(cond, inner_pos + lead + 4)?);
                 } else if let Some(rest) = t.strip_prefix("#each ") {
                     nodes.push(self.each_block(rest, inner_pos + lead + 6, pos)?);
+                } else if let Some(rest) = t.strip_prefix("#key ") {
+                    let expr = expr::parse(rest, inner_pos + lead + 5)?;
+                    let (children, end) = self.nodes()?;
+                    if !matches!(end, Stop::EndKey(_)) {
+                        return Err(Diag::new(pos, "`{#key}` is not closed with `{/key}`"));
+                    }
+                    let attrs = vec![
+                        Attr { name: "data-perk-reset".into(), value: AttrValue::Parts(vec![Part::Expr(expr)]) },
+                        Attr { name: "style".into(), value: AttrValue::Static("display:contents".into()) },
+                    ];
+                    nodes.push(Node::Element(Element { id: self.id(), tag: "span".into(), attrs, children, void: false, scope: ScopeMark::Plain, pos }));
+                } else if t == "/key" {
+                    return Ok((nodes, Stop::EndKey(pos)));
                 } else if let Some(rest) = t.strip_prefix(":else") {
                     return Ok((nodes, Stop::Else(rest.trim().to_owned(), inner_pos + lead + 5)));
                 } else if t == "/if" {
                     return Ok((nodes, Stop::EndIf(pos)));
                 } else if t == "/each" {
                     return Ok((nodes, Stop::EndEach(pos)));
+                } else if let Some(spec) = t.strip_prefix("#snippet ") {
+                    let (body, end) = self.nodes()?;
+                    if !matches!(end, Stop::EndSnippet(_)) {
+                        return Err(Diag::new(pos, "expected `{/snippet}`"));
+                    }
+                    let snippet = crate::composition::Snippet::new(spec, body, pos)?;
+                    if self.snippets.iter().any(|s| s.name == snippet.name) {
+                        return Err(Diag::new(pos, format!("duplicate snippet `{}`", snippet.name)));
+                    }
+                    self.snippets.push(snippet);
+                } else if t == "/snippet" {
+                    return Ok((nodes, Stop::EndSnippet(pos)));
+                } else if let Some(call) = t.strip_prefix("@render ") {
+                    let mut body = crate::composition::render(&self.snippets, call, inner_pos + lead + 8)?;
+                    crate::route::renumber(&mut body, &mut self.next_id);
+                    nodes.extend(body);
+                } else if let Some(rest) = t.strip_prefix("@const ") {
+                    let Some((name, value)) = rest.split_once('=') else {
+                        return Err(Diag::new(pos, "expected `{@const name = expression}`"));
+                    };
+                    let name = name.trim();
+                    if !is_ident(name) {
+                        return Err(Diag::new(pos, "expected a constant name"));
+                    }
+                    let expr = expr::parse(value, inner_pos + lead + t.len() - value.len())?;
+                    constants.push(crate::lower::Local { name: name.into(), expr, pos, start: nodes.len() });
                 } else if let Some(rest) = t.strip_prefix("@html").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
                     let at = inner_pos + lead + 5;
                     if rest.trim().is_empty() {
@@ -401,6 +461,22 @@ impl<'a> Parser<'a> {
             return Err(Diag::new(spec_pos, "invalid index name"));
         }
         let (body, stop) = self.nodes()?;
+        if let Stop::Else(ref rest, at) = stop {
+            if !rest.is_empty() {
+                return Err(Diag::new(at, "expected `{:else}` in an each block"));
+            }
+            let (fallback, end) = self.nodes()?;
+            if !matches!(end, Stop::EndEach(_)) {
+                return Err(Diag::new(pos, "`{#each}` is not closed with `{/each}`"));
+            }
+            let mut length = expr.clone();
+            let Expr::Path { segs, .. } = &mut length else {
+                return Err(Diag::new(spec_pos, "`{#each}` needs a list field"));
+            };
+            segs.push("length".into());
+            let rows = Node::Each { id, expr, item, index, key, body, pos };
+            return Ok(Node::If { id: self.id(), branches: vec![(length, vec![rows])], els: Some(fallback) });
+        }
         if !matches!(stop, Stop::EndEach(_)) {
             return Err(Diag::new(pos, "`{#each}` is not closed with `{/each}`"));
         }
@@ -434,7 +510,46 @@ impl<'a> Parser<'a> {
             if r.is_empty() {
                 return Err(Diag::new(pos, format!("unterminated `<{tag}>`")));
             }
-            attrs.push(self.attr(component)?);
+            if r.starts_with('{') {
+                let (inner, at) = self.braced()?;
+                let short = inner.trim();
+                if let Some(spread) = short.strip_prefix("...") {
+                    let spread = spread.trim();
+                    let offset = at + inner.trim_end().len() - spread.len();
+                    let fields = if spread.starts_with('{') {
+                        Some(object(spread, offset)?)
+                    } else {
+                        self.records.resolve(&self.page, spread)?
+                    };
+                    if let Some(fields) = fields {
+                        for (name, value) in fields {
+                            if name.to_ascii_lowercase().starts_with("on") || name.eq_ignore_ascii_case("style") {
+                                return Err(Diag::new(offset, "pass events and styles explicitly outside a spread"));
+                            }
+                            attrs.push(Attr { name, value: AttrValue::Parts(vec![Part::Expr(value)]) });
+                        }
+                    } else if component && tag != "DataSource" && !crate::native::is_widget(&tag) {
+                        let path = expr::parse(spread, offset)?;
+                        if !matches!(path, Expr::Path {..}) {
+                            return Err(Diag::new(offset, "a component spread needs a field path or object literal"));
+                        }
+                        attrs.push(Attr { name: "...".into(), value: AttrValue::Parts(vec![Part::Expr(path)]) });
+                    } else {
+                        return Err(Diag::new(offset, "use a literal object to spread known attributes on an element"));
+                    }
+                } else if is_ident(short) {
+                    let value = if is_event_name(short, component) {
+                        AttrValue::Handler { js: short.into(), pos: at }
+                    } else {
+                        AttrValue::Parts(vec![Part::Expr(expr::parse(&inner, at)?)])
+                    };
+                    attrs.push(Attr {name: short.into(), value});
+                } else {
+                    return Err(Diag::new(at, "expected a shorthand name or a spread"));
+                }
+            } else {
+                attrs.push(self.attr(component)?);
+            }
         }
 
         if tag == "script" && self.in_head && !self_closing {
@@ -457,6 +572,11 @@ impl<'a> Parser<'a> {
             let end = self.rest().find(&close).ok_or_else(|| Diag::new(pos, format!("unclosed `<{tag}>`")))?;
             let body = self.rest()[..end].to_owned();
             let body_pos = self.i;
+            let body = if tag == "script" && attrs.iter().any(|a| a.name == "lang" && matches!(&a.value, AttrValue::Static(lang) if lang == "ts")) {
+                crate::typescript::erase(&body, body_pos)?
+            } else {
+                body
+            };
             self.i += end + close.len();
             if self.depth > 0 {
                 return Err(Diag::new(pos, format!("`<{tag}>` must be at the top level of a page")));
@@ -538,6 +658,9 @@ impl<'a> Parser<'a> {
                 return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and {takers}", a.name)));
             }
         }
+        if tag == "TextField" {
+            crate::native::lower_binding(&mut attrs, pos)?;
+        }
         if component {
             return self.component(tag, attrs, children, pos).map(Some);
         }
@@ -560,6 +683,10 @@ impl<'a> Parser<'a> {
             check_title(&children, pos)?;
         }
         let id = self.id();
+        crate::lower::directives(&tag, &mut attrs, pos)?;
+        if tag == "textarea" && attrs.iter().any(|a| a.name == "bind:value") && !children.is_empty() {
+            return Err(Diag::new(pos,"a bound textarea cannot also have content"));
+        }
         let el = Node::Element(Element { id, tag, attrs, children, void, scope: ScopeMark::Open, pos });
         // A `<title>` outside `<head>` is shorthand for `<head><title>…</title></head>`.
         if let Node::Element(e) = &el
@@ -587,6 +714,8 @@ impl<'a> Parser<'a> {
         let mut source = None;
         let mut load = None;
         let mut bind = "data".to_owned();
+        let mut views = Box::<SourceViews>::default();
+        let mut empty_when = None;
         let mut args = Vec::new();
         for a in attrs {
             match (a.name.as_str(), a.value) {
@@ -604,6 +733,15 @@ impl<'a> Parser<'a> {
                     })
                 }
                 (n, AttrValue::Bare) if n.starts_with("let:") => bind = n[4..].to_owned(),
+                ("depends", AttrValue::Static(v)) if !v.trim().is_empty() => {
+                    views.depends.extend(v.split_whitespace().map(String::from));
+                }
+                ("emptyWhen", AttrValue::Parts(mut parts)) if parts.len() == 1 => {
+                    let Some(Part::Expr(path)) = parts.pop() else {
+                        return Err(Diag::new(pos, "emptyWhen needs a list path"));
+                    };
+                    empty_when = Some(path);
+                }
                 ("args", AttrValue::Object { entries, .. }) => args = entries,
                 ("args", _) => {
                     return Err(Diag::new(pos, "`args` takes an object, such as `args={{ page: 1, slug }}`"));
@@ -619,7 +757,9 @@ impl<'a> Parser<'a> {
             return Err(Diag::new(pos, "invalid `let:` name"));
         }
         let id = self.id();
-        Ok(Node::Source { id, source, load, bind, args, body, pos })
+        let branch = if empty_when.is_some() { self.id() } else { id };
+        let body = views.extract(body, load, &bind, empty_when, branch, pos)?;
+        Ok(Node::Source { id, source, views, load, bind, args, body, pos })
     }
 
     fn attr(&mut self, component: bool) -> Result<Attr, Diag> {
@@ -639,7 +779,8 @@ impl<'a> Parser<'a> {
         let r = self.rest();
         let value = if r.starts_with('{') {
             let (inner, p) = self.braced()?;
-            if is_handler {
+            if is_handler || (component && !inner.trim_start().starts_with('{') && (inner.contains("=>") || inner.trim_start().starts_with("function "))) {
+                crate::javascript::validate(&inner, p, true)?;
                 AttrValue::Handler { js: inner, pos: p }
             } else if inner.trim_start().starts_with('{') {
                 AttrValue::Object { entries: object(&inner, p)? }
@@ -674,7 +815,7 @@ impl<'a> Parser<'a> {
 
 /// Parses `{ name: expr, short, … }`, the inside of `args={{ … }}`.
 /// `short` is `short: short`. `src` starts at byte offset `base`.
-fn object(src: &str, base: usize) -> Result<Vec<(String, Expr)>, Diag> {
+pub(crate) fn object(src: &str, base: usize) -> Result<Vec<(String, Expr)>, Diag> {
     let open = src.find('{').unwrap();
     let close = src.rfind('}').filter(|c| *c > open && src[c + 1..].trim().is_empty()).ok_or_else(|| Diag::new(base + open, "expected `}` to close the object"))?;
     let mut entries: Vec<(String, Expr)> = Vec::new();

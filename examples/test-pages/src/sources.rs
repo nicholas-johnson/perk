@@ -257,3 +257,28 @@ pub async fn numbers(_ctx: &Ctx, args: NumbersArgs) -> Result<NumbersView, Error
     let first = args.page.saturating_sub(1) * 3;
     Ok(NumbersView { page: args.page, numbers: (first..first + 3).map(|n| n * args.step).collect() })
 }
+
+#[derive(Serialize)]
+pub struct Record {
+    id: u32,
+    title: String,
+    internal_note: String,
+}
+
+#[derive(Serialize)]
+pub struct RecordsView {
+    pub items: Vec<Record>,
+    pub heading: String,
+}
+
+/// A fresh revision on each read makes background refresh observable.
+pub async fn records(ctx: &Ctx) -> Result<RecordsView, Error> {
+    let revision = ctx.revision.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let items = ["Alpha", "Bravo", "Charlie"].into_iter().enumerate()
+        .map(|(i, name)| Record {
+            id: i as u32 + 1,
+            title: format!("{name} {revision}"),
+            internal_note: "server only".into(),
+        }).collect();
+    Ok(RecordsView { items, heading: format!("Revision {revision}") })
+}

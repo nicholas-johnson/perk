@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 33, "{paths:?}");
+    assert_eq!(paths.len(), 36, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -25,11 +25,11 @@ async fn every_route_renders() {
 async fn pages_without_state_ship_no_javascript() {
     let app = test_pages::app(false);
     for r in app.routes() {
-        let interactive = !matches!(r.path, "/" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/blog/{slug}/comments" | "/components" | "/snapshot" | "/head/{slug}");
+        let interactive = !matches!(r.path, "/" | "/receipt" | "/static" | "/title" | "/list-server" | "/blog" | "/blog/{slug}/gated" | "/blog/{slug}/comments" | "/components" | "/snapshot" | "/head/{slug}");
         assert_eq!(r.js_bytes > 0, interactive, "{}: js_bytes = {}", r.path, r.js_bytes);
     }
     let router = app.into_router().await.unwrap();
-    for path in ["/", "/static", "/title", "/list-server", "/blog", "/blog/hello/gated", "/components"] {
+    for path in ["/", "/receipt", "/static", "/title", "/list-server", "/blog", "/blog/hello/gated", "/components"] {
         let res = send(&router, get(path, None)).await;
         assert!(!res.body.contains("<script"), "{path} must not load scripts");
     }
@@ -561,4 +561,32 @@ async fn caching_depends_on_what_the_page_read() {
     assert_eq!(send(&r, get("/text", None)).await.header("cache-control"), "no-cache");
     assert_eq!(send(&r, get("/form", None)).await.header("cache-control"), "private, no-store");
     assert!(send(&r, get("/text", None)).await.header("server-timing").starts_with("sources;dur="));
+}
+
+#[tokio::test]
+async fn receipt_calculations_are_server_only() {
+    let r = router().await;
+    let res = send(&r, get("/receipt", None)).await;
+    assert!(res.body.contains("Wrench &lt;M8&gt;: 25"), "{}", res.body);
+    assert!(!res.body.contains("<script"));
+    assert!(res.payload().is_none());
+}
+
+#[tokio::test]
+async fn projected_drafts_share_one_resolver_and_exclude_internal_fields() {
+    let app = test_pages::app(false);
+    let state = app.state();
+    let r = app.into_router().await.unwrap();
+    let page = send(&r, get("/editor", None)).await;
+    assert_eq!(state.revision.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert!(page.body.contains("value=\"Bravo 0\""));
+    assert!(page.body.contains("<strong>Bravo 0</strong>"));
+    assert!(!page.body.contains("server only"));
+    let initial = page.payload().unwrap();
+    assert_eq!(initial["s"]["records"]["items"][1], serde_json::json!({"id":2, "title":"Bravo 0"}));
+    let reload = send(&r, get("/editor/__data.json?__only=records", None)).await;
+    assert_eq!(reload.status, StatusCode::OK);
+    let next: serde_json::Value = serde_json::from_str(&reload.body).unwrap();
+    assert_eq!(next["s"]["records"]["items"][1], serde_json::json!({"id":2, "title":"Bravo 1"}));
+    assert!(!reload.body.contains("server only"));
 }

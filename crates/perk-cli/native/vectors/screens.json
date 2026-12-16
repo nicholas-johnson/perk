@@ -284,6 +284,9 @@
                   {
                     "else": [
                       {
+                        "text": " "
+                      },
+                      {
                         "attrs": {
                           "class": {
                             "lit": "note"
@@ -301,7 +304,32 @@
                             }
                           },
                           {
-                            "text": "."
+                            "text": ". "
+                          },
+                          {
+                            "expr": {
+                              "left": {
+                                "lit": "Total £"
+                              },
+                              "op": "+",
+                              "right": {
+                                "left": {
+                                  "left": {
+                                    "path": [
+                                      "count"
+                                    ]
+                                  },
+                                  "op": "*",
+                                  "right": {
+                                    "num": 12
+                                  }
+                                },
+                                "op": "+",
+                                "right": {
+                                  "num": 3
+                                }
+                              }
+                            }
                           }
                         ],
                         "on": {},
@@ -860,10 +888,10 @@
                         },
                         "children": [
                           {
-                            "text": "That's 2."
+                            "text": "That's 2. Total £27"
                           }
                         ],
-                        "id": "0.0.4:2.0",
+                        "id": "0.0.4:2.1",
                         "on": [],
                         "style": {
                           "color": "secondary",
@@ -1550,10 +1578,10 @@
                         },
                         "children": [
                           {
-                            "text": "That's 2."
+                            "text": "That's 2. Total £27"
                           }
                         ],
-                        "id": "0.0.4:2.0",
+                        "id": "0.0.4:2.1",
                         "on": [],
                         "style": {
                           "color": "secondary",
@@ -3745,11 +3773,11 @@
                   "input": {
                     "expr": {
                       "path": [
-                        "text"
+                        "__perkInput"
                       ]
                     },
                     "op": "=",
-                    "param": "text",
+                    "param": "__perkInput",
                     "set": "query"
                   }
                 },
@@ -3833,55 +3861,82 @@
                             "text": " "
                           },
                           {
-                            "body": [
+                            "else": [
                               {
-                                "attrs": {
-                                  "href": {
-                                    "parts": [
-                                      {
-                                        "text": "/blog/"
-                                      },
-                                      {
-                                        "expr": {
-                                          "path": [
-                                            "hit",
-                                            "slug"
-                                          ]
-                                        }
-                                      }
-                                    ]
-                                  }
-                                },
+                                "attrs": {},
                                 "children": [
                                   {
-                                    "attrs": {},
-                                    "children": [
-                                      {
-                                        "expr": {
-                                          "path": [
-                                            "hit",
-                                            "title"
-                                          ]
-                                        }
-                                      }
-                                    ],
-                                    "on": {},
-                                    "widget": "Text"
+                                    "text": "No matches"
                                   }
                                 ],
                                 "on": {},
-                                "widget": "Row"
+                                "widget": "Text"
                               }
                             ],
-                            "each": {
-                              "path": [
-                                "found",
-                                "hits"
-                              ]
-                            },
-                            "index": null,
-                            "item": "hit",
-                            "key": null
+                            "if": [
+                              {
+                                "then": [
+                                  {
+                                    "body": [
+                                      {
+                                        "attrs": {
+                                          "href": {
+                                            "parts": [
+                                              {
+                                                "text": "/blog/"
+                                              },
+                                              {
+                                                "expr": {
+                                                  "path": [
+                                                    "hit",
+                                                    "slug"
+                                                  ]
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "children": [
+                                          {
+                                            "attrs": {},
+                                            "children": [
+                                              {
+                                                "expr": {
+                                                  "path": [
+                                                    "hit",
+                                                    "title"
+                                                  ]
+                                                }
+                                              }
+                                            ],
+                                            "on": {},
+                                            "widget": "Text"
+                                          }
+                                        ],
+                                        "on": {},
+                                        "widget": "Row"
+                                      }
+                                    ],
+                                    "each": {
+                                      "path": [
+                                        "found",
+                                        "hits"
+                                      ]
+                                    },
+                                    "index": null,
+                                    "item": "hit",
+                                    "key": null
+                                  }
+                                ],
+                                "when": {
+                                  "path": [
+                                    "found",
+                                    "hits",
+                                    "length"
+                                  ]
+                                }
+                              }
+                            ]
                           },
                           {
                             "attrs": {
@@ -4114,6 +4169,139 @@
               ],
               "source": "results",
               "value": {
+                "hits": [],
+                "total": 0
+              }
+            }
+          ],
+          "do": "data",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "q",
+                    ""
+                  ],
+                  [
+                    "page",
+                    null
+                  ],
+                  [
+                    "kind",
+                    "post"
+                  ]
+                ],
+                "load": "client",
+                "name": "results"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Search"
+                },
+                "children": [
+                  {
+                    "attrs": {
+                      "placeholder": "Search",
+                      "value": ""
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Toggle"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Next page"
+                      }
+                    ],
+                    "id": "0.2",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "No matches"
+                      }
+                    ],
+                    "id": "0.3:0.1.1:1.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  },
+                  {
+                    "attrs": {
+                      "class": "total"
+                    },
+                    "children": [
+                      {
+                        "text": "0 of 0"
+                      }
+                    ],
+                    "id": "0.3:0.1.2",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "open": true,
+            "page": null,
+            "query": ""
+          }
+        },
+        {
+          "data": [
+            {
+              "args": [
+                [
+                  "q",
+                  ""
+                ],
+                [
+                  "page",
+                  null
+                ],
+                [
+                  "kind",
+                  "post"
+                ]
+              ],
+              "source": "results",
+              "value": {
                 "hits": [
                   {
                     "slug": "first",
@@ -4209,13 +4397,13 @@
                             "text": "First"
                           }
                         ],
-                        "id": "0.3:0.1.1[0].0.0",
+                        "id": "0.3:0.1.1:0.0[0].0.0",
                         "on": [],
                         "style": {},
                         "widget": "Text"
                       }
                     ],
-                    "id": "0.3:0.1.1[0].0",
+                    "id": "0.3:0.1.1:0.0[0].0",
                     "on": [],
                     "style": {},
                     "widget": "Row"
@@ -4232,13 +4420,13 @@
                             "text": "Second"
                           }
                         ],
-                        "id": "0.3:0.1.1[1].0.0",
+                        "id": "0.3:0.1.1:0.0[1].0.0",
                         "on": [],
                         "style": {},
                         "widget": "Text"
                       }
                     ],
-                    "id": "0.3:0.1.1[1].0",
+                    "id": "0.3:0.1.1:0.0[1].0",
                     "on": [],
                     "style": {},
                     "widget": "Row"
@@ -4502,13 +4690,13 @@
                             "text": "Rust"
                           }
                         ],
-                        "id": "0.3:0.1.1[0].0.0",
+                        "id": "0.3:0.1.1:0.0[0].0.0",
                         "on": [],
                         "style": {},
                         "widget": "Text"
                       }
                     ],
-                    "id": "0.3:0.1.1[0].0",
+                    "id": "0.3:0.1.1:0.0[0].0",
                     "on": [],
                     "style": {},
                     "widget": "Row"

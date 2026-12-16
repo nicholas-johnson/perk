@@ -1,7 +1,7 @@
 //! The initial-template expression language.
 //!
 //! Every expression here has defined behaviour in both targets: field reads,
-//! `.length`, literals, `!`, `&&`, `||`, strict equality and relational
+//! arithmetic, ternaries, optional paths, nullish fallback, `!`, `&&`, `||`, strict equality and relational
 //! comparison. Calls are rejected with a diagnostic that points the author at a
 //! derived field on the resolver. Event handlers are not parsed here; they are
 //! arbitrary JavaScript and only ever run in the browser.
@@ -21,11 +21,19 @@ pub enum Expr {
     /// A literal object. Used as initial `$state`.
     Obj(Vec<(String, Expr)>),
     Not(Box<Expr>),
+    Optional(Box<Expr>),
+    Cond(Box<Expr>, Box<Expr>, Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Coalesce,
     And,
     Or,
     Eq,
@@ -41,7 +49,12 @@ impl Expr {
     pub fn paths(&self, out: &mut Vec<(String, Option<String>)>) {
         match self {
             Expr::Path { root, segs, .. } => out.push((root.clone(), segs.first().cloned())),
-            Expr::Not(e) => e.paths(out),
+            Expr::Optional(e) | Expr::Not(e) => e.paths(out),
+            Expr::Cond(test, yes, no) => {
+                test.paths(out);
+                yes.paths(out);
+                no.paths(out);
+            }
             Expr::List(xs) => xs.iter().for_each(|e| e.paths(out)),
             Expr::Obj(fs) => fs.iter().for_each(|(_, e)| e.paths(out)),
             Expr::Bin(_, a, b) => {
@@ -81,14 +94,20 @@ fn tokenize(src: &str, base: usize) -> Result<Vec<Tok>, Diag> {
                 i += 1;
             }
             out.push(Tok::Ident(src[s..i].to_owned(), base + s));
-        } else if c.is_ascii_digit() {
+        } else if c.is_ascii_digit() || (c == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit)) {
             let s = i;
-            while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+            while b.get(i).is_some_and(u8::is_ascii_digit) { i += 1; }
+            if b.get(i) == Some(&b'.') {
                 i += 1;
+                while b.get(i).is_some_and(u8::is_ascii_digit) { i += 1; }
             }
-            let n = src[s..i]
-                .parse()
-                .map_err(|_| Diag::new(base + s, format!("invalid number `{}`", &src[s..i])))?;
+            if matches!(b.get(i), Some(b'e' | b'E')) {
+                i += 1;
+                if matches!(b.get(i), Some(b'+' | b'-')) { i += 1; }
+                while b.get(i).is_some_and(u8::is_ascii_digit) { i += 1; }
+            }
+            let n = src[s..i].parse::<f64>().ok().filter(|n| n.is_finite())
+                .ok_or_else(|| Diag::new(base + s, format!("invalid number `{}`", &src[s..i])))?;
             out.push(Tok::Num(n));
         } else if c == b'"' || c == b'\'' {
             let s = i;
@@ -117,7 +136,7 @@ fn tokenize(src: &str, base: usize) -> Result<Vec<Tok>, Diag> {
             i += 1;
             out.push(Tok::Str(val));
         } else {
-            const PUNCT: [&str; 14] = ["===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", ".", "(", ")"];
+            const PUNCT: &[&str] = &["??", "?.", "?", ":", "++", "--", "+", "-", "*", "/", "%", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", ".", "(", ")"];
             let rest = &src[i..];
             let Some(p) = PUNCT.iter().find(|p| rest.starts_with(**p)) else {
                 let ch = rest.chars().next().unwrap();
@@ -132,7 +151,7 @@ fn tokenize(src: &str, base: usize) -> Result<Vec<Tok>, Diag> {
 
 fn unsupported(pos: usize, what: &str) -> Diag {
     Diag::new(pos, format!("{what} is not supported in a template expression"))
-        .help("template expressions are rendered by Rust on the server and by JavaScript in the browser, so they are limited to field reads, `.length`, literals, `!`, `&&`, `||`, `===`, `!==`, `<`, `<=`, `>`, `>=`")
+        .help("template expressions are rendered by Rust on the server and by JavaScript in the browser, so they are limited to field reads, `.length`, literals, arithmetic, `?.`, `??`, `?:`, `!`, `&&`, `||`, `===`, `!==`, `<`, `<=`, `>`, `>=`")
 }
 
 struct Parser {
@@ -148,7 +167,7 @@ pub fn parse(src: &str, base: usize) -> Result<Expr, Diag> {
         return Err(Diag::new(base, "empty expression"));
     }
     let mut p = Parser { toks, i: 0, end: base + src.len() };
-    let e = p.or()?;
+    let e = p.conditional()?;
     if p.i < p.toks.len() {
         return Err(Diag::new(p.pos(), "unexpected token in expression"));
     }
@@ -172,16 +191,38 @@ impl Parser {
         }
     }
 
-    fn or(&mut self) -> Result<Expr, Diag> {
-        let mut e = self.and()?;
-        while self.eat("||") {
-            e = Expr::Bin(Op::Or, Box::new(e), Box::new(self.and()?));
+    fn conditional(&mut self) -> Result<Expr, Diag> {
+        let mut e = self.eq()?;
+        if self.eat("??") {
+            loop {
+                e = Expr::Bin(Op::Coalesce, Box::new(e), Box::new(self.eq()?));
+                if !self.eat("??") { break; }
+            }
+            if self.eat("&&") || self.eat("||") {
+                return Err(Diag::new(self.pos(), "use parentheses when combining `??` with logical operators"));
+            }
+        } else {
+            e = self.and_tail(e)?;
+            while self.eat("||") {
+                let rhs = self.eq()?;
+                e = Expr::Bin(Op::Or, Box::new(e), Box::new(self.and_tail(rhs)?));
+            }
+            if self.eat("??") {
+                return Err(Diag::new(self.pos(), "use parentheses when combining `??` with logical operators"));
+            }
+        }
+        if self.eat("?") {
+            let yes = self.conditional()?;
+            if !self.eat(":") {
+                return Err(Diag::new(self.pos(), "expected `:` in conditional expression"));
+            }
+            let no = self.conditional()?;
+            e = Expr::Cond(Box::new(e), Box::new(yes), Box::new(no));
         }
         Ok(e)
     }
 
-    fn and(&mut self) -> Result<Expr, Diag> {
-        let mut e = self.eq()?;
+    fn and_tail(&mut self, mut e: Expr) -> Result<Expr, Diag> {
         while self.eat("&&") {
             e = Expr::Bin(Op::And, Box::new(e), Box::new(self.eq()?));
         }
@@ -206,7 +247,7 @@ impl Parser {
     }
 
     fn rel(&mut self) -> Result<Expr, Diag> {
-        let mut e = self.unary()?;
+        let mut e = self.sum()?;
         loop {
             let op = if self.eat("<=") {
                 Op::Le
@@ -219,6 +260,22 @@ impl Parser {
             } else {
                 return Ok(e);
             };
+            e = Expr::Bin(op, Box::new(e), Box::new(self.sum()?));
+        }
+    }
+
+    fn sum(&mut self) -> Result<Expr, Diag> {
+        let mut e = self.product()?;
+        loop {
+            let op = if self.eat("+") { Op::Add } else if self.eat("-") { Op::Sub } else { return Ok(e) };
+            e = Expr::Bin(op, Box::new(e), Box::new(self.product()?));
+        }
+    }
+
+    fn product(&mut self) -> Result<Expr, Diag> {
+        let mut e = self.unary()?;
+        loop {
+            let op = if self.eat("*") { Op::Mul } else if self.eat("/") { Op::Div } else if self.eat("%") { Op::Rem } else { return Ok(e) };
             e = Expr::Bin(op, Box::new(e), Box::new(self.unary()?));
         }
     }
@@ -226,6 +283,12 @@ impl Parser {
     fn unary(&mut self) -> Result<Expr, Diag> {
         if self.eat("!") {
             return Ok(Expr::Not(Box::new(self.unary()?)));
+        }
+        if self.eat("-") {
+            return Ok(Expr::Bin(Op::Mul, Box::new(Expr::Num(-1.0)), Box::new(self.unary()?)));
+        }
+        if self.eat("+") {
+            return Ok(Expr::Bin(Op::Mul, Box::new(Expr::Num(1.0)), Box::new(self.unary()?)));
         }
         self.primary()
     }
@@ -238,7 +301,7 @@ impl Parser {
             Some(Tok::Str(s)) => Ok(Expr::Str(s)),
             Some(Tok::Num(n)) => Ok(Expr::Num(n)),
             Some(Tok::Punct("(", _)) => {
-                let e = self.or()?;
+                let e = self.conditional()?;
                 if !self.eat(")") {
                     return Err(Diag::new(self.pos(), "expected `)`"));
                 }
@@ -250,7 +313,13 @@ impl Parser {
                 "null" | "undefined" => Ok(Expr::Null),
                 _ => {
                     let mut segs = Vec::new();
-                    while self.eat(".") {
+                    let mut optional = false;
+                    loop {
+                        if self.eat("?.") {
+                            optional = true;
+                        } else if !self.eat(".") {
+                            break;
+                        }
                         match self.toks.get(self.i).cloned() {
                             Some(Tok::Ident(s, _)) => {
                                 segs.push(s);
@@ -270,7 +339,8 @@ impl Parser {
                         )
                         .help("Rust has to produce exactly the same text as the browser. Compute this value in the source's resolver and expose it as a field on the view (for example `data.formattedDate`), then read that field here"));
                     }
-                    Ok(Expr::Path { root: name, segs, pos: p })
+                    let path = Expr::Path { root: name, segs, pos: p };
+                    Ok(if optional { Expr::Optional(Box::new(path)) } else { path })
                 }
             },
             _ => Err(unsupported(pos, "this token")),
@@ -286,6 +356,40 @@ mod tests {
     fn parses_paths_and_operators() {
         let e = parse("!editing && data.items.length > 0", 0).unwrap();
         assert!(matches!(e, Expr::Bin(Op::And, _, _)));
+    }
+
+    #[test]
+    fn conditional_and_numeric_precedence() {
+        assert!(matches!(parse("!a + b", 0).unwrap(), Expr::Bin(Op::Add, lhs, _) if matches!(*lhs, Expr::Not(_))));
+        let e = parse("a?.field ?? b ? a + b * c : d ? x : y", 0).unwrap();
+        let Expr::Cond(test, yes, no) = e else { panic!() };
+        assert!(matches!(*test, Expr::Bin(Op::Coalesce, _, _)));
+        assert!(matches!(*yes, Expr::Bin(Op::Add, _, rhs) if matches!(*rhs, Expr::Bin(Op::Mul, _, _))));
+        assert!(matches!(*no, Expr::Cond(..)));
+        for bad in ["a ?? b || c", "a && b ?? c", "a?.()", "a ? b", "++count", "count--", "count = 2"] {
+            assert!(parse(bad, 0).is_err(), "{bad}");
+        }
+        assert!(parse("(a && b) ?? c", 0).is_ok());
+    }
+
+    #[test]
+    fn optional_fields_and_branches_keep_projection_boundaries() {
+        let opts = crate::Options { state_type: "crate::AppState", sources_module: "crate::sources" };
+        let src = r#"<script>import { invoice } from "$sources";</script>
+<DataSource source={invoice} load="server" let:data>
+<p>{data.price * data.quantity}</p>
+</DataSource>"#;
+        let page = crate::compile_page(src, &opts).unwrap_or_else(|d| panic!("{}", d.msg));
+        assert!(page.js.is_none());
+        assert!(!page.rust.contains("BROWSER_invoice"));
+        let src = src.replace("</script>", "let open = $state(false);</script>")
+            .replace("</DataSource>", "<p>{open ? data.author?.name ?? 'missing' : data.label}</p></DataSource>");
+        let page = crate::compile_page(&src, &opts).unwrap_or_else(|d| panic!("{}", d.msg));
+        let shape = page.rust.lines().find(|l| l.starts_with("static BROWSER_invoice")).unwrap();
+        assert!(shape.contains("author") && shape.contains("name") && shape.contains("label"));
+        assert!(!shape.contains("price") && !shape.contains("quantity"));
+        assert!(page.rust.contains("perk_optional()"));
+        assert!(page.js.unwrap().contains("data?.author?.name"));
     }
 
     #[test]

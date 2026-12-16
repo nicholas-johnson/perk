@@ -16,12 +16,22 @@ reports any errors. Rust code is not compiled; use `cargo check` for that.
                   the workspace)
 ";
 
+pub const TYPES_USAGE: &str = "\
+usage: perk types [-p <package>]
+
+Writes TypeScript declarations for web routes, browser data and action replies
+to standard output. For example, `perk types > src/perk.d.ts`.
+
+  -p, --package   the application (default: the one in this directory)
+";
+
 pub const ROUTES_USAGE: &str = "\
 usage: perk routes [-p <package>]
 
 Lists every route, which clients it has, whether it is prerendered or rendered
-per request, and the JavaScript and CSS it ships (before compression, without
-Tailwind). A native-only screen is listed as `screen`.
+per request, and its JS and CSS bytes (excluding Tailwind). JS totals include
+the page, core, loader, navigation, lifecycle and form modules. The final column estimates
+gzipped JS bytes. A native-only screen is listed as `screen`.
 
   -p, --package   the application (default: the one in this directory)
 ";
@@ -39,6 +49,19 @@ fn package_arg(args: Vec<String>) -> Result<Option<String>, CliError> {
     Ok(package)
 }
 
+fn check_dir(ws: &Workspace) -> std::path::PathBuf {
+    ws.target.join("perk-check").join(&ws.package)
+}
+
+pub fn types(args: Vec<String>) -> Result<(), CliError> {
+    let package = package_arg(args)?;
+    let ws = cargo::app(package.as_deref())?;
+    compile_app(&ws)?;
+    let types = std::fs::read_to_string(check_dir(&ws).join("perk.d.ts")).map_err(|e| e.to_string())?;
+    print!("{types}");
+    Ok(())
+}
+
 fn compile_app(ws: &Workspace) -> Result<Vec<RouteSummary>, String> {
     let dir = ws.dir();
     let routes_dir = dir.join("src/routes");
@@ -48,7 +71,7 @@ fn compile_app(ws: &Workspace) -> Result<Vec<RouteSummary>, String> {
     let file = perk_compiler::load_file_config(dir)?;
     let cfg = Config {
         routes_dir,
-        out_dir: ws.target.join("perk-check").join(&ws.package),
+        out_dir: check_dir(ws),
         state_type: "crate::AppState".into(),
         sources_module: "crate::sources".into(),
         dev: false,
@@ -97,7 +120,7 @@ fn clients_of(r: &RouteSummary) -> &'static str {
 fn route_table(routes: &[RouteSummary]) -> String {
     let width = routes.iter().map(|r| r.path.len()).max().unwrap_or(0).max("route".len());
     let clients = routes.iter().map(|r| clients_of(r).len()).max().unwrap_or(0).max("clients".len());
-    let mut out = format!("{:<width$}  {:<clients$}  {:<8} {:>9} {:>9}\n", "route", "clients", "mode", "JS bytes", "CSS bytes");
+    let mut out = format!("{:<width$}  {:<clients$}  {:<8} {:>9} {:>9}  JS breakdown (page/core/load/nav/life/forms)  gzip\n", "route", "clients", "mode", "JS bytes", "CSS bytes");
     for r in routes {
         let mode = if r.native && !r.web {
             "screen"
@@ -106,7 +129,9 @@ fn route_table(routes: &[RouteSummary]) -> String {
         } else {
             "request"
         };
-        out.push_str(&format!("{:<width$}  {:<clients$}  {:<8} {:>9} {:>9}\n", r.path, clients_of(r), mode, r.js_bytes, r.css_bytes));
+        let js = r.js;
+        let parts = format!("{}/{}/{}/{}/{}/{}", js.page, js.runtime, js.loading, js.navigation, js.lifecycle, js.forms);
+        out.push_str(&format!("{:<width$}  {:<clients$}  {:<8} {:>9} {:>9}  {parts:<44} {}\n", r.path, clients_of(r), mode, r.js_bytes, r.css_bytes, js.gzip));
     }
     out
 }
@@ -118,16 +143,13 @@ mod tests {
     #[test]
     fn route_table_aligns_columns() {
         let routes = vec![
-            RouteSummary { path: "/".into(), prerender: true, web: true, native: false, js_bytes: 0, css_bytes: 120 },
-            RouteSummary { path: "/blog/{slug}".into(), prerender: false, web: true, native: true, js_bytes: 3100, css_bytes: 0 },
-            RouteSummary { path: "/reader".into(), prerender: false, web: false, native: true, js_bytes: 0, css_bytes: 0 },
+            RouteSummary { path: "/".into(), prerender: true, web: true, native: false, js_bytes: 0, js: Default::default(), css_bytes: 120 },
+            RouteSummary { path: "/blog/{slug}".into(), prerender: false, web: true, native: true, js_bytes: 3100, js: perk_compiler::JsSizes { page: 100, runtime: 3000, gzip: 900, ..Default::default() }, css_bytes: 0 },
+            RouteSummary { path: "/reader".into(), prerender: false, web: false, native: true, js_bytes: 0, js: Default::default(), css_bytes: 0 },
         ];
-        assert_eq!(
-            route_table(&routes),
-            "route         clients      mode      JS bytes CSS bytes\n\
-             /             web          static           0       120\n\
-             /blog/{slug}  web, native  request       3100         0\n\
-             /reader       native       screen           0         0\n"
-        );
+        let table = route_table(&routes);
+        assert!(table.contains("/blog/{slug}  web, native  request       3100         0  100/3000/0/0"));
+        assert!(table.contains("/reader       native       screen           0         0  0/0/0/0"));
+        assert!(table.lines().nth(2).unwrap().ends_with(" 900"));
     }
 }

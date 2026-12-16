@@ -63,7 +63,7 @@ If you need different paths or names, `perk_compiler::compile(&Config { … })` 
 
 ## `perk.toml`
 
-Optional. The app's settings, in three sections: `[build]` (CSS scoping, Tailwind, the output directory), `[server]` (address, `Secure` cookies, login path) and `[sessions]` (memory or a file). `build_script()` reads `[build]` from the crate root and tells Cargo to rebuild when it changes; the app reads the rest at start-up through `perk::config!()`, and the `perk` command reads the address and output directory. Unknown keys fail the build. [Configuration](/docs/configuration/) lists every key.
+Optional. The app's settings, in three sections: `[build]` (CSS scoping, Tailwind, the output directory), `[server]` (address, `Secure` cookies, login path, upload limit) and `[sessions]` (memory or a file). `build_script()` reads `[build]` from the crate root and tells Cargo to rebuild when it changes; the app reads the rest at start-up through `perk::config!()`, and the `perk` command reads the address and output directory. Unknown keys fail the build. [Configuration](/docs/configuration/) lists every key.
 
 ## `src/routes/`
 

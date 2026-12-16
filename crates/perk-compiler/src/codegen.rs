@@ -9,6 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+#[path = "drafts.rs"]
+mod drafts;
+
 use crate::Diag;
 use crate::expr::{Expr, Op};
 use crate::parse::{AttrValue, Element, Load, Node, PageFile, Part, ScopeMark};
@@ -24,6 +27,7 @@ enum Binding {
     Index,
     /// An `{#each}` item drawn from `$state`. The Rust variable is a [`perk::js::Val`].
     StateItem,
+    KeyedState { list: String, key: String },
     /// A route `[param]`, a string in scope for the whole composed page.
     Param,
     /// `page` or `pages` from a Markdown directory. Server-rendered only.
@@ -82,6 +86,7 @@ type Scope = Vec<(String, Binding)>;
 /// and a list applies them to each item.
 #[derive(Default, Clone, Debug)]
 struct Shape {
+    iterated: bool,
     whole: bool,
     fields: BTreeMap<String, Shape>,
 }
@@ -103,6 +108,9 @@ impl Shape {
 
     /// Records that `path` exists (it is iterated) without reading it whole.
     fn touch(&mut self, path: &[String]) {
+        if path.is_empty() {
+            self.iterated = true;
+        }
         if self.whole {
             return;
         }
@@ -112,6 +120,7 @@ impl Shape {
     }
 
     fn merge(&mut self, other: &Shape) {
+        self.iterated |= other.iterated;
         if self.whole {
             return;
         }
@@ -123,6 +132,19 @@ impl Shape {
         for (k, v) in &other.fields {
             self.fields.entry(k.clone()).or_default().merge(v);
         }
+    }
+
+    /// The compiler knows field names and iteration, but Rust resolver
+    /// return types are unavailable when a page is compiled.
+    fn ts(&self) -> String {
+        let value = if self.whole || self.fields.is_empty() {
+            "unknown".to_string()
+        } else {
+            let fields = self.fields.iter().filter(|(k, _)| !self.iterated || *k != "length")
+                .map(|(k, shape)| format!("{}?: {}", js_str(k), shape.ts())).collect::<Vec<_>>();
+            format!("{{ {} }} | null", fields.join("; "))
+        };
+        if self.iterated { format!("Array<{value}>") } else { value }
     }
 
     /// A `::perk::Shape` constant expression.
@@ -146,7 +168,10 @@ struct SourceUse {
 fn full_paths<'e>(e: &'e Expr, out: &mut Vec<(&'e str, &'e [String], usize)>) {
     match e {
         Expr::Path { root, segs, pos } => out.push((root, segs, *pos)),
-        Expr::Not(x) => full_paths(x, out),
+        Expr::Cond(test, yes, no) => {
+            for e in [test, yes, no] { full_paths(e, out); }
+        }
+        Expr::Optional(x) | Expr::Not(x) => full_paths(x, out),
         Expr::List(xs) => xs.iter().for_each(|e| full_paths(e, out)),
         Expr::Obj(fs) => fs.iter().for_each(|(_, e)| full_paths(e, out)),
         Expr::Bin(_, a, b) => {
@@ -161,6 +186,8 @@ fn canon(args: &[(String, Expr)]) -> String {
     fn strip(e: &Expr) -> Expr {
         match e {
             Expr::Path { root, segs, .. } => Expr::Path { root: root.clone(), segs: segs.clone(), pos: 0 },
+            Expr::Cond(test, yes, no) => Expr::Cond(Box::new(strip(test)), Box::new(strip(yes)), Box::new(strip(no))),
+            Expr::Optional(x) => Expr::Optional(Box::new(strip(x))),
             Expr::Not(x) => Expr::Not(Box::new(strip(x))),
             Expr::List(xs) => Expr::List(xs.iter().map(strip).collect()),
             Expr::Obj(fs) => Expr::Obj(fs.iter().map(|(k, v)| (k.clone(), strip(v))).collect()),
@@ -257,10 +284,15 @@ fn expr_reads(e: &Expr, aliases: &Aliases, out: &mut BTreeMap<String, Shape>) {
 
 fn handler_reads(js: &str, aliases: &Aliases, out: &mut BTreeMap<String, Shape>) {
     for u in script::idents(js) {
-        if u.is_property {
-            continue;
-        }
         if let Some(Some((src, prefix))) = alias(aliases, &u.name) {
+            // Assigning or sorting a list does not opt the entire source into the handoff.
+            if src.strip_prefix('@') == Some(u.name.as_str()) {
+                let shape = out.entry(src.clone()).or_default();
+                if !shape.iterated && let Some(field) = u.field {
+                    shape.read(&[field]);
+                }
+                continue;
+            }
             let mut path = prefix.clone();
             path.extend(u.field);
             out.entry(src.clone()).or_default().read(&path);
@@ -293,6 +325,7 @@ pub struct Options<'a> {
 
 /// The generated code for one page.
 pub struct PageOutput {
+    pub declaration: String,
     /// Body of the Rust `render` function's module.
     pub rust: String,
     /// The page's browser module, if it needs one.
@@ -324,6 +357,9 @@ struct Gen<'a> {
     browser_shapes: BTreeMap<String, Shape>,
     /// How each source is loaded, so two uses must agree on `args`.
     uses: BTreeMap<String, SourceUse>,
+    draft_keys: BTreeMap<String, String>,
+    dependencies: BTreeMap<String, BTreeSet<String>>,
+    uses_reload: bool,
     csrf_in_js: bool,
     tmp: usize,
     /// The route's `[param]` names, in path order.
@@ -339,6 +375,7 @@ struct Gen<'a> {
     /// Rendering one head element: nothing in it may depend on browser state.
     in_head_element: bool,
     post_form: bool,
+    enhanced: bool,
     /// `page` and `pages` for a directory that contains Markdown.
     markdown: Option<crate::markdown::Scope>,
 }
@@ -384,6 +421,9 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         client_sources: BTreeSet::new(),
         browser_shapes: BTreeMap::new(),
         uses: BTreeMap::new(),
+        draft_keys: BTreeMap::new(),
+        dependencies: BTreeMap::new(),
+        uses_reload: false,
         csrf_in_js: false,
         tmp: 0,
         params,
@@ -393,6 +433,7 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
         head_layer: None,
         in_head_element: false,
         post_form: false,
+        enhanced: false,
         markdown: markdown.cloned(),
     };
 
@@ -419,14 +460,18 @@ pub(crate) fn generate_routed(page: &PageFile, opts: &Options, params: &[String]
     let mut data_shapes = BTreeMap::new();
     reads(&nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
 
+    g.drafts(&nodes, &script.rest, &mut data_shapes)?;
     let state_names: Vec<String> = g.state.iter().map(|(n, _)| n.clone()).collect();
-    let user_js = script::rewrite_state(&script.rest, &state_names);
-    let needs_js = navigate || !g.blocks.is_empty() || !g.handlers.is_empty() || !user_js.trim().is_empty();
+    let rewritten = script::rewrite_state(&script.rest, &state_names);
+    let user_js = script::rename_free(&rewritten, "reload", "__perkReload");
+    g.uses_reload |= user_js != rewritten;
+    let needs_js = navigate || g.enhanced || !g.blocks.is_empty() || !g.handlers.is_empty() || !user_js.trim().is_empty();
 
     let rust = g.rust_module(&body, needs_js, &data_shapes)?;
     let js = needs_js.then(|| g.js_module(&user_js, navigate));
     let has_data = !g.uses.is_empty();
-    Ok(PageOutput { rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data, post_form: g.post_form })
+    let declaration = g.declaration(&data_shapes);
+    Ok(PageOutput { declaration, rust, js, css: page.style.clone().filter(|s| !s.trim().is_empty()), prerender, server_sources: g.server_sources.clone(), client_sources: g.client_sources.iter().cloned().collect(), has_data, post_form: g.post_form })
 }
 
 /// The phone screen: a state struct, a widget document, and the data
@@ -461,6 +506,9 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
         client_sources: BTreeSet::new(),
         browser_shapes: BTreeMap::new(),
         uses: BTreeMap::new(),
+        draft_keys: BTreeMap::new(),
+        dependencies: BTreeMap::new(),
+        uses_reload: false,
         csrf_in_js: false,
         tmp: 0,
         params,
@@ -470,6 +518,7 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
         head_layer: None,
         in_head_element: false,
         post_form: false,
+        enhanced: false,
         markdown: None,
     };
     let mut scope = Vec::new();
@@ -542,7 +591,8 @@ fn attr_mentions_form(attrs: &[crate::parse::Attr]) -> bool {
 fn expr_mentions_form(e: &Expr) -> bool {
     match e {
         Expr::Path { root, .. } => root == "feedback" || root == "values",
-        Expr::Not(x) => expr_mentions_form(x),
+        Expr::Cond(test, yes, no) => expr_mentions_form(test) || expr_mentions_form(yes) || expr_mentions_form(no),
+        Expr::Optional(x) | Expr::Not(x) => expr_mentions_form(x),
         Expr::List(xs) => xs.iter().any(expr_mentions_form),
         Expr::Obj(fs) => fs.iter().any(|(_, e)| expr_mentions_form(e)),
         Expr::Bin(_, a, b) => expr_mentions_form(a) || expr_mentions_form(b),
@@ -787,7 +837,7 @@ impl Gen<'_> {
     fn check_raw(&self, root: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
         match lookup(scope, root) {
             Some(Binding::ServerSource(_) | Binding::Loop | Binding::Index) => Ok(()),
-            Some(Binding::StateItem) => Err(Diag::new(pos, "`{@html}` cannot write `$state`").help("raw HTML is written by the server only; build it in a resolver")),
+            Some(Binding::StateItem | Binding::KeyedState { .. }) => Err(Diag::new(pos, "`{@html}` cannot write `$state`").help("raw HTML is written by the server only; build it in a resolver")),
             Some(Binding::ClientSource(_)) => Err(Diag::new(pos, "`{@html}` cannot appear inside a region the browser renders").help("raw HTML is written by the server only; load this source with `load=\"server\"`")),
             Some(Binding::Param) => Err(Diag::new(pos, format!("`{{@html}}` cannot write the route parameter `{root}`")).help("the visitor chooses the URL, so writing it unescaped would let anyone inject HTML. Use `{…}` instead")),
             Some(Binding::Markdown) => Err(Diag::new(pos, format!("`{{@html}}` cannot write `{root}`")).help("the markdown body is the page in the layout's `<slot />`. Use `{{…}}` for a field")),
@@ -868,6 +918,10 @@ impl Gen<'_> {
         if let Some(u) = self.uses.get(name) {
             let state = self.state_args(&u.args);
             for (arg, e) in &u.args {
+                if e.roots().iter().any(|root| self.state.iter().any(|(n, v)| root == n && matches!(v, Expr::Path { .. }))) {
+                    // Server data doesn't exist yet when the resolver args are built.
+                    continue;
+                }
                 // `$state` arguments come from the browser; the initial value applies otherwise.
                 let method = if state.iter().any(|(n, _)| n == arg) { "set_default" } else { "set" };
                 let _ = writeln!(out, "a.{method}({}, ::perk::arg_value(&{}));", rs_str(arg), self.rs_val(e, &scope)?);
@@ -897,10 +951,44 @@ impl Gen<'_> {
                 }
                 format!("{J}::Val::Obj(vec![{}])", parts.join(", "))
             }
+            Expr::Cond(test, yes, no) => format!("(if ({}).truthy() {{ {} }} else {{ {} }})", self.rs_val(test, scope)?, self.rs_val(yes, scope)?, self.rs_val(no, scope)?),
+            Expr::Optional(inner) => {
+                if let Expr::Path { root, segs, .. } = &**inner {
+                    if self.is_state(root, scope) || matches!(lookup(scope, root), Some(Binding::StateItem | Binding::KeyedState { .. })) {
+                        let mut code = self.rs_val(&Expr::Path { root: root.clone(), segs: vec![], pos: 0 }, scope)?;
+                        for s in segs {
+                            code = format!("({code}).optional_get({})", rs_str(s));
+                        }
+                        return Ok(code);
+                    }
+                    if matches!(lookup(scope, root), Some(Binding::ServerSource(_) | Binding::Loop)) {
+                        // Keep optional paths type checked and borrowed on the server.
+                        if let Some((last, parents)) = segs.split_last() {
+                            let mut path = format!("v_{root}.perk_optional()");
+                            for s in parents {
+                                let _ = write!(path, ".and_then(|v| (&v.{}).perk_optional())", snake(s));
+                            }
+                            let read = if last == "length" {
+                                format!("{J}::length(v)")
+                            } else {
+                                format!("{J}::ToJs::to_js(&v.{})", snake(last))
+                            };
+                            return Ok(format!("{{ use {J}::OptionalField as _; {path}.map_or({J}::Val::Undefined, |v| {read}) }}"));
+                        }
+                    }
+                }
+                self.rs_val(inner, scope)?
+            }
             Expr::Not(x) => format!("{J}::Val::Bool(!({}).truthy())", self.rs_val(x, scope)?),
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.rs_val(a, scope)?, self.rs_val(b, scope)?);
                 match op {
+                    Op::Add => format!("{J}::add(&({a}), &({b}))"),
+                    Op::Sub => format!("{J}::Val::Num(({a}).to_number() - ({b}).to_number())"),
+                    Op::Mul => format!("{J}::Val::Num(({a}).to_number() * ({b}).to_number())"),
+                    Op::Div => format!("{J}::Val::Num(({a}).to_number() / ({b}).to_number())"),
+                    Op::Rem => format!("{J}::Val::Num(({a}).to_number() % ({b}).to_number())"),
+                    Op::Coalesce => format!("(match {a} {{ {J}::Val::Null | {J}::Val::Undefined => {b}, value => value }})"),
                     Op::And => format!("{J}::Val::Bool(({a}).truthy() && ({b}).truthy())"),
                     Op::Or => format!("{J}::Val::Bool(({a}).truthy() || ({b}).truthy())"),
                     Op::Eq => format!("{J}::Val::Bool({J}::strict_eq(&({a}), &({b})))"),
@@ -914,7 +1002,7 @@ impl Gen<'_> {
             Expr::Path { root, segs, pos } => {
                 if self.is_state(root, scope) {
                     let lit = self.state.iter().find(|(n, _)| n == root).unwrap().1.clone();
-                    let mut code = state_val(&lit);
+                    let mut code = if matches!(lit, Expr::Path { .. }) { format!("__initial_{root}.clone()") } else { state_val(&lit) };
                     for s in segs {
                         if s == "length" {
                             code = format!("{J}::Val::from_len(({code}).len())");
@@ -937,7 +1025,9 @@ impl Gen<'_> {
                     }
                     Some(Binding::Feedback | Binding::Values) => {
                         let error = matches!(lookup(scope, root), Some(Binding::Feedback));
-                        if segs.is_empty() {
+                        // These expressions already produce owned Val instances. Borrowing
+                        // a temporary via ToJs would outlive a ternary branch.
+                        let value = if segs.is_empty() {
                             let method = if error { "form_errors" } else { "form_values" };
                             format!("{J}::Val::Bool(!ctx.{method}().is_empty())")
                         } else if segs.len() == 1 {
@@ -945,9 +1035,10 @@ impl Gen<'_> {
                             format!("{J}::Val::Str(::std::borrow::Cow::Owned(ctx.form_field({which:?}, {})))", rs_str(&segs[0]))
                         } else {
                             return Err(Diag::new(*pos, format!("`{root}` has one field, the form control's name")));
-                        }
+                        };
+                        return Ok(if length { format!("{J}::Val::from_len(({value}).len())") } else { value });
                     }
-                    Some(Binding::StateItem) => {
+                    Some(Binding::StateItem | Binding::KeyedState { .. }) => {
                         let mut code = format!("v_{root}.clone()");
                         for s in segs {
                             code = format!("({code}).get({})", rs_str(s));
@@ -1130,7 +1221,14 @@ impl Gen<'_> {
                 if from_state {
                     let val = self.rs_val(expr, scope)?;
                     let _ = writeln!(out, "for ({idx}, v_{item}) in ({val}).items().iter().enumerate() {{");
-                    inner.push((item.clone(), Binding::StateItem));
+                    let binding = drafts::row_binding(expr, item, key.as_ref());
+                    if let Binding::KeyedState { list, key } = &binding {
+                        if let Some(previous) = self.draft_keys.insert(list.clone(), key.clone())
+                            && previous != *key && self.state.iter().any(|(n, e)| n == list && matches!(e, Expr::Path { .. })) {
+                            return Err(Diag::new(*pos, format!("use the same stable key for each view of `{list}`")));
+                        }
+                    }
+                    inner.push((item.clone(), binding));
                 } else {
                     let mut path = format!("v_{root}");
                     for s in segs {
@@ -1154,7 +1252,10 @@ impl Gen<'_> {
                 }
                 out.push_str("}\n");
             }
-            Node::Source { source, load: Load::Server, bind, body, pos, args, .. } => {
+            Node::Source { source, load: Load::Server, bind, body, pos, args, views, .. } => {
+                for key in &views.depends {
+                    self.dependencies.entry(key.clone()).or_default().insert(source.clone());
+                }
                 self.use_source(source, Load::Server, args, *pos, scope)?;
                 if !self.server_sources.contains(source) {
                     self.server_sources.push(source.clone());
@@ -1165,12 +1266,40 @@ impl Gen<'_> {
                 self.rs_nodes(body, &inner, out)?;
                 out.push_str("}\n");
             }
-            Node::Source { load: Load::Client, .. } => {
+            Node::Source { load: Load::Client, views, .. } => {
+                if let Some(nodes) = &views.pending {
+                    return self.rs_nodes(nodes, scope, out);
+                }
                 // The browser fills this region after it fetches the source.
                 out.push_str("out.push_str(\"<p class=\\\"perk-loading\\\" aria-busy=\\\"true\\\">Loading…</p>\");\n");
             }
         }
         Ok(())
+    }
+
+    fn binding<'e>(&self, e: &'e Element, scope: &Scope) -> Result<Option<&'e Expr>, Diag> {
+        let Some(a) = e.attrs.iter().find(|a| a.name.starts_with("bind:")) else { return Ok(None) };
+        if let AttrValue::Parts(parts) = &a.value
+            && let [Part::Expr(expr @ Expr::Path { root, segs, .. })] = parts.as_slice()
+        {
+            if segs.is_empty() && self.is_state(root, scope) { return Ok(Some(expr)); }
+            if let Some(Binding::KeyedState { key, .. }) = lookup(scope, root)
+                && segs.len() == 1 && segs[0] != *key {
+                return Ok(Some(expr));
+            }
+            if !segs.is_empty() {
+                return Err(Diag::new(e.pos, "bind to a single $state name or a non-key field of a keyed state row"));
+            }
+        }
+        Err(Diag::new(e.pos, format!("{} needs a writable `$state` variable", a.name)))
+    }
+
+    fn record_form(&mut self, e: &Element) {
+        self.post_form = true;
+        if let Some(a) = e.attrs.iter().find(|a| a.name == "data-perk-enhance") {
+            self.enhanced = true;
+            self.uses_reload |= matches!(a.value, AttrValue::Static(_));
+        }
     }
 
     fn rs_element(&mut self, e: &Element, scope: &Scope, out: &mut String) -> Result<(), Diag> {
@@ -1196,6 +1325,10 @@ impl Gen<'_> {
         if let ScopeMark::Scoped(id) = &e.scope {
             let _ = writeln!(out, "out.push_str({});", rs_str(&format!(" data-perk=\"{id}\"")));
         }
+        let binding = self.binding(e, scope)?;
+        if binding.is_some() && (matches!(binding, Some(Expr::Path { segs, .. }) if !segs.is_empty()) || e.attrs.iter().filter(|a| matches!(a.value, AttrValue::Parts(_))).count() > 1) {
+            out.push_str("out.push_str(\" data-perk-bound\");\n");
+        }
         let mut handlers = Vec::new();
         let mut handler_keys = Vec::new();
         for (ai, a) in e.attrs.iter().enumerate() {
@@ -1206,7 +1339,8 @@ impl Gen<'_> {
                     handlers.push(format!("{}:{key}", &a.name[2..]));
                     handler_keys.push(key);
                 }
-                v => self.rs_attr(&a.name, v, scope, out)?,
+                _ if e.tag == "textarea" && a.name == "bind:value" => {}
+                v => self.rs_attr(a.name.strip_prefix("bind:").unwrap_or(&a.name), v, scope, out)?,
             }
         }
         if !handlers.is_empty() {
@@ -1215,10 +1349,13 @@ impl Gen<'_> {
         }
         out.push_str("out.push_str(\">\");\n");
         if is_post_form(e) {
-            self.post_form = true;
+            self.record_form(e);
             out.push_str("out.push_str(\"<input type=\\\"hidden\\\" name=\\\"_csrf\\\" value=\\\"\");\n");
             out.push_str("::perk::js::escape_into(&mut out, &ctx.csrf_token());\n");
             out.push_str("out.push_str(\"\\\">\");\n");
+        }
+        if e.tag == "textarea" && let Some(expr) = binding {
+            let _ = writeln!(out, "::perk::js::text(&mut out, &{});", self.rs_val(expr, scope)?);
         }
         if !e.void {
             self.rs_nodes(&e.children, scope, out)?;
@@ -1361,7 +1498,7 @@ impl Gen<'_> {
                             }
                             AttrValue::Handler { js, pos } => {
                                 for u in script::idents(js) {
-                                    if !u.is_property && !bound.contains(&u.name) {
+                                    if !bound.contains(&u.name) {
                                         out.push((u.name, u.field, *pos));
                                     }
                                 }
@@ -1384,7 +1521,7 @@ impl Gen<'_> {
                             }
                             AttrValue::Handler { js, pos } => {
                                 for u in script::idents(js) {
-                                    if !u.is_property && !bound.contains(&u.name) {
+                                    if !bound.contains(&u.name) {
                                         out.push((u.name, u.field, *pos));
                                     }
                                 }
@@ -1444,7 +1581,7 @@ impl Gen<'_> {
                         entries.push(entry);
                     }
                 }
-                Some(Binding::Loop | Binding::StateItem | Binding::Index) => {
+                Some(Binding::Loop | Binding::StateItem | Binding::KeyedState { .. } | Binding::Index) => {
                     return Err(Diag::new(pos, format!("`{root}` comes from a server-rendered `{{#each}}`, so the browser cannot see it here"))
                         .help("make the loop itself depend on state or load its source with `load=\"client\"`, or move this interaction outside the loop"));
                 }
@@ -1477,11 +1614,12 @@ impl Gen<'_> {
     }
 
     fn ssr_scope_handler(&mut self, key: &str, js: &str, pos: usize, scope: &Scope) -> Result<(), Diag> {
-        let refs: Vec<(String, Option<String>, usize)> = script::idents(js).into_iter().filter(|u| !u.is_property).map(|u| (u.name, u.field, pos)).collect();
+        let refs: Vec<(String, Option<String>, usize)> = script::idents(js).into_iter().map(|u| (u.name, u.field, pos)).collect();
         let mut row = BTreeMap::new();
         let mut page_refs = Vec::new();
         for (root, field, pos) in refs {
             match lookup(scope, &root) {
+                Some(Binding::KeyedState { key, .. }) => note_row(&mut row, &root, Some(key)),
                 Some(Binding::Loop | Binding::StateItem | Binding::Index) => note_row(&mut row, &root, field.as_deref()),
                 _ => page_refs.push((root, field, pos)),
             }
@@ -1521,7 +1659,7 @@ impl Gen<'_> {
             };
             let value = match lookup(scope, name) {
                 Some(Binding::Index) => format!("::perk::__private::serde_json::json!(v_{name})"),
-                Some(Binding::StateItem) => format!("::perk::js::row_fields(&::perk::js::json_val(v_{name}), {fields})"),
+                Some(Binding::StateItem | Binding::KeyedState { .. }) => format!("::perk::js::row_fields(&::perk::js::json_val(v_{name}), {fields})"),
                 _ => format!("::perk::js::row_fields(&::perk::__private::serde_json::to_value(v_{name}).unwrap_or(::perk::__private::serde_json::Value::Null), {fields})"),
             };
             parts.push(format!("({}, {value})", rs_str(name)));
@@ -1570,10 +1708,18 @@ impl Gen<'_> {
                 }
                 format!("{{{}}}", parts.join(", "))
             }
+            Expr::Cond(test, yes, no) => format!("(({}) ? ({}) : ({}))", self.js_val(test, scope)?, self.js_val(yes, scope)?, self.js_val(no, scope)?),
+            Expr::Optional(x) => self.js_val(x, scope)?,
             Expr::Not(x) => format!("!({})", self.js_val(x, scope)?),
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.js_val(a, scope)?, self.js_val(b, scope)?);
                 match op {
+                    Op::Add => format!("(({a}) + ({b}))"),
+                    Op::Sub => format!("(({a}) - ({b}))"),
+                    Op::Mul => format!("(({a}) * ({b}))"),
+                    Op::Div => format!("(({a}) / ({b}))"),
+                    Op::Rem => format!("(({a}) % ({b}))"),
+                    Op::Coalesce => format!("(({a}) ?? ({b}))"),
                     Op::And => format!("(!!({a}) && !!({b}))"),
                     Op::Or => format!("(!!({a}) || !!({b}))"),
                     Op::Eq => format!("(({a}) === ({b}))"),
@@ -1622,7 +1768,10 @@ impl Gen<'_> {
         self.blocks.insert(key.clone(), String::new());
         let mut body = String::new();
         let entry = match node {
-            Node::Source { source, load: Load::Client, bind, body: children, pos, args, .. } => {
+            Node::Source { source, load: Load::Client, bind, body: children, pos, args, views, .. } => {
+                for key in &views.depends {
+                    self.dependencies.entry(key.clone()).or_default().insert(source.clone());
+                }
                 self.use_source(source, Load::Client, args, *pos, scope)?;
                 self.client_sources.insert(source.clone());
                 // Arguments that read `$state` are sent by the browser, so the
@@ -1631,6 +1780,13 @@ impl Gen<'_> {
                 let arg_exprs: Vec<&Expr> = state_args.iter().map(|(_, e)| e).collect();
                 let deps = self.state_deps(&arg_exprs, scope);
                 let mut args_js = String::new();
+                for (slot, nodes) in [("pending", &views.pending), ("failure", &views.failure)] {
+                    if let Some(nodes) = nodes {
+                        let mut html = String::new();
+                        self.js_nodes(nodes, scope, "c", &mut html)?;
+                        let _ = write!(args_js, "{slot}: () => {{ let h = \"\";\n{html}return h; }}, ");
+                    }
+                }
                 if !state_args.is_empty() {
                     let mut fields = Vec::new();
                     for (n, e) in &state_args {
@@ -1652,7 +1808,20 @@ impl Gen<'_> {
             _ => {
                 let deps = self.state_deps(&Self::own_exprs(node), scope);
                 self.js_inner(node, scope, "c", &mut body)?;
-                format!("{{ deps: [{}], render: (c, r) => {{ {}let h = \"\";\n{body}return h; }} }}", deps.iter().map(|d| js_str(d)).collect::<Vec<_>>().join(", "), Self::destructure(scope, "c"))
+                // Replacing an editing control destroys IME composition, the
+                // caret and partial numbers ("12."). Patch plain bindings in place.
+                let mut patch = String::new();
+                if let Node::Element(e) = node
+                    && let Some(value) = self.binding(e, scope)?
+                    && Self::own_exprs(node).len() == 1 {
+                    let state = self.js_val(value, scope)?;
+                    patch = if e.attrs.iter().any(|a| a.name == "bind:checked") {
+                        format!("patch: el => {{ el.checked = !!{state}; }}, ")
+                    } else {
+                        format!("patch: el => {{ const v = String({state} ?? \"\"); if (el.value !== v) el.value = v; }}, ")
+                    };
+                }
+                format!("{{ deps: [{}], {patch}render: (c, r) => {{ {}let h = \"\";\n{body}return h; }} }}", deps.iter().map(|d| js_str(d)).collect::<Vec<_>>().join(", "), Self::destructure(scope, "c"))
             }
         };
         self.blocks.insert(key.clone(), entry);
@@ -1666,8 +1835,21 @@ impl Gen<'_> {
         let key = format!("h{}", self.handlers.len());
         let names: Vec<String> = self.state.iter().map(|(n, _)| n.clone()).collect();
         let shadowed: Vec<String> = names.into_iter().filter(|n| lookup(scope, n).is_none()).collect();
-        let body = script::rename_free(&script::rewrite_state(js.trim(), &shadowed), "reload", "__perkReload");
-        self.handlers.insert(key.clone(), format!("(c) => {{ {}return ({body}); }}", Self::destructure(scope, "c")));
+        let rewritten = script::rewrite_state(js.trim(), &shadowed);
+        let body = script::rename_free(&rewritten, "reload", "__perkReload");
+        self.uses_reload |= body != rewritten;
+        // The initial HTML carries only a row key. Resolve it to the live
+        // proxy so editing a field also updates the surrounding list.
+        let mut live = String::new();
+        for (name, kind) in scope {
+            if let Binding::KeyedState { list, key } = kind
+                && lookup(scope, name) == Some(kind)
+                && script::idents(js).iter().any(|id| id.name == *name && id.field.as_ref() != Some(key)) {
+                let _ = write!(live, "if (__ssr && c.{name}) c.{name} = $s.{list}.find(v => v.{key} === c.{name}.{key}) ?? c.{name}; ");
+            }
+        }
+        let args = if live.is_empty() { "c" } else { "c, __ssr" };
+        self.handlers.insert(key.clone(), format!("({args}) => {{ {live}{}return ({body}); }}", Self::destructure(scope, "c")));
         self.handler_keys.insert((el, attr), key.clone());
         self.events.insert(name[2..].to_owned());
         Ok(key)
@@ -1743,7 +1925,11 @@ impl Gen<'_> {
                 let i = index.clone().unwrap_or_else(|| format!("i{}", self.tmp));
                 let _ = writeln!(out, "for (const [{i}, {item}] of Array.from({} ?? []).entries()) {{", self.js_val(expr, scope)?);
                 let mut inner = scope.clone();
-                inner.push((item.clone(), Binding::Loop));
+                let kind = match expr {
+                    Expr::Path { root, .. } if self.is_state(root, scope) => drafts::row_binding(expr, item, key.as_ref()),
+                    _ => Binding::Loop,
+                };
+                inner.push((item.clone(), kind));
                 let mut bound = vec![item.as_str()];
                 if let Some(ix) = index {
                     inner.push((ix.clone(), Binding::Index));
@@ -1772,6 +1958,10 @@ impl Gen<'_> {
         if let ScopeMark::Scoped(id) = &e.scope {
             let _ = writeln!(out, "h += {};", js_str(&format!(" data-perk=\"{id}\"")));
         }
+        let binding = self.binding(e, scope)?;
+        if binding.is_some() && (matches!(binding, Some(Expr::Path { segs, .. }) if !segs.is_empty()) || e.attrs.iter().filter(|a| matches!(a.value, AttrValue::Parts(_))).count() > 1) {
+            out.push_str("h += \" data-perk-bound\";\n");
+        }
         let mut handlers = Vec::new();
         for (ai, a) in e.attrs.iter().enumerate() {
             match &a.value {
@@ -1781,9 +1971,10 @@ impl Gen<'_> {
                 AttrValue::Static(v) => {
                     let _ = writeln!(out, "h += {};", js_str(&static_attr(&a.name, v)));
                 }
+                AttrValue::Parts(_) if e.tag == "textarea" && a.name == "bind:value" => {}
                 AttrValue::Parts(parts) => {
                     if let [Part::Expr(x)] = parts.as_slice() {
-                        let _ = writeln!(out, "h += r.attr({}, {});", js_str(&a.name), self.js_val(x, scope)?);
+                        let _ = writeln!(out, "h += r.attr({}, {});", js_str(a.name.strip_prefix("bind:").unwrap_or(&a.name)), self.js_val(x, scope)?);
                     } else {
                         let _ = writeln!(out, "h += {};", js_str(&format!(" {}=\"", a.name)));
                         for p in parts {
@@ -1811,8 +2002,12 @@ impl Gen<'_> {
         }
         out.push_str("h += \">\";\n");
         if is_post_form(e) {
+            self.record_form(e);
             self.csrf_in_js = true;
             out.push_str("h += '<input type=\"hidden\" name=\"_csrf\" value=\"' + r.esc(r.csrf()) + '\">';\n");
+        }
+        if e.tag == "textarea" && let Some(expr) = binding {
+            let _ = writeln!(out, "h += r.esc({});", self.js_val(expr, scope)?);
         }
         if !e.void {
             self.js_nodes(&e.children, scope, cvar, out)?;
@@ -1855,12 +2050,17 @@ impl Gen<'_> {
         }
         out.push_str("let __sources_time = __t0.elapsed();\nlet __t1 = ::std::time::Instant::now();\n");
         out.push_str("let mut out = ::std::string::String::with_capacity(4096);\nlet mut __head = ::perk::Head::new();\n");
+        self.seed_rust(&mut out);
         out.push_str(&coalesce(body, "out.push_str(\"", "\");"));
 
         let param_payload = !self.params.is_empty() && self.param_in_js;
         if needs_js && (!self.browser_shapes.is_empty() || self.csrf_in_js || param_payload || self.form_in_js) {
             out.push_str("let __payload = {\nuse ::perk::__private::serde_json::{Map, Value, to_value};\nfn __form(m: &::std::collections::HashMap<::std::string::String, ::std::string::String>) -> Value { let mut o = Map::new(); for (k, v) in m { o.insert(k.clone(), Value::String(v.clone())); } Value::Object(o) }\nlet mut s = Map::new();\n");
             for src in self.browser_shapes.keys() {
+                if self.seeded(src) {
+                    let _ = writeln!(out, "s.insert({}.into(), __seed_{src});", rs_str(src));
+                    continue;
+                }
                 // Only the fields browser code reads leave the server.
                 let _ = writeln!(out, "s.insert({}.into(), ::perk::project(&to_value(&src_{src})?, &BROWSER_{src}));", rs_str(src));
             }
@@ -1953,19 +2153,105 @@ impl Gen<'_> {
         Ok(out)
     }
 
+    fn declaration(&self, shapes: &BTreeMap<String, Shape>) -> String {
+        fn fields(entries: impl Iterator<Item = String>) -> String {
+            let parts = entries.collect::<Vec<_>>();
+            if parts.is_empty() { "Record<never, never>".into() }
+            else { format!("{{ {} }}", parts.join("; ")) }
+        }
+        let params = fields(self.params.iter().map(|name| format!("{}: string", js_str(name))));
+        let client = fields(self.client_sources.iter().map(|name| {
+            let value = shapes.get(name).map_or_else(|| "unknown".into(), Shape::ts);
+            format!("{}: {value}", js_str(name))
+        }));
+        let handoff = if self.browser_shapes.is_empty() && !self.csrf_in_js && !self.param_in_js && !self.form_in_js {
+            "null".into()
+        } else {
+            let sources = fields(self.browser_shapes.iter().map(|(name, shape)| format!("{}: {}", js_str(name), shape.ts())));
+            let mut body = format!("{{ s: {sources}");
+            if self.csrf_in_js { body.push_str("; csrf: string"); }
+            if self.param_in_js { let _ = write!(body, "; params: {params}"); }
+            body.push_str(" }");
+            if self.form_in_js { body.push_str(" & Validation"); }
+            body
+        };
+        format!("{{ params: {params}; handoff: {handoff}; client: {client} }}")
+    }
+
     fn js_module(&self, user_js: &str, navigate: bool) -> String {
         let mut out = String::new();
-        let imports = if navigate { "state, start, startNav" } else { "state, start" };
-        let _ = writeln!(out, "import {{ {imports} }} from \"./__RUNTIME__\";");
-        let init: Vec<String> = self.state.iter().map(|(n, v)| format!("{}: {}", js_str(n), self.js_val(v, &Vec::new()).unwrap())).collect();
-        let _ = writeln!(out, "const $s = state({{ {} }});", init.join(", "));
+        // A static form can enhance POSTs without state, DOM reconciliation
+        // or the loader. Preserve the page teardown contract for navigation.
+        if self.enhanced && !self.uses_reload && !navigate && self.handlers.is_empty()
+            && self.blocks.is_empty() && user_js.trim().is_empty() {
+            return concat!(
+                "import { enhance } from \"./__FORMS__\";\n",
+                "globalThis.__perkStop?.();\n",
+                "const events = new AbortController();\n",
+                "globalThis.__perkStop = () => events.abort();\n",
+                "enhance(events.signal);\n",
+            ).into();
+        }
+        if navigate && !self.enhanced && self.handlers.is_empty() && self.blocks.is_empty() && user_js.trim().is_empty() {
+            return "import { startNav } from \"./__NAVIGATION__\";\nstartNav();\n".into();
+        }
+        out.push_str("import { state, start } from \"./__RUNTIME__\";\n");
+        let loading = !self.client_sources.is_empty() || self.uses_reload;
+        if loading {
+            out.push_str("import { loading as __perkLoading } from \"./__LOADING__\";\n");
+        }
+        if navigate {
+            out.push_str("import { startNav } from \"./__NAVIGATION__\";\n");
+        }
+        if self.enhanced {
+            out.push_str("import { enhance as __perkEnhance } from \"./__FORMS__\";\n");
+        }
+        let hooks = ["$effect", "onMount", "onDestroy", "tick"];
+        let mut used = BTreeSet::new();
+        for body in std::iter::once(user_js).chain(self.handlers.values().map(String::as_str)) {
+            for id in script::idents(body) {
+                if hooks.contains(&id.name.as_str()) {
+                    used.insert(id.name);
+                }
+            }
+        }
+        // Respect module-level helpers that deliberately use the same names.
+        used.retain(|name| crate::javascript::references(user_js, Some(name)).is_empty());
+        let lifecycle = self.events.contains("@mount") || !used.is_empty();
+        if lifecycle {
+            out.push_str("import { lifecycle as __perkLifecycle } from \"./__LIFECYCLE__\";\nconst __life = __perkLifecycle();\n");
+            if !used.is_empty() {
+                let _ = writeln!(out, "const {{ {} }} = __life;", used.into_iter().collect::<Vec<_>>().join(", "));
+            }
+        }
+        self.initial_js(&mut out, self.uses_reload);
         if !user_js.trim().is_empty() {
             out.push_str("// page script\n");
             out.push_str(user_js.trim());
             out.push('\n');
         }
         out.push_str("// compiled template\nstart($s, {\n");
-        let _ = writeln!(out, "events: [{}],", self.events.iter().map(|e| js_str(e)).collect::<Vec<_>>().join(", "));
+        if self.enhanced {
+            out.push_str("enhance: __perkEnhance,\n");
+        }
+        if loading {
+            out.push_str("loading: __perkLoading,\n");
+            if !self.dependencies.is_empty() {
+                out.push_str("dependencies: new Map([");
+                for (key, names) in &self.dependencies {
+                    let names = names.iter().map(|s| js_str(s)).collect::<Vec<_>>().join(", ");
+                    let _ = write!(out, "[{}, [{names}]],", js_str(key));
+                }
+                out.push_str("]),\n");
+            }
+            if self.uses_reload && self.state.iter().any(|(_, e)| matches!(e, Expr::Path { .. })) {
+                out.push_str("refreshDrafts: __refreshDrafts,\n");
+            }
+        }
+        if lifecycle {
+            out.push_str("life: __life,\n");
+        }
+        let _ = writeln!(out, "events: [{}],", self.events.iter().filter(|e| *e != "@mount").map(|e| js_str(e)).collect::<Vec<_>>().join(", "));
         out.push_str("blocks: {\n");
         for (k, v) in &self.blocks {
             let _ = writeln!(out, "{k}: {},", coalesce(v, "h += \"", "\";").trim_end());

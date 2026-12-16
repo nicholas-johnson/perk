@@ -231,6 +231,37 @@ async fn saving_the_profile_updates_upstream_and_the_next_page() {
 }
 
 #[tokio::test]
+async fn profile_save_refreshes_only_the_current_users_account() {
+    let (router, state) = setup().await;
+    let cookie = sign_in(&router, "alice").await;
+    let page = send(&router, get("/account/profile", Some(&cookie))).await;
+    let svc = &state.accounts_service;
+    let reads = || (svc.account_reads.load(Ordering::SeqCst), svc.activity_reads.load(Ordering::SeqCst));
+    assert_eq!(reads(), (1, 0));
+    let activity = "/account/profile/__data.json?__only=activity";
+    let account = "/account/profile/__data.json?__only=account";
+    assert!(send(&router, get(activity, Some(&cookie))).await.body.contains("invoice"));
+    for (i, name) in ["First", "Second"].iter().enumerate() {
+        let mut req = post("/account/profile", Some(&cookie), &format!("name={name}&_csrf={}", page.csrf()));
+        req.headers_mut().insert("perk-client", "enhanced".parse().unwrap());
+        let result = send(&router, req).await;
+        assert_eq!(result.status, StatusCode::OK);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&result.body).unwrap(), serde_json::json!({"type":"success"}));
+        assert_eq!(reads(), (i + 1, 1), "the mutation itself reads neither source");
+        let refreshed = send(&router, get(account, Some(&cookie))).await;
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&refreshed.body).unwrap(),
+            serde_json::json!({"s":{"account":{"displayName":name}}}));
+        assert_eq!(reads(), (i + 2, 1));
+    }
+    let logout = post("/logout", Some(&cookie), &format!("_csrf={}", page.csrf()));
+    assert_eq!(send(&router, logout).await.status, StatusCode::SEE_OTHER);
+    assert_eq!(send(&router, get(account, Some(&cookie))).await.status, StatusCode::UNAUTHORIZED);
+    let bob = sign_in(&router, "bob").await;
+    let next = send(&router, get(account, Some(&bob))).await;
+    assert!(next.body.contains("Bob Marley") && !next.body.contains("Second"));
+}
+
+#[tokio::test]
 async fn profile_action_rejects_forged_and_invalid_posts() {
     let (router, state) = setup().await;
     let cookie = sign_in(&router, "alice").await;
@@ -341,6 +372,24 @@ async fn a_native_client_signs_in_with_a_bearer_token() {
     let signed_out = send(&router, native(None)).await;
     assert_eq!(signed_out.status, StatusCode::UNAUTHORIZED);
     assert_eq!(signed_out.header("content-type"), "application/json");
+
+    // The same profile action returns the native result shape to both apps.
+    let profile = |fields: &'static str| Request::post("/account/profile")
+        .header(header::HOST, "localhost")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("perk-client", "native")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::from(fields)).unwrap();
+    let invalid = send(&router, profile("name=+")).await;
+    assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+    let failure: serde_json::Value = serde_json::from_str(&invalid.body).unwrap();
+    assert_eq!(failure["values"]["name"], " ");
+    assert!(failure["errors"]["name"].is_string());
+    let saved = send(&router, profile("name=Alice+Mobile")).await;
+    assert_eq!(saved.status, StatusCode::OK);
+    let result: serde_json::Value = serde_json::from_str(&saved.body).unwrap();
+    assert_eq!(result, serde_json::json!({"redirect":"/account", "token":token}));
+    assert!(send(&router, native(Some(token))).await.body.contains("Alice Mobile"));
 
     // Signing out ends the session the token named.
     let out = Request::post("/logout")

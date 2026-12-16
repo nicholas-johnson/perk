@@ -28,6 +28,7 @@ output = "server"                    # or "static"
 addr = "127.0.0.1:3000"              # where `serve` and `perk dev` listen
 secure_cookies = true                # default: unset, and the app decides
 login_path = "/login"                # where pages that need a user redirect
+# upload_limit = 33554432            # form body, in bytes; default 8 MiB
 
 [sessions]
 store = "memory"                     # or "file"
@@ -69,6 +70,7 @@ android_key_alias = "upload"         # the key's name in that keystore
 | `addr` | `127.0.0.1:3000` | Where the app's `serve`, `perk serve` and `perk dev` listen. A command-line address wins. |
 | `secure_cookies` | unset | Whether the session cookie carries `Secure`. Unset, the app decides: `App` defaults to on, and the `serve` that `perk new` writes turns it off on a loopback address, where browsers use plain `http://`. |
 | `login_path` | `/login` | Where a page or source that returns `Error::Unauthorized` redirects. |
+| `upload_limit` | `8388608` | Maximum form body, text and files together, in bytes (8 MiB). `App::upload_limit` sets the same number. A `command` body stays at 1 MiB. |
 
 ### `[sessions]`
 
@@ -108,7 +110,7 @@ There is no key for the keystore's password. `perk native build android` reads i
 An unknown section or key, or a value of the wrong type, fails the build with the file, line, column and key:
 
 ```text
-error: perk.toml:3:1: unknown key `port` in [server], expected one of `addr`, `secure_cookies`, `login_path`
+error: perk.toml:3:1: unknown key `port` in [server], expected one of `addr`, `secure_cookies`, `login_path`, `upload_limit`
 ```
 
 A section's key written at the top level gets an error saying which section it belongs in. A top-level `css_scope`, from before the file had sections, still works and means `[build] css_scope`.
@@ -126,7 +128,7 @@ let listener = perk::dev::listener(&config.server.addr).await.expect("bind");
 let app = perk::App::new(generated::manifest(), state).configure(&config);
 ```
 
-Builder calls such as `.secure_cookies(..)`, `.login_path(..)` and `.session_store(..)` win over the file, whether they come before or after `configure`. Apps made by `perk new` already do all of this; see the [CLI page](/docs/cli/#the-app-s-own-serve-and-build).
+Builder calls such as `.secure_cookies(..)`, `.login_path(..)`, `.upload_limit(..)` and `.session_store(..)` win over the file, whether they come before or after `configure`. Apps made by `perk new` already do all of this; see the [CLI page](/docs/cli/#the-app-s-own-serve-and-build).
 
 `perk::Config::load(dir)` reads a crate directory's file at run time instead, and `perk::Config::parse(text, origin)` parses text.
 
@@ -139,6 +141,7 @@ When the app starts, environment variables named `PERK_<SECTION>_<KEY>` override
 | `PERK_SERVER_ADDR` | `[server] addr` |
 | `PERK_SERVER_SECURE_COOKIES` | `[server] secure_cookies` (`true`, `false`, `1` or `0`) |
 | `PERK_SERVER_LOGIN_PATH` | `[server] login_path` |
+| `PERK_SERVER_UPLOAD_LIMIT` | `[server] upload_limit`, in bytes |
 | `PERK_SESSIONS_STORE` | `[sessions] store` |
 | `PERK_SESSIONS_PATH` | `[sessions] path` |
 | `PERK_SESSIONS_URL` | `[sessions] url` |

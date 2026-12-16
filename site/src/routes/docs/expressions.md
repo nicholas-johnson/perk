@@ -22,7 +22,11 @@ Perk draws the line at the operations it can guarantee. In Rust they are evaluat
 | Kind | Examples |
 | --- | --- |
 | Names | `count`, `data`, `item`, `i` |
-| Field reads | `data.displayName`, `item.author.name` |
+| Field reads | `data.displayName`, `item.author.name`, `item.author?.name` |
+| Arithmetic | `price * quantity`, `total / 2`, `n % 2`, `a + b`, `a - b`, `-n`, `+text` |
+| String concatenation | `"Hello " + name` |
+| Nullish fallback | `item.author?.name ?? "Anonymous"` |
+| Conditional | `count === 1 ? "item" : "items"` |
 | Length | `data.items.length`, `data.displayName.length` |
 | Strings | `"hello"`, `'hello'` (escapes `\n`, `\t`, `\"`, `\'`, `\\`) |
 | Numbers | `0`, `42`, `3.5` |
@@ -33,9 +37,9 @@ Perk draws the line at the operations it can guarantee. In Rust they are evaluat
 | Comparison | `count < 10`, `a <= b`, `a > b`, `a >= b` |
 | Grouping | `(a \|\| b) && c` |
 
-Operator precedence, from tightest to loosest: `!`, then `<` `<=` `>` `>=`, then `===` `!==`, then `&&`, then `||`. Use parentheses whenever it helps readability.
+Multiplication, division and remainder bind more tightly than addition and subtraction. Unary `!`, `+` and `-` bind before arithmetic. Comparisons follow arithmetic, then strict equality, then `&&` and `||`. Group `??` with parentheses when mixing it with `&&` or `||`. The conditional operator `?:` binds last.
 
-The names available are `$state` variables declared in the page script, a component's props (the names its template reads), the `let:` binding of an enclosing `<DataSource>` (default `data`), and the item and index of an enclosing `{#each}`. An inner binding shadows an outer one with the same name. A prop passed as a path can be read by field. A prop that is a string or any other expression cannot.
+The names available include `$state` and `$derived` variables declared in the page script, local `{@const}` declarations, a component's props (the names its template reads), the `let:` binding of an enclosing `<DataSource>` (default `data`), and the item and index of an enclosing `{#each}`. An inner binding shadows an outer one with the same name. A prop passed as a path can be read by field. A prop that is a string or any other expression cannot.
 
 ```perk title=expressions.perk
 <script>
@@ -64,11 +68,9 @@ The names available are `$state` variables declared in the page script, a compon
 | Not supported | Do this instead |
 | --- | --- |
 | Calls: `format(x)`, `name.toUpperCase()` | Add a field to the view, computed in the resolver |
-| Arithmetic: `a + b`, `price * 2`, `-1` | Compute it in the resolver; for counters, store the number in state |
 | Loose equality: `==`, `!=` | Use `===` and `!==` |
-| Ternary: `a ? b : c` | Use `{#if a}…{:else}…{/if}` |
 | Indexing: `items[0]`, `map[key]` | Expose `firstItem` on the view |
-| Template literals, `typeof`, `?.`, `??` | Not available |
+| Template literals, `typeof` | Concatenate strings with `+` or expose a type flag on the view |
 
 Each of these is a compile error that points at the offending token. Here is the most common one:
 
@@ -158,7 +160,21 @@ Inside `{#if}` conditions and boolean attributes this difference never matters, 
 
 ### Optional and nested data
 
-A field read on a Rust `Option` that is `None` renders as empty text. Reading *through* an `Option` (`data.address.city` where `address` is `Option<Address>`) does not compile on the Rust side. Flatten what the page needs into the view.
+If `address` is an `Option<Address>`, write `data.address?.city`. The Rust renderer borrows the field when present and returns `undefined` when the address is missing. Rust still checks that `Address` has a `city` field.
+
+```perk title=delivery.perk
+<script>
+  import { order } from "$sources";
+</script>
+
+<DataSource source={order} load="server" let:data>
+  <p>Destination {data.address?.city ?? "Collect in person"}</p>
+  <p>Items {data.quantity ?? 1}</p>
+  <p>Subtotal £{data.price * (data.quantity ?? 1)}</p>
+</DataSource>
+```
+
+The fallback runs only for `null` or `undefined`. A quantity of zero stays zero. To replace any falsy value, use a conditional expression such as `name ? name : "Anonymous"`. A server-only calculation like this subtotal adds no browser JavaScript or handoff data.
 
 ### Comparisons follow JavaScript
 

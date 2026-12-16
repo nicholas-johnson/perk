@@ -153,22 +153,21 @@ Compare this with `/`, which still has no `<script>` tag. JavaScript is decided 
 
 ## Step 6: Hit the edges of the expression language
 
-Event handlers can be any JavaScript, because they only run in the browser. Template expressions are different. `{count}`, `disabled={…}` and `{#if …}` are evaluated by Rust on the server *and* by JavaScript in the browser, and both have to produce exactly the same text. So expressions are limited to field reads, `.length`, literals, `!`, `&&`, `||`, `===`, `!==`, `<`, `<=`, `>` and `>=`.
+Template expressions run in Rust for the first response and in JavaScript when state changes. Try showing the next value with a derived expression.
 
-Try showing the next value:
-
-```perk fail title=counter.perk
+```perk title=counter.perk
 <script>
   let count = $state(0);
+  let next = $derived(count + 1);
 </script>
 
-<p>Next: {count + 1}</p>
+<p>Now {count}. Next {next}.</p>
+<button onclick={() => count++}>Add one</button>
 ```
 
-The build fails, pointing at the `+`. Arithmetic is easy to do in a handler (`count = count + 1`), but it isn't part of the template language. The same goes for loose equality: `count == 0` fails with a hint to use `===`, and a function call like `{format(count)}` fails with a hint to compute the value somewhere else. For server data, that somewhere else is the resolver, which you'll meet in the next tutorial.
+Rust renders “Now 0. Next 1.” Each click changes only `count` in the handler. Perk tracks the dependency and updates both displayed values. For a value used once you can write `{count + 1}` directly.
 
-> [!TIP]
-> If you need a derived value in the template, keep it in state and update it in the handler. For example, add `let next = $state(1);` and have the handler set both `count` and `next`.
+A function call like `{format(count)}` still fails at compile time. Put formatting that must run during SSR in a Rust resolver. Event handlers run in the browser and can call JavaScript functions.
 
 ## What just happened
 

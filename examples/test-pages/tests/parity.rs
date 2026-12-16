@@ -35,9 +35,12 @@ export function start($s, page) { globalThis.__perk = { $s, page }; }
 
 const HARNESS: &str = r#"import { readFileSync } from "node:fs";
 const input = JSON.parse(readFileSync(process.argv[2], "utf8"));
-const { esc, attr, LOADING } = await import("./runtime.mjs");
+const { esc, attr } = await import("./runtime.mjs");
+
+globalThis.document = { getElementById() { return { textContent: JSON.stringify(input.payload) }; } };
 await import("./page.mjs");
 const { $s, page } = globalThis.__perk;
+const LOADING = page.loading ? (await import("./loading.mjs")).LOADING : undefined;
 Object.assign($s, input.overrides ?? {});
 const P = input.payload ?? { s: {} };
 let seq = 0;
@@ -96,7 +99,15 @@ fn ssr_blocks(html: &str) -> Vec<(String, String)> {
 /// (`i7`, `#2`) by design; everything else must be identical.
 fn normalize(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
-    let mut rest = html;
+    // Server loop handlers carry their initial scope in data-perk-row.
+    // The corresponding browser handlers close over live objects instead.
+    let mut markup = html.to_owned();
+    while let Some(start) = markup.find(" data-perk-row=\"") {
+        let body = start + " data-perk-row=\"".len();
+        let end = body + markup[body..].find('"').unwrap() + 1;
+        markup.replace_range(start..end, "");
+    }
+    let mut rest = markup.as_str();
     loop {
         let next_marker = rest.find("<!--");
         let next_on = rest.find("data-perk-on=\"");
@@ -149,7 +160,14 @@ async fn load(router: &Router, path: &str) -> Page {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("runtime.mjs"), runtime).unwrap();
     std::fs::write(dir.join("stub.mjs"), STUB).unwrap();
-    std::fs::write(dir.join("page.mjs"), module.replace(&format!("./{runtime_name}"), "./stub.mjs")).unwrap();
+    let mut entry = module.replace(&format!("./{runtime_name}"), "./stub.mjs");
+    for name in module.split("from \"./").skip(2).map(|part| part.split('"').next().unwrap()) {
+        let asset = send(router, get(&format!("/_perk/assets/{name}"), None)).await;
+        let local = format!("{}.mjs", name.split('.').next().unwrap());
+        std::fs::write(dir.join(&local), asset.body).unwrap();
+        entry = entry.replace(&format!("./{name}"), &format!("./{local}"));
+    }
+    std::fs::write(dir.join("page.mjs"), entry).unwrap();
     std::fs::write(dir.join("harness.mjs"), HARNESS).unwrap();
     Page { html, dir }
 }
@@ -282,5 +300,32 @@ async fn nested_and_attribute_blocks_follow_state() {
     let dec = got.values().find(|h| h.contains("id=\"dec\"")).unwrap();
     assert!(!dec.contains("disabled"), "count 3 enables the decrement button: {dec}");
     assert!(got.values().any(|h| h.contains("That is <!--perk:")), "message block shows at 3");
+    std::fs::remove_dir_all(&page.dir).ok();
+}
+
+/// Exercise the emitted loader, including lifecycle behaviour the block
+/// renderer above intentionally stubs out.
+#[tokio::test]
+async fn client_loader_fetches_once_retries_and_disposes() {
+    let Some(node) = node() else { return };
+    let router = test_pages::app(false).into_router().await.unwrap();
+    let page = load(&router, "/list-client").await;
+    let result = Command::new(node)
+        .current_dir(&page.dir)
+        .args(["--input-type=module", "-e", include_str!("loading.mjs")])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+
+#[tokio::test]
+async fn quantity_updates_through_the_emitted_bindings() {
+    let Some(node) = node() else { return };
+    let r = router().await;
+    let page = load(&r, "/quantity").await;
+    let result = Command::new(node).current_dir(&page.dir)
+        .args(["--input-type=module", "-e", include_str!("quantity.mjs")])
+        .output().unwrap();
+    assert!(result.status.success(), "{}",String::from_utf8_lossy(&result.stderr));
     std::fs::remove_dir_all(&page.dir).ok();
 }

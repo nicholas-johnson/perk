@@ -24,7 +24,7 @@
 <DataSource source={landing} load="server" let:data>
 <section class="band reveal" aria-label="By the numbers"><div class="stats">
 <div class="stat"><b class="r">0 B</b><span>of JavaScript on a page with no state or handlers</span></div>
-<div class="stat"><b class="g">{data.jsBytes} B</b><span>page module for the account page, plus a {data.runtimeKb} KB shared runtime</span></div>
+<div class="stat"><b class="g">{data.jsBytes} B</b><span>page module for the account page, plus {data.runtimeKb} KiB of shared modules</span></div>
 <div class="stat"><b class="r">{data.fields}</b><span>server field handed to the browser. The compiler sends only what browser code reads</span></div>
 <div class="stat"><b class="g">1</b><span>upstream read per page view, asserted by the acceptance tests</span></div>
 </div></section>

@@ -93,11 +93,11 @@ A client source's `args` may read `$state`. The browser sends the current value,
 
 Clicking **Next** re-renders the region, which requests `/pager/__data.json?page=2&__only=numbers`. Until the response arrives the region shows the loading placeholder. Each set of arguments is cached for the page, so going back to page 1 does not fetch again.
 
-A `load="server"` source cannot read `$state` in its `args`: it loads once, before any state changes, and the compiler says so. On the server side, a missing `$state` argument takes the state's initial value.
+A `load="server"` source cannot read `$state` in its `args`: it loads once, before any state changes, and the compiler says so. On the server side, a missing argument for literal state takes its initial value. Send the current value explicitly for state seeded from a source.
 
 ## What the visitor sees
 
-The client region goes through three states. The browser runtime renders them; you do not write this markup.
+The browser provides default markup for loading and failure. You can customise these states and show an empty list message.
 
 **Loading.** Before data arrives, the region contains:
 
@@ -112,7 +112,7 @@ If the `<DataSource>` is in the server-rendered part of the page (not inside a s
 **Failed.** If the request fails or returns a non-2xx status, the region shows:
 
 ```html
-<p class="perk-error" role="alert">Couldn't load this. <button type="button" data-perk-retry="__only=activity">Retry</button></p>
+<div class="perk-error" role="alert">Couldn't load this. <button type="button" data-perk-retry="__only=activity">Retry</button></div>
 ```
 
 Clicking Retry fetches the source again and shows the loading placeholder until it settles. If it fails again, the error and the Retry button come back.
@@ -125,11 +125,35 @@ You can style these with the `perk-loading` and `perk-error` classes in your pag
 :global(.perk-loading) { opacity: 0.6; }
 ```
 
+## Custom source states
+
+Place static HTML in direct child templates. Pair the empty template with a list path in `emptyWhen`. Rust writes the pending content into the initial page. The browser adds Retry after the failure message.
+
+```perk title=activity-states.perk
+<script>
+  import { activity } from "$sources";
+</script>
+<DataSource source={activity} load="client" let:data emptyWhen={data.items}>
+  <template slot="pending"><p>Loading activity…</p></template>
+  <template slot="empty"><p>No activity yet.</p></template>
+  <template slot="failure"><p>Activity unavailable.</p></template>
+  {#each data.items as item}
+    <p>{item.description}</p>
+  {/each}
+</DataSource>
+```
+
 ## One fetch per source per page
 
 The runtime keeps a per-page cache keyed by the request: the source name and its arguments. Once `activity` has loaded, every block that shows `activity` uses the cached data. Hiding and showing the region again does not fetch again. The cache lives as long as the page; a full navigation or reload starts empty.
 
-A source loads again only when its `$state` arguments change to values not yet loaded, or after a failure with Retry. There is no way to force a refresh from your own code yet; that is on the [roadmap](/docs/roadmap/).
+A source loads again when its `$state` arguments change to uncached values or a visitor chooses Retry after a failure. To request fresh data with the current arguments, call `reload("activity")` in a click handler. The account demo uses this for **Refresh activity**.
+
+## Dependency keys
+
+Declare one or more space-separated keys on a source, such as `depends="profile settings"`. Call `reload("profile")` or use [an enhanced form](/docs/form-actions/#progressive-enhancement) with `use:enhance="profile"`. Perk requests each matching source with `__only`, leaves unrelated sources alone and ignores older responses. Use distinct keys and source names to avoid ambiguity. A matching dependency key takes precedence over a source name.
+
+For a server source, render the value that needs to change through projected state such as `let saved = $state(account.displayName)`. Static HTML stays as rendered. The cache belongs to one page and is cleared on teardown.
 
 ## Cross-site requests are refused
 

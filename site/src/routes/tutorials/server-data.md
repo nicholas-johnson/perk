@@ -123,7 +123,7 @@ A few things to notice:
 
 - **The signature is fixed.** A resolver takes `&RequestContext<AppState>`, and optionally an args struct, and returns `Result<View, perk::Error>`. The context dereferences to your `AppState`, so `ctx.tasks` reaches the service.
 - **The view is not the record.** `TaskItem` has no `id` and no `internal_notes`. Whatever the view doesn't contain can't reach a page.
-- **Derived values are computed here.** Templates can't do arithmetic or call functions, so the resolver works out `summary` and the 1-based `position`.
+- **Derived values are computed here.** The resolver supplies `summary` and the 1-based `position` to every view. A template can also calculate a position with `{i + 1}`.
 - **Field names are plain Rust.** Templates read fields in camelCase (`data.displayName`), the generated Rust reads the matching snake_case field (`display_name`), and data sent to the browser goes out under the template's name. You don't need `#[serde(rename_all = "camelCase")]`, though a view that has it still works.
 
 ## Step 3: Put the service in AppState

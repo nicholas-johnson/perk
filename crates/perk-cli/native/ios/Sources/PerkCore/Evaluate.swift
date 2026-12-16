@@ -41,12 +41,29 @@ public enum Evaluate {
             return .obj(out)
         }
         if let inner = e["not"] { return .bool(!eval(inner, scope).truthy) }
+        if let test = e["test"] {
+            return eval(e[eval(test, scope).truthy ? "yes" : "no"], scope)
+        }
         if let op = e["op"]?.string {
             let a = eval(e["left"], scope)
-            let b = eval(e["right"], scope)
+            func rhs() -> Val { eval(e["right"], scope) }
             switch op {
-            case "&&": return .bool(a.truthy && b.truthy)
-            case "||": return .bool(a.truthy || b.truthy)
+            case "??":
+                switch a {
+                case .null, .undefined: return rhs()
+                default: return a
+                }
+            case "&&": return .bool(a.truthy && rhs().truthy)
+            case "||": return .bool(a.truthy || rhs().truthy)
+            default: break
+            }
+            let b = rhs()
+            switch op {
+            case "+": return Val.add(a, b)
+            case "-": return .num(a.number - b.number)
+            case "*": return .num(a.number * b.number)
+            case "/": return .num(a.number / b.number)
+            case "%": return .num(a.number.truncatingRemainder(dividingBy: b.number))
             case "===": return .bool(Val.strictEquals(a, b))
             case "!==": return .bool(!Val.strictEquals(a, b))
             case "<": return .bool(Val.compare(a, b) == .less)
@@ -61,7 +78,14 @@ public enum Evaluate {
             guard let root = names.first else { return .undefined }
             var v = scope.lookup(root)
             for seg in names.dropFirst() {
-                v = seg == "length" ? .num(Double(v.length)) : v.get(seg)
+                if seg == "length" {
+                    switch v {
+                    case .list, .str: v = .num(Double(v.length))
+                    default: v = e["optional"] != nil ? v.get(seg) : .num(Double(v.length))
+                    }
+                } else {
+                    v = v.get(seg)
+                }
             }
             return v
         }

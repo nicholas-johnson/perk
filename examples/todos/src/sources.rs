@@ -15,9 +15,6 @@ pub struct ListArgs {
 #[derive(Serialize)]
 pub struct ListView {
     pub show: String,
-    pub show_all: bool,
-    pub show_open: bool,
-    pub show_done: bool,
     pub items: Vec<ItemView>,
     pub empty_label: String,
     pub left_label: String,
@@ -27,12 +24,8 @@ pub struct ListView {
 #[derive(Serialize)]
 pub struct ItemView {
     pub id: String,
-    pub dom_id: String,
     pub text: String,
-    pub text_class: String,
     pub done: bool,
-    pub check_class: String,
-    pub pressed: String,
     pub toggle_label: String,
     pub delete_label: String,
 }
@@ -62,12 +55,8 @@ pub async fn list(ctx: &Ctx, args: ListArgs) -> Result<ListView, Error> {
         })
         .map(|t| ItemView {
             id: t.id.to_string(),
-            dom_id: format!("task-{}", t.id),
             text: t.text.clone(),
-            text_class: if t.done { "text done" } else { "text" }.to_owned(),
             done: t.done,
-            check_class: if t.done { "check on" } else { "check" }.to_owned(),
-            pressed: if t.done { "true" } else { "false" }.to_owned(),
             toggle_label: if t.done {
                 format!("Mark not done: {}", t.text)
             } else {
@@ -92,9 +81,6 @@ pub async fn list(ctx: &Ctx, args: ListArgs) -> Result<ListView, Error> {
     };
     Ok(ListView {
         show: show.to_owned(),
-        show_all: show == "all",
-        show_open: show == "open",
-        show_done: show == "done",
         items,
         empty_label: empty_label.to_owned(),
         left_label,

@@ -1098,7 +1098,7 @@ fn fill_slot(nodes: &mut Vec<Node>, child: &[Node]) {
     }
 }
 
-fn renumber(nodes: &mut [Node], next: &mut usize) {
+pub(crate) fn renumber(nodes: &mut [Node], next: &mut usize) {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
@@ -1208,7 +1208,10 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
 fn shift_expr(e: &mut Expr, delta: usize) {
     match e {
         Expr::Path { pos, .. } => *pos += delta,
-        Expr::Not(inner) => shift_expr(inner, delta),
+        Expr::Cond(test, yes, no) => {
+            for e in [test, yes, no] { shift_expr(e, delta); }
+        }
+        Expr::Optional(inner) | Expr::Not(inner) => shift_expr(inner, delta),
         Expr::List(xs) => xs.iter_mut().for_each(|e| shift_expr(e, delta)),
         Expr::Obj(fs) => fs.iter_mut().for_each(|(_, e)| shift_expr(e, delta)),
         Expr::Bin(_, a, b) => {

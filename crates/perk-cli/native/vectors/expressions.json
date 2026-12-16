@@ -111,6 +111,699 @@
     },
     {
       "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "+",
+        "right": {
+          "left": {
+            "num": 2
+          },
+          "op": "*",
+          "right": {
+            "num": 3
+          }
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "1 + 2 * 3",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "left": {
+          "left": {
+            "num": 1
+          },
+          "op": "+",
+          "right": {
+            "num": 2
+          }
+        },
+        "op": "*",
+        "right": {
+          "num": 3
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "(1 + 2) * 3",
+      "text": "9",
+      "truthy": true,
+      "value": 9
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 5
+        },
+        "op": "-",
+        "right": {
+          "num": 8
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "5 - 8",
+      "text": "-3",
+      "truthy": true,
+      "value": -3
+    },
+    {
+      "expr": {
+        "left": {
+          "left": {
+            "num": -1
+          },
+          "op": "*",
+          "right": {
+            "num": 5
+          }
+        },
+        "op": "%",
+        "right": {
+          "num": 2
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "-5 % 2",
+      "text": "-1",
+      "truthy": true,
+      "value": -1
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "/",
+        "right": {
+          "num": 0
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "1 / 0",
+      "text": "Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "Infinity"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 0
+        },
+        "op": "/",
+        "right": {
+          "num": 0
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "0 / 0",
+      "text": "NaN",
+      "truthy": false,
+      "value": {
+        "$num": "NaN"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 7
+        },
+        "op": "%",
+        "right": {
+          "num": 0
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "7 % 0",
+      "text": "NaN",
+      "truthy": false,
+      "value": {
+        "$num": "NaN"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "lit": "sum="
+        },
+        "op": "+",
+        "right": {
+          "left": {
+            "num": 2
+          },
+          "op": "+",
+          "right": {
+            "num": 3
+          }
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "'sum=' + (2 + 3)",
+      "text": "sum=5",
+      "truthy": true,
+      "value": "sum=5"
+    },
+    {
+      "expr": {
+        "left": {
+          "lit": "8"
+        },
+        "op": "-",
+        "right": {
+          "bool": true
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "'8' - true",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "left": {
+          "null": true
+        },
+        "op": "+",
+        "right": {
+          "lit": "x"
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "null + 'x'",
+      "text": "nullx",
+      "truthy": true,
+      "value": "nullx"
+    },
+    {
+      "expr": {
+        "no": {
+          "no": {
+            "num": 2
+          },
+          "test": {
+            "path": [
+              "b"
+            ]
+          },
+          "yes": {
+            "num": 1
+          }
+        },
+        "test": {
+          "path": [
+            "a"
+          ]
+        },
+        "yes": {
+          "num": 0
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "a ? 0 : b ? 1 : 2",
+      "text": "1",
+      "truthy": true,
+      "value": 1
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "a",
+            "name"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "lit": "n/a"
+        }
+      },
+      "scope": {
+        "a": null,
+        "b": true
+      },
+      "source": "a?.name ?? 'n/a'",
+      "text": "n/a",
+      "truthy": true,
+      "value": "n/a"
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "a",
+            "length"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "num": 7
+        }
+      },
+      "scope": {
+        "a": null
+      },
+      "source": "a?.length ?? 7",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "lit": "fallback"
+        }
+      },
+      "scope": {
+        "a": null
+      },
+      "source": "a ?? 'fallback'",
+      "text": "fallback",
+      "truthy": true,
+      "value": "fallback"
+    },
+    {
+      "expr": {
+        "no": {
+          "lit": "no"
+        },
+        "test": {
+          "path": [
+            "a"
+          ]
+        },
+        "yes": {
+          "lit": "yes"
+        }
+      },
+      "scope": {
+        "a": null
+      },
+      "source": "a ? 'yes' : 'no'",
+      "text": "no",
+      "truthy": true,
+      "value": "no"
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "a",
+            "length"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "num": 7
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        }
+      },
+      "source": "a?.length ?? 7",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "lit": "fallback"
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        }
+      },
+      "source": "a ?? 'fallback'",
+      "text": "fallback",
+      "truthy": true,
+      "value": "fallback"
+    },
+    {
+      "expr": {
+        "no": {
+          "lit": "no"
+        },
+        "test": {
+          "path": [
+            "a"
+          ]
+        },
+        "yes": {
+          "lit": "yes"
+        }
+      },
+      "scope": {
+        "a": {
+          "$undefined": true
+        }
+      },
+      "source": "a ? 'yes' : 'no'",
+      "text": "no",
+      "truthy": true,
+      "value": "no"
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "a",
+            "length"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "num": 7
+        }
+      },
+      "scope": {
+        "a": 0
+      },
+      "source": "a?.length ?? 7",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "lit": "fallback"
+        }
+      },
+      "scope": {
+        "a": 0
+      },
+      "source": "a ?? 'fallback'",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "no": {
+          "lit": "no"
+        },
+        "test": {
+          "path": [
+            "a"
+          ]
+        },
+        "yes": {
+          "lit": "yes"
+        }
+      },
+      "scope": {
+        "a": 0
+      },
+      "source": "a ? 'yes' : 'no'",
+      "text": "no",
+      "truthy": true,
+      "value": "no"
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "a",
+            "length"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "num": 7
+        }
+      },
+      "scope": {
+        "a": ""
+      },
+      "source": "a?.length ?? 7",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "lit": "fallback"
+        }
+      },
+      "scope": {
+        "a": ""
+      },
+      "source": "a ?? 'fallback'",
+      "text": "",
+      "truthy": false,
+      "value": ""
+    },
+    {
+      "expr": {
+        "no": {
+          "lit": "no"
+        },
+        "test": {
+          "path": [
+            "a"
+          ]
+        },
+        "yes": {
+          "lit": "yes"
+        }
+      },
+      "scope": {
+        "a": ""
+      },
+      "source": "a ? 'yes' : 'no'",
+      "text": "no",
+      "truthy": true,
+      "value": "no"
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "a",
+            "length"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "num": 7
+        }
+      },
+      "scope": {
+        "a": false
+      },
+      "source": "a?.length ?? 7",
+      "text": "7",
+      "truthy": true,
+      "value": 7
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "lit": "fallback"
+        }
+      },
+      "scope": {
+        "a": false
+      },
+      "source": "a ?? 'fallback'",
+      "text": "false",
+      "truthy": false,
+      "value": false
+    },
+    {
+      "expr": {
+        "no": {
+          "lit": "no"
+        },
+        "test": {
+          "path": [
+            "a"
+          ]
+        },
+        "yes": {
+          "lit": "yes"
+        }
+      },
+      "scope": {
+        "a": false
+      },
+      "source": "a ? 'yes' : 'no'",
+      "text": "no",
+      "truthy": true,
+      "value": "no"
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "a",
+            "length"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "num": 7
+        }
+      },
+      "scope": {
+        "a": "Ada"
+      },
+      "source": "a?.length ?? 7",
+      "text": "3",
+      "truthy": true,
+      "value": 3
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "a"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "lit": "fallback"
+        }
+      },
+      "scope": {
+        "a": "Ada"
+      },
+      "source": "a ?? 'fallback'",
+      "text": "Ada",
+      "truthy": true,
+      "value": "Ada"
+    },
+    {
+      "expr": {
+        "no": {
+          "lit": "no"
+        },
+        "test": {
+          "path": [
+            "a"
+          ]
+        },
+        "yes": {
+          "lit": "yes"
+        }
+      },
+      "scope": {
+        "a": "Ada"
+      },
+      "source": "a ? 'yes' : 'no'",
+      "text": "yes",
+      "truthy": true,
+      "value": "yes"
+    },
+    {
+      "expr": {
+        "left": {
+          "optional": true,
+          "path": [
+            "obj",
+            "inner",
+            "n"
+          ]
+        },
+        "op": "??",
+        "right": {
+          "num": 7
+        }
+      },
+      "scope": {
+        "obj": {
+          "inner": {
+            "n": 0
+          }
+        }
+      },
+      "source": "obj?.inner?.n ?? 7",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
         "path": [
           "n"
         ]
@@ -5997,9 +6690,9 @@
         "b": 1
       },
       "source": "a < b",
-      "text": "false",
-      "truthy": false,
-      "value": false
+      "text": "true",
+      "truthy": true,
+      "value": true
     },
     {
       "expr": {
@@ -6020,9 +6713,9 @@
         "b": 1
       },
       "source": "a <= b",
-      "text": "false",
-      "truthy": false,
-      "value": false
+      "text": "true",
+      "truthy": true,
+      "value": true
     },
     {
       "expr": {
@@ -6091,9 +6784,9 @@
         "b": 6
       },
       "source": "a < b",
-      "text": "false",
-      "truthy": false,
-      "value": false
+      "text": "true",
+      "truthy": true,
+      "value": true
     },
     {
       "expr": {
@@ -6116,9 +6809,9 @@
         "b": 6
       },
       "source": "a <= b",
-      "text": "false",
-      "truthy": false,
-      "value": false
+      "text": "true",
+      "truthy": true,
+      "value": true
     },
     {
       "expr": {

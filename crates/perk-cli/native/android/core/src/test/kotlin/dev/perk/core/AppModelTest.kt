@@ -79,6 +79,22 @@ class AppModelTest {
         """{"s":{"list":{"show":"all","showAll":true,"showOpen":false,"showDone":false,"emptyLabel":"Nothing to do.","leftLabel":"1 task left","hasDone":false,"items":[{"id":"t1","text":"Buy milk","done":false,"textClass":"open","toggleLabel":"Finish Buy milk","note":null}]}}}"""
 
     @Test
+    fun profileActionKeepsNativeResultsAndNeverReplaysALostPost() = runTest {
+        val server = FakeServer()
+        val client = Client("https://app.test", "1", MemoryTokenStore("alice"), server, StandardTestDispatcher(testScheduler))
+        val path = "/account/profile"
+        server.answer = { 400 to """{"errors":{"name":"Required"},"values":{"name":""}}""" }
+        assertEquals(Answer.Failed(Failure.Message("Required")), client.post(path, listOf(Field("name", ""))))
+        server.answer = { 200 to """{"redirect":"/account","token":"alice"}""" }
+        assertEquals(Answer.Ok(PostResult("/account")), client.post(path, listOf(Field("name", "Alice L"))))
+        assertEquals("native", server.requests[1].headers["Perk-Client"])
+        assertEquals("Bearer alice", server.requests[1].headers["Authorization"])
+        server.answer = { 0 to "" }
+        assertTrue(client.post(path, listOf(Field("name", "Another"))) is Answer.Failed)
+        assertEquals(List(3) { "POST /account/profile" }, server.lines)
+    }
+
+    @Test
     fun aScreenWithNoSourcesAsksTheServerForNothing() = runTest {
         val server = FakeServer()
         val app = app(server)

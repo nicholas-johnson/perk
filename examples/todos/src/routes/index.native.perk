@@ -6,7 +6,7 @@
 <Screen title="Todos">
   <DataSource source={list} load="server" let:data>
     <Row class="add">
-      <TextField value={draft} oninput={(text) => draft = text} placeholder="What needs doing?" label="New task" />
+      <TextField bind:value={draft} placeholder="What needs doing?" label="New task" />
       <Button class="add" action="/add" fields={{ text: draft }} disabled={draft === ""}>Add</Button>
     </Row>
     {#if data.items.length === 0}

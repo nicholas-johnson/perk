@@ -1,0 +1,38 @@
+<script lang="ts">
+  import { samples } from "$sources";
+  let quantity: number | undefined = $state(1);
+  let label: string = $state("Widgets");
+  let checked: boolean = $state(false);
+  let rows = $state([]);
+  let unitPrice = $derived(checked ? 10 : 12);
+  let total = $derived((quantity ?? 0) * unitPrice);
+  function reset(): void {
+    quantity = 1;
+    checked = false;
+    label = "Widgets";
+  }
+</script>
+
+<title>Quantity editor</title>
+<label>Product <input id="product" bind:value={label} /></label>
+<label>Notes <textarea id="notes" bind:value={label}></textarea></label>
+<label>Quantity <input id="quantity" type="number" min="0" bind:value={quantity} /></label>
+<label>Discount <input id="discount" type="checkbox" bind:checked /></label>
+<p id="total" class="total" class:large={quantity >= 10}>{label}: £{total}</p>
+<button id="reset" onclick={reset}>Reset</button>
+<button id="save" onclick={() => rows = [{ amount: total }]}>Save</button>
+<button id="clear" onclick={() => rows = []}>Clear</button>
+<section id="orders">
+  {#each rows as row}
+    {@const twice = row.amount * 2}
+    <p>Double: £{twice}</p>
+  {:else}
+    <p>No orders</p>
+  {/each}
+</section>
+<DataSource source={samples} load="server" let:data>
+  {#if !checked}
+    <p id="fallback">{data.nothing?.length ?? 0} / {data.empty ?? "missing"} / {data.zero ?? 7}</p>
+    <p id="math">{quantity + 2 * 3} / {quantity / 0} / {quantity % 0} / {"x" + quantity}</p>
+  {/if}
+</DataSource>

@@ -65,7 +65,7 @@ impl RouteInput {
 }
 
 /// Defaults for the data endpoint. `perk.toml` does not set these yet;
-/// `runtime.js` repeats `DATA_FILE`, `ONLY` and `RESERVED_PREFIX`, so a change
+/// `loading.js` repeats `DATA_FILE`, `ONLY` and `RESERVED_PREFIX`, so a change
 /// here must change it too.
 pub mod defaults {
     /// The file name appended to a route's path: `{route}/__data.json`.

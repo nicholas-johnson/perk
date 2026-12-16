@@ -47,6 +47,8 @@ pub struct Component {
     pub defaults: BTreeMap<String, Expr>,
     /// Names the template reads that are not state or a local binding.
     pub props: BTreeSet<String>,
+    /// Names that really contribute to rendered markup, excluding callbacks.
+    data_props: BTreeSet<String>,
     /// Identifiers handlers read that are not state or a local binding.
     pub handler_names: BTreeSet<String>,
     /// State names in this component and the ones it inlines.
@@ -157,7 +159,7 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         }
     };
     let display = display_path(routes_dir, &path);
-    let page = match crate::parse::parse(&src) {
+    let mut page = match crate::parse::parse(&src) {
         Ok(p) => p,
         Err(d) => return Err(d.render(&display, &src)),
     };
@@ -172,7 +174,10 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         Ok(s) => s,
         Err(d) => return Err(d.render(&display, &src)),
     };
-    let (script_body, state, state_init, defaults, imports) = match &page.script {
+    let declared = if let Some((body, pos)) = &mut page.script {
+        crate::composition::extract_props(body, *pos).map_err(|d| d.render(&display, &src))?
+    } else { Default::default() };
+    let (script_body, state, state_init, mut defaults, imports) = match &page.script {
         Some((body, pos)) => match script::parse(body, *pos) {
             Ok(s) => {
                 let names = s.state.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
@@ -184,7 +189,13 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         None => (String::new(), Vec::new(), Vec::new(), BTreeMap::new(), Vec::new()),
     };
     let state_set: BTreeSet<String> = state.iter().cloned().collect();
-    let (props, handler_names) = free_names(&page.nodes, &state_set);
+    let (mut props, handler_names) = free_names(&page.nodes, &state_set);
+    let data_props = props.clone();
+    if let Some(name) = declared.names.intersection(&state_set).next() {
+        return Err(Diag::new(0, format!("prop `{name}` is also state")).render(&display, &src));
+    }
+    props.extend(declared.names);
+    defaults.extend(declared.defaults);
     // Insert before walking imports so a cycle can see this file.
     by_path.insert(
         path.clone(),
@@ -201,6 +212,7 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
             state_init,
             defaults,
             props,
+            data_props,
             handler_names,
             protected: state_set,
             default_slot,
@@ -389,7 +401,7 @@ pub fn disambiguate(nodes: &mut [Node], prelude: &str, imports: &[CompImport], s
     let mut out = prelude.to_owned();
     for (from, to) in &map {
         if prelude.lines().any(|line| prelude_binding(line) == Some(from)) {
-            out = script::rename_free(&out, from, to);
+            out = script::rename_binding(&out, from, to);
         } else if let Some(init) = state_init_js(set, imports, from) {
             out.push_str(&format!("let {to} = $state({init});\n"));
         }
@@ -456,9 +468,21 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
         return Some(Vec::new());
     }
     let mut provided: BTreeMap<String, Expr> = BTreeMap::new();
+    let mut callbacks = BTreeMap::new();
+    let mut spread = None;
     let mut events: Vec<(String, String, usize)> = Vec::new();
     let mut carried_slot: Option<String> = None;
     for a in attrs {
+        if a.name == "..." {
+            if let AttrValue::Parts(parts) = &a.value
+                && let [Part::Expr(e @ Expr::Path {..})] = parts.as_slice()
+                && spread.is_none() {
+                spread = Some(e);
+            } else {
+                diags.push(Diag::new(pos, "use one field path spread per component"));
+            }
+            continue;
+        }
         if a.name == "slot" {
             match &a.value {
                 AttrValue::Static(s) if is_slot_name(s) => {
@@ -474,14 +498,22 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             continue;
         }
         if let AttrValue::Handler { js, pos: at } = &a.value {
-            events.push((a.name.clone(), js.clone(), *at));
+            if comp.handler_names.contains(&a.name) && !comp.data_props.contains(&a.name) {
+                if callbacks.insert(a.name.clone(), js.clone()).is_some() || provided.contains_key(&a.name) {
+                    diags.push(Diag::new(*at, format!("duplicate callback `{}`", a.name)));
+                }
+            } else if a.name.starts_with("on") && !comp.props.contains(&a.name) {
+                events.push((a.name.clone(), js.clone(), *at));
+            } else {
+                diags.push(Diag::new(*at, format!("callback `{}` must be used in a browser handler", a.name)));
+            }
             continue;
         }
         if comp.protected.contains(&a.name) {
             diags.push(Diag::new(pos, format!("`{}` is `$state` in `{}`, not a prop", a.name, comp.display)));
             continue;
         }
-        if provided.contains_key(&a.name) {
+        if provided.contains_key(&a.name) || callbacks.contains_key(&a.name) {
             diags.push(Diag::new(pos, format!("prop `{}` is set twice on `<{name}>`", a.name)));
             continue;
         }
@@ -504,7 +536,13 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
         }
     }
     for prop in &comp.props {
-        if provided.contains_key(prop) {
+        if provided.contains_key(prop) || callbacks.contains_key(prop) {
+            continue;
+        }
+        if let Some(Expr::Path {root, segs, pos}) = spread && comp.data_props.contains(prop) {
+            let mut path = segs.clone();
+            path.push(prop.clone());
+            provided.insert(prop.clone(), Expr::Path { root: root.clone(), segs: path, pos: *pos });
             continue;
         }
         if let Some(default) = comp.defaults.get(prop) {
@@ -519,7 +557,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
         }
     }
     let mut nodes = comp.nodes.clone();
-    if let Err(d) = subst_nodes(&mut nodes, &provided, &comp.protected, &mut Vec::new()) {
+    if let Err(d) = subst_nodes(&mut nodes, &provided, &callbacks, &comp.protected, &mut Vec::new()) {
         diags.push(d);
     }
     if comp.default_slot || !comp.named_slots.is_empty() {
@@ -682,7 +720,10 @@ fn rename_expr(expr: &mut Expr, map: &BTreeMap<String, String>, bound: &[String]
                 *root = next.clone();
             }
         }
-        Expr::Not(inner) => rename_expr(inner, map, bound),
+        Expr::Cond(test, yes, no) => {
+            for e in [test, yes, no] { rename_expr(e, map, bound); }
+        }
+        Expr::Optional(inner) | Expr::Not(inner) => rename_expr(inner, map, bound),
         Expr::List(xs) => xs.iter_mut().for_each(|e| rename_expr(e, map, bound)),
         Expr::Obj(fs) => fs.iter_mut().for_each(|(_, e)| rename_expr(e, map, bound)),
         Expr::Bin(_, a, b) => {
@@ -711,13 +752,13 @@ fn meaningful(nodes: &[Node]) -> bool {
     })
 }
 
-fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &BTreeSet<String>, bound: &mut Vec<String>) -> Result<(), Diag> {
+fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, callbacks: &BTreeMap<String,String>, protected: &BTreeSet<String>, bound: &mut Vec<String>) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Expr { expr, .. } => subst_expr(expr, props, protected, bound)?,
-            Node::Element(e) => {
-                for a in &mut e.attrs {
+            Node::Element(crate::parse::Element {attrs, children, ..}) | Node::Use {attrs, children, ..} => {
+                for a in attrs {
                     match &mut a.value {
                         AttrValue::Parts(parts) => {
                             for p in parts {
@@ -727,7 +768,7 @@ fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &B
                             }
                         }
                         AttrValue::Handler { js, pos } => {
-                            *js = rewrite_handler(js, props, *pos)?;
+                            *js = rewrite_handler(js, props, callbacks, bound, *pos)?;
                         }
                         AttrValue::Object { entries } => {
                             for (_, e) in entries.iter_mut() {
@@ -737,25 +778,26 @@ fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &B
                         AttrValue::Bare | AttrValue::Static(_) => {}
                     }
                 }
-                subst_nodes(&mut e.children, props, protected, bound)?;
+                subst_nodes(children, props, callbacks, protected, bound)?;
             }
             Node::If { branches, els, .. } => {
                 for (cond, body) in branches {
                     subst_expr(cond, props, protected, bound)?;
-                    subst_nodes(body, props, protected, bound)?;
+                    subst_nodes(body, props, callbacks, protected, bound)?;
                 }
                 if let Some(body) = els {
-                    subst_nodes(body, props, protected, bound)?;
+                    subst_nodes(body, props, callbacks, protected, bound)?;
                 }
             }
-            Node::Each { expr, item, index, body, .. } => {
+            Node::Each { expr, item, index, key, body, .. } => {
                 subst_expr(expr, props, protected, bound)?;
                 let n = bound.len();
                 bound.push(item.clone());
                 if let Some(i) = index {
                     bound.push(i.clone());
                 }
-                subst_nodes(body, props, protected, bound)?;
+                if let Some(k) = key { subst_expr(k, props, protected, bound)?; }
+                subst_nodes(body, props, callbacks, protected, bound)?;
                 bound.truncate(n);
             }
             Node::Source { body, bind, args, .. } => {
@@ -764,16 +806,16 @@ fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, protected: &B
                 }
                 let n = bound.len();
                 bound.push(bind.clone());
-                subst_nodes(body, props, protected, bound)?;
+                subst_nodes(body, props, callbacks, protected, bound)?;
                 bound.truncate(n);
             }
-            Node::Use { .. } => {}
+
         }
     }
     Ok(())
 }
 
-fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protected: &BTreeSet<String>, bound: &[String]) -> Result<(), Diag> {
+pub(crate) fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protected: &BTreeSet<String>, bound: &[String]) -> Result<(), Diag> {
     match expr {
         Expr::Path { root, segs, pos } => {
             if bound.iter().any(|b| b == root) || !props.contains_key(root) {
@@ -782,22 +824,28 @@ fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protected: &BTree
             if protected.contains(root) {
                 return Err(Diag::new(*pos, format!("`{root}` is `$state` in a component, so it cannot be a prop")));
             }
-            let parent = props[root].clone();
+            let mut parent = props[root].clone();
             if segs.is_empty() {
                 *expr = parent;
                 return Ok(());
             }
-            match parent {
-                Expr::Path { root: proot, segs: psegs, pos: ppos } => {
-                    let mut psegs = psegs;
-                    psegs.extend(segs.iter().cloned());
-                    *expr = Expr::Path { root: proot, segs: psegs, pos: ppos };
-                    Ok(())
-                }
-                _ => Err(Diag::new(*pos, format!("prop `{root}` has no fields")).help("pass a field path, such as `user={data.author}`, or pass the field itself")),
+            let mut path = &mut parent;
+            while let Expr::Optional(inner) = path {
+                path = inner;
+            }
+            if let Expr::Path { segs: parent_segs, .. } = path {
+                parent_segs.extend(segs.iter().cloned());
+                *expr = parent;
+                Ok(())
+            } else {
+                Err(Diag::new(*pos, format!("prop `{root}` has no fields")).help("pass a field path, such as `user={data.author}`, or pass the field itself"))
             }
         }
-        Expr::Not(inner) => subst_expr(inner, props, protected, bound),
+        Expr::Cond(test, yes, no) => {
+            for e in [test, yes, no] { subst_expr(e, props, protected, bound)?; }
+            Ok(())
+        }
+        Expr::Optional(inner) | Expr::Not(inner) => subst_expr(inner, props, protected, bound),
         Expr::List(xs) => {
             for e in xs {
                 subst_expr(e, props, protected, bound)?;
@@ -820,11 +868,17 @@ fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protected: &BTree
 
 /// Pastes a prop into a handler. Only literals and field paths have a
 /// JavaScript spelling that matches the template.
-fn rewrite_handler(js: &str, props: &BTreeMap<String, Expr>, pos: usize) -> Result<String, Diag> {
+fn rewrite_handler(js: &str, props: &BTreeMap<String, Expr>, callbacks: &BTreeMap<String,String>, bound: &[String], pos: usize) -> Result<String, Diag> {
     let mut out = String::with_capacity(js.len());
     let mut last = 0;
     for u in script::idents(js) {
-        if u.is_property {
+        if bound.contains(&u.name) { continue; }
+        if let Some(callback) = callbacks.get(&u.name) {
+            if u.write { return Err(Diag::new(pos+u.start,"a callback prop is read-only")); }
+            out.push_str(&js[last..u.start]);
+            if u.shorthand { out.push_str(&format!("{}: ", u.name)); }
+            out.push_str(&format!("({callback})"));
+            last = u.end;
             continue;
         }
         let Some(expr) = props.get(&u.name) else {
@@ -849,13 +903,14 @@ fn rewrite_handler(js: &str, props: &BTreeMap<String, Expr>, pos: usize) -> Resu
 fn inlineable(e: &Expr) -> bool {
     match e {
         Expr::Str(_) | Expr::Num(_) | Expr::Bool(_) | Expr::Null | Expr::Path { .. } => true,
+        Expr::Optional(inner) => inlineable(inner),
         Expr::List(xs) => xs.iter().all(inlineable),
         Expr::Obj(fs) => fs.iter().all(|(_, v)| inlineable(v)),
         _ => false,
     }
 }
 
-fn expr_source(e: &Expr) -> String {
+pub(crate) fn expr_source(e: &Expr) -> String {
     match e {
         Expr::Str(s) => js_string(s),
         Expr::Num(n) => {
@@ -870,11 +925,22 @@ fn expr_source(e: &Expr) -> String {
         Expr::List(xs) => format!("[{}]", xs.iter().map(expr_source).collect::<Vec<_>>().join(", ")),
         Expr::Obj(fs) => format!("{{{}}}", fs.iter().map(|(k, v)| format!("{}: {}", js_string(k), expr_source(v))).collect::<Vec<_>>().join(", ")),
         Expr::Path { root, segs, .. } => std::iter::once(root.clone()).chain(segs.iter().cloned()).collect::<Vec<_>>().join("."),
+        Expr::Cond(test, yes, no) => format!("({} ? {} : {})", expr_source(test), expr_source(yes), expr_source(no)),
+        Expr::Optional(inner) => match &**inner {
+            Expr::Path { root, segs, .. } => std::iter::once(root.clone()).chain(segs.iter().cloned()).collect::<Vec<_>>().join("?."),
+            _ => expr_source(inner),
+        },
         Expr::Not(inner) => format!("!({})", expr_source(inner)),
         Expr::Bin(op, a, b) => {
             let op = match op {
-                crate::expr::Op::And => "&&",
-                crate::expr::Op::Or => "||",
+                crate::expr::Op::Coalesce => "??",
+                crate::expr::Op::Add => "+",
+                crate::expr::Op::Sub => "-",
+                crate::expr::Op::Mul => "*",
+                crate::expr::Op::Div => "/",
+                crate::expr::Op::Rem => "%",
+                crate::expr::Op::And => return format!("(!!({}) && !!({}))", expr_source(a), expr_source(b)),
+                crate::expr::Op::Or => return format!("(!!({}) || !!({}))", expr_source(a), expr_source(b)),
                 crate::expr::Op::Eq => "===",
                 crate::expr::Op::Ne => "!==",
                 crate::expr::Op::Lt => "<",
@@ -901,7 +967,7 @@ fn js_string(s: &str) -> String {
     out
 }
 
-fn free_names(nodes: &[Node], state: &BTreeSet<String>) -> (BTreeSet<String>, BTreeSet<String>) {
+pub(crate) fn free_names(nodes: &[Node], state: &BTreeSet<String>) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut props = BTreeSet::new();
     let mut handlers = BTreeSet::new();
     let mut bound = Vec::new();
@@ -927,13 +993,14 @@ fn collect(nodes: &[Node], state: &BTreeSet<String>, bound: &mut Vec<String>, pr
                     collect(body, state, bound, props, handlers);
                 }
             }
-            Node::Each { expr, item, index, body, .. } => {
+            Node::Each { expr, item, index, key, body, .. } => {
                 expr_roots(expr, state, bound, props);
                 let n = bound.len();
                 bound.push(item.clone());
                 if let Some(i) = index {
                     bound.push(i.clone());
                 }
+                if let Some(k) = key { expr_roots(k, state, bound, props); }
                 collect(body, state, bound, props, handlers);
                 bound.truncate(n);
             }
@@ -966,7 +1033,7 @@ fn walk_attrs(attrs: &[crate::parse::Attr], state: &BTreeSet<String>, bound: &[S
             }
             AttrValue::Handler { js, .. } => {
                 for u in script::idents(js) {
-                    if !u.is_property && !bound.iter().any(|b| b == &u.name) && !state.contains(&u.name) {
+                    if !bound.iter().any(|b| b == &u.name) && !state.contains(&u.name) {
                         handlers.insert(u.name.clone());
                     }
                 }

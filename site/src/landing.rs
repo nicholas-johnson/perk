@@ -1,7 +1,7 @@
 //! The home page. The showcase code, the byte counts and the diagnostic are
 //! produced by the real compiler when the site is built.
 
-use perk_compiler::{Options, compile_page, runtime_js};
+use perk_compiler::{Options, compile_page};
 
 use crate::esc;
 use crate::highlight::{highlight, indent};
@@ -110,10 +110,10 @@ const ICONS: [&str; 6] = [
 pub fn render() -> LandingView {
     let opts = Options { state_type: "crate::AppState", sources_module: "crate::sources" };
     let page = compile_page(SHOWCASE, &opts).expect("showcase compiles");
-    let js = page.js.clone().expect("showcase is interactive").replace("__RUNTIME__", "runtime.js");
+    let (js, sizes) = page.browser_preview().expect("showcase is interactive");
     let rust = indent(&page.rust);
     let fields = page.rust.matches("m.insert(").count();
-    let runtime = runtime_js(false).len();
+    let runtime = sizes.total() - sizes.page;
     let diag = compile_page(BROKEN, &opts).err().expect("broken sample fails").render("src/routes/account.perk", BROKEN);
 
     let features = [

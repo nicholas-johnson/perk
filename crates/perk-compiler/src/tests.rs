@@ -1053,6 +1053,8 @@ fn navigate_loads_the_client_router_and_packages_need_a_bundle() {
     assert!(!crate::needs_browser_bundle(&js));
     assert!(crate::needs_browser_bundle("import { loadStripe } from \"@stripe/stripe-js\";\n"));
     assert!(crate::needs_browser_bundle("import { chart } from \"./chart.ts\";\n"));
+    assert!(crate::needs_browser_bundle("import{fn}from'./helpers.ts'"));
+    assert!(!crate::needs_browser_bundle("// import something from 'unused'"));
     assert!(!crate::needs_browser_bundle("import { state } from \"./runtime.js\";\n"));
 }
 
@@ -1237,4 +1239,154 @@ fn native_styles_take_a_closed_vocabulary() {
     assert!(err.contains("`color` is `primary`, `secondary`, `accent`, `danger`, `success` or `inverse`"), "{err}");
     // The diagnostic points at the declaration, not at the top of the block.
     assert!(err.contains("Text { color: red; }"), "{err}");
+}
+
+#[test]
+fn browser_modules_follow_the_route_features() {
+    let nav = r#"<script context="module">export const navigate = true;</script>"#;
+    let data = r#"<script>import { feed } from "$sources";</script>
+<DataSource source={feed} load="client" let:data><p>{data.title}</p></DataSource>"#;
+    for (label, source, core, load, navigate) in [
+        ("counter", "<script>let n = $state(0)</script><button onclick={() => n++}>{n}</button>".into(), true, false, false),
+        ("data", data.into(), true, true, false),
+        ("navigation", format!("{nav}<main>Next</main>"), false, false, true),
+        ("both", format!("{nav}{data}"), true, true, true),
+    ] {
+        let tree = compile_tree(label, &[("index.perk", &source)]).unwrap();
+        for (name, expected) in [("runtime", core), ("loading", load), ("navigation", navigate)] {
+            assert_eq!(tree.js.matches(&format!("from \"./{name}.")).count(), usize::from(expected), "{label} {name}");
+        }
+        assert_eq!(tree.js.contains("function startNav("), navigate);
+        assert_eq!(tree.js.contains("export function loading("), load);
+        assert!(!tree.js.contains("__rkDev"));
+        assert!(tree.rust.contains(&format!("js_bytes: {},", tree.js.len())));
+    }
+}
+
+#[test]
+fn bundling_typescript_keeps_shared_modules_external() {
+    if std::process::Command::new("esbuild").arg("--version").output().is_err() {
+        return;
+    }
+    let page = r#"<script>
+import { label } from "./src/label.ts";
+import { feed } from "$sources";
+let n = $state(0);
+</script>
+<button onclick={() => alert(label(n))}>{n}</button>
+<DataSource source={feed} load="client" let:data><p>{data.title}</p></DataSource>"#;
+    let tree = compile_tree("bundled", &[
+        ("index.perk", page),
+        ("src/label.ts", "export function label(n: number) { return 'Number ' + n }"),
+    ]).unwrap();
+    assert!(tree.js.contains("Number "));
+    for name in ["runtime", "loading"] {
+        assert_eq!(tree.js.matches(&format!("from \"./{name}.")).count(), 1, "missing shared {name} import");
+    }
+    assert_eq!(tree.js.matches("function loading(").count(), 1);
+    assert!(tree.rust.contains(&format!("js_bytes: {},", tree.js.len())));
+}
+
+#[test]
+fn lifecycle_imports_are_optional_and_respect_lexical_names() {
+    let src = r#"<script>
+      let n = $state(0);
+      let input;
+      $effect(() => { log(n); return () => clear() });
+      onMount(() => input.focus());
+      onDestroy(() => close());
+    </script>
+    {#key n}<input bind:this={input} use:observe={n}/>{/key}
+    <button onclick={async () => { n++; await tick() }}>Reset</button>"#;
+    let page = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}",d.render("test.perk", src)));
+    let js = page.js.as_ref().unwrap();
+    assert!(js.contains("const { $effect, onDestroy, onMount, tick }"), "{js}");
+    assert!(js.contains("data-perk-reset") && js.contains("observe, $s.n"), "{js}");
+    assert!(!js.contains("events: [\"@mount\""));
+    assert!(page.browser_preview().unwrap().1.lifecycle > 0);
+    assert!(!page.rust.contains("input.focus") && !page.rust.contains("observe"));
+    let src = r#"<script>function tick() { return 42 }</script><button onclick={tick}>Go</button>"#;
+    let page = compile_page(src, &OPTS).unwrap();
+    assert_eq!(page.browser_preview().unwrap().1.lifecycle, 0);
+    assert!(compile_page("{#key 1}missing", &OPTS).is_err());
+    assert!(compile_page("<input bind:this={42}/>", &OPTS).is_err());
+}
+
+#[test]
+fn lifecycle_actions_follow_keyed_rows_and_dispose_once() {
+    use std::process::Command;
+    if Command::new("node").arg("--version").output().is_err() {
+        assert!(std::env::var_os("CI").is_none());
+        return;
+    }
+    let script = format!("{}\n{}", include_str!("lifecycle.js"), include_str!("../tests/lifecycle.mjs"));
+    let output = Command::new("node").args(["--input-type=module", "-e", &script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn enhance_only_links_forms_for_opted_in_post_forms() {
+    let plain = compile_page(r#"<form method="post"><button>Save</button></form>"#, &OPTS).unwrap();
+    assert!(plain.js.is_none());
+    let bare = compile_page(r#"<form method="post" use:enhance><button>Save</button></form>"#, &OPTS).unwrap();
+    assert!(bare.rust.contains("data-perk-enhance") && bare.rust.contains("_csrf"));
+    let mut browser = browser::Browser::new(false);
+    let (entry, sizes) = browser.link(&bare.js.unwrap(), None);
+    assert!(entry.contains("./forms.") && sizes.forms > 0);
+    assert_eq!(sizes.total(), sizes.page + sizes.forms);
+    assert_eq!(browser.assets().count(), 1);
+
+    let keyed = compile_page(r#"<script>let show = $state(false)</script>
+        {#if show}<form method="POST" use:enhance="profile"></form>{/if}"#, &OPTS).unwrap();
+    let js = keyed.js.unwrap();
+    assert!(js.contains("__FORMS__") && js.contains("__LOADING__") && js.contains("data-perk-enhance"));
+    assert!(!js.contains("__LIFECYCLE__"));
+
+    for src in [
+        r#"<form use:enhance></form>"#,
+        r#"<button use:enhance>Submit</button>"#,
+        r#"<form method="post" use:enhance={key}></form>"#,
+        r#"<form method="post" use:enhance use:enhance></form>"#,
+    ] {
+        assert!(compile_page(src, &OPTS).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn source_views_and_dependencies() {
+    let src = r#"<script>
+      import { news as feed, profile } from "$sources";
+      let saved = $state(profile.title);
+    </script>
+    <DataSource source={profile} load="server" depends="owner">{saved}</DataSource>
+    <DataSource source={feed} load="client" depends="owner posts" emptyWhen={data.items}>
+      <template slot="pending"><i>Finding…</i></template>
+      <template slot="empty">No posts</template>
+      <template slot="failure">Offline</template>
+      {#each data.items as item}<b>{item.title}</b>{/each}
+    </DataSource>
+    <button onclick={() => reload("owner")}>Refresh</button>"#;
+    let p = compile_page(src, &OPTS).unwrap_or_else(|e| panic!("{}", e.msg));
+    assert!(p.rust.contains("Finding…") && !p.rust.contains("No posts"));
+    let js = p.js.unwrap();
+    assert!(js.contains(r#"["owner", ["news", "profile"]]"#));
+    assert!(js.contains(r#"["posts", ["news"]]"#));
+    assert!(js.contains("No posts") && js.contains("Offline") && js.contains("Finding…"));
+    for invalid in [
+        src.replace("emptyWhen={data.items}", ""),
+        src.replace("Offline", "{data.error}"),
+        src.replace("slot=\"empty\"", "slot=\"failure\""),
+        src.replace("load=\"client\"", "load=\"server\""),
+    ] {
+        assert!(compile_page(&invalid, &OPTS).is_err(), "{invalid}");
+    }
+    use std::process::Command;
+    if Command::new("node").arg("--version").output().is_err() {
+        assert!(std::env::var_os("CI").is_none());
+        return;
+    }
+    let page = js.lines().filter(|line| !line.starts_with("import ")).collect::<Vec<_>>().join("\n");
+    let script = format!("{}\n{}\n{}", browser_source(include_str!("loading.js"), false), include_str!("../tests/source_views.mjs"), page);
+    let output = Command::new("node").args(["--input-type=module", "-e", &script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }

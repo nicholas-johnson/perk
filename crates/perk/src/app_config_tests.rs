@@ -16,24 +16,28 @@ fn defaults_without_a_file() {
     let a = app().configure(&Config::default());
     assert!(a.secure_cookies);
     assert_eq!(a.login_path, "/login");
+    assert_eq!(a.upload_limit, default_upload_limit());
 }
 
 #[test]
 fn the_file_sets_runtime_keys() {
-    let a = app().configure(&config("[server]\nsecure_cookies = false\nlogin_path = \"/sign-in\"\n"));
+    let a = app().configure(&config("[server]\nsecure_cookies = false\nlogin_path = \"/sign-in\"\nupload_limit = 33554432\n"));
     assert!(!a.secure_cookies);
     assert_eq!(a.login_path, "/sign-in");
+    assert_eq!(a.upload_limit, 33_554_432);
 }
 
 #[test]
 fn builder_calls_win_before_or_after() {
-    let c = config("[server]\nsecure_cookies = false\nlogin_path = \"/sign-in\"\n");
-    let before = app().secure_cookies(true).login_path("/in").configure(&c);
+    let c = config("[server]\nsecure_cookies = false\nlogin_path = \"/sign-in\"\nupload_limit = 33554432\n");
+    let before = app().secure_cookies(true).login_path("/in").upload_limit(1024).configure(&c);
     assert!(before.secure_cookies);
     assert_eq!(before.login_path, "/in");
-    let after = app().configure(&c).secure_cookies(true).login_path("/in");
+    assert_eq!(before.upload_limit, 1024);
+    let after = app().configure(&c).secure_cookies(true).login_path("/in").upload_limit(1024);
     assert!(after.secure_cookies);
     assert_eq!(after.login_path, "/in");
+    assert_eq!(after.upload_limit, 1024);
 }
 
 #[test]

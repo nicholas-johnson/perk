@@ -20,6 +20,8 @@ pub enum Val<'a> {
     Bool(bool),
     Num(f64),
     Str(Cow<'a, str>),
+    List(Vec<Val<'a>>),
+    Obj(Vec<(Cow<'a, str>, Val<'a>)>),
 }
 ```
 
@@ -50,7 +52,26 @@ Integers above 2^53 lose precision when converted to `f64`, exactly as they do i
 
 ### Literals
 
-String, number, `true`, `false` and `null` literals map directly. `undefined` is accepted and treated as `null` in both targets, so `x === undefined` compiles to a comparison with `null`. There are no negative literals: `-1` is rejected because `-` is not an operator in the language.
+String, number, `true`, `false` and `null` literals map directly. `undefined` is accepted and treated as `null` in both targets, so `x === undefined` compiles to a comparison with `null`. Unary `-` negates a number and unary `+` converts a value to a number.
+
+## Arithmetic and conditional expressions
+
+Rust uses `f64` for arithmetic. A calculation can produce a non-finite number, even though a server field containing one arrives as `null`. Both renderers evaluate the calculation locally.
+
+| Expression | Displayed value |
+| --- | --- |
+| `2 + 3 * 4` | `14` |
+| `"2" + 3` | `23` |
+| `"2" * 3` | `6` |
+| `-5 % 2` | `-1` |
+| `1 / 0` | `Infinity` |
+| `0 / 0` | `NaN` |
+| `0 ?? 5` | `0` |
+| `0 ? 1 : 2` | `2` |
+
+Addition concatenates when either primitive is a string. Arrays and objects first take their string form. In concatenation, `null` and a missing field become the words `null` and `undefined`. Direct interpolation displays both as empty text.
+
+The conditional operator evaluates only the selected branch. Nullish fallback evaluates the right side only when the left side is `null` or `undefined`. For example, `data.author?.name ?? "Guest"` preserves an empty name and uses the fallback for a missing author.
 
 ## Truthiness
 
@@ -129,7 +150,7 @@ A path ending in `.length` reads the length of the value before it:
 | `String`, `str` | UTF-16 code units, as in JavaScript. `"héllo"` is 5 and `"😀"` is 2. |
 | `Vec<T>`, `[T]` | number of elements |
 
-Other types, including `Option<String>`, have no `JsLength` implementation and fail to compile. `.length` is only special as the last segment of a path, as in `data.items.length`.
+For `Option<String>`, use `data.name?.length ?? 0` to check for a missing name before reading its length. `.length` is only special as the last segment of a path, as in `data.items.length`.
 
 ## Number formatting
 

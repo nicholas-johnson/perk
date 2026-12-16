@@ -62,7 +62,8 @@ public indirect enum Val: Sendable {
     /// JavaScript `Number(v)`, for the cases a template can reach.
     public var number: Double {
         switch self {
-        case .undefined, .list, .obj: return .nan
+        case .undefined, .obj: return .nan
+        case .list: return Val.parseNumber(text)
         case .null: return 0
         case .bool(let b): return b ? 1 : 0
         case .num(let n): return n

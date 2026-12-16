@@ -147,6 +147,32 @@ fn split_ident(s: &str) -> Option<(String, &str)> {
     Some((s[..end].to_owned(), &s[end..]))
 }
 
+/// Use the normal value attribute and edit action on both platforms. The
+/// assignment checker subsequently verifies that the target is writable state.
+pub(crate) fn lower_binding(attrs: &mut Vec<crate::parse::Attr>, pos: usize) -> Result<(), Diag> {
+    let Some(index) = attrs.iter().position(|a| a.name == "bind:value") else { return Ok(()) };
+    if attrs.iter().enumerate().any(|(i, a)| i != index && matches!(a.name.as_str(), "bind:value" | "value" | "oninput")) {
+        return Err(Diag::new(pos, "`bind:value` already sets `value` and `oninput` on `<TextField>`"));
+    }
+    let attr = &mut attrs[index];
+    if matches!(attr.value, AttrValue::Bare) {
+        attr.value = AttrValue::Parts(vec![Part::Expr(Expr::Path { root: "value".into(), segs: vec![], pos })]);
+    }
+    let target = match &attr.value {
+        AttrValue::Parts(parts) => match parts.as_slice() {
+            [Part::Expr(Expr::Path { root, segs, .. })] if segs.is_empty() => Some(root.clone()),
+            _ => None,
+        },
+        _ => None,
+    }.ok_or_else(|| Diag::new(pos, "bind a TextField to a single `$state` variable").help("write `<TextField bind:value={draft} />`"))?;
+    attr.name = "value".into();
+    attrs.push(crate::parse::Attr {
+        name: "oninput".into(),
+        value: AttrValue::Handler { js: format!("(__perkInput) => {target} = __perkInput"), pos },
+    });
+    Ok(())
+}
+
 /// Widget names are reserved on the web too. A page cannot use them as HTML
 /// or as a component.
 pub fn reject_web_widgets(nodes: &[Node]) -> Result<(), Diag> {
@@ -190,6 +216,9 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
     }
     if let Some((src, base)) = &page.script {
         let parsed = script::parse(src, *base)?;
+        if let Some((_, Expr::Path { pos, .. })) = parsed.state.iter().find(|(_, v)| matches!(v, Expr::Path { .. })) {
+            return Err(Diag::new(*pos, "a phone screen loads its data after launch").help("use a DataSource in the native screen and initialise local state with a literal"));
+        }
         let rest = parsed.rest.trim();
         if !rest.is_empty() {
             let at = src.find(rest).map_or(*base, |i| base + i);
@@ -478,7 +507,7 @@ fn check_assign(js: &str, pos: usize, state: &[String], known: &[String]) -> Res
 fn expr_pos(e: &Expr) -> usize {
     match e {
         Expr::Path { pos, .. } => *pos,
-        Expr::Not(inner) => expr_pos(inner),
+        Expr::Not(inner) | Expr::Optional(inner) | Expr::Cond(inner, _, _) => expr_pos(inner),
         Expr::Bin(_, a, _) => expr_pos(a),
         _ => 0,
     }
@@ -945,7 +974,10 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
             let key = key.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
             Some(format!("{{\"each\":{},\"item\":{},\"index\":{index},\"key\":{key},\"body\":{}}}", expr_json(expr), jstr(item), nodes_json(body, false)?))
         }
-        Node::Source { source, load, bind, args, body, .. } => {
+        Node::Source { source, load, bind, args, body, views, pos, .. } => {
+            if !views.depends.is_empty() || views.pending.is_some() || views.failure.is_some() {
+                return Err(Diag::new(*pos, "dependency keys and source feedback templates require a web view"));
+            }
             let load = match load {
                 crate::parse::Load::Server => "server",
                 crate::parse::Load::Client => "client",
@@ -1000,8 +1032,19 @@ pub fn expr_json(e: &Expr) -> String {
             format!("{{\"obj\":[{fields}]}}")
         }
         Expr::Not(inner) => format!("{{\"not\":{}}}", expr_json(inner)),
+        Expr::Optional(inner) => match inner.as_ref() {
+            Expr::Path { root, segs, .. } => path_json(root, segs, true),
+            _ => expr_json(inner),
+        },
+        Expr::Cond(test, yes, no) => format!("{{\"test\":{},\"yes\":{},\"no\":{}}}", expr_json(test), expr_json(yes), expr_json(no)),
         Expr::Bin(op, a, b) => {
             let op = match op {
+                Op::Add => "+",
+                Op::Sub => "-",
+                Op::Mul => "*",
+                Op::Div => "/",
+                Op::Rem => "%",
+                Op::Coalesce => "??",
                 Op::And => "&&",
                 Op::Or => "||",
                 Op::Eq => "===",
@@ -1013,12 +1056,15 @@ pub fn expr_json(e: &Expr) -> String {
             };
             format!("{{\"op\":{},\"left\":{},\"right\":{}}}", jstr(op), expr_json(a), expr_json(b))
         }
-        Expr::Path { root, segs, .. } => {
-            let mut parts = vec![jstr(root)];
-            parts.extend(segs.iter().map(|s| jstr(s)));
-            format!("{{\"path\":[{}]}}", parts.join(","))
-        }
+        Expr::Path { root, segs, .. } => path_json(root, segs, false),
     }
+}
+
+fn path_json(root: &str, segs: &[String], optional: bool) -> String {
+    let mut parts = vec![jstr(root)];
+    parts.extend(segs.iter().map(|s| jstr(s)));
+    let flag = if optional { ",\"optional\":true" } else { "" };
+    format!("{{\"path\":[{}]{flag}}}", parts.join(","))
 }
 
 pub(crate) fn jstr(s: &str) -> String {
@@ -1051,6 +1097,22 @@ mod tests {
         assert_eq!(route_rel(Path::new("index.perk")), PathBuf::from("index.perk"));
         assert!(is_native_file(Path::new("src/routes/read.native.perk")));
         assert!(!is_native_file(Path::new("src/routes/read.perk")));
+    }
+
+    #[test]
+    fn text_field_bindings_require_one_writable_target() {
+        for (attrs, message) in [
+            ("bind:value={draft.name}", "single `$state`"),
+            ("bind:value={other}", "not `$state`"),
+            ("bind:value={draft} value={draft}", "already sets"),
+            ("bind:value={draft} oninput={(s) => draft = s}", "already sets"),
+            ("bind:checked={draft}", "bind:checked"),
+            ("class:active={draft}", "class:active"),
+        ] {
+            let src = format!("<script>let draft = $state('')</script><Screen><TextField {attrs} /></Screen>");
+            let err = crate::tests::compile_tree("field-bind", &[("index.native.perk", &src)]).unwrap_err();
+            assert!(err.contains(message), "{err}");
+        }
     }
 
     #[test]

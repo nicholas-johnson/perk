@@ -7,6 +7,9 @@
 <h1>Perk test pages</h1>
 <p>Small pages, one feature each. The tests in <code>examples/test-pages/tests</code> check every one of them on the server, and check that the browser renders the same HTML as Rust.</p>
 <ul>
+  <li><a href="/editor">editor</a> — keyed rows, server drafts and lifecycle</li>
+  <li><a href="/quantity">quantity</a> — TypeScript, bindings and derived totals</li>
+  <li><a href="/receipt">receipt</a> — server-only arithmetic and local constants</li>
   <li><a href="/static">static</a>: a prerendered page with no JavaScript</li>
   <li><a href="/snapshot">snapshot</a>: a prerendered page that loads a source, with a static <code>__data.json</code></li>
   <li><a href="/title">title</a>: title hoisting, no JavaScript</li>

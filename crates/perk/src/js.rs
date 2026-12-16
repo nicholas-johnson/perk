@@ -59,6 +59,14 @@ impl<'a> Val<'a> {
         }
     }
 
+    /// Optional chaining preserves missing lengths as undefined rather than zero.
+    pub fn optional_get(&self, key: &str) -> Val<'static> {
+        match (self, key) {
+            (Val::List(_) | Val::Str(_), "length") => Val::Num(self.len() as f64),
+            _ => self.get(key),
+        }
+    }
+
     /// `.length`: array and object size, or UTF-16 length of a string.
     pub fn len(&self) -> usize {
         match self {
@@ -86,7 +94,8 @@ impl<'a> Val<'a> {
         match self {
             Val::Undefined => f64::NAN,
             Val::Null => 0.0,
-            Val::List(_) | Val::Obj(_) => f64::NAN,
+            Val::Obj(_) => f64::NAN,
+            Val::List(_) => Val::Str(self.to_text()).to_number(),
             Val::Bool(b) => f64::from(u8::from(*b)),
             Val::Num(n) => *n,
             Val::Str(s) => {
@@ -118,6 +127,50 @@ impl<'a> Val<'a> {
             Val::List(xs) => Cow::Owned(xs.iter().map(|v| v.to_text()).collect::<Vec<_>>().join(",")),
             Val::Obj(_) => Cow::Borrowed("[object Object]"),
         }
+    }
+}
+
+/// JavaScript addition stringifies arrays and objects and preserves the
+/// spelling of nullish primitives during concatenation.
+pub fn add(a: &Val, b: &Val) -> Val<'static> {
+    fn string_like(v: &Val) -> bool {
+        matches!(v, Val::Str(_) | Val::List(_) | Val::Obj(_))
+    }
+    fn string<'v>(v: &'v Val) -> Cow<'v, str> {
+        match v {
+            Val::Null => Cow::Borrowed("null"),
+            Val::Undefined => Cow::Borrowed("undefined"),
+            _ => v.to_text(),
+        }
+    }
+    if string_like(a) || string_like(b) {
+        Val::Str(Cow::Owned(format!("{}{}", string(a), string(b))))
+    } else {
+        Val::Num(a.to_number() + b.to_number())
+    }
+}
+
+/// Generated optional paths call this method on a borrowed view or field.
+/// Rust picks the direct implementation for `&Option<T>`, and borrows once
+/// more to use the fallback for ordinary fields. Both keep the original
+/// lifetime and type, without converting or cloning the whole view.
+#[doc(hidden)]
+pub trait OptionalField {
+    type Value;
+    fn perk_optional(self) -> Option<Self::Value>;
+}
+
+impl<'a, T> OptionalField for &'a Option<T> {
+    type Value = &'a T;
+    fn perk_optional(self) -> Option<Self::Value> {
+        self.as_ref()
+    }
+}
+
+impl<'a, T: ?Sized> OptionalField for &&'a T {
+    type Value = &'a T;
+    fn perk_optional(self) -> Option<Self::Value> {
+        Some(*self)
     }
 }
 
@@ -396,6 +449,19 @@ pub fn html_safe_json(v: &serde_json::Value) -> String {
     out
 }
 
+/// Import a projected value into the request-local state used by SSR.
+pub fn from_projection(value: &serde_json::Value) -> Val<'static> {
+    use serde_json::Value;
+    match value {
+        Value::Null => Val::Null,
+        Value::Bool(b) => Val::Bool(*b),
+        Value::Number(n) => Val::Num(n.as_f64().unwrap_or(f64::NAN)),
+        Value::String(s) => Val::Str(Cow::Owned(s.clone())),
+        Value::Array(items) => Val::List(items.iter().map(from_projection).collect()),
+        Value::Object(fields) => Val::Obj(fields.iter().map(|(k, v)| (Cow::Owned(k.clone()), from_projection(v))).collect()),
+    }
+}
+
 /// A [`Val`] as JSON. Non-finite numbers become `null`, as they do in the handoff payload.
 pub fn json_val(v: &Val<'_>) -> serde_json::Value {
     match v {
@@ -504,4 +570,22 @@ mod tests {
         let v = serde_json::json!({ "name": "</script><script>alert(1)</script>" });
         assert!(!html_safe_json(&v).contains('<'));
     }
+    #[test]
+    fn js_addition_and_nullable_fields() {
+        assert_eq!(add(&Val::Bool(true), &Val::Null), Val::Num(1.0));
+        assert_eq!(add(&Val::str("n="), &Val::Null).to_text(), "n=null");
+        assert_eq!(add(&Val::str("n="), &Val::Undefined).to_text(), "n=undefined");
+        struct Author { name: String }
+        struct View { author: Option<Author> }
+        let read = |view: &View| {
+            view.perk_optional()
+                .and_then(|v| (&v.author).perk_optional())
+                .and_then(|a| (&a.name).perk_optional())
+                .map_or(Val::Undefined, length)
+        };
+        assert_eq!(read(&View { author: Some(Author {name: "😀".into()}) }), Val::Num(2.0));
+        assert_eq!(read(&View { author: None }), Val::Undefined);
+        assert_eq!(Val::Null.optional_get("length"), Val::Undefined);
+    }
+
 }

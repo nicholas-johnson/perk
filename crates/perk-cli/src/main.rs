@@ -18,6 +18,7 @@ Commands:
   add <kind> <name> add a page, layout or component to an application
   dev               run the app, rebuilding and reloading pages on save
   check             compile every page and report errors, without building
+  types             print TypeScript declarations for web routes and data
   routes            list the app's routes, how each is served, and its JS and CSS
   build [dir]       prerender the app into a directory (default: dist)
   serve [addr]      run a release build of the app
@@ -56,6 +57,7 @@ fn main() -> ExitCode {
         Some("add") => (add::main(rest), add::USAGE),
         Some("dev") => (dev::main(rest), dev::USAGE),
         Some("check") => (pages::check(rest), pages::CHECK_USAGE),
+        Some("types") => (pages::types(rest), pages::TYPES_USAGE),
         Some("routes") => (pages::routes(rest), pages::ROUTES_USAGE),
         Some("build") => (run::build(rest), run::BUILD_USAGE),
         Some("serve") => (run::serve(rest), run::SERVE_USAGE),

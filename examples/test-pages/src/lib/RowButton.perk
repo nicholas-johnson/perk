@@ -1,0 +1,6 @@
+<script lang="ts">
+  type Props = { title: string, onpick: () => void };
+  let { title, onpick }: Props = $props();
+</script>
+{#snippet label(text)}<strong>{text}</strong>{/snippet}
+<button type="button" data-pick={title} onclick={onpick}>{@render label(title)}</button>

@@ -1,0 +1,47 @@
+<script lang="ts">
+  import { records } from "$sources";
+  import RowButton from "$lib/RowButton.perk";
+  let rows = $state(records.items);
+  let heading = $state(records.heading);
+  let picked = $state(0);
+  let version = $state(0);
+  let status: HTMLElement;
+
+  function track(node: HTMLElement, id: number) {
+    node.dataset.record = String(id);
+    const listener = () => node.dataset.pings = String(Number(node.dataset.pings ?? 0) + 1);
+    window.addEventListener("ping", listener);
+    return () => {
+      window.removeEventListener("ping", listener);
+      node.dataset.disposals = String(Number(node.dataset.disposals ?? 0) + 1);
+    };
+  }
+
+  function choose(id: number) { picked = id; }
+  onMount(() => { status.dataset.ready = "yes"; });
+  $effect(() => { status.dataset.selected = String(picked); });
+  async function reset() {
+    version++;
+    await tick();
+    document.querySelector("#fresh").focus();
+  }
+</script>
+
+<title>Editable records</title>
+<h1>Editable records</h1>
+<label>Heading <input id="heading" bind:value={heading} /></label>
+<button id="reverse" onclick={() => rows.reverse()}>Reverse</button>
+<button id="refresh" onclick={() => reload("records")}>Refresh</button>
+<button id="discard" onclick={() => reload("records", { reset: true })}>Discard edits</button>
+<section id="editors">
+  {#each rows as row (row.id)}
+    <article use:track={row.id}>
+      <label>Title <input name="title" bind:value={row.title} /></label>
+      <RowButton {...row} onpick={() => choose(row.id)} />
+      <button class="remove" onclick={() => rows = rows.filter(item => item.id !== row.id)}>Remove</button>
+    </article>
+  {/each}
+</section>
+<output id="selection" bind:this={status}>Selected {picked}</output>
+<button id="reset" onclick={reset}>Reset note</button>
+{#key version}<input id="fresh" aria-label="Note" />{/key}

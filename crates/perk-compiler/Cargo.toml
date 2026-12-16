@@ -13,3 +13,11 @@ categories = ["web-programming", "compilers"]
 [dependencies]
 perk-config = { path = "../perk-config", version = "0.6.0" }
 perk-markdown = { path = "../perk-markdown", version = "0.6.0" }
+flate2 = "1"
+oxc_allocator = "0.95"
+oxc_ast = "0.95"
+oxc_codegen = "0.95"
+oxc_mangler = "0.95"
+oxc_parser = "0.95"
+oxc_semantic = "0.95"
+oxc_span = "0.95"

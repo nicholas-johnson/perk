@@ -59,7 +59,13 @@ fn stamp_node(node: &mut Node, id: Option<&str>) {
                 stamp(body, id);
             }
         }
-        Node::Each { body, .. } | Node::Source { body, .. } => stamp(body, id),
+        Node::Each { body, .. } => stamp(body, id),
+        Node::Source { body, views, .. } => {
+            stamp(body, id);
+            for nodes in views.pending.iter_mut().chain(&mut views.failure) {
+                stamp(nodes, id);
+            }
+        }
         Node::Use { children, .. } => stamp(children, id),
         Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
     }

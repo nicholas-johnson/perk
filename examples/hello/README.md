@@ -2,9 +2,9 @@
 
 A one-page Perk site: a greeting you can edit, and a counter.
 
-Rust renders the first frame, including "Hello, world." and a count of zero. The page script keeps `name` and `count` in the browser, so typing and clicking update the page without another request.
+Rust prerenders “Hello, world.” and a count of zero. The [web page](src/routes/index.perk) uses TypeScript to declare the name and count. Try typing a name, incrementing the count and pressing Reset.
 
-`index.native.perk` is the same route as a phone screen: the greeting, the name field, and the counter, emitted as a widget document. A phone shell that draws those widgets is not part of this release.
+The [native screen](src/routes/index.native.perk) uses the same `bind:value` and `$derived` expressions. The name field updates the greeting, and `atZero` controls the counter hint and disables both Decrease and Reset. From this directory, run `perk native run ios` or `perk native run android` with the corresponding platform tools installed.
 
 ```bash
 cargo run -p hello

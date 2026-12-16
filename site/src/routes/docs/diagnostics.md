@@ -53,7 +53,7 @@ Any call, including a method call such as `data.name.toUpperCase()`, is rejected
 
 | Message | Cause | Fix |
 |---|---|---|
-| `` `X` is not supported in a template expression `` | A character outside the language, such as `+`, `-`, `?`, `[`, `` ` `` or `;`. A leading minus sign counts, so `-1` is rejected. | Derive the value in the resolver, or restructure the condition. |
+| `` `X` is not supported in a template expression `` | A character outside the language, such as `[`, `` ` `` or `;`. | Derive the value in the resolver, or restructure the condition. |
 | `this token is not supported in a template expression` | A token in the wrong place, such as `)` or `.` where a value was expected. | Check the expression for a missing operand. |
 | `empty expression` | `{}` or `{ }` in the template. | Remove it or fill it in. |
 | `unexpected token in expression` | Two values side by side, such as `{a b}`. | Add an operator or split into two interpolations. |

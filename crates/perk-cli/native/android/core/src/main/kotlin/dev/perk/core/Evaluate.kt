@@ -35,14 +35,24 @@ object Evaluate {
             return Val.Obj(out)
         }
         e["not"]?.let { return Val.Bool(!eval(it, scope).truthy) }
+        e["test"]?.let { return eval(e[if (eval(it, scope).truthy) "yes" else "no"], scope) }
         e["op"]?.string?.let { op ->
             val a = eval(e["left"], scope)
-            val b = eval(e["right"], scope)
+            fun rhs() = eval(e["right"], scope)
+            when (op) {
+                "??" -> return if (a === Val.Null || a === Val.Undefined) rhs() else a
+                "&&" -> return Val.Bool(a.truthy && rhs().truthy)
+                "||" -> return Val.Bool(a.truthy || rhs().truthy)
+                "+" -> return Val.add(a, rhs())
+                "-" -> return Val.Num(a.number - rhs().number)
+                "*" -> return Val.Num(a.number * rhs().number)
+                "/" -> return Val.Num(a.number / rhs().number)
+                "%" -> return Val.Num(a.number % rhs().number)
+            }
+            val b = rhs()
             val order = Val.compare(a, b)
             return Val.Bool(
                 when (op) {
-                    "&&" -> a.truthy && b.truthy
-                    "||" -> a.truthy || b.truthy
                     "===" -> Val.strictEquals(a, b)
                     "!==" -> !Val.strictEquals(a, b)
                     "<" -> order == Val.Order.LESS
@@ -58,7 +68,8 @@ object Evaluate {
             if (names.isEmpty()) return Val.Undefined
             var v = scope.lookup(names[0])
             for (seg in names.drop(1)) {
-                v = if (seg == "length") Val.Num(v.length.toDouble()) else v.get(seg)
+                val useLength = seg == "length" && (e["optional"] == null || v is Val.Arr || v is Val.Str)
+                v = if (useLength) Val.Num(v.length.toDouble()) else v.get(seg)
             }
             return v
         }

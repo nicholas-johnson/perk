@@ -1,6 +1,8 @@
 <script>
   let name = $state("");
   let count = $state(0);
+  let subtotal = $derived(count * 12);
+  let total = $derived(subtotal + 3);
 </script>
 
 <Screen title="Hello">
@@ -22,7 +24,8 @@
     {:else if count === 1}
       <Text class="note">That's one.</Text>
     {:else}
-      <Text class="note">That's {count}.</Text>
+      {@const label = "Total £" + total}
+      <Text class="note">That's {count}. {label}</Text>
     {/if}
   </Stack>
 </Screen>

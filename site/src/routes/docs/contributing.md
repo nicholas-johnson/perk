@@ -19,7 +19,9 @@ perk/
 │   │       ├── lib.rs             entry points, route mapping, asset hashing, manifest output
 │   │       ├── parse.rs           .perk parser: scripts, style, title, template tree
 │   │       ├── expr.rs            template expression parser and its diagnostics
-│   │       ├── script.rs          page script: $sources imports, component imports, $state, JS identifier scanner
+│   │       ├── script.rs          page script: $sources imports, component imports, $state declarations
+│   │       ├── javascript.rs      Oxc parsing and lexical references
+│   │       ├── browser.rs         browser module selection and byte counts
 │   │       ├── component.rs       load and inline imported .perk components
 │   │       ├── route.rs           layouts, path patterns, and component composition
 │   │       ├── codegen.rs         Rust and JavaScript generation, blocks, handoff payload

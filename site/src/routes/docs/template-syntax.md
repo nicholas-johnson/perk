@@ -40,7 +40,24 @@ A `{` always starts an expression. To show a literal brace, write the entity: `&
 </DataSource>
 ```
 
-Names you can read are `$state` variables, the binding of an enclosing `<DataSource>`, and the item and index of an enclosing `{#each}`. Anything else is a compile error: `` `x` is not defined here ``.
+Names you can read include `$state`, `$derived`, local constants, route parameters, the binding of an enclosing `<DataSource>`, and the item and index of an enclosing `{#each}`. Anything else is a compile error: `` `x` is not defined here ``.
+
+## Local snippets and spreads
+
+Declare a snippet before use in the same scope. Each call expands at compile time. Arguments follow the ordinary [expression rules](/docs/expressions/). Snippets can render server-only values with zero browser code.
+
+```perk title=snippet.perk
+<script lang="ts">
+  const link: { href: string } = { href: "/docs" };
+</script>
+{#snippet line(label, price)}
+  <p>{label} costs £{price}</p>
+{/snippet}
+{@render line("Pair", 2 * 12)}
+<a {...link}>Guide</a>
+```
+
+A spread on HTML takes a literal object with known keys or a dedicated constant record declared earlier in the page script. Write events and styles explicitly. [Components](/docs/pages-and-routes/#components) also accept a field path spread and browser callback props. Use slots to pass markup between files.
 
 ## Elements
 
@@ -94,7 +111,7 @@ In a **mixed** attribute, each expression is rendered as text, so `true` becomes
 
 `aria-pressed={on}` is `aria-pressed="true"` when `on` is true and `aria-pressed="false"` when it is false. You do not need a string in state, or two `{#if}` branches, to get those values.
 
-There are no directives: `class:active={x}`, `bind:value={x}` and `{...spread}` are not supported. A name such as `bind:value` is written out as a plain attribute and does nothing.
+Use `class:active={selected}` to toggle a class while keeping an existing `class` attribute. The shorthand `class:active` reads the variable `active`. Multiple class directives share one generated attribute. See [bindings and derived values](/docs/state-and-events/#derived-values-and-bindings) for two-way form controls.
 
 ## If blocks
 
@@ -128,22 +145,20 @@ If a condition reads `$state`, the whole `{#if}` becomes a block that the browse
 </script>
 
 <DataSource source={activity} load="server" let:feed>
-  {#if feed.items.length === 0}
-    <p>No activity yet.</p>
+  {#each feed.items as item, i}
+    {@const position = i + 1}
+    <p class:first={position === 1}>{position}. {item.description}</p>
   {:else}
-    <ol>
-      {#each feed.items as item, i}
-        <li class="entry entry-{i}">{item.description}</li>
-      {/each}
-    </ol>
-  {/if}
+    <p>No activity yet.</p>
+  {/each}
 </DataSource>
 ```
 
 - The syntax is `{#each list as item}`, `{#each list as item, index}`, or `{#each list as item (item.id)}`. The index starts at 0. The key is how the browser finds the same row after an update, so a focused field inside it keeps its place.
 - `list` is a field path such as `data.items` or `item.children`, or a `$state` array.
 - On the server, a source field must be something you can iterate by reference, such as a `Vec<T>`. A `$state` array is a list of values.
-- There is no `{:else}` branch for empty lists; check `.length` with `{#if}` as above.
+- The optional `{:else}` runs when the list is empty. The item and index exist only in the row body.
+- `{@const name = expression}` gives a read-only name to a calculation. It is visible to following siblings and their descendants within this branch. It can use the current row, surrounding data, state and previous constants.
 
 ## DataSource
 
@@ -221,17 +236,16 @@ perk = { version = "0.6", features = ["markdown"] }
 
 A `<head>` block, or a bare `<title>`, adds to the document's head from anywhere in a page, layout or component; `<html lang="…" />` and `<body class="…" />` set those elements' attributes. See [The document head](/docs/pages-and-routes/#the-document-head).
 
+For `bind:this`, `use:action` and `{#key}` blocks, see [Browser lifecycle](/docs/state-and-events/#browser-lifecycle).
+
 ## Not supported
 
 These are compile errors or are not recognised in this release:
 
 | Construct | Status |
 | --- | --- |
-| `{#await}`, `{#key}`, other `{#…}` and `{@…}` blocks besides `{@html}` | Compile error: unknown block |
-| Default props, event handlers on a component tag, per-instance `$state` | Not available. Two uses of a component share its `$state`. See [Components](/docs/pages-and-routes/#components) |
+| `{#await}` | Compile error: unknown block |
 | Function and method calls in `{…}` | Compile error; see [Expressions](/docs/expressions/) |
-| `{#each}` over `$state` | Compile error |
-| `class:`, `bind:`, `use:` directives, spread attributes | Not recognised |
 | `<slot />` in a page | `<slot />` belongs in [`layout.perk`](/docs/pages-and-routes/#layouts) or a component |
 
 A capitalised tag with no matching import fails:

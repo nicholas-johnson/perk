@@ -29,13 +29,13 @@
     {:else}
       <ul>
         {#each data.items as item}
-          <li id={item.domId} class="task">
+          <li id={"task-" + item.id} class="task">
             <form method="post" action="/toggle">
               <input type="hidden" name="id" value={item.id}>
               <input type="hidden" name="show" value={data.show}>
-              <button type="submit" class={item.checkClass} aria-pressed={item.pressed} aria-label={item.toggleLabel}>{#if item.done}✓{/if}</button>
+              <button type="submit" class="check" class:on={item.done} aria-pressed={item.done ? "true" : "false"} aria-label={item.toggleLabel}>{#if item.done}✓{/if}</button>
             </form>
-            <span class={item.textClass}>{item.text}</span>
+            <span class="text" class:done={item.done}>{item.text}</span>
             <form method="post" action="/delete">
               <input type="hidden" name="id" value={item.id}>
               <input type="hidden" name="show" value={data.show}>
@@ -49,9 +49,9 @@
     <footer class="bar">
       <p class="left">{data.leftLabel}</p>
       <nav class="filters" aria-label="Filter">
-        {#if data.showAll}<a href="/" aria-current="page">All</a>{:else}<a href="/">All</a>{/if}
-        {#if data.showOpen}<a href="/?show=open" aria-current="page">Open</a>{:else}<a href="/?show=open">Open</a>{/if}
-        {#if data.showDone}<a href="/?show=done" aria-current="page">Done</a>{:else}<a href="/?show=done">Done</a>{/if}
+        {#if data.show === "all"}<a href="/" aria-current="page">All</a>{:else}<a href="/">All</a>{/if}
+        {#if data.show === "open"}<a href="/?show=open" aria-current="page">Open</a>{:else}<a href="/?show=open">Open</a>{/if}
+        {#if data.show === "done"}<a href="/?show=done" aria-current="page">Done</a>{:else}<a href="/?show=done">Done</a>{/if}
       </nav>
       <div class="clear">
         {#if data.hasDone}

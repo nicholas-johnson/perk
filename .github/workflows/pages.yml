@@ -30,6 +30,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test the framework
         run: cargo test --workspace
+      - name: Check browser budgets and serve without Node
+        run: |
+          cargo build --locked -p test-pages -p hello -p account-demo
+          python3 .github/scripts/browser-budget.py target/debug
+      - name: Verify keyed edits and progressive forms in Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund playwright-core@1.66.0
+          export NODE_PATH="$RUNNER_TEMP/node_modules" CHROME_BIN="$(command -v google-chrome)"
+          node examples/test-pages/tests/editor.cjs
+          node examples/account-demo/tests/profile.cjs
       - name: Build the site
         run: cargo run --release -p site -- build site/dist
       - uses: actions/upload-pages-artifact@v3

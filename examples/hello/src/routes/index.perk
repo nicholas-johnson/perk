@@ -2,9 +2,10 @@
   export const prerender = true;
 </script>
 
-<script>
-  let name = $state("");
-  let count = $state(0);
+<script lang="ts">
+  let name: string = $state("");
+  let count: number = $state(0);
+  let atZero = $derived(count === 0);
 </script>
 
 <head>
@@ -20,19 +21,19 @@
 
   <label class="field">
     <span>What should I call you?</span>
-    <input id="name" oninput={(e) => name = e.target.value} placeholder="world" autocomplete="off">
+    <input id="name" bind:value={name} placeholder="world" autocomplete="off">
   </label>
 
   <section class="counter" aria-labelledby="count-label">
     <h2 id="count-label">Counter</h2>
     <div class="dial">
-      <button id="dec" class="step" type="button" aria-label="Decrease" disabled={count <= 0} onclick={() => count = count - 1}>−</button>
+      <button id="dec" class="step" type="button" aria-label="Decrease" disabled={atZero} onclick={() => count = count - 1}>−</button>
       <output id="count">{count}</output>
       <button id="inc" class="step" type="button" aria-label="Increase" onclick={() => count = count + 1}>+</button>
     </div>
-    <button id="reset" type="button" onclick={() => count = 0} disabled={count === 0}>Reset</button>
+    <button id="reset" type="button" onclick={() => count = 0} disabled={atZero}>Reset</button>
     <div class="status" aria-live="polite">
-      {#if count === 0}
+      {#if atZero}
         <p id="msg">Press + to count.</p>
       {:else if count === 1}
         <p id="msg">That's one.</p>

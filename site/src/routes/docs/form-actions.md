@@ -5,9 +5,7 @@ section: Server
 order: 401
 ---
 
-Perk changes data the way the web always has: an HTML `<form method="post">` sends fields to a URL, the server does the work, and the browser is redirected to a page that shows the result. On the server, that URL is handled by a **form action**, an async Rust function you register on the `App`.
-
-There is no client-side mutation API. Every write goes through an action, works without JavaScript, and is protected against cross-site request forgery before your code runs.
+A **form action** is an async Rust function registered on the `App`. An ordinary HTML form posts to it and follows the redirect. Add `use:enhance` to show feedback or refresh data without leaving the page. Both paths use the same action, origin checks and CSRF token.
 
 ## A complete example
 
@@ -22,7 +20,8 @@ The page posts to `/account/profile`:
 
 <DataSource source={account} load="server" let:data>
   <form method="post" action="/account/profile">
-    <label>Display name <input name="name" value={data.displayName} /></label>
+    <label>Display name <input name="name" value={feedback.name ? values.name : data.displayName} /></label>
+    <span role="alert">{feedback.name}</span>
     <button>Save</button>
   </form>
 </DataSource>
@@ -31,19 +30,19 @@ The page posts to `/account/profile`:
 The action validates the input, calls the service, and redirects:
 
 ```rust
-use perk::{Error, Form, Redirect};
+use perk::{Error, Form, Invalid, Outcome, Redirect};
 
 type Ctx = perk::RequestContext<crate::AppState>;
 
-pub async fn update_profile(ctx: Ctx, form: Form) -> Result<Redirect, Error> {
+pub async fn update_profile(ctx: Ctx, form: Form) -> Result<Outcome, Error> {
     let user = ctx.require_user()?;
     let name = form.get("name").unwrap_or("").trim();
     let len = name.chars().count();
     if len == 0 || len > 60 || name.chars().any(char::is_control) {
-        return Err(Error::BadRequest("Display name must be 1 to 60 characters.".into()));
+        return Ok(Outcome::Invalid(Invalid::field("name", "Display name must be 1 to 60 characters.")));
     }
     ctx.accounts_service.update_display_name(&user.id, name).await?;
-    Ok(Redirect::to("/account"))
+    Ok(Outcome::Success(Redirect::to("/account")))
 }
 ```
 
@@ -58,14 +57,7 @@ perk::App::new(generated::manifest(), state)
 
 ## Registering an action
 
-`App::action(path, f)` adds a `POST` route at `path`. The function takes the request context **by value** and the submitted form, and returns `Result<Redirect, Error>`:
-
-```rust
-pub fn action<F, Fut>(self, path: &str, f: F) -> Self
-where
-    F: Fn(RequestContext<S>, Form) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<Redirect, Error>> + Send + 'static;
-```
+`App::action(path, f)` adds a `POST` route at `path`. The function takes the request context **by value** and the submitted form, and returns `Result<Redirect, Error>` or `Result<Outcome, Error>`. Use the latter when validation can fail or an enhanced save should keep the current page open.
 
 The context is owned rather than borrowed so the future can be `'static`. It is a cheap `Arc` clone, and it dereferences to your `AppState` just as it does in resolvers.
 
@@ -79,7 +71,7 @@ An action path can be the same as a page path. In the demo, `GET /login` renders
 let name = form.get("name").unwrap_or("").trim();
 ```
 
-Each text field holds one value. The hidden `_csrf` field is still present; ignore it. A `multipart/form-data` body may include files. The whole body, text and files together, is limited to 8 MiB. Anything that is not a URL-encoded form or a multipart body is a 400 before the action runs.
+Each text field holds one value. The hidden `_csrf` field is still present; ignore it. A `multipart/form-data` body may include files. The whole body, text and files together, is limited to `[server] upload_limit` ([Configuration](/docs/configuration/#server)), 8 MiB unless you raise it. `App::upload_limit` sets the same number and wins over the file. Anything that is not a URL-encoded form or a multipart body is a 400 before the action runs.
 
 Return `Ok(Outcome::Invalid(Invalid::field("name", "required")))` to show the form again. The page that posted, read from `Referer`, renders with `feedback.name` and `values.name` in scope. A `Perk-Client: native` post gets `{errors, values}` as JSON instead.
 
@@ -150,11 +142,46 @@ Other errors map as usual. An `Error::Unauthorized` from an action, typically fr
 
 ## Progressive enhancement
 
-Actions are plain HTML forms, so they work before the page's JavaScript has loaded, when it fails to load, and with JavaScript turned off. The browser runtime does not intercept form submissions; even a form the browser rendered submits as a normal navigation.
+Add `use:enhance` to a same-origin POST form to receive the action result in the browser. A literal key such as `use:enhance="profile"` also refreshes the sources marked with that [dependency key](/docs/client-loading/#dependency-keys) after success. The browser keeps the normal submit button value and supports `enctype="multipart/form-data"` for file uploads.
 
-JavaScript adds things around the form, not instead of it. In the account page, a `$state` variable shows and hides the editor. The form inside is still an ordinary POST with its CSRF token.
+```perk title=enhanced-profile.perk
+<script>
+  import { account } from "$sources";
+  let saved = $state(account.displayName);
+</script>
 
-A useful habit: whenever you add an interaction, ask what happens without JavaScript. If the form is inside a block that only appears after a click, consider putting a link to a server-rendered page with the same form next to the button.
+<p>Saved name: {saved}</p>
+<DataSource source={account} load="server" depends="profile" let:data>
+  <form method="post" action="/account/profile" use:enhance="profile">
+    <label>Display name
+      <input name="name" aria-describedby="name-error"
+        value={feedback.name ? values.name : data.displayName} />
+    </label>
+    <span id="name-error" role="alert" data-perk-feedback="name">{feedback.name}</span>
+    <button>Save</button>
+    <button type="button" data-perk-cancel>Stop waiting</button>
+    <span role="status" data-perk-status></span>
+  </form>
+</DataSource>
+
+<style>
+  form:not([aria-busy="true"]) [data-perk-cancel] { display: none; }
+</style>
+```
+
+The saved name is [projected state](/docs/blocks-and-updates/#editing-server-records). It updates when the new account data arrives. The input stays editable during the request. Without JavaScript the same form follows the action's redirect or renders the submitted value and error in HTML.
+
+| Action outcome | Enhanced behaviour |
+| --- | --- |
+| `Outcome::Success(Redirect::to("/account"))` | Stay here and refresh the selected sources. Plain forms and native clients use the supplied destination. A session cookie change forces navigation. |
+| `Outcome::Invalid(Invalid::field("name", message))` | Keep the draft, mark invalid controls, focus the first invalid field and fill its feedback placeholder. |
+| `Redirect` or `Outcome::Redirect` | Visit the same-origin destination. Use this for sign-in or sign-out. |
+| Expired session | Clear the pending state and offer the configured sign-in link. |
+| Connection lost or cancelled | Offer a GET to check the result. The server may already have saved the change. Perk never automatically sends the POST again. |
+
+The form has `aria-busy="true"` while waiting. A button marked `data-perk-cancel` stops waiting. A later submission supersedes the previous response. Cancellation cannot undo a write that has reached the server.
+
+The browser sends `Perk-Client: enhanced`. Listen for the bubbling `perk:result` event on the form. Its `detail` uses the `EnhancedResult` union generated by [perk types](/docs/cli/#perk-types). The server returns `success`, `redirect`, `failure`, `expired` or `error`. The browser adds `uncertain` when it cannot confirm the outcome.
 
 ## Sign-in and sign-out
 

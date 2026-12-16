@@ -165,6 +165,25 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(widgets(todos.resolved.tree, named: "Button")[0].has("disabled"))
     }
 
+    func testProfileActionKeepsNativeResultsAndNeverReplaysALostPost() async throws {
+        let server = FakeServer()
+        let tokens = MemoryTokenStore(token: "alice")
+        let client = Client(server: "https://app.test", version: "1", tokens: tokens, transport: server)
+        let path = "/account/profile"
+        server.answer { _ in (400, #"{"errors":{"name":"Required"},"values":{"name":""}}"#) }
+        let invalid = await client.post(action: path, fields: [Field("name", "")])
+        XCTAssertEqual(invalid, .failure(.message("Required")))
+        server.answer { _ in (200, #"{"redirect":"/account","token":"alice"}"#) }
+        let saved = await client.post(action: path, fields: [Field("name", "Alice L")])
+        XCTAssertEqual(try saved.get().redirect, "/account")
+        XCTAssertEqual(server.requests[1].headers["Perk-Client"], "native")
+        XCTAssertEqual(server.requests[1].headers["Authorization"], "Bearer alice")
+        server.answer { _ in (0, "") }
+        let lost = await client.post(action: path, fields: [Field("name", "Another")])
+        XCTAssertThrowsError(try lost.get())
+        XCTAssertEqual(server.lines, Array(repeating: "POST /account/profile", count: 3))
+    }
+
     func testA401OpensTheLoginScreenInPlaceOfTheOneThatNeededAUser() async throws {
         let server = FakeServer()
         server.answer { _ in (401, #"{"error":"Please sign in."}"#) }

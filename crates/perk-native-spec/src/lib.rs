@@ -150,11 +150,25 @@ pub fn eval(expr: &Value, scope: &Scope) -> Val {
     if let Some(inner) = e.get("not") {
         return Val::Bool(!eval(inner, scope).truthy());
     }
+    if let Some(test) = e.get("test") {
+        return eval(if eval(test, scope).truthy() { &e["yes"] } else { &e["no"] }, scope);
+    }
     if let Some(op) = e.get("op").and_then(Value::as_str) {
-        let (a, b) = (eval(&e["left"], scope), eval(&e["right"], scope));
+        let a = eval(&e["left"], scope);
+        let rhs = || eval(&e["right"], scope);
+        match op {
+            "??" => return if matches!(a, Val::Undefined | Val::Null) { rhs() } else { a },
+            "&&" => return Val::Bool(a.truthy() && rhs().truthy()),
+            "||" => return Val::Bool(a.truthy() || rhs().truthy()),
+            "+" => return js::add(&a, &rhs()),
+            "-" => return Val::Num(a.to_number() - rhs().to_number()),
+            "*" => return Val::Num(a.to_number() * rhs().to_number()),
+            "/" => return Val::Num(a.to_number() / rhs().to_number()),
+            "%" => return Val::Num(a.to_number() % rhs().to_number()),
+            _ => {}
+        }
+        let b = rhs();
         return Val::Bool(match op {
-            "&&" => a.truthy() && b.truthy(),
-            "||" => a.truthy() || b.truthy(),
             "===" => js::strict_eq(&a, &b),
             "!==" => !js::strict_eq(&a, &b),
             "<" => js::lt(&a, &b),
@@ -171,7 +185,7 @@ pub fn eval(expr: &Value, scope: &Scope) -> Val {
         };
         let mut v = scope.lookup(root);
         for seg in names {
-            v = if seg == "length" { Val::from_len(v.len()) } else { v.get(seg) };
+            v = if e.contains_key("optional") { v.optional_get(seg) } else if seg == "length" { Val::from_len(v.len()) } else { v.get(seg) };
         }
         return v;
     }
@@ -187,12 +201,6 @@ pub fn js_string(v: &Val) -> String {
         Val::List(xs) => xs.iter().map(|x| if matches!(x, Val::Null | Val::Undefined) { String::new() } else { js_string(x) }).collect::<Vec<_>>().join(","),
         other => other.to_text().into_owned(),
     }
-}
-
-/// JavaScript `a + b`.
-fn js_add(a: &Val, b: &Val) -> Val {
-    let stringy = |v: &Val| matches!(v, Val::Str(_) | Val::List(_) | Val::Obj(_));
-    if stringy(a) || stringy(b) { Val::Str(Cow::Owned(js_string(a) + &js_string(b))) } else { Val::Num(a.to_number() + b.to_number()) }
 }
 
 /// What a handler leaves in the `$state` it assigns.
@@ -211,7 +219,7 @@ pub fn assign(handler: &Value, scope: &Scope, value: Option<&str>) -> Option<(St
     let number = |f: fn(f64, f64) -> f64| Val::Num(f(current.to_number(), rhs().to_number()));
     let next = match handler.get("op")?.as_str()? {
         "=" => rhs(),
-        "+=" => js_add(&current, &rhs()),
+        "+=" => js::add(&current, &rhs()),
         "-=" => number(|a, b| a - b),
         "*=" => number(|a, b| a * b),
         "/=" => number(|a, b| a / b),

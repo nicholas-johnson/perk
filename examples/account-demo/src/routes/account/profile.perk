@@ -1,0 +1,43 @@
+<script>
+  import { account, activity } from "$sources";
+  let saved = $state(account.displayName);
+</script>
+
+<title>Edit profile</title>
+<nav>
+  <a href="/account">Account</a>
+  <form method="post" action="/logout" use:enhance><button>Sign out</button></form>
+</nav>
+<h1>Edit profile</h1>
+<p>Saved name: <strong id="saved">{saved}</strong></p>
+<DataSource source={account} load="server" depends="profile" let:data>
+  <form method="post" action="/account/profile" use:enhance="profile">
+    <label>Display name
+      <input name="name" value={feedback.name ? values.name : data.displayName} aria-describedby="name-error" />
+    </label>
+    <span id="name-error" data-perk-feedback="name" role="alert">{feedback.name}</span>
+    <button name="after" value="profile">Save</button>
+    <button type="button" data-perk-cancel>Stop waiting</button>
+    <span data-perk-status role="status"></span>
+  </form>
+</DataSource>
+
+<h2>Recent activity</h2>
+<noscript>Enable JavaScript to load recent activity.</noscript>
+<DataSource source={activity} load="client" emptyWhen={data.items} let:data>
+  <template slot="pending"><p>Loading activity…</p></template>
+  <template slot="empty"><p>No activity yet.</p></template>
+  <template slot="failure"><p>Activity unavailable.</p></template>
+  {#each data.items as item}
+    <p>{item.description}</p>
+  {/each}
+</DataSource>
+
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+  body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  nav { display: flex; align-items: center; justify-content: space-between; }
+  button, input { font: inherit; padding: 0.35rem 0.6rem; }
+  label, [role="alert"] { display: block; margin-bottom: 0.6rem; }
+  form:not([aria-busy="true"]) [data-perk-cancel] { display: none; }
+</style>

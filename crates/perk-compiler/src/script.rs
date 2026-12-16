@@ -4,8 +4,8 @@
 //! The script is tokenized as JavaScript (comments, strings, template
 //! literals and regular expressions included), so declarations can span lines,
 //! share a line, and omit semicolons. Only top-level statements are read;
-//! everything else passes to the browser untouched. The same tokenizer backs
-//! [`idents`], which rewrites state reads and finds the names a handler uses.
+//! everything else passes to the browser untouched. Oxc resolves lexical
+//! references separately for state rewrites and handler field projections.
 
 use crate::Diag;
 use crate::expr::{self, Expr};
@@ -38,7 +38,7 @@ pub struct Script {
     pub source_imports: Vec<SourceImport>,
     /// Default imports of `.perk` components, in source order.
     pub components: Vec<ComponentImport>,
-    /// `let name = $state(literal)`, in declaration order.
+    /// Literal initial values or a field path on an imported server source.
     pub state: Vec<(String, Expr)>,
     /// `let name = literal` at the top level. A component uses these as prop defaults.
     pub defaults: Vec<(String, Expr)>,
@@ -340,6 +340,16 @@ fn parse_inner(src: &str, base: usize) -> Result<(Script, Vec<(usize, usize)>), 
     let toks = tokenize(src, true).map_err(|(pos, msg)| Diag::new(base + pos, msg))?;
     let mut p = Parser { src, base, toks, script: Script::default(), removed: Vec::new(), component_spans: Vec::new() };
     p.run()?;
+    for (_, value) in &mut p.script.state {
+        if let Expr::Path { root, pos, .. } = value {
+            let Some(import) = p.script.source_imports.iter().find(|i| i.local == *root) else {
+                return Err(Diag::new(*pos, format!("initial state must read an imported server source, found `{root}`"))
+                    .help("import a source from \"$sources\" and initialise from a field, for example `let title = $state(article.title)`"));
+            };
+            *root = import.name.clone();
+        }
+    }
+    crate::javascript::validate(src, base, false)?;
     p.script.rest = cut(src, &p.removed);
     Ok((p.script, p.component_spans))
 }
@@ -600,6 +610,14 @@ impl<'s> Parser<'s> {
         if let Some(comma) = args.iter().find(|t| t.depth == d && t.punct(self.src, ",")) {
             return Err(Diag::new(self.base + comma.start, "`$state` takes one initial value"));
         }
+        // Recognise only plain field paths here. Calls, computed names and
+        // arbitrary JavaScript must never reach the Rust renderer.
+        if args.len() >= 3 && args[0].kind == Kind::Ident && args[1].punct(self.src, ".") {
+            let start = args[0].start;
+            if let path @ Expr::Path { .. } = expr::parse(&self.src[start..args.last().unwrap().end], self.base + start)? {
+                return Ok(path);
+            }
+        }
         self.parse_value(args)
     }
 
@@ -757,44 +775,8 @@ fn cut(src: &str, spans: &[(usize, usize)]) -> String {
 
 // ---------------------------------------------------------- identifier uses
 
-/// One identifier in a piece of JavaScript.
-pub struct IdentUse {
-    pub start: usize,
-    pub end: usize,
-    pub name: String,
-    /// True for `x.name` and `{ name: … }` keys, which are not variable reads.
-    pub is_property: bool,
-    /// The property read right after it, as in `name.field`.
-    pub field: Option<String>,
-    /// True when written as an object shorthand, `{ name }`.
-    pub shorthand: bool,
-}
-
-/// Lists identifiers outside strings, comments and regular expressions.
-/// Template literal holes are scanned. Malformed input is scanned as far as
-/// it goes.
-pub fn idents(js: &str) -> Vec<IdentUse> {
-    let toks = tokenize(js, false).unwrap_or_default();
-    let mut out = Vec::new();
-    for (k, t) in toks.iter().enumerate() {
-        if t.kind != Kind::Ident {
-            continue;
-        }
-        let prev = k.checked_sub(1).map(|p| &toks[p]);
-        let next = toks.get(k + 1);
-        let in_object = prev.is_some_and(|p| p.punct(js, "{") || p.punct(js, ","));
-        let is_key = in_object && next.is_some_and(|n| n.punct(js, ":"));
-        let field = next.filter(|n| n.punct(js, ".")).and(toks.get(k + 2)).filter(|f| f.kind == Kind::Ident).map(|f| f.text(js).to_owned());
-        out.push(IdentUse {
-            start: t.start,
-            end: t.end,
-            name: t.text(js).to_owned(),
-            is_property: prev.is_some_and(|p| p.is_dot(js)) || is_key,
-            field,
-            shorthand: in_object && next.is_some_and(|n| n.punct(js, "}") || n.punct(js, ",")),
-        });
-    }
-    out
+pub fn idents(js: &str) -> Vec<crate::javascript::IdentUse> {
+    crate::javascript::references(js, None)
 }
 
 /// Rewrites reads and writes of state variables `x` to `$s.x`, so assignments
@@ -803,7 +785,7 @@ pub fn rewrite_state(js: &str, state: &[String]) -> String {
     let mut out = String::with_capacity(js.len() + 16);
     let mut last = 0;
     for u in idents(js) {
-        if u.is_property || !state.contains(&u.name) {
+        if !state.contains(&u.name) {
             continue;
         }
         out.push_str(&js[last..u.start]);
@@ -821,10 +803,18 @@ pub fn rewrite_state(js: &str, state: &[String]) -> String {
 
 /// Replaces a free identifier. Property names and object keys stay.
 pub fn rename_free(js: &str, from: &str, to: &str) -> String {
+    rename(js, from, to, None)
+}
+
+pub fn rename_binding(js: &str, from: &str, to: &str) -> String {
+    rename(js, from, to, Some(from))
+}
+
+fn rename(js: &str, from: &str, to: &str, binding: Option<&str>) -> String {
     let mut out = String::with_capacity(js.len());
     let mut last = 0;
-    for u in idents(js) {
-        if u.is_property || u.name != from {
+    for u in crate::javascript::references(js, binding) {
+        if u.name != from {
             continue;
         }
         out.push_str(&js[last..u.start]);

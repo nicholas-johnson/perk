@@ -21,7 +21,7 @@ Build on the same platform you deploy to, or cross-compile as you would for any 
 
 ### Configuration
 
-The app's [`perk.toml`](/docs/configuration/) is built into the binary, so the server needs no file beside it. Override its `[server]` and `[sessions]` keys with environment variables named `PERK_<SECTION>_<KEY>`: `PERK_SERVER_ADDR=0.0.0.0:8080`, `PERK_SERVER_SECURE_COOKIES=true`, `PERK_SESSIONS_PATH=/var/lib/members/sessions.json`. `PERK_CONFIG` names a whole file to read instead. Anything else, such as upstream URLs and credentials, your `main` reads however you like. The [CLI page](/docs/cli/#the-app-s-own-serve-and-build) has a complete `main.rs` to start from.
+The app's [`perk.toml`](/docs/configuration/) is built into the binary, so the server needs no file beside it. Override its `[server]` and `[sessions]` keys with environment variables named `PERK_<SECTION>_<KEY>`: `PERK_SERVER_ADDR=0.0.0.0:8080`, `PERK_SERVER_SECURE_COOKIES=true`, `PERK_SERVER_UPLOAD_LIMIT=33554432`, `PERK_SESSIONS_PATH=/var/lib/members/sessions.json`. `PERK_CONFIG` names a whole file to read instead. Anything else, such as upstream URLs and credentials, your `main` reads however you like. The [CLI page](/docs/cli/#the-app-s-own-serve-and-build) has a complete `main.rs` to start from.
 
 ## Behind a reverse proxy
 

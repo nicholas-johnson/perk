@@ -1,28 +1,109 @@
 ---
 title: Roadmap
-description: What the first milestone includes, what is not built yet, and the known limits of what exists.
+description: Priorities for Svelte syntax, Rust rendering, small browser modules and native apps, followed by the current feature list and limitations.
 section: Project
 order: 702
 ---
 
-Perk 0.3 is the first milestone of the [design proposal](/docs/design/). Its job was to prove the core model on two real pages: a static article that ships no JavaScript, and a personalised account page rendered by Rust with a small browser module. The four acceptance properties from the proposal are automated tests in `examples/account-demo/tests/acceptance.rs`.
+Perk aims to support familiar Svelte syntax wherever it can preserve the same behaviour. The first priority is making everyday templates easier to write while keeping a page that needs no JavaScript at **zero JavaScript**.
 
-This page lists what exists, what does not exist yet, and the rough edges in what does. It is the page other docs link to when they say "not available yet". It describes the code as it is; it is not a schedule.
+The milestones below are proposed in dependency order. For features you can use now, see [what exists today](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+
+The [implementation roadmap on GitHub](https://github.com/nicholas-johnson/perk/tree/main/roadmap) breaks each milestone into tasks and acceptance checks.
+
+## What runs where
+
+| Target | Contract |
+| --- | --- |
+| Server | Compile every initial web render to Rust. Resolvers, actions and request handling stay in Rust. No Node process, embedded JavaScript engine or runtime evaluation of application scripts. |
+| Browser | Send HTML and CSS first. Generate JavaScript for the interactions the route uses. Ordinary links and POST forms keep working with scripts disabled. |
+| iOS and Android | Keep separate `.native.perk` views backed by SwiftUI and Jetpack Compose. Share routes, data contracts and supported expression semantics. Ship screen descriptions inside the app. No WebView or JavaScript engine. |
+
+**Syntax parity has a boundary.** A browser handler can call arbitrary JavaScript. An expression that affects the first HTML must compile to Rust. A shared expression on a phone must also have a native implementation. Reject unsupported expressions at build time and suggest a resolver field or a browser handler. Never silently defer missing HTML to the browser.
+
+## Priorities
+
+### P0. Keep the runtime small and make the compiler scope-aware
+
+**Complete.** The test counter now loads 6,884 B of JavaScript, down from 14,600 B. Navigation and client loading have separate hashed modules. The article and plain login form still ship zero JS. CI starts the compiled example servers without Node on the tool path and measures both JavaScript and inline data.
+
+Oxc resolves JavaScript references at build time. Function parameters and local variables can shadow state names. See [state and events](/docs/state-and-events/) and [performance](/docs/performance/#javascript-per-route) for examples.
+
+### P1. Support everyday Svelte syntax
+
+**Complete.** Templates now support arithmetic, ternaries, optional field access, nullish fallback, `class:`, empty-list branches and local `{@const}` declarations. The compiler tracks pure `$derived` expressions and lowers simple input bindings.
+
+```perk title=quantity.perk
+<script lang="ts">
+  let quantity: number | undefined = $state(1);
+  let discount = $state(false);
+  let price = $derived(discount ? 10 : 12);
+  let total = $derived((quantity ?? 0) * price);
+</script>
+
+<label>Quantity <input type="number" min="0" bind:value={quantity} /></label>
+<label>Discount <input type="checkbox" bind:checked={discount} /></label>
+<p class="total" class:large={quantity >= 10}>Total £{total}</p>
+```
+
+Clearing the number field sets it to `undefined`. Here `?? 0` keeps the total at zero. See [state and events](/docs/state-and-events/#derived-values-and-bindings) and [TypeScript declarations](/docs/cli/#perk-types).
+
+Native screens use the same operators and support `<TextField bind:value={draft} />`. Server-only arithmetic on a receipt ships no JavaScript or JSON handoff.
+
+### P2. Preserve the user's work during updates
+
+**Complete.** [Editable lists](/docs/blocks-and-updates/#editing-server-records) move existing keyed rows and preserve draft fields across refreshes. The browser patches text, attributes and control properties. Chromium tests cover input identity, selection, focus and cleanup after removal.
+
+[Browser hooks](/docs/state-and-events/) include `$effect`, `onMount`, `onDestroy`, `tick()`, element actions and `bind:this`. Use `{#key}` to reset a subtree. [Components](/docs/pages-and-routes/#components) support typed prop declarations, callback props, spreads with known fields and local parameterised snippets.
+
+### P3. Make forms and data refresh progressive
+
+**Complete.** [Enhanced POST forms](/docs/form-actions/#progressive-enhancement) share the Rust action and validation with ordinary forms. The browser handles pending state, cancellation, field feedback and uncertain completion. Native apps keep their existing action protocol.
+
+[Dependency keys](/docs/client-loading/#dependency-keys) target page-local refreshes. Custom pending, empty and failure templates accept static HTML. The profile example verifies that two saves refresh only the account and that a delayed response cannot overwrite the latest view. Shared layout caching and browser promise blocks remain separate proposals.
+
+### P4. Improve routing and opt-in navigation
+
+Ship route groups, layout resets, parameter matchers, nested error pages and trailing-slash policy in the Rust router and compiler. These can ship independently of P2 and P3. Keep URL matching consistent across SSR, prerendering and native deep links.
+
+For pages that opt into navigation, first handle head and stylesheet updates, teardown, back and forward, scroll, focus and screen-reader announcements. Then add `goto`, navigation guards, reactive route state and intent-based preloading. Leave snapshots and shallow routing until the core navigation behaviour is reliable.
+
+**Done when** a direct visit and a client navigation produce the same page, title and styles. A slow response cannot replace a newer navigation. A route using ordinary links pays zero navigation JS.
+
+### P5. Add advanced capabilities on demand
+
+| Priority within P5 | Approach | Condition for shipping |
+| --- | --- | --- |
+| 1. Streaming | Flush ordered HTML from Rust first. Treat out-of-order replacement as a separate opt-in feature with a small browser helper. | Measure time to first useful content through a real proxy. Resolve authentication, redirects and status before sending headers. Keep essential content accessible without JS. |
+| 2. Richer expressions | Add selected pure helpers and collection operations with defined semantics across targets. Keep locale-sensitive formatting in Rust resolvers until parity is demonstrated. | Verify results and field projections. A helper must never cause a whole server object to be sent implicitly. |
+| 3. Component features | Add context, shared client state, `$bindable`, dynamic components from a known set, DOM actions and transitions. Prefer CSS where possible. | Scope server state to a request and measure the cost per feature. |
+| 4. Typed remote operations | Generate typed clients for Rust commands and queries. Consider batching, optimistic updates and rollback after targeted invalidation works. | Demonstrate fewer requests on a real page and correct recovery from failed writes. |
+
+## Work that can proceed in parallel
+
+- **Developer tools, starting at P0.** Reuse compiler diagnostics in a language server and editor extension. Start with errors, completions and go-to-definition. Add type checking and accessibility warnings as P1 lands.
+- **Native apps, starting at P1.** Prioritise universal links and file uploads, then adaptive layouts and native widget extensions. Extend the shared test vectors for every portable feature. Version screen changes and test older installed clients against newer servers.
+- **Build and deployment.** Prioritise hashed asset imports and responsive image generation. Keep service workers, offline caching and deployment version checks optional. Target static hosts and providers that can run the compiled Rust app.
+- **Server APIs.** Use axum and tower for custom HTTP methods, middleware and rewrites today. Add conventions for colocated Rust endpoints and request hooks when repeated application code justifies them.
+
+## Deliberate differences from SvelteKit
+
+Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only application shells and adapters requiring a JavaScript server outside the core roadmap. Use Rust sources for shared data and generate typed client access. Preserve the restriction on raw HTML from client state. A feature that requires a DOM belongs in the browser. A phone screen uses a native control or action for the same task.
 
 ## What exists today
 
 | Area | Available in 0.6 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
-| Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
-| Template | Text, `{expr}`, static/bound/mixed attributes, `{#if}`/`{:else if}`/`{:else}`, `{#each list as item, i}`, a keyed `{#each list as item (key)}`, comments. A keyed `{#each}` restores focus after the block is replaced |
-| Expressions | Field reads, `.length`, literals, `!`, `&&`, `\|\|`, `===`, `!==`, `<`, `<=`, `>`, `>=`, evaluated with JavaScript semantics in Rust |
-| Interactivity | `$state` literals: string, number, boolean, `null`, array, or object. `on<event>` handlers with any JavaScript, page script code, delegated events. `export const navigate = true` swaps `[data-perk-outlet]` or `main`. Bare imports and `.ts` / `.tsx` files bundle with esbuild when that program is on `PATH`. The server does not run the bundle |
-| Updates | Block-level re-rendering with batched microtask updates. `reload("source")` refetches and keeps the previous rows |
+| Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
+| Template | Text, `{expr}`, static/bound/mixed attributes, `{#if}`/`{:else if}`/`{:else}`, `{#each list as item, i}`, a keyed `{#each list as item (key)}`, comments. Keyed rows move in place. `{#key}` resets a subtree |
+| Expressions | Field reads, `.length`, arithmetic, ternaries, `?.`, `??`, literals, `!`, `&&`, `\|\|`, `===`, `!==`, `<`, `<=`, `>`, `>=`, evaluated with JavaScript semantics in Rust |
+| Interactivity | `$state` literals and imported server fields on web pages. `on<event>` handlers with any JavaScript, page script code, delegated events. `export const navigate = true` swaps `[data-perk-outlet]` or `main`. Bare imports and `.ts` / `.tsx` files bundle with esbuild when that program is on `PATH`. The server does not run the bundle |
+| Updates | Batched updates patch compatible nodes. `reload("source")` refreshes projected state and preserves edited fields on matching rows |
 | Data | `<DataSource>` with `load="server"` (concurrent, once per request) and `load="client"` (fetched once per page load, with Retry) |
 | Handoff | A minimal, HTML-safe JSON payload with only the fields browser code reads |
-| Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing`. `App::host_name` and `perk::by_host` dispatch by host. Multipart bodies up to 8 MiB. `Outcome::Invalid` re-renders the posting page with feedback and values. A `Perk-Client: native` post of an invalid form gets JSON. `App::websocket` and `App::command` exist. A socket sees sign-out when its handler is reading through `LiveSocket::recv` |
-| Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages. `[sessions]` sets the cookie name, domain, lifetime, and extra named cookies. A string bag (`ctx.insert` / `ctx.get`). `ctx.logout_user` deletes every session for that user. A `Perk-Client: native` post receives the same session id as a bearer token |
+| Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing`. `App::host_name` and `perk::by_host` dispatch by host. Multipart bodies, 8 MiB unless `[server] upload_limit` says otherwise. `Outcome::Invalid` re-renders the posting page with feedback and values. `use:enhance` negotiates JSON and optional targeted refresh. A `Perk-Client: native` post of an invalid form gets JSON. `App::websocket` and `App::command` exist. A socket sees sign-out when its handler is reading through `LiveSocket::recv` |
+| Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages. `[sessions]` sets the cookie name, domain, lifetime, and extra named cookies. A string bag (`ctx.insert` / `ctx.get`). `ctx.logout_user` deletes every session for that user. `use:enhance` negotiates JSON and optional targeted refresh. A `Perk-Client: native` post receives the same session id as a bearer token |
 | Phone | A `.native.perk` screen is drawn by a real app on iOS and on Android. `perk native run ios` and `perk native run android` build a debug app, open it in a simulator or an emulator, and redraw it when a screen is saved. `perk native build` makes the signed `.ipa` and `.aab` the stores take. Every widget is a SwiftUI or Jetpack Compose view, with navigation, data sources, actions, a session token in the Keychain or the Keystore, and `[native] min_version` to turn old apps away. One set of test vectors holds the two runtimes to the same behaviour |
 | Static output | `prerender = true` on a page or layout, dynamic routes with `App::entries`, a link-checking crawl, `[build] output = "static"`, `[build] base` for a subdirectory or relative URLs, `App::build(dir)`, `perk new --static` |
 | Document head | `<head>` blocks and `<title>` anywhere, keyed and merged innermost-first, title templates, `<html />` and `<body />` attributes |
@@ -47,18 +128,18 @@ The apps run. See [Native screens](/docs/native-screens/) and the [phone app tut
 
 ### Authoring
 
-- **Directives.** No `bind:`, `class:`, `use:` or spread attributes.
-- **More block types.** No `{#await}`, `{#key}`, or `{:else}` for empty `{#each}`. `{@html}` writes server-loaded data only.
+- **Directives.** Component bindings and arbitrary dynamic spreads remain open.
+- **More block types.** No `{#await}`. `{@html}` writes server-loaded data only.
 
 ### State and updates
 
-- **Fine-grained patches.** An update still re-renders a whole block. A keyed `{#each}` restores focus and the selection on the matching control.
+- **Rendering cost.** The runtime generates block HTML before patching the live DOM.
 - **A shared block cannot read a server-rendered row.** A handler inside a `{#each}` that Rust renders reads that row from `data-perk-row`. A region that depends on `$state` inside the same loop still cannot, because one block is shared by every row.
 
 ### Routing and data
 
 - **Structured source arguments stay flat text.**
-- **No generated TypeScript types for `__data.json`.** `import { account as acct } from "$sources"` is rejected.
+- **TypeScript inference.** Generated declarations preserve projected field names. Resolver leaf values are `unknown` until narrowed.
 
 A route can take several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A page can call `reload("source")`, and `App::command` accepts a JSON body.
 
@@ -75,9 +156,8 @@ A route can take several `[param]` segments, a rest segment (`[...path]`, one or
 
 These work, with constraints worth knowing:
 
-- **Only top-level script statements are read.** The compiler tokenizes the whole `<script>`, but it reads only top-level `import` statements and `let x = $state(literal)` declarations. The rest is passed to the browser without being checked.
+- **State declarations are top-level.** Perk accepts literals and, on web pages, field paths on imported server sources. Oxc checks JavaScript syntax and scopes, while Perk checks the narrower expression language used in templates.
 - **The first use of a component keeps its `$state` names.** Further uses on the page get their own. A `let name = "…"` is a default prop, and an event on the tag lands on the root element. See [Components](/docs/pages-and-routes/#components).
-- **The state rewrite is not scope-aware.** A local variable or parameter with the same name as a state variable is rewritten too.
 - **`&&` and `||` produce booleans** in templates. See [Expressions](/docs/expressions/#and-return-booleans).
 - **The module script is read, not run.** The compiler reads `export const prerender` and `export const navigate` from it.
 - **One `<style>` per page.** A second one silently replaces the first.

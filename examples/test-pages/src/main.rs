@@ -9,6 +9,6 @@ async fn main() {
     let app = test_pages::app(config.server.secure_cookies.unwrap_or(false)).configure(&config);
     let router = app.into_router().await.expect("prerender failed");
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
-    println!("test pages on http://{addr}");
+    println!("test pages on http://{}", listener.local_addr().unwrap());
     axum::serve(listener, router).await.unwrap();
 }

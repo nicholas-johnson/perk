@@ -10,7 +10,7 @@
       <DataSource source={account} load="server" let:data>
         <Text class="title">Hello, {data.displayName}</Text>
         <Row class="edit">
-          <TextField value={name} oninput={(text) => name = text} placeholder={data.displayName} label="Display name" />
+          <TextField bind:value={name} placeholder={data.displayName} label="Display name" />
           <Button action="/account/profile" fields={{ name }} disabled={name === ""}>Save</Button>
         </Row>
       </DataSource>
@@ -20,6 +20,8 @@
         <DataSource source={activity} load="client" let:data>
           {#each data.items as item}
             <Text>{item.description}</Text>
+          {:else}
+            <Text>No recent activity.</Text>
           {/each}
         </DataSource>
       {:else}

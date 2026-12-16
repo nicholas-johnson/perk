@@ -6,13 +6,15 @@
 </script>
 
 <Screen title="Search">
-  <TextField value={query} oninput={(text) => query = text} placeholder="Search" />
+  <TextField bind:value={query} placeholder="Search" />
   <Button onclick={() => open = !open}>Toggle</Button>
   <Button onclick={() => page = 2}>Next page</Button>
   {#if open}
     <DataSource source={results} load="client" args={{ q: query, page, kind: "post" }} let:found>
       {#each found.hits as hit}
         <Row href="/blog/{hit.slug}"><Text>{hit.title}</Text></Row>
+      {:else}
+        <Text>No matches</Text>
       {/each}
       <Text class="total">{found.hits.length} of {found.total}</Text>
     </DataSource>

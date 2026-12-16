@@ -1,0 +1,14 @@
+<script>
+  import { items } from "$sources";
+</script>
+
+<title>Receipt</title>
+<DataSource source={items} load="server" let:data>
+  {#each data.items as item}
+    {@const double = item.price * 2}
+    {@const line = item.name + ": " + double}
+    <p class:free={double === 0}>{line}</p>
+  {:else}
+    <p>Empty</p>
+  {/each}
+</DataSource>

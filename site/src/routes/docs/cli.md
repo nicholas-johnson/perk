@@ -27,6 +27,7 @@ Inside a checkout of the repository you can also run it without installing, as `
 | `perk add <kind> <name>` | Adds a page, layout or component to an app. |
 | `perk dev` | Runs the app, and on every save rebuilds it, restarts it and updates open pages. |
 | `perk check` | Compiles every page, layout and component and reports errors, without running Cargo. |
+| `perk types` | Prints TypeScript declarations for web routes, data and action replies. |
 | `perk routes` | Lists every route, which clients it has, how it is served, and the JavaScript and CSS it ships. |
 | `perk build [dir]` | Runs the app's own `build` command from a release build. |
 | `perk serve [addr]` | Runs the app's own `serve` command from a release build. |
@@ -107,18 +108,42 @@ perk check
 
 Runs the page compiler directly on `src/routes` and `src/lib`, with the app's `perk.toml`, and prints the same diagnostics as a build. It finishes in milliseconds because it does not compile Rust. Use `cargo check` for that. Without `-p` it checks every app in the workspace. It exits with status 1 if any page fails.
 
+### perk types
+
+```bash
+perk types > src/perk.d.ts
+```
+
+Run this in the app directory after changing routes or templates. Use `-p <package>` to select a workspace app. Perk also generates the declarations in Cargo's `OUT_DIR` on each build.
+
+For a route pattern `R` from `perk routes`, use `Params<R>` for URL parameters, `Handoff<R>` for the inline JSON or `null`, and `ClientSources<R>` for client-loaded sources. Field paths follow the compiler's projections. Leaf values have type `unknown` because Rust resolver return types are compiled later. Narrow them before use.
+
+The account demo can use these declarations in a TypeScript module beside `perk.d.ts`.
+
+```ts
+import type { Handoff } from "./perk";
+
+function greeting(payload: Handoff<"/account">): string {
+  const name = payload.s.account?.displayName;
+  return typeof name === "string" ? name : "Guest";
+}
+```
+
+`Validation` describes the web form's `feedback` and `values`. Ordinary web forms return HTML or redirect. `EnhancedResult` describes the browser event from [enhanced forms](/docs/form-actions/#progressive-enhancement). `ActionResult` describes the native client's JSON response with either `redirect` and `token` or `errors` and `values`.
+
 ### perk routes
 
 ```text
 $ perk routes
-route     clients  mode      JS bytes CSS bytes
-/counter  web      request       8178       541
-/hello    web      request          0       432
-/         web      static           0       573
-/reader   native   screen           0         0
+route             clients      mode      JS bytes CSS bytes  JS breakdown (page/core/load/nav/life/forms)  gzip
+/account/profile  web          request      14178       564  2660/5769/2119/0/0/3630                      6382
+/account          web, native  request      12773       976  4885/5769/2119/0/0/0                         5273
+/article          web          static           0       678  0/0/0/0/0/0                                  0
+/                 web, native  static           0       622  0/0/0/0/0/0                                  0
+/login            web, native  request          0       622  0/0/0/0/0/0                                  0
 ```
 
-`web`, `native`, or `web, native` says which view files exist. `static` routes are prerendered once; `request` routes render per request. A phone-only screen is `screen`: it is not an HTML route. JS bytes are the page module plus the shared runtime, uncompressed, and are 0 for a screen. CSS bytes leave out the Tailwind stylesheet. See [Performance](/docs/performance/#javascript-per-route) and [Native screens](/docs/native-screens/).
+`web`, `native`, or `web, native` says which view files exist. `static` routes are prerendered once; `request` routes render per request. A phone-only screen is `screen`: it is not an HTML route. JS bytes include the page, core runtime, loader, navigation, lifecycle and form modules used on a cold visit. The last column estimates their combined size in bytes after gzip compression. CSS bytes leave out the Tailwind stylesheet. See [Performance](/docs/performance/#javascript-per-route) and [Native screens](/docs/native-screens/).
 
 ### perk build and perk serve
 

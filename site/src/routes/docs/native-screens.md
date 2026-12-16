@@ -42,7 +42,7 @@ This is the to-do list from `examples/todos`. It loads one source, keeps one pie
 <Screen title="Todos">
   <DataSource source={list} load="server" let:data>
     <Row class="add">
-      <TextField value={draft} oninput={(text) => draft = text} placeholder="What needs doing?" label="New task" />
+      <TextField bind:value={draft} placeholder="What needs doing?" label="New task" />
       <Button class="add" action="/add" fields={{ text: draft }} disabled={draft === ""}>Add</Button>
     </Row>
     <List>
@@ -85,7 +85,7 @@ There are nine. The set is closed, and so is each widget's list of attributes, s
 | `<List>` | `class` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. |
 | `<Scroll>` | `class` | Scrolls its children when they are taller than the screen. |
 | `<Button>` | `onclick`, `href` or `action` with `fields`; `disabled`, `label`, `class` | A press. It does one of three things, described below. `label` is what a screen reader says for a button whose content is a symbol. |
-| `<TextField>` | `value`, `oninput`, `placeholder`, `label`, `kind`, `class` | One line of typing. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
+| `<TextField>` | `bind:value`, `value`, `oninput`, `placeholder`, `label`, `kind`, `class` | One line of typing. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
 
 A `<Button>`, `<List>`, `<Scroll>` or `<TextField>` cannot go inside a `<Button>`: a press has one target.
 
@@ -104,6 +104,8 @@ There are two events. `onclick` on a `<Button>` assigns `$state`. `oninput` on a
 <Button onclick={() => sort = "title"}>By title</Button>
 <TextField value={name} oninput={(text) => name = text} />
 ```
+
+Use `<TextField bind:value={name} />` for the same edit as the last line. The compiler generates the value and input action together. The target must be a single writable state variable. Even with a number keyboard, native text fields emit strings.
 
 A handler is one assignment to `$state`: `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. `formatDate(sort)`, a block body and any other JavaScript are rejected, because the phone has no JavaScript engine to run them. On the web, handlers stay arbitrary JavaScript and stay in the browser.
 

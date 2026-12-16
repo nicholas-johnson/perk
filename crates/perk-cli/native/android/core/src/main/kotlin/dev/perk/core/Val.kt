@@ -57,7 +57,8 @@ sealed class Val {
     /** JavaScript `Number(v)`, for the cases a template can reach. */
     val number: Double
         get() = when (this) {
-            Undefined, is Arr, is Obj -> Double.NaN
+            Undefined, is Obj -> Double.NaN
+            is Arr -> parseNumber(text)
             Null -> 0.0
             is Bool -> if (value) 1.0 else 0.0
             is Num -> value

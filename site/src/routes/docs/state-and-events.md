@@ -29,7 +29,7 @@ The rules:
 
 - Each declaration is `let name = $state(initial)` at the **top level** of the script, not inside a function or block. Declarations can share a line, span lines, and leave out semicolons; `let a = $state(0), b = $state(1);` declares two.
 - Use `let`. `const x = $state(…)` and `var x = $state(…)` are compile errors, because state is reassigned.
-- The initial value must be a literal: a **string, number, boolean, `null`, array or object**. `$state()` with nothing inside means `null`. Arrays and objects may nest, and every element is itself a literal.
+- Start with a string, number, boolean, `null`, array or object literal. Arrays and objects may nest. An empty `$state()` means `null`. Web pages can also [start from a field on an imported server source](/docs/blocks-and-updates/#editing-server-records).
 - A name or an expression is still rejected. The server renders the initial value, so it has to mean the same thing in Rust and JavaScript:
 
 ```perk title=todos.perk fail
@@ -47,6 +47,35 @@ State variables can be read in any template expression: `{count}`, `{#if open}`,
 Any template node whose own expressions read state becomes a **block**. The browser re-renders exactly those blocks when the state they read changes. See [Blocks and updates](/docs/blocks-and-updates/).
 
 State is per page load. It is not persisted, not shared between tabs, and not sent to the server. A reload starts from the initial values again.
+
+## Derived values and bindings
+
+```perk title=quantity.perk
+<script lang="ts">
+  let quantity: number | undefined = $state(1);
+  let discount = $state(false);
+  let price = $derived(discount ? 10 : 12);
+  let total = $derived((quantity ?? 0) * price);
+</script>
+
+<label>Quantity <input type="number" min="0" bind:value={quantity} /></label>
+<label>Discount <input type="checkbox" bind:checked={discount} /></label>
+<p class="total" class:large={quantity >= 10}>Total £{total}</p>
+```
+
+Rust renders £12 on the first visit. Changing the quantity or checking the discount updates the total. The compiler expands pure `$derived` expressions into their consumers and tracks the underlying state. Updates to the same block are batched. There is no general JavaScript evaluator in the server.
+
+Use a separate top-level `let` or `const` for each derived value. A derived expression can read state, literals and other derived values. Cycles, assignments and arbitrary calls are errors. Use `{@const}` inside a data source or loop to calculate a value from server data.
+
+| Control | Binding | Browser value |
+| --- | --- | --- |
+| Text input or textarea | `bind:value={name}` | String |
+| Number or range | `bind:value={quantity}` | Number, or `undefined` when cleared |
+| Checkbox | `bind:checked={discount}` | Boolean |
+
+Bind a writable state name or a direct field such as `row.title` in a keyed state list. The shorthand `bind:value` targets a state variable named `value`. The binding supplies the initial value and its own event handler. Avoid a second value or handler for the same event. A bound input with no other dynamic attributes updates in place, preserving partial numbers and text selection.
+
+The TypeScript annotations above are erased during compilation. [Generate route and data types](/docs/cli/#perk-types) with `perk types`.
 
 ## Changing state
 
@@ -76,8 +105,7 @@ State lives in a reactive object called `$s` in the generated module. The compil
 
 Assigning a new value to a property of `$s` schedules an update if the value actually changed (`Object.is`). Updates are batched in a microtask, so several assignments in one handler cause one re-render of each affected block.
 
-> [!WARNING]
-> The rewrite is a scanner, not a full JavaScript parser. It does not understand scopes, so a parameter or local variable with the same name as a state variable is rewritten too, and the result will not work. Give locals different names. It also does not recognise regular-expression literals; if a regex contains a quote or a state name, move it into a function in the page script that does not mention state.
+The compiler uses Oxc to resolve names in scripts and event handlers. A function parameter or local variable can shadow a state name. In `items.map(count => count + 1)`, both occurrences of `count` belong to the callback. A later `count++` outside the callback still updates page state. Strings, regular expressions and property names keep their spelling.
 
 ## Event handlers
 
@@ -149,7 +177,10 @@ Anything in `<script>` that is not a `$sources` import, a component import, or a
   function tick() {
     now = new Date().toLocaleTimeString();
   }
-  setInterval(tick, 1000);
+  onMount(() => {
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  });
 </script>
 
 <p>Browser time: {now}</p>
@@ -160,6 +191,61 @@ Rust renders `now` as an empty string; the browser fills it in on the first tick
 A page whose script contains only imports and state, and whose template has no blocks or handlers, ships no JavaScript at all.
 
 `import Name from "$lib/….perk"` inlines a [component](/docs/pages-and-routes/#components). Other imports are not bundled or resolved. Keep page scripts self-contained for now.
+
+## Browser lifecycle
+
+Perk supplies `onMount`, `onDestroy`, `$effect` and `tick` as browser helpers. Use them directly, without an import. The compiler includes the lifecycle module only for pages that need it. The initial HTML still comes from Rust.
+
+```perk title=editor.perk
+<script>
+  let draft = $state("");
+  let field;
+
+  onMount(() => field.focus());
+  $effect(() => {
+    const text = draft;
+    const timer = setTimeout(() => localStorage.setItem("draft", text), 500);
+    return () => clearTimeout(timer);
+  });
+
+  async function clearDraft() {
+    draft = "";
+    await tick();
+    field.focus();
+  }
+</script>
+
+<label>Draft <input bind:this={field} bind:value={draft} /></label>
+<button onclick={clearDraft}>Clear</button>
+```
+
+- `bind:this` sets a writable variable to the DOM element when it appears and clears it to `null` when removed. Read it in a handler or after mount.
+- `onMount(fn)` runs after refs are attached. A function returned synchronously from `fn` runs at teardown. Register independent cleanup with `onDestroy(fn)`.
+- `$effect(fn)` tracks state read synchronously by `fn`. A batch of changes to those state keys runs the effect again after the DOM updates. A returned cleanup function runs before the next invocation and when the owner is destroyed.
+- `await tick()` resumes after pending synchronous state updates have flushed. It does not wait for a network response.
+
+## Element actions and intentional resets
+
+Use `use:name` for work owned by one element, such as a subscription for each row. Perk calls the action with the element and an optional argument. Return a cleanup function or an object with `update(value)` and `destroy()` methods. A keyed move keeps the action alive. Removing a row disposes that row's action and any effects registered synchronously inside it.
+
+```perk title=reset.perk
+<script>
+  let revision = $state(0);
+
+  function observe(node) {
+    const observer = new ResizeObserver(() => console.log(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
+</script>
+
+{#key revision}
+  <input aria-label="Temporary note" use:observe />
+{/key}
+<button onclick={() => revision++}>Discard the note</button>
+```
+
+A `{#key}` block wraps its contents in a `display:contents` span. Changing the key replaces that subtree, clears uncontrolled input and runs cleanup for its old elements. Page script hooks remain active until page teardown. Use element actions when cleanup belongs to a conditional branch or a row.
 
 ## Related
 

@@ -214,3 +214,46 @@ fn without_components_keeps_state_and_sources() {
     let kept = script::without_components(src);
     assert_eq!(kept, "let n = $state(0)\nimport {\n  account\n} from \"$sources\"\nconst x = 1\n");
 }
+
+#[test]
+fn only_free_state_references_are_rewritten() {
+    let rewrite = |src| script::rewrite_state(src, &["count".to_owned()]);
+    for src in [
+        "function f(count) { return count + 1 }",
+        "const f = ({ count }) => ({ count })",
+        "for (let count of rows) log(count)",
+        "try {} catch (count) { log(count) }",
+        "function f() { log(count); var count }",
+        "const obj = { count() { return this.count } }",
+        "const pattern = /count['\u{22}]/g",
+    ] {
+        assert_eq!(rewrite(src), src);
+    }
+    assert_eq!(rewrite("({count = 1} = row)"), "({count: $s.count = 1} = row)");
+    assert_eq!(rewrite("({count: x}) => ({ count, x })"), "({count: x}) => ({ count: $s.count, x })");
+    assert_eq!(rewrite("const f = (count) => count; count++"), "const f = (count) => count; $s.count++");
+    assert_eq!(rewrite("() => `${rows.map(count => count)}: ${count}`"), "() => `${rows.map(count => count)}: ${$s.count}`");
+    assert_eq!(script::rename_binding("let n = 0; const f = n => n; n++", "n", "other"), "let other = 0; const f = n => n; other++");
+    assert_eq!(script::rename_free("reload => reload()", "reload", "other"), "reload => reload()");
+}
+
+#[test]
+fn local_handler_bindings_never_expand_the_server_projection() {
+    let src = r#"<script>import { account } from "$sources";</script>
+<DataSource source={account} load="server" let:data>
+<button onclick={() => rows.map(data => data.privateField).concat(data.displayName)}>Go</button>
+</DataSource>"#;
+    let page = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.render("index.perk", src)));
+    assert!(!page.rust.contains("privateField"));
+    assert!(page.rust.contains("displayName"));
+}
+
+#[test]
+fn javascript_syntax_errors_point_into_the_original_file() {
+    for src in ["<script>\n  let ok = $state(0);\n  const broken = ;\n</script>", "<button onclick={\n  () => (v + )}>go</button>"] {
+        let msg = error(src);
+        assert!(msg.contains("invalid JavaScript"), "{msg}");
+        let needle = if src.starts_with("<script") { ";\n</script>" } else { ")}>" };
+        assert!(msg.contains(&loc(src, needle)), "{msg}");
+    }
+}

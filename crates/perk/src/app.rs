@@ -21,6 +21,9 @@ use crate::error::Error;
 use crate::js::escape;
 use crate::session::{CookiePolicy, SessionStore};
 
+#[path = "enhanced.rs"]
+mod enhanced;
+
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A rendered page plus the timings the renderer measured.
@@ -168,7 +171,7 @@ pub struct Upload {
 
 /// Submitted form fields. URL-encoded bodies have text fields only. A
 /// multipart body may also carry [`Upload`]s. Either way the body is limited
-/// to 8 MiB.
+/// to [`App::upload_limit`], 8 MiB unless the app raises it.
 #[derive(Debug, Default, Clone)]
 pub struct Form {
     pub fields: HashMap<String, String>,
@@ -209,6 +212,11 @@ impl Invalid {
 
 /// What an action returns when the request itself was acceptable.
 pub enum Outcome {
+    /// Stay on the current enhanced page after saving. Plain forms and
+    /// native clients follow the supplied redirect. Enhanced pages also follow
+    /// it if the action changes session cookies. Use Redirect directly
+    /// when changing users or navigating away.
+    Success(Redirect),
     Redirect(Redirect),
     Invalid(Invalid),
 }
@@ -271,6 +279,8 @@ pub struct App<S> {
     native_min_version: Option<String>,
     /// `[native] name`, for the message an older app shows.
     native_name: Option<String>,
+    /// Maximum form body, in bytes. Default: 8 MiB.
+    upload_limit: usize,
 }
 
 #[cfg(test)]
@@ -285,6 +295,7 @@ struct SetByCode {
     cookies: bool,
     base: bool,
     native_min_version: bool,
+    upload_limit: bool,
 }
 
 struct Shared<S> {
@@ -297,6 +308,7 @@ struct Shared<S> {
     not_found: Option<String>,
     error_page: Option<RenderFn<S>>,
     hub: crate::SocketHub,
+    upload_limit: usize,
 }
 
 impl<S> Shared<S> {
@@ -419,6 +431,7 @@ impl<S: Send + Sync + 'static> App<S> {
             base: None,
             native_min_version: None,
             native_name: None,
+            upload_limit: default_upload_limit(),
         }
     }
 
@@ -441,6 +454,9 @@ impl<S: Send + Sync + 'static> App<S> {
         }
         if !self.set_by_code.login_path {
             self.login_path = config.server.login_path.clone();
+        }
+        if !self.set_by_code.upload_limit {
+            self.upload_limit = usize::try_from(config.server.upload_limit).unwrap_or(usize::MAX);
         }
         // Under `perk dev` the dev session file stays in charge.
         if !self.set_by_code.base {
@@ -471,6 +487,15 @@ impl<S: Send + Sync + 'static> App<S> {
     pub fn secure_cookies(mut self, on: bool) -> Self {
         self.secure_cookies = on;
         self.set_by_code.secure_cookies = true;
+        self
+    }
+
+    /// Maximum size of a form body, text and files together, in bytes.
+    /// Default 8 MiB. `[server] upload_limit` sets the same number; this call
+    /// wins over the file. A [`command`](App::command) body stays at 1 MiB.
+    pub fn upload_limit(mut self, bytes: usize) -> Self {
+        self.upload_limit = bytes;
+        self.set_by_code.upload_limit = true;
         self
     }
 
@@ -902,6 +927,7 @@ impl<S: Send + Sync + 'static> App<S> {
             not_found: site.not_found,
             error_page: self.manifest.error_page,
             hub: self.hub.clone(),
+            upload_limit: self.upload_limit,
         });
         let mut router = Router::new();
 
@@ -1041,22 +1067,35 @@ impl<S: Send + Sync + 'static> App<S> {
                         // so the form's origin check and CSRF token do not apply.
                         // A browser form is unchanged: 303, cookie, CSRF.
                         let native = is_native_client(&headers);
+                        let enhanced = headers.get("perk-client").is_some_and(|h| h.as_bytes().eq_ignore_ascii_case(b"enhanced"));
+                        let reject = |e| enhanced::respond(Err(e), HashMap::new(), &shared.login_path, Vec::new());
                         if !native && !same_origin(&headers) {
+                            if enhanced { return reject(Error::Forbidden); }
                             return shared.error(&Error::Forbidden, Some(&shared.context(&headers))).await;
                         }
-                        let (fields, files) = match read_submission(request).await {
+                        let (fields, files) = match read_submission(request, shared.upload_limit).await {
                             Ok(body) => body,
                             Err(e) if native => return json_error(&e),
+                            Err(e) if enhanced => return reject(e),
                             Err(e) => return shared.error(&e, Some(&shared.context(&headers))).await,
                         };
                         let ctx = shared.context(&headers);
                         if !native && !ctx.check_csrf(fields.get("_csrf").map(String::as_str)) {
-                            return shared.error(&Error::BadRequest("This form has expired. Reload the page and try again.".into()), Some(&ctx)).await;
+                            if enhanced && ctx.session_id().is_none() { return reject(Error::Unauthorized); }
+                            let error = Error::BadRequest("This form has expired. Reload the page and try again.".into());
+                            if enhanced { return reject(error); }
+                            return shared.error(&error, Some(&ctx)).await;
                         }
                         let form = Form { fields: fields.clone(), files };
-                        match action(ctx.clone(), form).await {
-                            Ok(Outcome::Redirect(Redirect(to))) if native => native_result(&to, ctx.session_id(), ctx.take_set_cookies()),
-                            Ok(Outcome::Redirect(Redirect(to))) => redirect(&to, ctx.take_set_cookies()),
+                        let result = action(ctx.clone(), form).await;
+                        if enhanced {
+                            return enhanced::respond(result, fields, &shared.login_path, ctx.take_set_cookies());
+                        }
+                        match result {
+                            Ok(Outcome::Redirect(Redirect(to)) | Outcome::Success(Redirect(to))) => {
+                                if native { native_result(&to, ctx.session_id(), ctx.take_set_cookies()) }
+                                else { redirect(&to, ctx.take_set_cookies()) }
+                            }
                             Ok(Outcome::Invalid(invalid)) if native => invalid_json(&invalid, &fields),
                             Ok(Outcome::Invalid(invalid)) => shared.rerender(&headers, &ctx, &fields, &invalid).await,
                             Err(e) if native => json_error(&e),
@@ -1136,7 +1175,7 @@ impl<S: Send + Sync + 'static> App<S> {
             );
         }
 
-        router = router.layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD));
+        router = router.layer(axum::extract::DefaultBodyLimit::max(self.upload_limit));
         let fallback = shared.clone();
         router = router.fallback(move |uri: axum::http::Uri| async move {
             // `/docs/caching/` is the page at `/docs/caching`, as on a static host.
@@ -1531,23 +1570,47 @@ fn error_html(e: &Error) -> Response<Body> {
         .unwrap()
 }
 
-const MAX_UPLOAD: usize = 8 * 1024 * 1024;
+fn default_upload_limit() -> usize {
+    usize::try_from(crate::config::DEFAULT_UPLOAD_LIMIT).unwrap_or(usize::MAX)
+}
 
-async fn read_submission(request: axum::extract::Request) -> Result<(HashMap<String, String>, Vec<Upload>), Error> {
+/// `8 MiB` when the limit is a whole number of mebibytes, otherwise the byte count.
+fn upload_limit_text(bytes: usize) -> String {
+    const MIB: usize = 1024 * 1024;
+    if bytes >= MIB && bytes % MIB == 0 {
+        format!("{} MiB", bytes / MIB)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+fn upload_too_large(limit: usize) -> Error {
+    Error::BadRequest(format!("upload is larger than {}", upload_limit_text(limit)))
+}
+
+fn multipart_error(err: axum::extract::multipart::MultipartError, limit: usize) -> Error {
+    if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        upload_too_large(limit)
+    } else {
+        Error::BadRequest("invalid upload".into())
+    }
+}
+
+async fn read_submission(request: axum::extract::Request, limit: usize) -> Result<(HashMap<String, String>, Vec<Upload>), Error> {
     let ct = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     if ct.starts_with("multipart/form-data") {
         let mut mp = axum::extract::Multipart::from_request(request, &()).await.map_err(|_| Error::BadRequest("invalid upload".into()))?;
         let mut fields = HashMap::new();
         let mut files = Vec::new();
         let mut total = 0usize;
-        while let Some(field) = mp.next_field().await.map_err(|_| Error::BadRequest("invalid upload".into()))? {
+        while let Some(field) = mp.next_field().await.map_err(|e| multipart_error(e, limit))? {
             let name = field.name().unwrap_or("").to_owned();
             let file_name = field.file_name().map(str::to_owned);
             let content_type = field.content_type().map(str::to_owned);
-            let bytes = field.bytes().await.map_err(|_| Error::BadRequest("invalid upload".into()))?;
+            let bytes = field.bytes().await.map_err(|e| multipart_error(e, limit))?;
             total = total.saturating_add(bytes.len());
-            if total > MAX_UPLOAD {
-                return Err(Error::BadRequest("upload is larger than 8 MiB".into()));
+            if total > limit {
+                return Err(upload_too_large(limit));
             }
             if file_name.is_some() {
                 files.push(Upload { name, file_name, content_type, bytes: bytes.to_vec() });
@@ -1559,7 +1622,13 @@ async fn read_submission(request: axum::extract::Request) -> Result<(HashMap<Str
         return Ok((fields, files));
     }
     if ct.starts_with("application/x-www-form-urlencoded") || ct.is_empty() {
-        let bytes = axum::body::to_bytes(request.into_body(), MAX_UPLOAD).await.map_err(|_| Error::BadRequest("invalid form".into()))?;
+        let bytes = axum::body::to_bytes(request.into_body(), limit).await.map_err(|e| {
+            if e.to_string().contains("length limit") {
+                upload_too_large(limit)
+            } else {
+                Error::BadRequest("invalid form".into())
+            }
+        })?;
         let fields = serde_urlencoded::from_bytes(&bytes).map_err(|_| Error::BadRequest("invalid form".into()))?;
         return Ok((fields, Vec::new()));
     }
@@ -1736,6 +1805,98 @@ mod form_tests {
     }
 
     #[tokio::test]
+    async fn enhanced_form_preserves_browser_checks_and_negotiates_results() {
+        use serde_json::json;
+        let router = app()
+            .login_path("/sign-in")
+            .action("/profile", |ctx, form| async move {
+                match form.get("submit") {
+                    Some("save") => Ok(Outcome::Success(Redirect::to("/edit"))),
+                    Some("logout") => {
+                        ctx.logout();
+                        Ok(Outcome::Success(Redirect::to("/sign-in")))
+                    }
+                    _ => Err(Error::Unauthorized),
+                }
+            })
+            .into_router()
+            .await
+            .unwrap();
+        let get = router
+            .clone()
+            .oneshot(Request::builder().uri("/edit").header("host", "example.com").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let cookie = cookie_of(get.headers()["set-cookie"].to_str().unwrap());
+        let html = String::from_utf8(axum::body::to_bytes(get.into_body(), 65536).await.unwrap().to_vec()).unwrap();
+        let token = html.split("TOKEN=").nth(1).unwrap().split(' ').next().unwrap();
+        let request = |path: &str, origin: &str| {
+            Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("host", "example.com")
+                .header("origin", origin)
+                .header("cookie", &cookie)
+        };
+        let urlencoded = |path: &str, client: &str, origin: &str, body: String| {
+            let builder = request(path, origin).header("content-type", "application/x-www-form-urlencoded");
+            let builder = if client.is_empty() { builder } else { builder.header("perk-client", client) };
+            router.clone().oneshot(builder.body(Body::from(body)).unwrap())
+        };
+        async fn result(res: Response<Body>, status: u16) -> serde_json::Value {
+            assert_eq!(res.status(), status);
+            assert_eq!(res.headers()["cache-control"], "no-store");
+            assert_eq!(res.headers()["content-type"], "application/json");
+            serde_json::from_slice(&axum::body::to_bytes(res.into_body(), 65536).await.unwrap()).unwrap()
+        }
+        let origin = "http://example.com";
+        let save = format!("_csrf={token}&submit=save");
+        let plain = urlencoded("/profile", "", origin, save.clone()).await.unwrap();
+        assert_eq!(plain.status(), 303);
+        assert_eq!(plain.headers()["location"], "/edit");
+        let native = urlencoded("/profile", "native", origin, "submit=save".into()).await.unwrap();
+        let native = result(native, 200).await;
+        assert_eq!(native["redirect"], "/edit");
+        assert!(native.get("token").is_some() && native.get("type").is_none());
+
+        let bad_origin = urlencoded("/profile", "enhanced", "https://other.example", save.clone()).await.unwrap();
+        assert_eq!(result(bad_origin, 403).await["type"], "error");
+        let post = |path: &str, body| urlencoded(path, "enhanced", origin, body);
+        assert_eq!(result(post("/profile", "submit=save".into()).await.unwrap(), 400).await["type"], "error");
+        assert_eq!(result(post("/profile", save.clone()).await.unwrap(), 200).await, json!({"type":"success"}));
+        assert_eq!(
+            result(post("/profile", format!("_csrf={token}")).await.unwrap(), 401).await,
+            json!({"type":"expired","location":"/sign-in"})
+        );
+        let invalid = post("/save", format!("_csrf={token}&name=Ada&submit=save")).await.unwrap();
+        assert_eq!(
+            result(invalid, 400).await,
+            json!({"type":"failure","errors":{"name":"required"},"values":{"name":"Ada","submit":"save"}})
+        );
+
+        let body = format!(
+            "--b\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\n{token}\r\n--b\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n"
+        );
+        let upload = request("/save", origin)
+            .header("perk-client", "enhanced")
+            .header("content-type", "multipart/form-data; boundary=b")
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(
+            result(router.clone().oneshot(upload).await.unwrap(), 200).await,
+            json!({"type":"redirect","location":"/saved"})
+        );
+
+        let logout = post("/profile", format!("_csrf={token}&submit=logout")).await.unwrap();
+        assert!(logout.headers().contains_key("set-cookie"));
+        assert_eq!(result(logout, 200).await, json!({"type":"redirect","location":"/sign-in"}));
+        assert_eq!(
+            result(post("/profile", save).await.unwrap(), 401).await,
+            json!({"type":"expired","location":"/sign-in"})
+        );
+    }
+
+    #[tokio::test]
     async fn invalid_rerenders_the_form() {
         let router = app().into_router().await.unwrap();
         let get = router
@@ -1892,6 +2053,40 @@ mod form_tests {
         let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
         let json = String::from_utf8(bytes.to_vec()).unwrap();
         assert!(json.contains("/saved"), "{json}");
+    }
+
+    #[tokio::test]
+    async fn the_upload_limit_rejects_a_larger_body_and_names_the_size() {
+        let body = "--b\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n";
+        let post = |limit: usize| {
+            let body = body.to_owned();
+            async move {
+                app().upload_limit(limit)
+                    .into_router()
+                    .await
+                    .unwrap()
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/save")
+                            .header("host", "example.com")
+                            .header("perk-client", "native")
+                            .header("content-type", "multipart/form-data; boundary=b")
+                            .body(Body::from(body))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+        let small = post(8).await;
+        assert_eq!(small.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(small.into_body(), 64 * 1024).await.unwrap();
+        let json = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(json.contains("upload is larger than 8 bytes"), "{json}");
+
+        let room = post(1024).await;
+        assert_eq!(room.status(), StatusCode::OK);
     }
 }
 

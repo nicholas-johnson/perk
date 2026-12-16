@@ -106,11 +106,12 @@ pub struct RouteSummary {
     /// The path has a `.native.perk` screen.
     pub native: bool,
     pub js_bytes: usize,
+    pub js: JsSizes,
     pub css_bytes: usize,
 }
 ```
 
-One per path `perk routes` prints. A path with both views is one summary. A phone-only screen is its own summary, with `prerender: false` and zero JS and CSS bytes, and it is not an HTML route. `js_bytes` is the page module plus the shared runtime, uncompressed; it is 0 when the page needs no module. The same byte counts appear on each web [`Route`](/docs/runtime-api/#compiled-output-types) at run time. See [Native screens](/docs/native-screens/).
+One per path `perk routes` prints. A path with both views is one summary. A phone-only screen is its own summary, with `prerender: false` and zero JS and CSS bytes, and it is not an HTML route. `js_bytes` counts the page and its imported Perk modules once each. The `js` field breaks this into `page`, `runtime`, `loading`, `navigation`, `lifecycle` and `forms` bytes, with a separate `gzip` estimate for the total. The same byte counts appear on each web [`Route`](/docs/runtime-api/#compiled-output-types) at run time. See [Native screens](/docs/native-screens/).
 
 ### How file paths become routes
 
@@ -129,10 +130,15 @@ The stem replaces every character that is not an ASCII letter or digit with `_`,
 
 | File | Contents |
 |---|---|
+| `perk.d.ts` | TypeScript route, projected data and action declarations. Also available from [`perk types`](/docs/cli/#perk-types). |
 | `perk_generated.rs` | One `pub mod page_<stem>` per page with `render` and `render_boxed` (plus `data` and `data_boxed` when the page loads sources), then `manifest()`. |
 | `perk_assets/<stem>.<hash>.js` | The page's browser module, for pages that need one. |
 | `perk_assets/<stem>.<hash>.css` | The page's `<style>` contents, for pages that have a non-empty one. |
-| `perk_assets/runtime.<hash>.js` | The shared browser runtime, written only if at least one page has a module. |
+| `perk_assets/runtime.<hash>.js` | State, events and block updates. |
+| `perk_assets/loading.<hash>.js` | Client loading, retry and refresh. |
+| `perk_assets/navigation.<hash>.js` | Opt-in client navigation. |
+| `perk_assets/forms.<hash>.js` | Enhanced POST handling and field feedback. |
+| `perk_assets/lifecycle.<hash>.js` | Effects, mount and destroy hooks, element actions and references. |
 
 `<hash>` is 8 hex digits taken from a 64-bit FNV-1a hash of the file's final contents, so a file name changes exactly when its contents do. That is what makes the long `immutable` cache lifetime on `/_perk/assets/` safe. Pages with identical styles still get separate files, because the stem differs.
 
@@ -173,7 +179,7 @@ pub struct CompiledPage {
 
 Compiles one page from a string, with no file system access. It is what the compiler's own tests and this documentation site use; every `perk` sample on this site goes through it. Use it to unit test what a page compiles to. See [Testing](/docs/testing/#testing-what-a-page-compiles-to).
 
-There are two differences from `compile`. The Rust code lacks the `CSS` and `JS` constants that `compile` adds around it, so it does not build on its own. The browser module still imports from the placeholder `./__RUNTIME__`, which `compile` replaces with the hashed runtime file name.
+There are two differences from `compile`. The Rust code lacks the `CSS` and `JS` constants that `compile` adds around it, so it does not build on its own. The browser module can reference `./__RUNTIME__`, `./__LOADING__`, `./__NAVIGATION__` and `./__LIFECYCLE__`. Call `page.browser_preview()` to get the JS with production asset names and its `JsSizes` before project bundling. A page with no JS returns `None`.
 
 ## Diag
 
@@ -220,7 +226,7 @@ error: `nope` is not defined here
 pub fn runtime_js() -> &'static str
 ```
 
-The browser runtime source, exactly as shipped in `runtime.<hash>.js`. It is 13,121 bytes unminified and about 4.7 KB gzipped in the current version. Use it if you need to serve or measure the runtime yourself; `compile` already writes it out when a page needs it.
+The browser runtime source, exactly as shipped in `runtime.<hash>.js`. The client loader, navigation, lifecycle and form helpers are separate assets. Use it if you need to serve or measure the runtime yourself; `compile` already writes it out when a page needs it.
 
 ## Not available
 

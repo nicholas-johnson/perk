@@ -1,10 +1,5 @@
-// Perk browser runtime. Shared by every interactive route.
-//
-// The server renders the whole page. This module adopts the blocks the
-// compiler marked with <!--perk:key--> comments, delegates events to the
-// handlers named in data-perk-on, and re-renders a block when state it reads
-// changes or when the client-loaded source it shows arrives from the page's
-// __data.json. Server-loaded data is inline in perk-payload.
+// Adopt SSR blocks, delegate events and update only blocks that read changed state.
+// Client loading and navigation live in separate optional modules.
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (v) => (v == null ? "" : String(v)).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -13,10 +8,8 @@ const esc = (v) => (v == null ? "" : String(v)).replace(/[&<>"']/g, (c) => ESC[c
 const BOOL = " allowfullscreen async autofocus autoplay checked controls default defer disabled formnovalidate hidden inert ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected ";
 const attr = (name, v) =>
   v == null ? "" : typeof v === "boolean" && !BOOL.includes(" " + name.toLowerCase() + " ") ? ` ${name}="${v}"` : v === false ? "" : v === true ? " " + name : ` ${name}="${esc(v)}"`;
-const LOADING = '<p class="perk-loading" aria-busy="true">Loading…</p>';
-
 // Exported for the parity tests, which render blocks outside a browser.
-export { esc, attr, LOADING };
+export { esc, attr };
 
 let notify = () => {};
 
@@ -24,20 +17,20 @@ const boxes = new WeakMap();
 
 // A nested object or array notifies the `$state` name that owns it.
 function box(value, key) {
-  if (!value || typeof value !== "object") return value;
+  if (!value || typeof value !== "object" || (typeof Node !== "undefined" && value instanceof Node)) return value;
   const hit = boxes.get(value);
   if (hit) return hit;
   const proxy = new Proxy(value, {
     get(target, prop, receiver) {
-      const current = Reflect.get(target, prop, receiver);
-      if (typeof current === "function") {
-        return (...args) => {
-          const out = current.apply(target, args);
-          if (prop === "push" || prop === "pop" || prop === "shift" || prop === "unshift" || prop === "splice" || prop === "sort" || prop === "reverse") notify(key);
-          return out;
-        };
-      }
-      return box(current, key);
+      // Keep the proxy as the receiver for iterators and array methods.
+      // Array.from(rows) and rows.find(...) must yield reactive row objects.
+      return box(Reflect.get(target, prop, receiver), key);
+    },
+    deleteProperty(target, prop) {
+      const had = Object.hasOwn(target, prop);
+      const ok = Reflect.deleteProperty(target, prop);
+      if (ok && had) notify(key);
+      return ok;
     },
     set(target, prop, next) {
       const prev = target[prop];
@@ -47,6 +40,7 @@ function box(value, key) {
     },
   });
   boxes.set(value, proxy);
+  boxes.set(proxy, proxy);
   return proxy;
 }
 
@@ -61,6 +55,7 @@ export function state(init) {
       return true;
     },
     get(target, key) {
+      globalThis.__perkTrack?.(key);
       return box(target[key], key);
     },
   });
@@ -72,17 +67,17 @@ export function start($s, page) {
   const P = payload ? JSON.parse(payload.textContent) : { s: {} };
   const instances = new Map(); // id -> { id, key, scope, start, end, kids, handlers }
   const handlers = new Map(); // handler id -> function
-  const sources = new Map(); // query -> { name, args, status, data }
   const changed = new Set();
   let seq = 0;
   let owner = null;
   let queued = false;
-  let stopped = false;
-  const listening = new AbortController();
+  const events = new AbortController(), {signal} = events;
+  const loader = page.loading?.(page, instances, refresh, signal, esc);
   // dev:start
   // Under `perk dev`, data a replaced copy of this page had loaded. It is
   // shown until a fresh copy arrives, since the resolver may have changed.
   // Lines between dev:start and dev:end are left out of production builds.
+  const sources = loader?.sources ?? new Map();
   const dev = globalThis.__rkDev;
   for (const [q, data] of dev?.carried() ?? []) sources.set(q, { name: new URLSearchParams(q).get("__only"), q, status: "stale", data });
   // dev:end
@@ -110,47 +105,10 @@ export function start($s, page) {
     const prev = owner;
     owner = inst;
     try {
-      if (!def.source) return def.render(inst.scope, r);
-      const st = load(def.source, def.args?.(inst.scope), false);
-      let h = "";
-      if (st.data !== undefined) h += def.render({ ...inst.scope, [def.bind]: st.data }, r);
-      else if (st.status === "loading") h += LOADING;
-      if (st.status === "error") {
-        h += `<p class="perk-error" role="alert">Couldn't load this. <button type="button" data-perk-retry="${esc(st.q)}">Retry</button></p>`;
-      }
-      return h;
+      return def.source ? loader.render(def, inst, r) : def.render(inst.scope, r);
     } finally {
       owner = prev;
     }
-  }
-
-  // GET {page}/__data.json?{page query, $state args}&__only=name
-  function load(name, args, force) {
-    const q = new URLSearchParams(location.search);
-    for (const k of [...q.keys()]) if (k.startsWith("__")) q.delete(k);
-    for (const [k, v] of Object.entries(args ?? {})) v == null ? q.delete(k) : q.set(k, v);
-    q.set("__only", name);
-    const key = q + "";
-    let st = sources.get(key);
-    if (st && !force && st.status !== "stale") return st;
-    st = { name, args, q: key, status: "loading", data: st?.data };
-    sources.set(key, st);
-    fetch(location.pathname.replace(/\/$/, "") + "/__data.json?" + key, {
-      credentials: "same-origin",
-      headers: { accept: "application/json" },
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
-      .then(
-        (p) => {
-          st.status = "ready";
-          st.data = p.s[name];
-        },
-        () => {
-          st.status = "error";
-        },
-      )
-      .then(() => stopped || refresh((i) => page.blocks[i.key].source === name));
-    return st;
   }
 
   function dispose(inst) {
@@ -188,84 +146,126 @@ export function start($s, page) {
     }
   }
 
-  function inside(inst, node) {
-    for (let n = inst.start?.nextSibling; n && n !== inst.end; n = n.nextSibling) {
-      if (n === node || n.contains?.(node)) return true;
-    }
-    return false;
+  // Match keys only among these siblings. Never reuse comment markers:
+  // bind() attached the next generation of scope and handler records to
+  // the new markers, while dispose() released the previous generation.
+  function closing(n) {
+    if (n?.nodeType !== 8 || !n.data.startsWith("perk:")) return null;
+    const end = "/" + n.data;
+    while ((n = n.nextSibling)) if (n.nodeType === 8 && n.data === end) return n;
   }
 
-  function captureFocus(inst) {
-    const el = document.activeElement;
-    if (!el || el === document.body || !inside(inst, el)) return null;
-    const keyed = el.closest?.("[data-perk-key]");
-    return {
-      key: keyed && inside(inst, keyed) ? keyed.getAttribute("data-perk-key") : null,
-      tag: el.tagName,
-      name: el.getAttribute?.("name"),
-      start: el.selectionStart,
-      end: el.selectionEnd,
-    };
-  }
-
-  function restoreFocus(inst, saved) {
-    if (!saved) return;
-    let root = null;
-    if (saved.key != null) {
-      const want = saved.key;
-      for (let n = inst.start.nextSibling; n && n !== inst.end; n = n.nextSibling) {
-        if (n.nodeType === 1 && n.getAttribute("data-perk-key") === want) root = n;
-        else root = n.querySelector?.(`[data-perk-key="${CSS.escape(want)}"]`) ?? null;
-        if (root) break;
+  function reconcile(parent, cursor, end, first, limit = null) {
+    const rows = new Map();
+    for (let n = cursor; n && n !== end; n = n.nextSibling) {
+      // A nested list owns a separate key namespace.
+      const stop = closing(n);
+      if (stop) { n = stop; continue; }
+      const key = n.dataset?.perkKey;
+      if (key != null) rows.set(key, n);
+    }
+    while (first !== limit) {
+      const next = first;
+      first = next.nextSibling;
+      const stop = closing(next);
+      if (stop) {
+        first = stop.nextSibling;
+        // An earlier sibling may have disappeared, leaving the old
+        // cursor just before the nested block.
+        let marker = cursor;
+        while (marker !== end && !closing(marker)) marker = marker.nextSibling;
+        if (marker !== end) {
+          while (cursor !== marker) {
+            const stale = cursor;
+            cursor = cursor.nextSibling;
+            stale.remove();
+          }
+          const previous = closing(marker);
+          reconcile(parent, marker.nextSibling, previous, next.nextSibling, stop);
+          marker.replaceWith(next);
+          cursor = previous.nextSibling;
+          previous.replaceWith(stop);
+        } else {
+          for (let child = next; child !== first; ) {
+            const sibling = child.nextSibling;
+            parent.insertBefore(child, cursor);
+            child = sibling;
+          }
+        }
+        continue;
+      }
+      const key = next.dataset?.perkKey;
+      let old = key == null ? cursor : rows.get(key);
+      if (key != null) rows.delete(key);
+      // Move a later compatible sibling ahead of an obsolete node.
+      else while (old !== end && old.nodeType !== 8 && (old.nodeName !== next.nodeName || old.dataset?.perkKey != null)) old = old.nextSibling;
+      if (old && old !== end && old.nodeName === next.nodeName &&
+          old.dataset?.perkKey === key && old.dataset?.perkReset === next.dataset?.perkReset &&
+          old.nodeType !== 8) {
+        if (old !== cursor) {
+          if (parent.moveBefore) parent.moveBefore(old, cursor);
+          else parent.insertBefore(old, cursor);
+        }
+        if (next.nodeType === 3) {
+          if (old.data !== next.data) old.data = next.data;
+        } else {
+          for (const name of page.life?.attributes(old, next) ?? old.getAttributeNames()) {
+            if (!next.hasAttribute(name)) old.removeAttribute(name);
+          }
+          for (const a of next.attributes) {
+            if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+          }
+          // Attributes update the defaults of dirty controls. Only bindings
+          // own the live value, so ordinary form edits survive source refresh.
+          if (next.hasAttribute("data-perk-bound")) {
+            if (next.type === "checkbox") old.checked = next.checked;
+            else if (old.value !== next.value) old.value = next.value;
+          }
+          reconcile(old, old.firstChild, null, next.firstChild);
+        }
+        cursor = old.nextSibling;
+      } else if (cursor !== end && cursor?.hasAttribute?.("data-perk-reset") && next.hasAttribute?.("data-perk-reset")) {
+        cursor.replaceWith(next);
+        cursor = next.nextSibling;
+      } else {
+        parent.insertBefore(next, cursor);
       }
     }
-    const scope = root || inst.start.parentNode;
-    const found = [...scope.querySelectorAll(saved.tag)].find((el) => inside(inst, el) && (saved.name == null || el.getAttribute("name") === saved.name));
-    if (!found) return;
-    found.focus();
-    if (typeof saved.start === "number") {
-      try {
-        found.setSelectionRange(saved.start, saved.end);
-      } catch {
-        /* not a text control */
-      }
+    while (cursor && cursor !== end) {
+      const stale = cursor;
+      cursor = cursor.nextSibling;
+      stale.remove();
     }
   }
 
   function rerender(inst) {
-    const saved = captureFocus(inst);
+    const patch = page.blocks[inst.key].patch;
+    if (patch) return patch(inst.start.nextSibling);
     dispose(inst);
+    // Parse in an inert template. createContextualFragment can execute
+    // script tags when moved to the active document.
     const tpl = document.createElement("template");
-    tpl.innerHTML = render(inst);
-    bind(tpl.content);
-    for (let n = inst.start.nextSibling; n && n !== inst.end; ) {
-      const next = n.nextSibling;
-      n.remove();
-      n = next;
+    const svg = inst.start.parentNode instanceof SVGElement;
+    const html = render(inst);
+    tpl.innerHTML = svg ? "<svg>" + html + "</svg>" : html;
+    const fragment = svg ? tpl.content.firstChild : tpl.content;
+    bind(fragment);
+    const focused = document.activeElement;
+    const from = focused?.selectionStart, to = focused?.selectionEnd;
+    reconcile(inst.end.parentNode, inst.start.nextSibling, inst.end, fragment.firstChild);
+    // Fallback for browsers without atomic moveBefore.
+    if (focused?.isConnected && document.activeElement !== focused) {
+      focused.focus({ preventScroll: true });
+      if (from != null) focused.setSelectionRange(from, to);
     }
-    inst.end.parentNode.insertBefore(tpl.content, inst.end);
-    restoreFocus(inst, saved);
   }
 
-  // `reload("name")` in a handler fetches that client source again.
-  // Rows already on the page stay if the request fails.
-  function reload(name) {
-    let matched = false;
-    for (const inst of instances.values()) {
-      const def = page.blocks[inst.key];
-      if (def?.source !== name) continue;
-      matched = true;
-      load(name, def.args?.(inst.scope), true);
-    }
-    if (!matched) load(name, undefined, true);
-  }
-  globalThis.__perkReload = reload;
-
-  function refresh(match) {
+  function refresh(match, keys = new Set()) {
     const targets = [...instances.values()].filter((i) => i.start?.isConnected && match(i));
     targets.sort((a, b) => (a.start.compareDocumentPosition(b.start) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     // An outer block re-renders its children, which drops them from `instances`.
     for (const t of targets) if (instances.has(t.id)) rerender(t);
+    page.life?.update(keys);
   }
 
   notify = (key) => {
@@ -274,10 +274,10 @@ export function start($s, page) {
     queued = true;
     queueMicrotask(() => {
       queued = false;
-      if (stopped) return;
+      if (signal.aborted) return;
       const keys = new Set(changed);
       changed.clear();
-      refresh((i) => page.blocks[i.key].deps.some((d) => keys.has(d)));
+      refresh((i) => page.blocks[i.key].deps.some((d) => keys.has(d)), keys);
     });
   };
 
@@ -290,7 +290,7 @@ export function start($s, page) {
       const c = { ...(page.ssr[id]?.(P) ?? {}) };
       const raw = this?.getAttribute?.("data-perk-row");
       if (raw) Object.assign(c, JSON.parse(raw));
-      const inner = factory?.(c);
+      const inner = factory?.(c, true);
       return typeof inner === "function" ? inner.call(this, ev) : inner;
     };
     handlers.set(id, fn);
@@ -312,26 +312,20 @@ export function start($s, page) {
           }
         }
       },
-      { capture: true, signal: listening.signal },
+      { capture: true, signal },
     );
   }
 
-  document.addEventListener("click", (ev) => {
-    const st = sources.get(ev.target.closest?.("[data-perk-retry]")?.getAttribute("data-perk-retry"));
-    if (st) load(st.name, st.args, true) && refresh((i) => page.blocks[i.key].source === st.name);
-  }, { signal: listening.signal });
-
   globalThis.__perkStop = () => {
-    stopped = true;
-    listening.abort();
+    if (signal.aborted) return;
+    events.abort();
+    page.life?.destroy();
   };
 
   bind(document.body);
-  // Server-rendered client sources show a loading region; fetch them now.
-  for (const inst of instances.values()) {
-    const def = page.blocks[inst.key];
-    if (def.source) load(def.source, def.args?.(inst.scope), false);
-  }
+  page.life?.mount(handler);
+  page.enhance?.(signal);
+  loader?.initial();
   // dev:start
   if (dev) {
     // Show carried data in place of the loading regions while it refetches.
@@ -340,65 +334,8 @@ export function start($s, page) {
     dev.attach({
       state: $s,
       sources,
-      stop() {
-        stopped = true;
-        listening.abort();
-      },
+      stop: globalThis.__perkStop,
     });
   }
   // dev:end
-}
-
-// `export const navigate = true` on a page. A same-origin link fetches the
-// next document, swaps `[data-perk-outlet]` (or `<main>`, or the body) and
-// updates history. The layout outside the outlet stays.
-export function startNav() {
-  function outlet() {
-    return document.querySelector("[data-perk-outlet]") || document.querySelector("main") || document.body;
-  }
-  async function go(url, push) {
-    let res;
-    try {
-      res = await fetch(url, { headers: { accept: "text/html" }, credentials: "same-origin" });
-    } catch {
-      location.href = url.href;
-      return;
-    }
-    if (!res.ok) {
-      location.href = url.href;
-      return;
-    }
-    const html = await res.text();
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const next = doc.querySelector("[data-perk-outlet]") || doc.querySelector("main") || doc.body;
-    const current = outlet();
-    if (current === document.body) {
-      document.body.replaceChildren(...next.childNodes);
-    } else {
-      current.replaceWith(next);
-    }
-    document.title = doc.title;
-    if (push) history.pushState({}, "", url.pathname + url.search + url.hash);
-    const script = [...doc.querySelectorAll("script[type=module][src]")].at(-1);
-    if (script) {
-      const tag = document.createElement("script");
-      tag.type = "module";
-      tag.src = script.getAttribute("src");
-      document.body.appendChild(tag);
-    }
-  }
-  document.addEventListener("click", (ev) => {
-    const a = ev.target.closest?.("a[href]");
-    if (!a || a.target || a.hasAttribute("download") || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
-    let url;
-    try {
-      url = new URL(a.href, location.href);
-    } catch {
-      return;
-    }
-    if (url.origin !== location.origin) return;
-    ev.preventDefault();
-    go(url, true);
-  });
-  addEventListener("popstate", () => go(new URL(location.href), false));
 }

@@ -10,6 +10,8 @@ You write a page as a template, a script, and a stylesheet. At build time,
 browser module for the interactive parts. The server sends HTML that reads
 correctly before any JavaScript runs.
 
+See the [implementation roadmap](roadmap/README.md) for priorities, design decisions and acceptance checks.
+
 ```
 crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
 crates/perk            request context, sessions, CSRF, router, JS value semantics
@@ -50,6 +52,7 @@ the crates by path). The other commands:
 | `perk add page blog/[slug]` | Adds a page; also `add layout <dir>` and `add component <Name>` |
 | `perk dev` | Runs the app; rebuilds, restarts and updates open pages on save |
 | `perk check` | Compiles every page and reports errors, without running Cargo |
+| `perk types` | Prints TypeScript declarations for routes, projected data and action results |
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
 | `perk serve [addr]` | Release build, then the app's own `serve` |
@@ -120,7 +123,9 @@ cargo run -p todos
 cargo run -p account-demo -- serve 127.0.0.1:3000
 ```
 
-Hello listens on <http://127.0.0.1:3010>: a greeting and a counter, rendered as HTML before the page script runs. Todos listens on <http://127.0.0.1:3011>: adding, completing and deleting are form posts, so the page ships no JavaScript. Each browser has its own list, kept in memory until the process stops.
+- [Hello](examples/hello) runs on <http://127.0.0.1:3010>. Try the greeting and counter to see `bind:value` and `$derived` on the web and in the native screen.
+- [Todos](examples/todos) runs on <http://127.0.0.1:3011>. Rust renders the task styles with `class:` directives. Forms and filter links work without JavaScript. Each browser has its own list until the server stops.
+- [Account demo](examples/account-demo/src/routes/account.perk) runs on <http://127.0.0.1:3000>. Sign in, edit your name, then cancel to restore the saved value. Show recent activity and refresh it independently of the profile.
 
 ```bash
 cargo run -p account-demo -- build dist
@@ -175,8 +180,7 @@ touch the session file.
 
 ## How a page compiles
 
-`examples/account-demo/src/routes/account.perk` uses the proposal's account page
-exactly as written. For that page the compiler emits:
+The [account page](examples/account-demo/src/routes/account.perk) initializes an editable draft with `$state(account.displayName)` and binds it to the name field. The compiler emits the following pieces.
 
 - **Rust**: `render(ctx, param)` loads every `load="server"` source at once with
   `try_join!` (each source once per request), escapes every bound value, and
@@ -192,10 +196,10 @@ exactly as written. For that page the compiler emits:
 - **Page data**: the page answers `GET /account/__data.json` (see
   [Page data](#page-data-__datajson) below). The browser fetches
   `/account/__data.json?__only=activity` when the activity region first
-  appears, and again on Retry.
-- **Assets**: a content-hashed page module (685 B gzipped for the account page),
-  the shared runtime (4.7 KB gzipped), and a stylesheet. A page with no state
-  and no handlers gets no module and no `<script>` tag.
+  appears and again when you choose Refresh activity or Retry.
+- **Assets**: the account page loads its own module, the core runtime and
+  the client loader. Run `perk routes` to see the bytes for each part and a
+  gzip estimate. The article and login form ship no JavaScript.
 
 ## Page data (`__data.json`)
 
@@ -308,6 +312,7 @@ that stylesheet before its own `<style>` block, so page styles still win.
 ### The language boundary
 
 Expressions in templates are limited to field reads, `.length`, literals,
+arithmetic, ternaries, optional field access, nullish fallback,
 `!`, `&&`, `||`, `===`, `!==`, `<`, `<=`, `>`, and `>=`. In Rust they are
 evaluated through `perk::js::Val`, which follows JavaScript's rules for
 truthiness, strict equality, comparing UTF-16 strings, `.length`, and number
@@ -326,6 +331,15 @@ error: `formatDate(…)` cannot be rendered by the Rust server renderer
 Event handlers (`onclick={…}`) can be any JavaScript, because they run only in
 the browser. Assigning to a `$state` variable re-renders the blocks that read it.
 
+## Progressive forms
+
+The [profile editor](examples/account-demo/src/routes/account/profile.perk)
+posts to one [Rust action](examples/account-demo/src/actions.rs) from plain
+HTML, an enhanced browser form and the native account screen.
+`use:enhance="profile"` refreshes the source with `depends="profile"` after
+a successful save. Field errors keep the draft. A lost response offers a GET
+to check the result. See the [P3 test matrix](roadmap/p3-forms-and-data.md).
+
 ## Acceptance tests
 
 `examples/account-demo/tests/acceptance.rs` runs against the real router:
@@ -334,8 +348,7 @@ the browser. Assigning to a `$state` variable re-renders the blocks that read it
    `js_bytes == 0`.
 2. A signed-in `GET /account` contains `<h1>Hello, Alice Liddell</h1>` in raw
    HTML and makes exactly one upstream read. The payload holds only
-   `displayName`, never the upstream email. The module has no way to fetch the
-   account again.
+   `displayName`, never the upstream email. Starting the browser module makes no additional account read.
 3. Alice and Bob each get only their own data, through both the HTML path and
    `__data.json`. `?__only=activity` runs only that resolver. An anonymous
    request gets a JSON 401 and a cross-site request gets 403. Neither the
@@ -592,6 +605,7 @@ dist = "dist"                        # where `perk build` writes
 addr = "127.0.0.1:3000"              # where `serve` and `perk dev` listen
 secure_cookies = true                # default: unset, and the app decides
 login_path = "/login"                # where pages that need a user redirect
+# upload_limit = 33554432            # form body, in bytes; default 8 MiB
 
 [sessions]
 store = "memory"                     # "file" keeps sessions across restarts; "redis" shares them
@@ -603,7 +617,7 @@ path = "sessions.json"               # the file for store = "file"
 An unknown key or section is an error that names the file, line and key:
 
 ```text
-error: perk.toml:3:1: unknown key `port` in [server], expected one of `addr`, `secure_cookies`, `login_path`
+error: perk.toml:3:1: unknown key `port` in [server], expected one of `addr`, `secure_cookies`, `login_path`, `upload_limit`
 ```
 
 A section's key written at the top level is told where it belongs.
@@ -619,8 +633,9 @@ let app = perk::App::new(generated::manifest(), state).configure(&config);
 let listener = perk::dev::listener(&config.server.addr).await?;
 ```
 
-Builder calls such as `.secure_cookies(..)`, `.login_path(..)` and
-`.session_store(..)` win over the file, before or after `configure`. Apps
+Builder calls such as `.secure_cookies(..)`, `.login_path(..)`,
+`.upload_limit(..)` and `.session_store(..)` win over the file, before or
+after `configure`. Apps
 made by `perk new` already do all of this.
 
 At start-up, environment variables named `PERK_<SECTION>_<KEY>` override
@@ -641,18 +656,17 @@ and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
 - **Upstream service**: the accounts service is an in-memory stand-in with
   latency and call counters. A real HTTP client would replace
   `examples/account-demo/src/upstream.rs` and nothing else.
-- **Script parsing**: `<script>` is tokenized as JavaScript, so imports and
-  `$state` declarations can span lines or share one, with or without
-  semicolons, and `import { account as me } from "$sources"` renames a source.
-  The compiler reads only top-level `import` and `let x = $state(literal)`
-  statements; `$state` anywhere else is an error, and the rest of the script is
-  passed to the browser without being checked.
-- **State**: an initial value is a literal string, number, boolean, `null`,
-  array or object. A name or an expression is rejected, because the server
-  renders that value.
-- **Granularity**: an update re-renders a whole block. There are no
-  per-attribute patches. A keyed `{#each}` restores focus and the selection
-  on the matching control.
+- **Scripts** use Oxc for JavaScript scope resolution and TypeScript erasure.
+  `$derived` accepts pure template expressions. See the [quantity editor](examples/test-pages/src/routes/quantity.perk)
+  for numeric and checkbox bindings, and the [receipt](examples/test-pages/src/routes/receipt.perk)
+  for a server-only calculation with no JavaScript.
+- **State** can start from a literal or, on the web, a projected server field.
+  The [editor](examples/test-pages/src/routes/editor.perk) binds keyed rows,
+  preserves edits across refreshes and cleans up subscriptions on removal.
+- **Updates** patch compatible DOM nodes and move keyed rows in place.
+  The browser still generates HTML for changed blocks. Use `{#key}` for resets.
+- **Components** support [typed props, callbacks, closed spreads and local snippets](roadmap/components.md).
+  Lifecycle hooks and `bind:this` run in the browser.
 - **Blocks in server-rendered loops**: a handler inside a server-rendered
   `{#each}` reads its row from `data-perk-row`. A region that depends on
   `$state` inside that loop still cannot read the row, because one block is
@@ -660,8 +674,8 @@ and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
 - **Sources**: arguments are flat (form-style) values; a nested args struct
   or a list argument is not supported. A page loads each source with one set
   of `args`. A handler can call `reload("source")`, and `App::command` accepts
-  a JSON body. There are no generated TypeScript types for `__data.json`. A
-  failed client load shows a Retry button.
+  a JSON body. Run `perk types` for [projected declarations](roadmap/typescript.md).
+  A failed client load shows a Retry button.
 - **Components**: a prop that is not a path has no fields. The first use keeps its `$state`
   names; further uses on the page get their own. See [Components](#components)
   above.

@@ -153,6 +153,7 @@ async fn a_visitor_can_add_complete_filter_clear_and_delete() {
     token = page.csrf();
     assert!(page.body.contains("Buy milk"), "{}", page.body);
     assert!(page.body.contains("1 left"), "{}", page.body);
+    assert!(page.body.contains(r#"aria-pressed="false""#));
     let milk = ids(&page.body);
     assert_eq!(milk.len(), 1, "{}", page.body);
 
@@ -191,6 +192,9 @@ async fn a_visitor_can_add_complete_filter_clear_and_delete() {
     token = page.csrf();
     assert!(page.body.contains("class=\"text done\""), "{}", page.body);
     assert!(page.body.contains("1 left"), "{}", page.body);
+    assert!(page.body.contains(r#"class="check on""#));
+    assert!(page.body.contains(r#"aria-pressed="true""#));
+    assert!(!page.body.contains("<script"));
     assert!(page.body.contains("Clear completed"), "{}", page.body);
 
     let open_only = send(&router, get("/?show=open", Some(&cookie))).await;
@@ -199,6 +203,7 @@ async fn a_visitor_can_add_complete_filter_clear_and_delete() {
         "{}",
         open_only.body
     );
+    assert!(open_only.body.contains(r#"aria-current="page">Open</a>"#));
     assert!(!open_only.body.contains("Buy milk"), "{}", open_only.body);
     let done_only = send(&router, get("/?show=done", Some(&cookie))).await;
     assert!(done_only.body.contains("Buy milk"), "{}", done_only.body);
@@ -397,8 +402,8 @@ async fn a_phone_keeps_its_list_with_the_token_from_its_first_action() {
     assert_eq!(items[0]["toggleLabel"], "Mark done: Buy milk");
     assert_eq!(list["leftLabel"], "2 left");
     assert_eq!(list["hasDone"], false);
-    // Only what the screen reads is sent: the web page's class names are not.
-    assert!(items[0].get("checkClass").is_none(), "{list}");
+    // Only the web page reads the current filter.
+    assert!(list.get("show").is_none(), "{list}");
 
     let id = items[0]["id"].as_str().unwrap().to_owned();
     let toggled = send(

@@ -75,11 +75,20 @@ fn the_same_page_is_a_phone_screen() {
     assert!(doc.contains("\"widget\":\"Button\""), "{doc}");
     assert!(doc.contains("\"set\":\"count\""), "{doc}");
     assert!(doc.contains("Press + to count."), "{doc}");
-    // Typing in the name field assigns `name`: the value the event passes.
-    assert!(
-        doc.contains(r#""input":{"set":"name","op":"=","expr":{"path":["text"]},"param":"text"}"#),
-        "{doc}"
-    );
+    // bind:value reads name and writes the input event's value back to it.
+    let screen: serde_json::Value = serde_json::from_str(doc).unwrap();
+    let field = screen["tree"][0]["children"][0]["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["widget"] == "TextField")
+        .unwrap();
+    assert_eq!(field["attrs"]["value"]["path"][0], "name");
+    let input = &field["on"]["input"];
+    assert_eq!(input["set"], "name");
+    assert_eq!(input["op"], "=");
+    assert!(input["param"].is_string());
+    assert_eq!(input["expr"]["path"][0], input["param"]);
     assert!(doc.starts_with(r#"{"v":1,"#), "{doc}");
 }
 

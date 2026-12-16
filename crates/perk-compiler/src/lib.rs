@@ -18,15 +18,21 @@
 //! }
 //! ```
 
+mod browser;
+pub use browser::JsSizes;
 mod codegen;
 mod component;
+mod composition;
 mod markdown;
 mod css;
 mod expr;
 mod native;
+mod lower;
 mod parse;
 mod route;
+mod javascript;
 mod script;
+mod typescript;
 mod tailwind;
 
 use std::fmt::Write as _;
@@ -58,9 +64,13 @@ pub use native::DOCUMENT_VERSION as NATIVE_VERSION;
 /// The browser runtime. Lines between `// dev:start` and `// dev:end` are
 /// hooks for the `perk dev` client; production builds leave them out.
 pub fn runtime_js(dev: bool) -> String {
-    let mut out = String::with_capacity(RUNTIME_JS.len());
+    browser_source(RUNTIME_JS, dev)
+}
+
+fn browser_source(source: &str, dev: bool) -> String {
+    let mut out = String::with_capacity(source.len());
     let mut skipping = false;
-    for line in RUNTIME_JS.split_inclusive('\n') {
+    for line in source.split_inclusive('\n') {
         match line.trim() {
             "// dev:start" => skipping = !dev,
             "// dev:end" => skipping = false,
@@ -68,7 +78,20 @@ pub fn runtime_js(dev: bool) -> String {
             _ => {}
         }
     }
-    out
+    if dev {
+        return out;
+    }
+    // Only Perk's own shared modules go through this pass. Keep application
+    // code and the generated import prelude intact for bundling and inspection.
+    let allocator = oxc_allocator::Allocator::default();
+    let parsed = oxc_parser::Parser::new(&allocator, &out, oxc_span::SourceType::mjs()).parse();
+    assert!(parsed.errors.is_empty(), "invalid built-in browser module: {:?}", parsed.errors);
+    let names = oxc_mangler::Mangler::default().build(&parsed.program);
+    oxc_codegen::Codegen::new()
+        .with_options(oxc_codegen::CodegenOptions::minify())
+        .with_scoping(Some(names.scoping))
+        .build(&parsed.program)
+        .code
 }
 
 /// A compile error at a byte offset in a page file.
@@ -115,6 +138,14 @@ pub struct CompiledPage {
     pub client_sources: Vec<String>,
 }
 
+impl CompiledPage {
+    /// Show a standalone page with production asset names and sizes. External
+    /// dependencies are bundled only in a project build.
+    pub fn browser_preview(&self) -> Option<(String, JsSizes)> {
+        self.js.as_ref().map(|js| browser::Browser::new(false).link(js, None))
+    }
+}
+
 pub fn compile_page(src: &str, opts: &Options) -> Result<CompiledPage, Diag> {
     let mut page = parse::parse(src)?;
     css::apply(&mut page.style, page.style_global, &mut page.nodes).map_err(|err| {
@@ -159,6 +190,7 @@ pub struct RouteSummary {
     /// The path has a native screen (`.native.perk`).
     pub native: bool,
     pub js_bytes: usize,
+    pub js: JsSizes,
     pub css_bytes: usize,
 }
 
@@ -167,71 +199,45 @@ fn module_stem(rel: &std::path::Path) -> String {
     native::route_rel(rel).with_extension("").to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
-/// 64-bit FNV-1a, used for content-addressed asset names and CSS scope ids.
-/// A package import or a TypeScript file has to be bundled for the browser.
-/// Relative JavaScript, including the runtime, is already a module.
+/// Use the parser's module records, so comments and strings cannot trigger
+/// bundling. TypeScript dependencies are still compiled by esbuild.
 pub(crate) fn needs_browser_bundle(js: &str) -> bool {
-    import_specifiers(js).into_iter().any(|spec| {
+    let allocator = oxc_allocator::Allocator::default();
+    let parsed = oxc_parser::Parser::new(&allocator, js, oxc_span::SourceType::ts()).parse();
+    parsed.module_record.requested_modules.keys().any(|spec| {
         let bare = !spec.starts_with('.') && !spec.starts_with('/') && !spec.contains("://");
         bare || spec.ends_with(".ts") || spec.ends_with(".tsx")
     })
 }
 
-fn import_specifiers(js: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    for marker in ["from \"", "from '", "import \"", "import '"] {
-        let mut rest = js;
-        let quote = marker.ends_with('"');
-        while let Some(i) = rest.find(marker) {
-            let body = &rest[i + marker.len()..];
-            let end = if quote { body.find('"') } else { body.find('\'') };
-            let Some(end) = end else { break };
-            out.push(&body[..end]);
-            rest = &body[end + 1..];
-        }
-    }
-    out
-}
-
 /// Runs `esbuild` when the page imports a package or a TypeScript file.
 /// The server never executes the result. Without `esbuild` on `PATH`, the
 /// module is left as the compiler wrote it.
-fn bundle_browser(js: &str, runtime_name: &str, runtime: &str, project: &Path) -> String {
+fn bundle_browser(js: &str, imports: &[&str], project: &Path) -> String {
     if !needs_browser_bundle(js) {
         return js.to_owned();
     }
-    let dir = std::env::temp_dir().join(format!("perk-bundle-{}", hash(js)));
-    let _ = fs::remove_dir_all(&dir);
-    if fs::create_dir_all(&dir).is_err() {
-        return js.to_owned();
-    }
-    let runtime_path = dir.join(runtime_name);
-    if fs::write(&runtime_path, runtime).is_err() {
-        return js.to_owned();
-    }
-    let entry = js.replace(&format!("./{runtime_name}"), &runtime_path.display().to_string());
-    let out = dir.join("out.mjs");
     let source = project.join("perk-page.mjs");
     let result = std::process::Command::new("esbuild")
         .arg("--bundle")
+        .args(imports.iter().map(|name| format!("--external:./{name}")))
         .arg("--format=esm")
         .arg("--platform=browser")
-        .arg(format!("--outfile={}", out.display()))
         .arg(format!("--sourcefile={}", source.display()))
         .current_dir(project)
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .and_then(|mut child| {
             use std::io::Write;
             if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(entry.as_bytes());
+                let _ = stdin.write_all(js.as_bytes());
             }
             child.wait_with_output()
         });
     match result {
-        Ok(output) if output.status.success() => fs::read_to_string(&out).unwrap_or(entry),
+        Ok(output) if output.status.success() => String::from_utf8(output.stdout).unwrap_or_else(|_| js.to_owned()),
         _ => {
             eprintln!("perk: a page imports a package or a TypeScript file. Install esbuild and put it on PATH to bundle it for the browser.");
             js.to_owned()
@@ -239,6 +245,7 @@ fn bundle_browser(js: &str, runtime_name: &str, runtime: &str, project: &Path) -
     }
 }
 
+/// 64-bit FNV-1a for content-addressed assets and CSS scope ids.
 pub(crate) fn hash(s: &str) -> String {
     hash_bytes(s.as_bytes())
 }
@@ -341,10 +348,8 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let asset_dir = cfg.out_dir.join("perk_assets");
     fs::create_dir_all(&asset_dir).map_err(|e| e.to_string())?;
 
-    let runtime = runtime_js(cfg.dev);
-    let runtime_name = format!("runtime.{}.js", hash(&runtime));
+    let mut browser = browser::Browser::new(cfg.dev);
     let mut assets: Vec<(String, &str, String)> = Vec::new();
-    let mut runtime_used = false;
     let mut modules = String::new();
     let mut routes = String::new();
     let mut summaries = Vec::new();
@@ -371,6 +376,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             assets.push((name, "text/css; charset=utf-8", css));
         }
     }
+    let mut declarations = typescript::PRELUDE.to_owned();
     let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut not_found = "None".to_owned();
     let mut error_page_render = "None".to_owned();
@@ -431,6 +437,9 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             }
         };
         let path = file.pattern.clone();
+        if !file.not_found && !file.error_page {
+            let _ = writeln!(declarations, "  {path:?}: {};", page.declaration);
+        }
         let prerender = !file.error_page && (file.not_found || file.page.prerender.unwrap_or(cfg.static_output));
         if cfg.static_output && !file.not_found && !file.error_page {
             let at = format!("src/routes/{display}");
@@ -451,16 +460,15 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             }
         }
 
-        let mut js_bytes = 0;
+        let mut sizes = JsSizes::default();
         let js_url = page.js.as_ref().map(|js| {
-            runtime_used = true;
-            let js = js.replace("__RUNTIME__", &runtime_name);
-            let js = bundle_browser(&js, &runtime_name, &runtime, &cfg.crate_dir);
+            let (js, report) = browser.link(js, Some(&cfg.crate_dir));
+            sizes = report;
             let name = format!("{stem}.{}.js", hash(&js));
-            js_bytes = js.len() + runtime.len();
             assets.push((name.clone(), "text/javascript; charset=utf-8", js));
             format!("/_perk/assets/{name}")
         });
+        let js_bytes = sizes.total();
         let mut css_bytes = global_css_bytes + page.css.as_ref().map_or(0, String::len);
         let mut css_urls = global_css.clone();
         for (layout, css) in &file.layout_css {
@@ -508,7 +516,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         };
         let has_native = native_data != "None" || pending.iter().any(|n| n.pattern == path && n.paired);
         let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, native_data: {native_data}, optional: &{optional:?}, js_bytes: {js_bytes}, css_bytes: {css_bytes} }},");
-        summaries.push(RouteSummary { path, prerender, web: true, native: has_native, js_bytes, css_bytes });
+        summaries.push(RouteSummary { path, prerender, web: true, native: has_native, js_bytes, js: sizes, css_bytes });
     }
     for n in &pending {
         let params = &n.params;
@@ -518,15 +526,13 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             if n.has_data {
                 let _ = writeln!(native_only, "            ::perk::NativeData {{ path: {:?}, params: &{params:?}, optional: &{optional:?}, data: native_{}::data_boxed }},", n.pattern, n.stem);
             }
-            summaries.push(RouteSummary { path: n.pattern.clone(), prerender: false, web: false, native: true, js_bytes: 0, css_bytes: 0 });
+            summaries.push(RouteSummary { path: n.pattern.clone(), prerender: false, web: false, native: true, js_bytes: 0, js: JsSizes::default(), css_bytes: 0 });
         }
     }
     if !errors.is_empty() {
         return Err(errors);
     }
-    if runtime_used {
-        assets.push((runtime_name, "text/javascript; charset=utf-8", runtime));
-    }
+    assets.extend(browser.assets());
 
     // Every native screen in one file: what `perk native` puts inside the app.
     let screens_path = cfg.out_dir.join(NATIVE_SCREENS);
@@ -580,6 +586,8 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         let _ = writeln!(out, "            ::perk::Asset {{ path: \"/_perk/assets/{name}\", content_type: {ct:?}, body: include_str!(concat!(env!(\"OUT_DIR\"), \"/perk_assets/{name}\")) }},");
     }
     let _ = writeln!(out, "        ],\n        public: vec![\n{public_out}        ],\n        screens: vec![\n{screens}        ],\n        native_data: vec![\n{native_only}        ],\n        not_found: {not_found},\n        error_page: {error_page_render},\n        native_not_found: {native_not_found},\n        static_output: {},\n    }}\n}}", cfg.static_output);
+    declarations.push_str("}\n");
+    fs::write(cfg.out_dir.join("perk.d.ts"), declarations).map_err(|e| e.to_string())?;
     fs::write(cfg.out_dir.join("perk_generated.rs"), out).map_err(|e| e.to_string())?;
     Ok(summaries)
 }

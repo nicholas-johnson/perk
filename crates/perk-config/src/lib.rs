@@ -18,6 +18,7 @@
 //! addr = "127.0.0.1:3000"
 //! secure_cookies = true           # unset: the app decides (on by default)
 //! login_path = "/login"
+//! # upload_limit = 33554432       # form body, in bytes; default 8 MiB
 //!
 //! [sessions]
 //! store = "memory"                # or "file"
@@ -114,6 +115,9 @@ pub enum Output {
     Static,
 }
 
+/// Default `[server] upload_limit`: 8 MiB, for the whole form body.
+pub const DEFAULT_UPLOAD_LIMIT: u64 = 8 * 1024 * 1024;
+
 /// `[server]`: read by the app at start-up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -126,11 +130,14 @@ pub struct ServerConfig {
     pub secure_cookies: Option<bool>,
     /// Where a page that needs a signed-in user redirects. Default: `/login`.
     pub login_path: String,
+    /// Maximum form body, text and files together, in bytes.
+    /// Default: [`DEFAULT_UPLOAD_LIMIT`] (8 MiB). A `command` body stays at 1 MiB.
+    pub upload_limit: u64,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        Self { addr: "127.0.0.1:3000".into(), secure_cookies: None, login_path: "/login".into() }
+        Self { addr: "127.0.0.1:3000".into(), secure_cookies: None, login_path: "/login".into(), upload_limit: DEFAULT_UPLOAD_LIMIT }
     }
 }
 
@@ -628,6 +635,7 @@ mod tests {
         assert_eq!(d.server.addr, "127.0.0.1:3000");
         assert_eq!(d.server.secure_cookies, None);
         assert_eq!(d.server.login_path, "/login");
+        assert_eq!(d.server.upload_limit, DEFAULT_UPLOAD_LIMIT);
         assert_eq!(d.sessions.store, StoreKind::Memory);
         assert_eq!(d.sessions.path, PathBuf::from("sessions.json"));
     }
@@ -664,14 +672,16 @@ mod tests {
         assert_eq!(c.server.addr, "0.0.0.0:8080");
         assert_eq!(c.server.secure_cookies, Some(false));
         assert_eq!(c.server.login_path, "/sign-in");
+        assert_eq!(c.server.upload_limit, DEFAULT_UPLOAD_LIMIT);
         assert_eq!(c.sessions.store, StoreKind::File);
         assert_eq!(c.sessions.path, PathBuf::from("/var/lib/app/sessions.json"));
     }
 
     #[test]
     fn unset_keys_keep_their_defaults() {
-        let c = parse("[server]\nlogin_path = \"/in\"\n").unwrap();
+        let c = parse("[server]\nlogin_path = \"/in\"\nupload_limit = 1024\n").unwrap();
         assert_eq!(c.server.addr, "127.0.0.1:3000");
+        assert_eq!(c.server.upload_limit, 1024);
         assert_eq!(c.build, BuildConfig::default());
     }
 
@@ -688,7 +698,7 @@ mod tests {
         let e = parse("[server]\naddr = \"x\"\nport = 3000\n").unwrap_err();
         assert_eq!(e.origin, "perk.toml:3:1");
         assert!(e.message.contains("unknown key `port` in [server]"), "{e}");
-        assert!(e.message.contains("addr"), "lists the known keys: {e}");
+        assert!(e.message.contains("expected one of `addr`, `secure_cookies`, `login_path`, `upload_limit`"), "lists the known keys: {e}");
         assert!(e.to_string().starts_with("error: perk.toml:3:1: "), "{e}");
 
         let e = parse("[database]\nurl = \"x\"\n").unwrap_err();
@@ -731,6 +741,7 @@ mod tests {
             ("PERK_SERVER_ADDR", "0.0.0.0:8080"),
             ("PERK_SERVER_SECURE_COOKIES", "0"),
             ("PERK_SERVER_LOGIN_PATH", "/in"),
+            ("PERK_SERVER_UPLOAD_LIMIT", "33554432"),
             ("PERK_SESSIONS_STORE", "file"),
             ("PERK_SESSIONS_PATH", "/data/s.json"),
             // Not config: left alone.
@@ -742,6 +753,7 @@ mod tests {
         assert_eq!(c.server.addr, "0.0.0.0:8080");
         assert_eq!(c.server.secure_cookies, Some(false));
         assert_eq!(c.server.login_path, "/in");
+        assert_eq!(c.server.upload_limit, 33_554_432);
         assert_eq!(c.sessions.store, StoreKind::File);
         assert_eq!(c.sessions.path, PathBuf::from("/data/s.json"));
         assert_eq!(c.build, BuildConfig::default());
@@ -780,6 +792,10 @@ mod tests {
         let mut c = parse("[server]\nsecure_cookies = true\n").unwrap();
         let e = c.apply_env(env(&[("PERK_SERVER_SECURE_COOKIES", "maybe")])).unwrap_err();
         assert!(e.message.contains("true or false"), "{e}");
+
+        let e = Config::default().apply_env(env(&[("PERK_SERVER_UPLOAD_LIMIT", "lots")])).unwrap_err();
+        assert_eq!(e.origin, "environment variable PERK_SERVER_UPLOAD_LIMIT");
+        assert!(e.message.contains("whole number"), "{e}");
     }
 
     #[test]

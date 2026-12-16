@@ -45,7 +45,7 @@ We will use this page as the running example:
 
 `build.rs` calls `perk_compiler::build_script()`, which finds every `.perk` file under `src/routes` and parses each one into:
 
-- the **page script**: `import { … } from "$sources"` lines, `import Name from "$lib/….perk"` lines, `let x = $state(literal)` lines, and whatever JavaScript is left over;
+- the **page script**: `import { … } from "$sources"` lines, `import Name from "$lib/….perk"` lines, `let x = $state(initial)` lines, and whatever JavaScript is left over;
 - the **module script** (`<script context="module">`), which is only checked for `export const prerender = true`;
 - the **stylesheet** from `<style>`;
 - the **head**: each `<title>` and `<head>` block is rendered where it stands, into the page's `Head` rather than the body;
@@ -135,7 +135,7 @@ When the visitor clicks **Edit profile**:
 
 1. The delegated `click` listener finds `data-perk-on="click:h0"` on the button and calls the handler. Its body was compiled from `editing = !editing` to `$s.editing = !$s.editing`.
 2. Assigning to `$s.editing` schedules an update in a microtask. Several assignments in one handler are batched into a single update.
-3. The runtime re-renders every block whose dependencies include `editing`. For each one, it builds the new HTML string, parses it in a `<template>`, and replaces the nodes between the block's markers.
+3. The runtime re-renders every block whose dependencies include `editing`. For each one, it builds the new HTML string, parses it in a `<template>`, and patches compatible nodes between the block's markers.
 4. The form appears, with `value` filled from the payload's `displayName` and a hidden `_csrf` field from the payload's token.
 
 When the visitor clicks **Show recent activity**, the `{#if showActivity}` block renders the client `<DataSource>`. It shows a `.perk-loading` placeholder and fetches `/account/__data.json?__only=activity` once. The endpoint runs the same resolver with the same session cookie. When the JSON arrives, the block re-renders with the list. If the request fails, the block shows a `.perk-error` message with a Retry button. See [Loading in the browser](/docs/client-loading/).

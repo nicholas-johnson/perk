@@ -1,5 +1,6 @@
-<script>
+<script lang="ts">
   import { account, activity } from "$sources";
+  let name: string = $state(account.displayName);
   let editing = $state(false);
   let showActivity = $state(false);
 </script>
@@ -8,39 +9,49 @@
 
 <nav>
   <a href="/">Home</a> <a href="/article">Article</a> <a href="/account">Account</a>
+  <a href="/account/profile">Profile</a>
   <form method="post" action="/logout"><button>Sign out</button></form>
 </nav>
 
 <DataSource source={account} load="server" let:data>
   <h1>Hello, {data.displayName}</h1>
-  <button onclick={() => editing = !editing}>Edit profile</button>
+  {#if feedback.name}<p role="alert">{feedback.name}</p>{/if}
 
   {#if editing}
     <form method="post" action="/account/profile">
-      <label>Display name <input name="name" value={data.displayName} /></label>
-      <button>Save</button>
+      <label>Display name <input name="name" bind:value={name} required /></label>
+      <button disabled={name === "" || name === data.displayName}>Save</button>
+      <button type="button" onclick={() => { name = data.displayName; editing = false; }}>Cancel</button>
     </form>
+  {:else}
+    <button onclick={() => editing = true}>Edit profile</button>
   {/if}
 </DataSource>
 
-<button onclick={() => showActivity = true}>Show recent activity</button>
 {#if showActivity}
+  <h2>Recent activity</h2>
+  <button onclick={() => reload("activity")}>Refresh activity</button>
   <DataSource source={activity} load="client" let:data>
     {#each data.items as item}
       <p>{item.description}</p>
+    {:else}
+      <p>No recent activity.</p>
     {/each}
   </DataSource>
+{:else}
+  <button onclick={() => showActivity = true}>Show recent activity</button>
 {/if}
 
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
   body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
-  nav { display: flex; gap: 1rem; align-items: center; margin-bottom: 2rem; font-size: 0.95rem; }
+  nav { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 2rem; font-size: 0.95rem; }
   nav form { margin-left: auto; }
   button { font: inherit; padding: 0.35rem 0.8rem; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; }
   input, select { font: inherit; padding: 0.3rem 0.5rem; }
+  button:disabled { opacity: 0.5; cursor: default; }
   h1 { margin-block-end: 1rem; }
-  form { margin-block: 1rem; display: flex; gap: 0.5rem; align-items: center; }
+  form { margin-block: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
   nav form { margin-block: 0; }
   :global(.perk-loading) { opacity: 0.6; }
 </style>

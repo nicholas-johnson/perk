@@ -64,7 +64,21 @@ Only what browser code reads. If a block or handler the browser runs reads `data
 
 ## Can I use TypeScript?
 
-A page script is still JavaScript. A `.ts` or `.tsx` file it imports is bundled with `esbuild` when that program is on `PATH`. The server does not run the bundle.
+Yes. Use `<script lang="ts">` in a page or component. Perk erases annotations at build time in Rust. The browser runs the resulting JavaScript.
+
+```perk title=counter.perk
+<script lang="ts">
+  type Count = number;
+  let count: Count = $state(0);
+  function add(step: Count): void {
+    count += step;
+  }
+</script>
+
+<button onclick={() => add(1)}>{count}</button>
+```
+
+Perk supports type aliases, interfaces, generic arguments, assertions and separate `import type` declarations. Write plain JavaScript inside event attributes. Move declarations that need runtime code, such as enums, into an imported `.ts` file bundled with `esbuild`. Perk checks syntax and erases types. Use a TypeScript checker for external modules and [`perk types`](/docs/cli/#perk-types) for generated route and data declarations.
 
 ## Can I import npm packages or other modules in a page script?
 
@@ -72,7 +86,7 @@ A page script is still JavaScript. A `.ts` or `.tsx` file it imports is bundled 
 
 ## What can `$state` hold?
 
-A literal string, number, boolean, `null`, array or object. Arrays and objects may nest. A name or an expression such as `1 + 2` is rejected, because the server renders the initial value.
+A literal string, number, boolean, `null`, array or object. Arrays and objects may nest. Web pages can also initialise state from an imported server field such as `$state(records.items)`. A name or an expression such as `1 + 2` is rejected, because the server renders the initial value.
 
 ## Do my view fields need camelCase?
 
@@ -84,7 +98,7 @@ A route can take several `[param]` segments, a rest segment (`[...path]`) and op
 
 ## Why did I lose focus while typing?
 
-The input is inside a block that re-renders on every keystroke. A keyed `{#each}` restores focus on the row with that key. Otherwise leave the input uncontrolled. See [Blocks and updates](/docs/blocks-and-updates/).
+Check that each editable row has a unique, stable key. Changing the key, removing a branch or changing the element type can create a new input. Use `bind:value` on the existing input. See [Blocks and updates](/docs/blocks-and-updates/#editing-server-records).
 
 ## Can I add my own axum routes or middleware?
 

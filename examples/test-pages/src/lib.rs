@@ -18,6 +18,7 @@ pub mod generated {
 pub struct AppState {
     /// The last message posted to `/form/echo`.
     pub last_message: Mutex<String>,
+    pub revision: std::sync::atomic::AtomicUsize,
 }
 
 async fn echo(ctx: perk::RequestContext<AppState>, form: Form) -> Result<Redirect, Error> {

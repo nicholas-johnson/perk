@@ -1,6 +1,6 @@
 ---
 title: Blocks and updates
-description: Which parts of a page become blocks, how the browser re-renders them, and the limits of whole-block updates.
+description: Which parts of a page become blocks, how the browser re-renders them, and how keyed lists preserve edits.
 section: Core concepts
 order: 205
 ---
@@ -61,53 +61,42 @@ The `b3` key identifies the block's render function in the page module. When the
 Blocks that the browser creates later (for example, the nested `{count}` after `{#if open}` first turns true) get runtime ids like `<!--perk:i7-->`.
 
 > [!WARNING]
-> Do not move, remove or insert nodes between markers from your own scripts. The runtime replaces everything between a block's markers when it re-renders, and it relies on the markers being where it left them.
+> Do not move, remove or insert nodes between markers from your own scripts. The runtime relies on the markers and the order of the nodes it manages.
 
 ## What happens on an update
 
 1. A handler assigns to state, for example `$s.count = 1`.
 2. The runtime records which state keys changed and schedules one update in a microtask. Further assignments before then join the same update.
 3. It finds every live block whose dependencies include a changed key, in document order.
-4. For each block, it calls the block's render function to produce an HTML string, parses it in a `<template>` element, discovers any nested blocks in the new HTML, removes the old nodes between the markers, and inserts the new ones.
-5. If an outer block and a nested block both depend on the changed state, only the outer one runs; it re-creates the nested block as part of its own output.
+4. The runtime parses the new block HTML in a template and compares it with the live DOM. It updates text, attributes and bound control properties in place, moves keyed rows and replaces incompatible nodes.
+5. When a parent and a child both depend on the changed key, the parent produces the nested output in the same pass.
 
 Event handlers inside a re-rendered block keep working without being re-attached, because events are delegated from `document` (see [State and events](/docs/state-and-events/)).
 
 ## Granularity and its costs
 
-An update replaces a block's DOM nodes wholesale. There are no per-attribute patches in this release. A keyed `{#each}` restores focus and the selection on the matching row. Every other update has these costs:
+A large list still costs time to render and compare. A compatible input keeps its DOM identity, focus and selection when its row moves. Removing that row runs its element cleanup. Inserting the same ID later creates a fresh row. Use `{#key version}` to [reset a subtree deliberately](/docs/state-and-events/).
 
-- **Focus is lost.** If the focused element is inside the block, and it is not a keyed row, the new copy is not focused.
-- **Uncommitted input is lost.** Text typed into an `<input>` inside the block, a checkbox the visitor ticked, a `<details>` they opened: all revert to what the template says.
-- **Scroll position, selection, and running CSS transitions** inside the block reset.
-- **DOM changes you made by hand** inside the block disappear.
+## Editing server records
 
-The practical rule: **keep form controls the visitor is typing into outside blocks that change while they type.** In particular, do not bind an input's `value` to the state its own `oninput` sets:
+A web page can initialise state from a field of a source imported from `$sources`. Rust resolves the source once per render. The browser starts from the same projected fields in the handoff.
 
-```perk title=search-bad.perk
+```perk title=edit-list.perk
 <script>
-  let query = $state("");
+  import { records } from "$sources";
+  let rows = $state(records.items);
 </script>
-
-<input value={query} oninput={(e) => query = e.target.value} />
+<button onclick={() => rows.reverse()}>Reverse</button>
+<button onclick={() => reload("records")}>Refresh</button>
+<button onclick={() => reload("records", { reset: true })}>Discard edits</button>
+{#each rows as row (row.id)}
+  <label>Title <input bind:value={row.title} /></label>
+{/each}
 ```
 
-Here the `<input>` is a block, because `value` reads `query`. Every keystroke re-renders it, and the visitor loses focus after one character. Leave the input uncontrolled and render the state elsewhere:
+Use a unique, stable field on the row as the key. Bind a different field directly on the row. The keyed wrapper uses `display: contents`, so take its presence into account in child selectors.
 
-```perk title=search-good.perk
-<script>
-  let query = $state("");
-</script>
-
-<input oninput={(e) => query = e.target.value} />
-{#if query}
-  <p>Searching for “{query}”</p>
-{/if}
-```
-
-Larger blocks cost more to re-render and lose more local DOM state. If an `{#if}` wraps a large region but only a small part depends on fast-changing state, the nested part becomes its own block and updates alone; the outer `{#if}` re-renders only when its own condition's state changes.
-
-Finer-grained updates are on the [roadmap](/docs/roadmap/).
+On refresh the server supplies the order and membership. Perk matches rows by ID and compares each local field with its previous server value. Edited fields stay local and untouched fields get fresh values. A scalar draft follows the same rule. Passing `{ reset: true }` discards local edits for this source. A reload does not save changes to the server.
 
 ## Client-loaded data blocks
 
@@ -143,12 +132,6 @@ Either load it outside the `{#if}` and read it inside, or switch to `load="clien
 
 ## Looking at the runtime
 
-The browser runtime is about 370 lines of plain JavaScript, shipped once and shared by every interactive page (roughly 4.7 KB gzipped). At a user level it does five things:
-
-1. `state(init)` wraps your initial values in a `Proxy` that reports assignments.
-2. `start()` reads the payload, registers one delegated listener per event type, and adopts the server-rendered blocks.
-3. It keeps a table of live blocks and handlers, disposing those inside a block before re-rendering it.
-4. It fetches client-loaded sources from the page's `__data.json` and re-renders their blocks on arrival.
-5. It handles Retry clicks.
+The shared runtime tracks state changes with a proxy, delegates events and adopts the server-rendered blocks. It updates block and handler records as the DOM changes. Client loading, lifecycle hooks and navigation have separate browser modules that pages import as needed.
 
 See [Runtime API](/docs/runtime-api/) for the details and [Generated code](/docs/generated-code/) for what a page module looks like.

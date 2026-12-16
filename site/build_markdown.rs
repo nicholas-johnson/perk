@@ -123,12 +123,11 @@ fn code_block(info: &str, src: &str, file: &Path, errors: &mut Vec<String>, samp
                 indent(&page.rust).lines().count(),
                 figure("rust", Some("generated · render()"), &indent(&page.rust), "generated")
             ));
-            match &page.js {
-                Some(js) => {
-                    let js = js.replace("__RUNTIME__", "runtime.js");
+            match page.browser_preview() {
+                Some((js, sizes)) => {
                     html.push_str(&format!(
-                        "<details><summary>Generated JavaScript <small>{} bytes + shared runtime</small></summary>{}</details>",
-                        js.len(),
+                        "<details><summary>Generated JavaScript <small>{} bytes including shared modules</small></summary>{}</details>",
+                        sizes.total(),
                         figure("js", Some("generated · page module"), &indent(&js), "generated")
                     ));
                 }

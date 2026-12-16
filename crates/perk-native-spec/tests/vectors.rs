@@ -98,6 +98,16 @@ fn expression_cases() -> Vec<(&'static str, Value)> {
         ("c.missing", json!({})),
         ("c", json!({})),
     ];
+    // Shared arithmetic, nullish and conditional expressions.
+    for expr in ["1 + 2 * 3", "(1 + 2) * 3", "5 - 8", "-5 % 2", "1 / 0", "0 / 0", "7 % 0", "'sum=' + (2 + 3)", "'8' - true", "null + 'x'", "a ? 0 : b ? 1 : 2", "a?.name ?? 'n/a'"] {
+        cases.push((expr, json!({ "a": null, "b": true })));
+    }
+    for a in [json!(null), undefined.clone(), json!(0), json!(""), json!(false), json!("Ada")] {
+        cases.push(("a?.length ?? 7", json!({ "a": a })));
+        cases.push(("a ?? 'fallback'", json!({ "a": a })));
+        cases.push(("a ? 'yes' : 'no'", json!({ "a": a })));
+    }
+    cases.push(("obj?.inner?.n ?? 7", json!({ "obj": { "inner": { "n": 0 } } })));
     // How a number reads as text.
     for n in [
         json!(0),
@@ -449,6 +459,7 @@ fn screens() {
             &[],
             vec![
                 Step::Event(&[0, 1], "click", None),
+                Step::Data(vec![loaded("results", q_empty, json!({ "total": 0, "hits": [] }))]),
                 Step::Data(vec![loaded("results", q_empty, hits.clone())]),
                 Step::Event(&[0, 0], "input", Some("rust")),
                 Step::Data(vec![loaded("results", q_empty, hits.clone()), loaded("results", q_rust, rust_hits.clone())]),

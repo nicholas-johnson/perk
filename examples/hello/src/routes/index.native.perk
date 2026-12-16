@@ -1,6 +1,7 @@
 <script>
   let name = $state("");
   let count = $state(0);
+  let atZero = $derived(count === 0);
 </script>
 
 <Screen title="Hello">
@@ -10,14 +11,14 @@
     {:else}
       <Text class="title">Hello, world.</Text>
     {/if}
-    <TextField value={name} oninput={(text) => name = text} placeholder="world" label="Your name" />
+    <TextField bind:value={name} placeholder="world" label="Your name" />
     <Row class="counter">
-      <Button onclick={() => count -= 1} disabled={count <= 0} label="One less">−</Button>
+      <Button onclick={() => count -= 1} disabled={atZero} label="One less">−</Button>
       <Text class="count">{count}</Text>
       <Button onclick={() => count += 1} label="One more">+</Button>
     </Row>
-    <Button onclick={() => count = 0} disabled={count === 0}>Reset</Button>
-    {#if count === 0}
+    <Button onclick={() => count = 0} disabled={atZero}>Reset</Button>
+    {#if atZero}
       <Text class="note">Press + to count.</Text>
     {:else if count === 1}
       <Text class="note">That's one.</Text>

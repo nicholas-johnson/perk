@@ -6,10 +6,11 @@
 
 <nav><a href="/">Home</a> <a href="/article">Article</a> <a href="/account">Account</a></nav>
 <h1>Perk demo</h1>
-<p>Two routes from the first milestone:</p>
+<p>Choose a page to explore how Perk loads data:</p>
 <ul>
   <li><a href="/article">A static article</a>, rendered at build time with no JavaScript.</li>
-  <li><a href="/account">The account page</a>, rendered per request by Rust, with a small browser module for the editor and activity feed.</li>
+  <li><a href="/account">Your account</a>. Sign in as Alice or Bob, edit your display name and load recent activity on demand.</li>
+  <li><a href="/account/profile">The profile form</a>. Save a name and see the saved value refresh in place.</li>
 </ul>
 
 <style>
