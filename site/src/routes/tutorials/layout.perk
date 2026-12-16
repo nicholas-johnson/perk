@@ -1,18 +1,11 @@
 <script>
   import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
 </script>
 
 {#if page.title}
   <title>{page.title}</title>
-  <head>
-    <meta name="description" content={page.description}>
-    <link rel="canonical" href="https://perk-rs.com{page.url}">
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="Perk">
-    <meta property="og:title" content="{page.title} · Perk">
-    <meta property="og:description" content={page.description}>
-    <meta property="og:url" content="https://perk-rs.com{page.url}">
-  </head>
+  <Seo title={page.title + " · Perk"} description={page.description} path={page.url} />
   <body class="page-tutorials" />
   <Header active="tutorials" />
   <div class="shell">

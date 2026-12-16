@@ -29,8 +29,17 @@ async fn the_site_serves_and_builds() {
     for f in report.files.iter().filter(|f| f.ends_with(".html")) {
         let html = std::fs::read_to_string(dir.join(f)).unwrap();
         let (head, _) = html.split_once("</head>").unwrap();
-        assert_eq!(head.matches("property=\"og:image\"").count(), 1, "{f}");
-        assert!(head.contains(r#"<meta property="og:image" content="https://perk-rs.com/social.png">"#), "{f}");
+        for property in ["title", "description", "type", "site_name", "url", "image", "image:secure_url"] {
+            let tag = format!(r#"<meta property="og:{property}" content=""#);
+            assert_eq!(head.matches(&tag).count(), 1, "{f} og:{property}");
+            let content = head.split_once(&tag).unwrap().1.split('"').next().unwrap();
+            assert!(!content.trim().is_empty(), "{f} og:{property}");
+            match property {
+                "url" => assert_eq!(content, format!("https://perk-rs.com/{}", f.trim_end_matches("index.html")), "{f}"),
+                "image" | "image:secure_url" => assert_eq!(content, "https://perk-rs.com/social.png", "{f}"),
+                _ => {}
+            }
+        }
         assert!(head.contains(r#"<meta name="twitter:card" content="summary_large_image">"#), "{f}");
     }
     assert_eq!(report.files.iter().filter(|f| f.starts_with("docs/") && f.ends_with("/index.html")).count(), docs + 1);
