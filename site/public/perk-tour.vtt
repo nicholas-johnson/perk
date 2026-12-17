@@ -1,0 +1,124 @@
+WEBVTT
+
+00:00.000 --> 00:02.750
+Here's Perk. You write a little Svelte-
+style markup,
+
+00:02.750 --> 00:07.000
+Rust serves the page, and the browser gets
+just enough JavaScript to be useful.
+
+00:07.000 --> 00:09.328
+Somehow, the plus button survives.
+
+00:09.428 --> 00:11.428
+Install the Perk CLI with Cargo.
+
+00:11.428 --> 00:13.802
+Run perk new, give your project a name,
+
+00:13.802 --> 00:16.365
+then change into that directory and run
+perk dev.
+
+00:16.365 --> 00:18.754
+Now let's open the Hello example.
+
+00:18.854 --> 00:20.604
+Start with index.perk.
+
+00:20.604 --> 00:23.854
+Count is reactive state. atZero is derived
+from count.
+
+00:23.854 --> 00:26.291
+bind:value connects the text field to name,
+
+00:26.291 --> 00:28.338
+so typing Ada updates the heading.
+
+00:28.438 --> 00:30.462
+Click plus. Count becomes one,
+
+00:30.462 --> 00:33.362
+the minus button wakes up, and the message
+changes.
+
+00:33.362 --> 00:34.688
+Click again. Two.
+
+00:34.688 --> 00:36.879
+We'll alert the mathematicians.
+
+00:36.979 --> 00:41.604
+Here's the interesting bit. At build time,
+Perk generates a Rust render function.
+
+00:41.604 --> 00:44.854
+That function writes the initial HTML,
+including the zero.
+
+00:44.854 --> 00:49.535
+The browser adopts those marked regions and
+updates them when state changes.
+
+00:49.635 --> 00:51.385
+Look at what actually ships.
+
+00:51.385 --> 00:55.048
+This counter loads about eight kilobytes of
+JavaScript before compression.
+
+00:55.048 --> 00:56.648
+A plain article ships zero.
+
+00:56.648 --> 00:59.160
+And the production server runs compiled
+Rust.
+
+00:59.160 --> 01:01.671
+Node can take the afternoon off.
+
+01:01.771 --> 01:06.046
+For a static site, mark a page for
+prerendering and run perk build.
+
+01:06.046 --> 01:09.421
+Out come the HTML, stylesheets and browser
+modules.
+
+01:09.421 --> 01:12.452
+The counter still works, even on a static
+host.
+
+01:12.552 --> 01:14.390
+Mobile gets its own view.
+
+01:14.390 --> 01:19.002
+In index.native.perk, use a Screen, a
+TextField and a Row of buttons.
+
+01:19.002 --> 01:21.478
+The compiler packages a widget tree.
+
+01:21.478 --> 01:25.734
+SwiftUI and Jetpack Compose turn it into
+native controls.
+
+01:25.834 --> 01:29.784
+Run the native command for iOS or Android
+with the platform tools installed.
+
+01:29.784 --> 01:31.659
+Same state rules, separate layouts,
+
+01:31.659 --> 01:35.109
+and no WebView wearing a very convincing
+little hat.
+
+01:35.209 --> 01:37.709
+Start at perk-rs.com.
+
+01:37.709 --> 01:42.660
+Build the counter. Then build something
+that actually needs to count.

@@ -393,6 +393,8 @@ dialog.search::backdrop { background: rgba(10, 8, 6, 0.55); backdrop-filter: blu
 .feature a { position: relative; z-index: 1; display: inline-block; margin-top: 14px; font-size: 14px; font-weight: 600; }
 
 .split { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 48px; align-items: center; }
+#tour { padding-bottom: 0; scroll-margin-top: var(--top); }
+#tour video { display: block; width: 100%; height: auto; border-radius: var(--radius); background: #151922; box-shadow: var(--shadow); }
 .split h2 { font-size: clamp(1.9rem, 1.3rem + 2vw, 2.7rem); letter-spacing: -0.04em; line-height: 1.08; margin: 0 0 16px; }
 .split p { color: var(--muted); font-size: 1.1rem; }
 .split ul { padding: 0; list-style: none; margin: 22px 0 0; display: grid; gap: 10px; }

@@ -14,12 +14,25 @@
   <a class="badge" href="/docs/roadmap/"><b>v0.7</b> What’s new →</a>
   <h1><span class="r">Proper Frontend DX with the speed of Rust.</span><br><span class="b">The browser sees clean HTML, CSS and JS.</span></h1>
   <p class="sub">Write a Svelte-style template and let Rust render the first page. Perk sends JavaScript only for the interactions you use. Add a native screen on the same route for SwiftUI and Jetpack Compose.</p>
-  <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="/tutorials/">Take the tutorials</a></div>
+  <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
   <div class="install"><span>$</span> cargo run -p account-demo -- serve</div>
 </div>
 <div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="big-mark"><Mark /></div>
   <span class="tag-float t1">fn render(ctx)</span><span class="tag-float t2">&lt;button onclick&gt;</span><span class="tag-float t3">0 B JS · static</span></div>
 </div></section>
+
+<section class="band split" id="tour" aria-labelledby="tour-title">
+  <div>
+    <p class="eyebrow">Video tour · 1 min 43 sec</p>
+    <h2 id="tour-title">See what Perk builds</h2>
+    <p>Follow a counter from a <code>.perk</code> file to the HTML Rust renders and the JavaScript behind each click. Then see how a native view maps to SwiftUI and Jetpack Compose.</p>
+    <a href="/tutorials/">Take the tutorials →</a>
+  </div>
+  <video controls playsinline preload="none" width="1600" height="900" poster="/perk-tour.jpg" src="/perk-tour.mp4" aria-labelledby="tour-title">
+    <track kind="captions" src="/perk-tour.vtt" srclang="en" label="English">
+    <a href="/perk-tour.mp4">Download the Perk tour (MP4)</a>
+  </video>
+</section>
 
 <DataSource source={landing} load="server" let:data>
 <section class="band reveal" aria-label="By the numbers"><div class="stats">
