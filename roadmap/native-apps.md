@@ -12,14 +12,14 @@ A WebView is one such platform view. It can fill the available screen when that 
 
 The native runtime must work without a browser or JavaScript engine. Embedded content may run its own JavaScript under an explicit policy. Apps that never request web content should incur no bridge or browser asset cost.
 
-### Proposed WebView widget
+### Opt-in WebView widget
 
 - Let an app declare a trusted HTTPS origin or bundle local assets. Make navigation, permissions and access to native capabilities explicit.
 - Provide typed, versioned messages in both directions. Validate the active document, sending frame, origin, payload size and message schema. Let each app define its own messages and decide which operations to authorise.
 - Preserve view identity across native updates. Expose readiness, failure, suspension, dismissal and renderer loss. Invalidate the bridge on navigation and disposal.
 - Test with local fixtures. Verify that focus survives a native control update, a stale message is ignored and a failed load can recover.
 
-The widget and general native extension API are proposals. Applications own the content, service integrations, identity rules and persistence policies.
+The [WebView widget](../site/src/routes/docs/native-screens.md#embedded-documents) is implemented in the development checkout. A general native extension API remains a proposal. Applications own the content, service integrations, identity rules and persistence policies.
 
 ## Shared syntax
 
@@ -40,7 +40,7 @@ For each new portable construct, define the expected value or action in [perk-na
 3. **Adaptive layouts.** Cover rotation, larger text and tablet widths while retaining the same data contract.
 4. **Native extensions.** Define typed properties, events and lifecycle for app-provided Swift and Kotlin widgets. Keep bundled screens reproducible.
 
-Defer push notifications, purchases, offline writes and store submission automation until an application requires them. Keep screen changes in app releases.
+See [native delivery](native-delivery.md) for tabs, verified links, sign-in and optional notifications. Preferences support replay of explicitly retryable writes. Store purchases, durable content downloads and submission automation remain separate decisions. Keep screen changes in app releases.
 
 ## Compatibility checks
 

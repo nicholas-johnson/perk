@@ -90,7 +90,13 @@
   <article data-chapter-id={slug} data-account={data.account} data-saved={data.saved}>
     <h1>{data.title}</h1>
     {#each data.paragraphs as item}
-      <p dir="auto" data-id={item.id}>{item.text}</p>
+      {#if item.kind === "scene"}<hr />{/if}
+      {#if item.kind === "image"}<img src="/waves.svg" width="360" height="72" alt="Waves rolling in from the west" />{/if}
+      {#if item.kind === "quote"}
+        <blockquote><p dir="auto" data-id={item.id}>{item.text}</p></blockquote>
+      {:else}
+        <p dir="auto" data-id={item.id}>{#if item.kind === "emphasis"}<em><strong>{item.text}</strong></em>{:else}{item.text}{/if}</p>
+      {/if}
     {/each}
     {#if data.preview}<aside>Preview only. <a href="/work">Return to contents</a></aside>{/if}
   </article>
@@ -99,6 +105,7 @@
   body { margin: 2rem auto; max-width: 36rem; padding: 0 1rem; font: 1.25rem/1.6 Georgia, serif; color: #273b38; background: #fffaf1; }
   nav { position: sticky; top: 0; background: #fffaf1; padding: .25rem 0; }
   p { scroll-margin-top: 3rem; }
+  img { max-width: 100%; height: auto; }
   article.large { font-size: 1.45em; }
   a { color: #076257; }
 </style>

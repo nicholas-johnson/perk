@@ -2,6 +2,7 @@
   import { chapter } from "$sources";
   let anchor = $state("");
   let size = $state("normal");
+  let theme = $state("paper");
   let mode = $state("scroll");
   let sync = $state("");
   let retries = $state(0);
@@ -9,10 +10,12 @@
 </script>
 <Screen title="Between two tides">
   <Preference key="size" bind:value={size} />
+  <Preference key="theme" bind:value={theme} />
   <Preference key="mode" bind:value={mode} />
 
   <Row>
     <Button onclick={() => size = size === "normal" ? "large" : "normal"}>Type size</Button>
+    <Button onclick={() => theme = theme === "paper" ? "night" : "paper"}>Theme</Button>
     <Button onclick={() => mode = mode === "scroll" ? "pages" : "scroll"}>Page mode</Button>
   </Row>
   <DataSource source={chapter} load="server" let:data>
@@ -22,8 +25,8 @@
       <Preference key={slug} bind:value={anchor} />
     {/if}
     <WebView id="body" policy="local" asset="reader.html"
-      send="chapter:string,size:string,mode:string,restore:string"
-      value-chapter={data.document} value-size={size} value-mode={mode} value-restore={anchor ? anchor : data.saved}
+      send="theme:string,chapter:string,size:string,mode:string,restore:string"
+      value-theme={theme} value-chapter={data.document} value-size={size} value-mode={mode} value-restore={anchor ? anchor : data.saved}
       receive="position:string" onposition={(value) => anchor = value}
       onstatus={(value) => status = value} />
   </DataSource>

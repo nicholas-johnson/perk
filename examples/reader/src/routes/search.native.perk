@@ -7,7 +7,7 @@
   <List>
     <DataSource source={entries} load="client" args={{ term }} let:data>
       {#each data.items as item (item.id)}
-        <Row href="/chapter/journey"><Text>{item.title}</Text></Row>
+        <Row href="/chapter/journey?fragment={item.id}"><Text>{item.title}</Text></Row>
       {:else}
         <Text>No matching entries</Text>
       {/each}

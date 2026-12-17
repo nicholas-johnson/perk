@@ -19,7 +19,7 @@ The [implementation roadmap on GitHub](https://github.com/nicholas-johnson/perk/
 | Browser | Send HTML and CSS first. Generate JavaScript for the interactions the route uses. Ordinary links and POST forms keep working with scripts disabled. |
 | iOS and Android | Keep separate `.native.perk` views backed by SwiftUI and Jetpack Compose. Share routes, data contracts and supported expression semantics. The native app owns navigation, screen composition and lifecycle. Its core runs without a browser or JavaScript engine. |
 
-**Native by design.** Perk aims to support the full range of platform capabilities, including native SDKs, custom views and embedded web content. A proposed WebView widget could occupy a region or a full screen while native code controls navigation and lifecycle. See [Native screens](/docs/native-screens/) for current support.
+**Native by design.** Perk aims to support the full range of platform capabilities, including native SDKs, custom views and embedded web content. An opt-in WebView can occupy a region or a full screen while native code controls navigation and lifecycle. See [Native screens](/docs/native-screens/) for current support.
 
 **Syntax parity has a boundary.** A browser handler can call arbitrary JavaScript. An expression that affects the first HTML must compile to Rust. A shared expression on a phone must also have a native implementation. Reject unsupported expressions at build time and suggest a resolver field or a browser handler. Never silently defer missing HTML to the browser.
 

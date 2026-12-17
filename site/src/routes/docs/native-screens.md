@@ -13,7 +13,7 @@ The word *native* on this page means the phone. A web page's render function is 
 
 `perk native` builds the screens into a phone app for iOS and for Android. SwiftUI and Jetpack Compose provide the app shell, navigation and built-in controls. The native runtime requires no browser or JavaScript engine. The [phone app tutorial](/tutorials/phone-app/) builds one from an empty directory, and [CLI](/docs/cli/#perk-native) lists the commands.
 
-Perk’s design leaves room for any view or service available to a native app. A native app could present a WebView at any size and retain control of navigation and lifecycle. The [WebView widget is proposed](/docs/roadmap/#what-runs-where). It is not available in the current screen schema.
+A native screen can host an [embedded document](#embedded-documents) alongside platform controls. Navigation, lifecycle and the decision to present or dismiss the view remain native.
 
 ## The same path, a second file
 
@@ -75,7 +75,7 @@ This is the to-do list from `examples/todos`. It loads one source, keeps one pie
 
 ## Widgets
 
-There are nine. The set is closed, and so is each widget's list of attributes, so a screen that compiles is a screen both phones can draw. The names are reserved on the web too: a web component cannot be called `Screen`.
+The compiler checks each widget and its attributes. The names are reserved on the web too: a web component cannot be called `Screen`.
 
 | Widget | Attributes | What it is |
 | --- | --- | --- |
@@ -86,10 +86,113 @@ There are nine. The set is closed, and so is each widget's list of attributes, s
 | `<Image>` | `src`, `alt`, `class` | A picture from the server or from a full URL. `src` is required. `alt` is what a screen reader says. |
 | `<List>` | `class` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. |
 | `<Scroll>` | `class` | Scrolls its children when they are taller than the screen. |
-| `<Button>` | `onclick`, `href` or `action` with `fields`; `disabled`, `label`, `class` | A press. It does one of three things, described below. `label` is what a screen reader says for a button whose content is a symbol. |
-| `<TextField>` | `bind:value`, `value`, `oninput`, `placeholder`, `label`, `kind`, `class` | One line of typing. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
+| `<Button>` | `onclick`, `href` or `action` with `fields`; `disabled`, `label`, `class` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
+| `<TextField>` | `bind:value`, `value`, `oninput`, `placeholder`, `label`, `kind`, `class` | Use `multiline` and optional `rows` for longer text. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
+| `<WebView>` | `id`, `policy`, `asset` or `src` | An optional embedded document. |
+| `<Preference>` | `key`, `bind:value`, optional `scope` and `action` | Persistent state and background writes. |
+| `<FilePicker>` | `label`, `name`, `action` | Pick and upload a file. |
 
 A `<Button>`, `<List>`, `<Scroll>` or `<TextField>` cannot go inside a `<Button>`: a press has one target.
+
+## Embedded documents
+
+The native navigation stack presents each document. A view can occupy the whole available screen or share it with native controls. Give it a stable alphanumeric `id`, a literal policy and one source. Keep it outside loops, lists and scrolling containers. Set `WebView { grow: 1; }` to fill the remaining space.
+
+```html
+<script>
+  let theme = $state("light");
+  let phase = $state("");
+  let selection = $state("");
+</script>
+<Screen title="Notes">
+  <Button onclick={() => theme = "dark"}>Dark</Button>
+  <WebView id="panel" policy="local" asset="panel.html"
+    send="theme:string" value-theme={theme}
+    receive="selection:string" onselection={(s) => selection = s}
+    onstatus={(s) => phase = s} />
+  <Text>{phase} {selection}</Text>
+</Screen>
+<style>WebView { grow: 1; }</style>
+```
+
+| Policy | Source | Capabilities |
+| --- | --- | --- |
+| `local` | `asset="panel.html"` | One self-contained UTF-8 file in the crate's `web/` directory. Inline scripts, styles and data images. No directory access or network resources. |
+| `trusted` | `src="https://example.org/embed"` | App-controlled HTTPS page with scripts. Declare messages explicitly. |
+| `restricted` | `src="https://example.org/help"` | Read-only document with scripting and messaging disabled. |
+
+The CLI copies only declared files and includes the web runtime only in apps with an embed. Rebuild after changing a document or adding the first view. The iOS implementation requires iOS 18.4 for file picker controls. Android requires a current System WebView for origin-aware messaging and isolation of remote documents. The host rejects redirects and pop-ups. Allow browser links with `external="https://example.org,https://docs.example.org"`. Use a dedicated origin for trusted remote content. Apply a restrictive content security policy there. Never send a credential or an untrusted script through a message.
+
+### Bridge version 1
+
+Declare comma-separated `name:string`, `name:boolean` or `name:number` entries. Each send needs a `value-name` binding and each receive needs an `onname` handler. Native handlers receive text after type validation. Numbers must be finite. The host sends JSON strings through the window message event. The active main document echoes the first ready message within ten seconds.
+
+```js
+let instance;
+window.addEventListener("message", event => {
+  if (event.source && event.source !== window) return;
+  let message;
+  try { message = JSON.parse(event.data); } catch { return; }
+  if (message?.version !== 1) return;
+  if (!instance && message.type === "ready") {
+    instance = message.instance;
+    window.perk.postMessage(JSON.stringify(message));
+    return;
+  }
+  if (!instance || message.instance !== instance) return;
+  if (message.type === "theme") document.body.dataset.theme = message.value;
+});
+function selected(value) {
+  if (instance) window.perk.postMessage(JSON.stringify({
+    version: 1, instance, type: "selection", value
+  }));
+}
+```
+
+The limits include the whole UTF-8 envelope. Document to host allows 64 KiB and host to document allows 4 MiB. Use `textContent` when displaying text from a message. Validate application data inside any JSON strings separately. A fresh document gets a new instance. The host checks the frame, origin, version, instance, name, size and value before dispatch.
+
+Observe `loading`, `ready`, `failed`, `retry`, `back`, `suspended` and `lost` through `onstatus`. State updates change the bound values in place. For one editor per screen, set `guard="confirm"`. The host sends `back` with a request ID as the value. Reply with `dismiss` and that same value only when the latest changes have been acknowledged. A timeout leaves the document open with options to retry, stay or explicitly discard. Keep recoverable edits as you type.
+
+## Preferences and background saves
+
+```html
+<Preference key="font" bind:value={font} />
+<Preference key="draft" scope={profile} bind:value={text}
+  action="/save" retryable retry={attempt}
+  onstatus={(s) => status = s} onsaved={(v) => acknowledged = v} />
+```
+
+Bind a string to this invisible control. Local values are partitioned by the application, server, session or guest, scope, key and save configuration. Keep credentials in secure session storage. Supply a stable, separate scope for each profile. On a new sign-in the session partition changes. Use a server source to restore account data across devices.
+
+With an action, the phone stores the newest value locally and coalesces writes. It posts `key`, `value`, `scope` and `write_id` as form fields with `Perk-Client: native` and `Perk-Save: 1`. Check authorisation for the key and scope each time. Deduplicate writes on the server using the authenticated account and write ID. Return `Outcome::Success(Redirect::to("/fallback"))` for a successful write. The background client receives a success acknowledgement and stays on the screen. Plain forms and regular native actions keep their redirect behaviour. A background save must preserve the session.
+
+Observe `queued`, `saving`, `saved`, `retrying` or `failed`. The `onsaved` event carries the submitted string. Include a revision when equal values need distinct acknowledgements. Only mark an operation `retryable` when replay is safe. Increment `retry` to request another attempt after failure. Local preferences store small values and pending operations. They do not cache protected pages.
+
+## Search, pagination and uploads
+
+A client source reloads when its arguments change. New searches cancel obsolete work. For pagination, return `items` with stable, nonempty string IDs and a string `next` cursor. Omit the cursor from the template arguments. The runtime supplies it on each subsequent request. An empty or repeated cursor ends paging. Existing rows keep their position when pages overlap.
+
+```html
+<List>
+  <DataSource source={entries} load="client" args={{ term }} let:data>
+    {#each data.items as item (item.id)}
+      <Text>{item.title}</Text>
+    {/each}
+    {#if data.next}<Button more="entries">Load more</Button>{/if}
+  </DataSource>
+</List>
+```
+
+Use a labelled multiline field and post an attachment directly from a platform picker.
+
+```html
+<TextField label="Caption" multiline rows="4" bind:value={caption} />
+<FilePicker label="Send image" name="photo" action="/upload"
+  accept="image/*" maxBytes="1048576" fields={{ caption }}
+  onstatus={(s) => status = s} />
+```
+
+The row count is 2–20 and defaults to 4. The picker accepts `*/*` by default, with `image/*` as an option. Its default limit is 1 MiB and the maximum is 16 MiB. Allow for multipart overhead in the server upload limit. Verify the bytes and authorisation in the action before storing a file. The picker reports `cancelled`, `tooLarge`, `uploading`, `failed` or `uploaded`. A failed transfer can be retried without retyping the caption.
 
 ## What a screen may contain
 
@@ -245,4 +348,4 @@ The app does not contain code generated from a screen. Each platform has a runti
 
 ## What is not there yet
 
-Push notifications, universal links, file uploads, purchases, tablet layouts, offline writes, and Swift or Kotlin of your own beside the screens. Screens ship inside the app, not over the air. Uploading to a store is by hand. See the [roadmap](/docs/roadmap/#phone-apps).
+Store purchases, dedicated tablet layouts and custom platform widgets remain on the roadmap. Screens ship inside the app, not over the air. Uploading to a store is by hand. See the [roadmap](/docs/roadmap/#phone-apps).

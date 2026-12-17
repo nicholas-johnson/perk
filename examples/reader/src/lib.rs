@@ -145,6 +145,8 @@ pub mod sources {
     #[derive(Deserialize)]
     pub struct ChapterArgs {
         slug: String,
+        #[serde(default)]
+        fragment: String,
     }
 
     #[derive(Serialize)]
@@ -159,6 +161,7 @@ pub mod sources {
 
     #[derive(Serialize)]
     pub struct Paragraph {
+        pub kind: String,
         pub id: String,
         pub text: String,
     }
@@ -177,6 +180,14 @@ pub mod sources {
             _ => return Err(perk::Error::NotFound),
         };
         let paragraphs: Vec<Paragraph> = (1..=count).map(|i| Paragraph {
+            kind: match i {
+                1 => "emphasis",
+                3 => "quote",
+                4 => "scene",
+                6 => "image",
+                8 => "unrecognised",
+                _ => "text",
+            }.into(),
             id: if args.slug == "fragment" && i % 2 == 0 { String::new() } else { format!("p{i}") },
             text: match i {
                 1 => "At dawn the tide left a line of silver across the sand.".into(),
@@ -187,6 +198,7 @@ pub mod sources {
         }).collect();
         let document = serde_json::json!({
             "id": args.slug, "title": title, "paragraphs": paragraphs,
+            "requested": paragraphs.iter().find(|p| !p.id.is_empty() && p.id == args.fragment).map(|p| &p.id),
             "preview": args.slug == "preview",
         })
         .to_string();
