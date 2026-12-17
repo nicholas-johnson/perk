@@ -113,7 +113,11 @@ class PerkHolder(application: Application) : AndroidViewModel(application) {
             // Only a build that can be debugged talks to a dev server.
             val debuggable = application.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
             val config = AppConfig.of(settings, allowDev = debuggable)
-            app = AppModel(config, Manifest(read("screens")), KeystoreTokenStore(application), preferences = LocalPreferences(application))
+            app = AppModel(
+                config, Manifest(read("screens")), KeystoreTokenStore(application),
+                preferences = LocalPreferences(application),
+                installationDirectory = application.noBackupFilesDir,
+            )
             app.openBrowser = { url -> application.browse(url) }
             app.openUrl = { url ->
                 try {

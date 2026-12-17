@@ -1,6 +1,11 @@
 package dev.perk.core
 
+import java.io.File
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.UUID
 
 class ConfigError(message: String) : Exception(message)
 
@@ -48,6 +53,8 @@ class AppConfig(
      */
     val dev: Boolean = false,
     val navigation: Navigation = Navigation(),
+    /** Opt in to a random, server-scoped installation identifier. */
+    val installationId: Boolean = false,
 ) {
     /** `https://example.com`, with no trailing slash. */
     val server: String = server.trimEnd('/')
@@ -73,7 +80,34 @@ class AppConfig(
         }
     }
 
+    /** Android supplies its app-private noBackupFilesDir, shared by the activity and push service. */
+    internal fun installation(directory: File): UUID? {
+        if (!installationId) return null
+        return installationFor(server, directory)
+    }
+
     companion object {
+        @Synchronized
+        private fun installationFor(server: String, directory: File): UUID {
+            val key = MessageDigest.getInstance("SHA-256").digest(server.toByteArray())
+                .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+            val target = File(directory, "perk-install-$key")
+            if (target.length() == 36L) {
+                val saved = target.readText()
+                val id = runCatching { UUID.fromString(saved) }.getOrNull()
+                if (id != null && id.version() == 4 && id.variant() == 2 && id.toString() == saved) return id
+            }
+            val id = UUID.randomUUID()
+            val temp = File.createTempFile("perk-install-", ".tmp", directory)
+            try {
+                temp.writeText(id.toString())
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                temp.delete()
+            }
+            return id
+        }
+
         /**
          * Reads `perk.json`. With [allowDev] false, `dev` in the file is
          * ignored: a release build is never a debug build, whatever the
@@ -84,7 +118,11 @@ class AppConfig(
             if (server.isNullOrEmpty()) {
                 throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
             }
-            return AppConfig(server, json["version"]?.string ?: "0.0.0", json["login_path"]?.string ?: "/login", allowDev && (json["dev"]?.bool ?: false), Navigation.of(json))
+            return AppConfig(
+                server, json["version"]?.string ?: "0.0.0", json["login_path"]?.string ?: "/login",
+                allowDev && (json["dev"]?.bool ?: false), Navigation.of(json),
+                installationId = json["installation_id"]?.bool == true,
+            )
         }
     }
 }

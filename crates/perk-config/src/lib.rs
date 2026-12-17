@@ -284,6 +284,8 @@ pub struct NativeConfig {
     /// Local action receiving optional push registration events.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub push_action: Option<String>,
+    /// Send an app-generated, server-scoped installation UUID on native requests.
+    pub installation_id: bool,
 }
 
 impl Default for NativeConfig {
@@ -306,6 +308,7 @@ impl Default for NativeConfig {
             auth_start: None,
             auth_finish: None,
             push_action: None,
+            installation_id: false,
         }
     }
 }

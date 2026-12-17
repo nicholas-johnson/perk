@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import PerkCore
 
@@ -160,5 +161,90 @@ extension AppModelTests {
         XCTAssertFalse(app.stack.last === previous)
         XCTAssertTrue(app.screens(1).isEmpty)
         XCTAssertEqual(app.client.tokens.token, "second")
+    }
+}
+
+extension AppModelTests {
+    func testOptInInstallationIsPrivateAndScopedToServer() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        func config(_ host: String, _ enabled: JSON?) throws -> AppConfig {
+            var settings: [String: JSON] = ["server": .string(host)]
+            settings["installation_id"] = enabled
+            return try AppConfig(json: .object(settings), installationRoot: root)
+        }
+
+        let server = FakeServer()
+        server.answer { _ in (200, #"{"type":"success"}"#) }
+        for setting: JSON? in [nil, .bool(false), .string("true")] {
+            let settings = try config("https://app.test", setting)
+            XCTAssertNil(settings.installation)
+            let app = AppModel(config: settings, manifest: try manifest(), tokens: MemoryTokenStore(), transport: server)
+            _ = await app.client.data(path: "/", query: [])
+            XCTAssertNil(server.requests.last?.headers["Perk-Installation"])
+        }
+        XCTAssertFalse(files.fileExists(atPath: root.path))
+
+        let enabled = try config("https://app.test/", .bool(true))
+        let id = try XCTUnwrap(enabled.installation)
+        XCTAssertEqual(id.uuid.6 >> 4, 4)
+        XCTAssertEqual(id.uuid.8 >> 6, 2)
+        XCTAssertEqual(try config("https://app.test", .bool(true)).installation, id)
+        XCTAssertNotEqual(try config("https://another.test", .bool(true)).installation, id)
+        XCTAssertNotEqual(try config("https://app.test:8443", .bool(true)).installation, id)
+        let directory = root.appendingPathComponent("PerkInstallations")
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let stored = try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        XCTAssertEqual(stored.count, 3)
+        for file in stored {
+            XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+        let app = AppModel(config: enabled, manifest: try manifest(), tokens: MemoryTokenStore(), transport: server)
+        let start = server.requests.count
+        _ = await app.client.data(path: "/", query: [])
+        _ = await app.client.post(action: "/sign-in", fields: [])
+        _ = await app.client.savePreference(action: "/save", fields: [])
+        await app.client.notify(action: "/notifications", fields: [])
+        let sent = server.requests.dropFirst(start)
+        XCTAssertEqual(sent.count, 4)
+        for request in sent {
+            XCTAssertEqual(request.headers["Perk-Installation"], id.uuidString.lowercased())
+            XCTAssertTrue(request.url.hasPrefix("https://app.test/"))
+            XCTAssertFalse(request.url.contains(id.uuidString.lowercased()))
+        }
+        _ = await app.client.data(path: "@other.test", query: [])
+        _ = await app.client.post(action: "//other.test", fields: [])
+        XCTAssertEqual(server.requests.count, start + 4)
+        try files.removeItem(at: root)
+        XCTAssertNotEqual(try config("https://app.test", .bool(true)).installation, id)
+    }
+
+    func testInstallationHeaderStopsAnonymousGETRedirects() async throws {
+        let options = NWParameters.tcp
+        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: options)
+        defer { listener.cancel() }
+        let listening = expectation(description: "loopback server ready")
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { listening.fulfill() }
+        }
+        let queue = DispatchQueue(label: "test.installation")
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
+                let first = data.map { String(decoding: $0, as: UTF8.self).hasPrefix("GET /first ") } ?? false
+                let status = first ? "307 Temporary Redirect\r\nLocation: /second" : "200 OK"
+                let reply = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: queue)
+        await fulfillment(of: [listening], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let request = HTTPRequest(method: "GET", url: "http://127.0.0.1:\(port.rawValue)/first",
+                                  headers: ["Perk-Installation": UUID().uuidString], body: nil)
+        let response = try await URLSessionTransport().send(request)
+        XCTAssertEqual(response.status, 307)
     }
 }

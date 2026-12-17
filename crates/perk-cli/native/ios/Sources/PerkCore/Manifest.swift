@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 public struct ConfigError: Error, CustomStringConvertible {
     public let description: String
@@ -49,6 +50,8 @@ public struct AppConfig: Sendable {
     /// over http, and it redraws when `perk dev` rebuilds.
     public let dev: Bool
     public let platform: Platform
+    /// Set only when this app opts into an installation ID in perk.json.
+    private(set) var installation: UUID?
 
     public init(server: String, version: String, loginPath: String = "/login", dev: Bool = false, platform: Platform = Platform()) throws {
         var server = server
@@ -73,9 +76,50 @@ public struct AppConfig: Sendable {
     /// ignored: a release build is never a debug build, whatever the file
     /// says.
     public init(json: JSON, allowDev: Bool = true) throws {
+        try self.init(json: json, allowDev: allowDev, installationRoot: nil)
+    }
+
+    init(json: JSON, allowDev: Bool = true, installationRoot: URL?) throws {
         guard let server = json["server"]?.string, !server.isEmpty else {
             throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
         }
         try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: allowDev && (json["dev"]?.bool ?? false), platform: Platform(json))
+        if json["installation_id"]?.bool == true {
+            let root = try installationRoot ?? FileManager.default.url(for: .applicationSupportDirectory,
+                in: .userDomainMask, appropriateFor: nil, create: true)
+            installation = try Installation.identifier(server: self.server, root: root)
+        }
+    }
+}
+
+/// A random ID scoped to this app container and server. Application Support
+/// survives upgrades, and excluding the directory from backup prevents an ID
+/// from moving to a restored installation. It is independent of the Keychain.
+private enum Installation {
+    private static let lock = NSLock()
+
+    static func identifier(server: String, root: URL) throws -> UUID {
+        try lock.withLock {
+            var directory = root.appendingPathComponent("PerkInstallations", isDirectory: true)
+            let files = FileManager.default
+            try files.createDirectory(at: directory, withIntermediateDirectories: true,
+                                      attributes: [.posixPermissions: 0o700])
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try directory.setResourceValues(attributes)
+            let key = SHA256.hash(data: Data(server.utf8)).map { String(format: "%02x", $0) }.joined()
+            var file = directory.appendingPathComponent(key)
+            if files.fileExists(atPath: file.path) {
+                let raw = try String(contentsOf: file, encoding: .utf8)
+                if let id = UUID(uuidString: raw), id.uuid.6 >> 4 == 4, id.uuid.8 >> 6 == 2 {
+                    return id
+                }
+            }
+            let id = UUID()
+            try Data(id.uuidString.utf8).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try file.setResourceValues(attributes)
+            return id
+        }
     }
 }

@@ -43,7 +43,7 @@ public final class AppModel {
     public init(config: AppConfig, manifest: Manifest, tokens: TokenStore, transport: Transport = URLSessionTransport()) {
         self.config = config
         self.manifest = manifest
-        client = Client(server: config.server, version: config.version, tokens: tokens, transport: transport)
+        client = Client(config: config, tokens: tokens, transport: transport)
         stack = [session(for: config.platform.tabs.first?.path ?? "/")]
         stack[0].start()
     }

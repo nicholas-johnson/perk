@@ -70,10 +70,11 @@ public struct URLSessionTransport: Transport {
         for (name, value) in request.headers {
             r.setValue(value, forHTTPHeaderField: name)
         }
-        // Native redirects are explicit JSON results. Never forward a
-        // credential or a POST body to a second HTTP destination.
-        let delegate = request.method == "POST" || request.headers["Authorization"] != nil ? NoRedirect() : nil
-        let (data, response) = try await session.data(for: r, delegate: delegate)
+        // Redirects for Perk actions are explicit JSON results. The transport
+        // never forwards credentials, installation IDs or POST bodies.
+        let protected = request.method == "POST" || r.value(forHTTPHeaderField: "Authorization") != nil
+            || r.value(forHTTPHeaderField: "Perk-Installation") != nil
+        let (data, response) = try await session.data(for: r, delegate: protected ? NoRedirect() : nil)
         return HTTPResponse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
     }
 }
@@ -105,6 +106,12 @@ public final class Client {
     public let version: String
     public let tokens: TokenStore
     private let transport: Transport
+    private var installation: UUID?
+
+    convenience init(config: AppConfig, tokens: TokenStore, transport: Transport) {
+        self.init(server: config.server, version: config.version, tokens: tokens, transport: transport)
+        installation = config.installation
+    }
 
     public init(server: String, version: String, tokens: TokenStore, transport: Transport = URLSessionTransport()) {
         var server = server
@@ -135,6 +142,7 @@ public final class Client {
 
     private func headers() -> [String: String] {
         var h = ["Perk-Client": "native", "Perk-App-Version": version, "Accept": "application/json"]
+        if let installation { h["Perk-Installation"] = installation.uuidString.lowercased() }
         if let token = tokens.token, !token.isEmpty {
             h["Authorization"] = "Bearer " + token
         }
@@ -184,6 +192,9 @@ public final class Client {
     @MainActor
     public func data(path: String, query: [Field], source: SourceRequest? = nil) async -> Result<[String: JSON], Failure> {
         let relative = Routes.dataURL(path: path, query: query, source: source.map { ($0.name, $0.args) })
+        guard relative.hasPrefix("/"), !relative.hasPrefix("//") else {
+            return .failure(.message("Invalid data destination."))
+        }
         let result = await send(HTTPRequest(method: "GET", url: server + relative, headers: headers(), body: nil))
         return result.map { $0["s"]?.object ?? [:] }
     }

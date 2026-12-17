@@ -148,6 +148,7 @@ impl Project {
         }
         // Only public settings belong in the bundle, never the signing configuration.
         let n = &self.config.native;
+        if n.installation_id { settings["installation_id"] = serde_json::json!(true); }
         if !n.tabs.is_empty() { settings["tabs"] = serde_json::json!(n.tabs); }
         if !n.link_hosts.is_empty() { settings["link_hosts"] = serde_json::json!(n.link_hosts); }
         for (key, value) in [("auth_start", &n.auth_start), ("auth_finish", &n.auth_finish),
@@ -537,6 +538,15 @@ mod tests {
         assert!(build.release_server().unwrap_err().contains("https://"));
         build.config.native.server = None;
         assert!(build.release_server().unwrap_err().contains("`[native] server` is not set"));
+    }
+
+    #[test]
+    fn installation_id_is_opt_in_and_the_bundle_has_no_identifier() {
+        let mut project = Project::sample("installation", Mode::Run);
+        assert!(!project.settings("https://example.org").contains("installation_id"));
+        project.config = FileConfig::parse("[native]\ninstallation_id = true", "perk.toml").unwrap();
+        let bundle: serde_json::Value = serde_json::from_str(&project.settings("https://example.org")).unwrap();
+        assert_eq!(bundle["installation_id"], true);
     }
 
     #[test]

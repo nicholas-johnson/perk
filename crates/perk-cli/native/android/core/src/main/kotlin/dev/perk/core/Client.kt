@@ -102,6 +102,7 @@ class Client(
     private val transport: Transport = UrlTransport(),
     /** Where a request waits for its answer. */
     private val io: CoroutineContext = Dispatchers.IO,
+    private val installation: java.util.UUID? = null,
 ) {
     /** `https://example.com`, with no trailing slash. */
     val server: String = server.trimEnd('/')
@@ -128,6 +129,7 @@ class Client(
 
     private fun headers(): MutableMap<String, String> {
         val h = linkedMapOf("Perk-Client" to "native", "Perk-App-Version" to version, "Accept" to "application/json")
+        installation?.let { h["Perk-Installation"] = it.toString() }
         val token = tokens.token
         if (!token.isNullOrEmpty()) h["Authorization"] = "Bearer $token"
         return h
@@ -180,6 +182,9 @@ class Client(
      * source named. The answer maps each source's name to its value.
      */
     suspend fun data(path: String, query: List<Field>, source: SourceRequest? = null): Answer<Map<String, Json>> {
+        if (!path.startsWith('/') || path.startsWith("//") || '\\' in path) {
+            return Answer.Failed(Failure.Message("Invalid screen destination."))
+        }
         val relative = Routes.dataUrl(path, query, source)
         return when (val answer = send(HttpRequest("GET", server + relative, headers(), null))) {
             is Answer.Ok -> Answer.Ok(answer.value["s"]?.obj ?: emptyMap())

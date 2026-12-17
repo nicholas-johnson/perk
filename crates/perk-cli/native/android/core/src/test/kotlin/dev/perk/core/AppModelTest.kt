@@ -287,3 +287,107 @@ class AppModelTest {
         assertEquals(ScreenSession.Phase.NotFound, app.stack[1].phase)
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class InstallationTest {
+    private fun config(server: String = "https://api.test", flag: String = "true") =
+        AppConfig.of(Json.parse("""{"server":"$server","installation_id":$flag}"""))
+
+    @Test
+    fun installationIsOptInRandomPersistentAndServerScoped() {
+        val dir = kotlin.io.path.createTempDirectory("perk-install").toFile()
+        val other = kotlin.io.path.createTempDirectory("perk-install").toFile()
+        try {
+            val original = AppConfig.of(Json.parse("""{"server":"https://api.test"}"""))
+            assertNull(original.installation(dir))
+            assertNull(config(flag = "false").installation(dir))
+            assertNull(config(flag = "\"true\"").installation(dir))
+            assertTrue(dir.listFiles()!!.isEmpty())
+            val id = requireNotNull(config().installation(dir))
+            assertEquals(4, id.version())
+            assertEquals(2, id.variant())
+            assertEquals(id, config("https://api.test/").installation(dir))
+            assertTrue(id != config().installation(other))
+            assertTrue(id != config("https://second.test").installation(dir))
+            assertNull(original.installation(dir))
+            assertEquals(id, config().installation(dir))
+            other.listFiles()!!.single().writeText("00000000-0000-0000-0000-000000000000")
+            assertEquals(4, config().installation(other)?.version())
+        } finally {
+            dir.deleteRecursively()
+            other.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun installationOnlyTravelsInNativeRequestsToTheServer() = runTest {
+        val dir = kotlin.io.path.createTempDirectory("perk-install").toFile()
+        try {
+            val server = FakeServer()
+            server.answer = { 200 to """{"type":"success"}""" }
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val manifest = Manifest(Json.parse("""{"v":1,"screens":[]}"""))
+            val tokens = MemoryTokenStore()
+            val disabled = AppModel(config(flag = "false"), manifest, tokens, server, dispatcher, dispatcher, installationDirectory = dir)
+            disabled.client.post("/test", emptyList())
+            assertNull(server.requests.single().headers["Perk-Installation"])
+            disabled.close()
+            server.requests.clear()
+            val app = AppModel(config(), manifest, tokens, server, dispatcher, dispatcher, installationDirectory = dir)
+            val id = requireNotNull(config().installation(dir)).toString()
+            app.client.post("/login", emptyList())
+            tokens.token = "session"
+            app.client.data("/", emptyList())
+            app.client.upload("/upload", emptyList(), "file", SelectedFile("file", "image/png", byteArrayOf(1)))
+            app.client.savePreference("/save", "k", "v", "id", "scope")
+            app.client.pushEvent("/push", "denied", "")
+            tokens.token = null
+            app.client.post("/test", emptyList())
+            val external = "https://other.test/foreign"
+            var opened = ""
+            app.openUrl = { opened = it }
+            app.open(external, app.view.value.stack.last())
+            assertEquals(external, opened)
+            for (path in listOf(external, "//other.test", "@other.test", ".other.test", "/\\other.test")) {
+                assertTrue(app.client.post(path, emptyList()) is Answer.Failed)
+                assertTrue(app.client.data(path, emptyList()) is Answer.Failed)
+            }
+            assertEquals(6, server.requests.size)
+            for (request in server.requests) {
+                assertEquals(id, request.headers["Perk-Installation"])
+                assertTrue(request.url.startsWith("https://api.test/"))
+                assertFalse(id in request.url || id in request.body?.decodeToString().orEmpty())
+            }
+            app.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun redirectCannotForwardTheInstallationHeader() = runTest {
+        val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { request ->
+            calls.add(request.requestURI.path to request.requestHeaders.getFirst("Perk-Installation"))
+            if (request.requestURI.path == "/redirected") {
+                request.sendResponseHeaders(200, -1)
+            } else {
+                request.responseHeaders.add("Location", "http://localhost:${server.address.port}/redirected")
+                request.sendResponseHeaders(307, -1)
+            }
+            request.close()
+        }
+        server.start()
+        try {
+            val id = java.util.UUID.randomUUID()
+            val client = Client("http://127.0.0.1:${server.address.port}", "1", MemoryTokenStore(), installation = id)
+            assertTrue(client.data("/", emptyList()) is Answer.Failed)
+            assertTrue(client.post("/save", emptyList()) is Answer.Failed)
+            assertEquals(listOf("/__data.json", "/save"), calls.map { it.first })
+            assertTrue(calls.all { it.second == id.toString() })
+        } finally {
+            server.stop(0)
+        }
+    }
+}

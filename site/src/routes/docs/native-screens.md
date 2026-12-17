@@ -105,6 +105,8 @@ tabs = [{label = "Home", path = "/"}, {label = "Search", path = "/search"}]
 
 Each tab keeps its navigation stack. List exact HTTPS hosts in `link_hosts` and publish the platform association files. Configure `auth_start`, `auth_callback` and `auth_finish` together for system browser sign-in. Keep the callback on its own host. Use `push_action` to receive device registration events and `<Button href="perk:notifications">` to ask for permission. The [platform setup guide](https://github.com/nicholas-johnson/perk/blob/main/roadmap/native-delivery.md) covers entitlements, provider setup and callback validation.
 
+Set `installation_id = true` in `[native]` to opt into a random, server-specific installation UUID. Rust handlers can read it with `ctx.installation_id()`. The client controls this optional metadata. Authenticate with the session and authorise the operation separately. Apps that leave the setting off never generate or send this identifier.
+
 ## Embedded documents
 
 The native navigation stack presents each document. A view can occupy the whole available screen or share it with native controls. Give it a stable alphanumeric `id`, a literal policy and one source. Keep it outside loops, lists and scrolling containers. Set `WebView { grow: 1; }` to fill the remaining space.

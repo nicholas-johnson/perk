@@ -24,6 +24,7 @@ class AppModel(
     main: CoroutineContext = Dispatchers.Main.immediate,
     io: CoroutineContext = Dispatchers.IO,
     preferences: PreferenceStore = MemoryPreferences(),
+    installationDirectory: java.io.File? = null,
 ) {
     /** What the app shows now. */
     data class View(
@@ -42,7 +43,7 @@ class AppModel(
     var manifest: Manifest = manifest
         private set
 
-    val client = Client(config.server, config.version, tokens, transport, io)
+    val client = Client(config.server, config.version, tokens, transport, io, installationDirectory?.let(config::installation))
     private val scope = CoroutineScope(SupervisorJob() + main)
 
     internal val saves = Preferences(client, preferences, scope)

@@ -37,11 +37,12 @@ struct Inner<S> {
 /// can write `ctx.accounts_service`. Cloning is cheap.
 pub struct RequestContext<S> {
     inner: Arc<Inner<S>>,
+    pub(crate) installation: Option<Arc<str>>,
 }
 
 impl<S> Clone for RequestContext<S> {
     fn clone(&self) -> Self {
-        Self { inner: self.inner.clone() }
+        Self { inner: self.inner.clone(), installation: self.installation.clone() }
     }
 }
 
@@ -79,6 +80,7 @@ impl<S> RequestContext<S> {
             slots.push(loaded);
         }
         Self {
+            installation: None,
             inner: Arc::new(Inner {
                 app,
                 store,
@@ -99,6 +101,7 @@ impl<S> RequestContext<S> {
     /// A context with no request, used to prerender public routes at build time.
     pub(crate) fn for_build(app: Arc<S>) -> Self {
         Self {
+            installation: None,
             inner: Arc::new(Inner {
                 app,
                 store: SessionStore::default(),
@@ -123,6 +126,14 @@ impl<S> RequestContext<S> {
     /// True once the response has read anything from the session.
     pub fn is_personalised(&self) -> bool {
         self.inner.personalised.load(Ordering::Relaxed)
+    }
+
+    /// An opt-in installation UUID reported by the native app. The client
+    /// controls this value. Never use it as proof of identity or permission.
+    /// Reading it makes the response private, even for a guest.
+    pub fn installation_id(&self) -> Option<&str> {
+        self.touch();
+        self.installation.as_deref()
     }
 
     /// The `Host` header without a port, when the request had one.

@@ -90,7 +90,10 @@ class PerkMessagingService : FirebaseMessagingService() {
         AppConfig.of(Json.parse(assets.open("perk.json").bufferedReader().use { it.readText() }),
             allowDev = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
     }
-    private fun client() = Client(config.server, config.version, KeystoreTokenStore(applicationContext))
+    private fun client() = Client(
+        config.server, config.version, KeystoreTokenStore(applicationContext),
+        installation = config.installation(applicationContext.noBackupFilesDir),
+    )
 
     override fun onNewToken(token: String) {
         val action = config.navigation.pushAction ?: return

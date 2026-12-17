@@ -369,7 +369,9 @@ impl<S> Shared<S> {
         let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
         let bearer = bearer_token(headers);
         let host = request_host(headers);
-        RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, bearer.as_deref(), self.secure_cookies, &self.cookies, host, self.hub.clone())
+        let mut ctx = RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, bearer.as_deref(), self.secure_cookies, &self.cookies, host, self.hub.clone());
+        ctx.installation = native_installation(headers);
+        ctx
     }
 }
 
@@ -1408,6 +1410,20 @@ fn is_native_client(headers: &HeaderMap) -> bool {
     headers.get("perk-client").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("native"))
 }
 
+fn native_installation(headers: &HeaderMap) -> Option<Arc<str>> {
+    if !is_native_client(headers) { return None; }
+    let mut values = headers.get_all("perk-installation").iter();
+    let id = values.next()?.to_str().ok()?;
+    if values.next().is_some() || id.len() != 36 { return None; }
+    let valid = id.bytes().enumerate().all(|(i, b)| match i {
+        8 | 13 | 18 | 23 => b == b'-',
+        14 => b == b'4',
+        19 => matches!(b.to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b'),
+        _ => b.is_ascii_hexdigit(),
+    });
+    valid.then(|| Arc::from(id.to_ascii_lowercase()))
+}
+
 fn bearer_token(headers: &HeaderMap) -> Option<String> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let id = value.strip_prefix("Bearer ").or_else(|| value.strip_prefix("bearer "))?.trim();
@@ -1940,6 +1956,31 @@ mod form_tests {
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap();
         (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn native_installation_is_metadata_only() {
+        let id = "dce72eb6-4d45-4ea7-bda7-4403cc40d827";
+        let mut headers = HeaderMap::new();
+        headers.insert("perk-installation", id.parse().unwrap());
+        assert!(native_installation(&headers).is_none());
+        headers.insert("perk-client", "native".parse().unwrap());
+        assert_eq!(native_installation(&headers).as_deref(), Some(id));
+        headers.append("perk-installation", id.parse().unwrap());
+        assert!(native_installation(&headers).is_none());
+        for invalid in ["", "not-a-uuid", "dce72eb6-4d45-1ea7-bda7-4403cc40d827", "dce72eb6-4d45-4ea7-0da7-4403cc40d827"] {
+            headers.insert("perk-installation", invalid.parse().unwrap());
+            assert!(native_installation(&headers).is_none());
+        }
+        let router = app().action("/probe", move |ctx, _| async move {
+            assert_eq!(ctx.clone().installation_id(), Some(id));
+            assert!(ctx.is_personalised() && ctx.user().is_none());
+            Ok(Redirect::to("/"))
+        }).into_router().await.unwrap();
+        let req = Request::post("/probe").header("host","example.com").header("perk-client","native")
+            .header("content-type","application/x-www-form-urlencoded")
+            .header("perk-installation",id.to_ascii_uppercase()).body(Body::empty()).unwrap();
+        assert_eq!(router.oneshot(req).await.unwrap().status(), StatusCode::OK);
     }
 
     #[tokio::test]

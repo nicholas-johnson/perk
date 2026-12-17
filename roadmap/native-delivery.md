@@ -16,6 +16,12 @@ auth_finish = "/sign-in/exchange"
 push_action = "/devices"
 ```
 
+## Installation identifiers
+
+Set `installation_id = true` under `[native]` only if your service needs to recognise a particular app installation across sign-ins. Both platforms generate a random UUIDv4 for the configured server and persist it in app-private storage excluded from backups. A reinstall or a different server gets a different identifier. The default is off.
+
+The native client sends `Perk-Installation` to its own Rust server. Read it through `ctx.installation_id()`. Missing, malformed, duplicate and non-native values yield `None`. Use it for correlation only. Anyone can supply headers, so always authenticate the account and check permissions separately. Keep the value out of URLs, logs and response projections.
+
 ## Tabs
 
 Declare two to five labelled tabs with distinct local paths. Provide a native screen for each path. The first tab opens on launch. Each tab retains its own navigation stack while switching tabs in the running app. Omit `tabs` for a single stack starting at `/`.
