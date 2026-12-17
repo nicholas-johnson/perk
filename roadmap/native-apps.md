@@ -19,7 +19,7 @@ The native runtime must work without a browser or JavaScript engine. Embedded co
 - Preserve view identity across native updates. Expose readiness, failure, suspension, dismissal and renderer loss. Invalidate the bridge on navigation and disposal.
 - Test with local fixtures. Verify that focus survives a native control update, a stale message is ignored and a failed load can recover.
 
-The [WebView widget](../site/src/routes/docs/native-screens.md#embedded-documents) is implemented in the development checkout. A general native extension API remains a proposal. Applications own the content, service integrations, identity rules and persistence policies.
+The [WebView widget](../site/src/routes/docs/native-screens.md#embedded-documents) is implemented in Perk 0.8. A general native extension API remains a proposal. Applications own the content, service integrations, identity rules and persistence policies.
 
 ## Shared syntax
 

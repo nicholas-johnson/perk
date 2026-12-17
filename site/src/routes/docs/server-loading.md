@@ -76,7 +76,7 @@ See [Errors](/docs/errors/) for the exact pages and what is logged.
 
 ## Ordered HTML streaming
 
-In the development checkout after 0.7.0, use `load="stream"` for a slow, nonessential section on a request-rendered web page. The response can show the heading while Rust waits for the list. The visitor can read both with scripts disabled.
+In Perk 0.8, use `load="stream"` for a slow, nonessential section on a request-rendered web page. The response can show the heading while Rust waits for the list. The visitor can read both with scripts disabled.
 
 ```perk title=activity.perk
 <script>

@@ -2,7 +2,7 @@
 
 [Roadmap](README.md) · [Previous milestone](p3-forms-and-data.md) · [Next milestone](p5-advanced-features.md)
 
-**Complete in the development checkout.** The [reading room](../examples/navigation) combines a Rust-rendered catalogue, opt-in navigation and native screens. Run `cargo run -p navigation-demo` and open [the desk](http://127.0.0.1:3020/). These changes follow the published 0.7.0 crates.
+**Complete in Perk 0.8.** The [reading room](../examples/navigation) combines a Rust-rendered catalogue, opt-in navigation and native screens. Run `cargo run -p navigation-demo` and open [the desk](http://127.0.0.1:3020/). These changes follow the published 0.8.0 crates.
 
 ## File routing
 

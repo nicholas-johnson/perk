@@ -2,7 +2,7 @@
 
 [Roadmap](README.md) · [Previous milestone](p4-routing-and-navigation.md)
 
-**Implemented in the development checkout.** The four examples below define the supported scope. Use matching compiler and runtime revisions. Applications that construct `perk::Page` by hand now set `stream: None` for buffered responses.
+**Implemented in Perk 0.8.** The four examples below define the supported scope. Use matching compiler and runtime revisions. Applications that construct `perk::Page` by hand now set `stream: None` for buffered responses.
 
 ## 1. Ordered HTML streaming
 

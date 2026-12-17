@@ -1,13 +1,13 @@
 ---
 title: Roadmap
-description: What shipped in Perk 0.7, what the development checkout adds in P4 and P5, and current limits.
+description: New web and native features in Perk 0.8, implementation milestones and current limits.
 section: Project
 order: 702
 ---
 
-**Perk 0.7 completes P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
+**Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
-**P4 and P5 are implemented in the development checkout.** The published 0.7.0 crates cover P0 through P3. For features you can use now, see [what exists today](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**Perk 0.8 adds route groups, optional navigation, ordered HTML streaming and typed operations.** Native apps gain [tabs, verified links, uploads and embedded documents](/docs/native-screens/). For features you can use now, see [what exists today](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
 The [implementation roadmap on GitHub](https://github.com/nicholas-johnson/perk/tree/main/roadmap) breaks each milestone into tasks and acceptance checks.
 
@@ -66,13 +66,13 @@ Native screens use the same operators and support `<TextField bind:value={draft}
 
 ### P4. Improve routing and opt-in navigation
 
-**Complete in the development checkout.** [Route groups and layout resets](/docs/pages-and-routes/#route-groups-and-layout-resets), parameter matchers, nested error pages and trailing slash settings work in the Rust compiler and router. The prerender crawler, Swift and Kotlin share the same route precedence.
+**Complete in Perk 0.8.** [Route groups and layout resets](/docs/pages-and-routes/#route-groups-and-layout-resets), parameter matchers, nested error pages and trailing slash settings work in the Rust compiler and router. The prerender crawler, Swift and Kotlin share the same route precedence.
 
 [Opt-in navigation](/docs/pages-and-routes/#client-navigation) updates layouts, head and styles, handles history and focus, and announces the destination. The navigation demo tests guards, preloading, repeat visits and stale responses in Chromium. Snapshots and shallow routing remain separate proposals.
 
 ### P5. Add advanced capabilities on demand
 
-**Implemented in the development checkout.** The [P5 measurements](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p5-advanced-features.md) cover a real reverse proxy, request counts and browser module sizes.
+**Implemented in Perk 0.8.** The [P5 measurements](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p5-advanced-features.md) cover a real reverse proxy, request counts and browser module sizes.
 
 | Capability | Supported scope |
 | --- | --- |
@@ -96,7 +96,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 
 ## What exists today
 
-| Area | Available in 0.7 |
+| Area | Available in 0.8 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
@@ -121,7 +121,7 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 
 ### Phone apps
 
-The development checkout supports [native screens](/docs/native-screens/), optional embedded documents, persistent preferences, paginated search, multipart uploads, tabs, verified links and optional push registration. The [phone app tutorial](/tutorials/phone-app/) introduces the core workflow. Remaining work includes the following items.
+Perk 0.8 supports [native screens](/docs/native-screens/), optional embedded documents, persistent preferences, paginated search, multipart uploads, tabs, verified links and optional push registration. The [phone app tutorial](/tutorials/phone-app/) introduces the core workflow. Remaining work includes the following items.
 
 - **Additional platform integrations.** Purchases, direct camera access and app-defined Swift or Kotlin widgets remain open.
 - **Tablet layouts.** The iOS app is an iPhone app, in portrait, and neither app lays a screen out differently on a large display.
@@ -162,7 +162,7 @@ These work, with constraints worth knowing:
 - **State declarations are top-level.** Perk accepts literals and, on web pages, field paths on imported server sources. Oxc checks JavaScript syntax and scopes, while Perk checks the narrower expression language used in templates.
 - **The first use of a component keeps its `$state` names.** Further uses on the page get their own. A `let name = "…"` is a default prop, and an event on the tag lands on the root element. See [Components](/docs/pages-and-routes/#components).
 - **`&&` and `||` produce booleans** in templates. See [Expressions](/docs/expressions/#and-return-booleans).
-- **The module script is read, not run.** The compiler reads literal `prerender` and `navigate` exports, plus `trailingSlash` in the development checkout.
+- **The module script is read, not run.** The compiler reads literal `prerender` and `navigate` exports, plus `trailingSlash` in Perk 0.8.
 - **One `<style>` per page.** A second one silently replaces the first.
 - **Delegated `stopPropagation`.** Stopping propagation in a Perk handler does not stop Perk handlers on ancestor elements.
 

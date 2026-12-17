@@ -65,7 +65,7 @@ The names available include `$state` and `$derived` variables declared in the pa
 
 ### Portable helpers
 
-The development checkout supports two-argument `Math.min` and `Math.max` and one-argument `.includes()` on a local state array. Rust, browser JavaScript, Swift and Kotlin use the same operations. The browser only needs the stock field in this example.
+Perk 0.8 supports two-argument `Math.min` and `Math.max` and one-argument `.includes()` on a local state array. Rust, browser JavaScript, Swift and Kotlin use the same operations. The browser only needs the stock field in this example.
 
 ```perk title=shipping.perk
 <script>

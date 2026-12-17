@@ -9,10 +9,7 @@ You write a page as a template, a script, and a stylesheet. At build time,
 browser module for the interactive parts. The server sends HTML that reads
 correctly before any JavaScript runs.
 
-**New in 0.7** · [Bind inputs and derive totals](examples/test-pages/src/routes/quantity.perk),
-[keep drafts when keyed rows move](examples/test-pages/src/routes/editor.perk)
-and [save a profile with or without JavaScript](examples/account-demo/src/routes/account/profile.perk).
-The [implementation roadmap](roadmap/README.md) covers completed milestones P0–P3 and the next work on routing and opt-in navigation.
+**New in 0.8** · [Group routes and reset layouts](examples/navigation), [stream slow sections](examples/streaming) and [call typed Rust operations](examples/account-demo/src/operations.toml). The [reader example](examples/reader) pairs web pages with SwiftUI and Compose screens. It shows how to embed a document, remember a reading position and protect unsaved changes.
 
 ```
 crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
@@ -434,7 +431,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.7", features = ["redis"] }
+perk = { version = "0.8", features = ["redis"] }
 ```
 
 ```rust
@@ -539,7 +536,7 @@ Compare `/buffered` and `/client` with the same 500 ms activity resolver.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-These features require the development checkout.
+Use matching 0.8 versions of the CLI, compiler and runtime.
 
 ### Components
 

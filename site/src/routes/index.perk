@@ -11,7 +11,7 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div>
-  <a class="badge" href="/docs/roadmap/"><b>v0.7</b> What’s new →</a>
+  <a class="badge" href="/docs/roadmap/"><b>v0.8</b> What’s new →</a>
   <h1><span class="r">Proper Frontend DX with the speed of Rust.</span><br><span class="b">The browser sees clean HTML, CSS and JS.</span></h1>
   <p class="sub">Write a Svelte-style template and let Rust render the first page. Perk sends JavaScript only for the interactions you use. Add a native screen on the same route for SwiftUI and Jetpack Compose.</p>
   <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
@@ -43,11 +43,11 @@
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.7</p><h2 id="release-title">From the first edit to the saved change</h2><p>The test counter now loads 6,884 bytes of JavaScript, down from 14,600. Features like enhanced forms and client loading have their own modules.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.8</p><h2 id="release-title">Web pages and native screens, one Rust server</h2><p>Choose when to stream data, which routes share a layout and where a native app needs an embedded document.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/state-and-events/#derived-values-and-bindings"><span class="num">bind:value</span><h3>Calculate a total</h3><p>Bind a quantity field and derive the price. Rust renders the initial total and the browser updates it as you type.</p></a>
-  <a class="card" href="/docs/blocks-and-updates/#editing-server-records"><span class="num">Keyed lists</span><h3>Keep a draft in focus</h3><p>Move a row without losing the cursor. Refresh the list and keep edits for records with matching IDs.</p></a>
-  <a class="card" href="/tutorials/profile-form/"><span class="num">use:enhance</span><h3>Save a profile</h3><p>Show field errors and refresh the saved name in place. With scripts off, the same Rust action handles a plain POST.</p></a>
+  <a class="card" href="/docs/pages-and-routes/#route-groups-and-layout-resets"><span class="num">Route groups</span><h3>Share a layout</h3><p>Group related pages without adding a segment to their URLs. Reset the layout for a full-screen view.</p></a>
+  <a class="card" href="/docs/server-loading/#ordered-html-streaming"><span class="num">load="stream"</span><h3>Show the page sooner</h3><p>Send the heading and main content while Rust waits for a slower section. Both arrive in one HTML response.</p></a>
+  <a class="card" href="/docs/native-screens/#embedded-documents"><span class="num">WebView</span><h3>Embed a document</h3><p>Keep navigation and controls in SwiftUI or Compose. Exchange typed messages with a bundled reader or a trusted HTTPS editor.</p></a>
 </div>
 </section>
 

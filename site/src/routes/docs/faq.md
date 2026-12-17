@@ -7,7 +7,7 @@ order: 703
 
 ## Is Perk ready for production?
 
-Version 0.7 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
+Version 0.8 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
 
 ## Do I need Node.js or a bundler?
 
@@ -33,7 +33,7 @@ In Perk templates, `&&` and `||` produce booleans in both renderers. Use `{#if n
 
 The authoring model is inspired by Svelte: a template, a script and a style in one file, with `$state` and `{#if}`/`{#each}` blocks. The differences are where code runs and how much ships:
 
-| | SvelteKit | Perk 0.7 |
+| | SvelteKit | Perk 0.8 |
 | --- | --- | --- |
 | Server rendering | JavaScript on Node or an edge runtime | Native Rust, compiled from the template |
 | Data loading | JavaScript `load` functions | Rust resolvers in `crate::sources` |

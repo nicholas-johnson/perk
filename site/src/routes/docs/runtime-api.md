@@ -9,7 +9,7 @@ The `perk` crate is what your application and the generated code run against. It
 
 ```toml
 [dependencies]
-perk = "0.7"
+perk = "0.8"
 ```
 
 Everything below is exported from the crate root unless it says `perk::js`.
@@ -25,7 +25,7 @@ Everything below is exported from the crate root unless it says `perk::js`.
 | `login_path` | `fn login_path(self, path: impl Into<String>) -> Self` | Where to send a visitor when something returns `Error::Unauthorized`. Default `/login`. |
 | `upload_limit` | `fn upload_limit(self, bytes: usize) -> Self` | Maximum form body, text and files together, in bytes. Default 8 MiB. `[server] upload_limit` sets the same number; this call wins. A `command` body stays at 1 MiB. |
 | `session_store` | `fn session_store(self, store: SessionStore) -> Self` | Replaces the in-memory store. Under `perk dev`, the dev session file is left in place. |
-| `command` | `fn command<F, Fut>(self, path: &str, f: F) -> Self` | Registers a same-origin JSON POST. Send `Content-Type: application/json`. In the development checkout other content types return 400. See [Typed remote operations](/docs/data-sources/#typed-remote-operations). |
+| `command` | `fn command<F, Fut>(self, path: &str, f: F) -> Self` | Registers a same-origin JSON POST. Send `Content-Type: application/json`. Other content types return 400. See [Typed remote operations](/docs/data-sources/#typed-remote-operations). |
 | `action` | `fn action<F, Fut, R>(self, path: &str, f: F) -> Self` | Registers a `POST` form action. `F: Fn(RequestContext<S>, Form) -> Fut`, `Fut: Future<Output = R> + Send`. Return `Result<Redirect, Error>` or `Result<Outcome, Error>`. |
 | `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled HTML routes, for reporting or tests. Phone screens live on the manifest, not in this list. |
 | `state` | `fn state(&self) -> Arc<S>` | A handle on the shared state, for example to read counters in tests. |

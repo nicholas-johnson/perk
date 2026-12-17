@@ -57,7 +57,7 @@ A layout can write a [`<head>` block](#the-document-head) like a page. Where bot
 ## Route groups and layout resets
 
 > [!NOTE]
-> The routing additions and navigation APIs on this page are in the development checkout after 0.7.0.
+> The routing additions and navigation APIs on this page are available in Perk 0.8.0.
 
 A directory in parentheses organises files and contributes its layout without adding a URL segment. In the example below, `(library)` has a layout, and its `book` subdirectory has another. A root layout wraps both.
 

@@ -2,7 +2,7 @@
 
 Perk should feel familiar to Svelte developers. The compiler turns the first web render into Rust, emits JavaScript for browser interactions and describes phone screens for SwiftUI and Jetpack Compose.
 
-Perk 0.7 completes P0 through P3. [P4](p4-routing-and-navigation.md) and [P5](p5-advanced-features.md) are implemented in the development checkout. For shipped features and current limitations, see the [website roadmap](../site/src/routes/docs/roadmap.md#what-exists-today).
+Perk 0.7 completed P0 through P3. [P4](p4-routing-and-navigation.md) and [P5](p5-advanced-features.md) are implemented in Perk 0.8. For shipped features and current limitations, see the [website roadmap](../site/src/routes/docs/roadmap.md#what-exists-today).
 
 ## Milestones
 
