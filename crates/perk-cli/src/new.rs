@@ -36,7 +36,7 @@ const FILES: &[(&str, &str)] = &[
     ("src/routes/index.perk", include_str!("../templates/app/src/routes/index.perk")),
     ("src/routes/counter.perk", include_str!("../templates/app/src/routes/counter.perk")),
     ("src/routes/hello.perk", include_str!("../templates/app/src/routes/hello.perk")),
-    ("tests/browser/home.test.yaml", include_str!("../testing/home.test.yaml")),
+    ("tests/browser/home.test.yaml", perk_test::STARTER_TEST),
     ("tests/pages.rs", include_str!("../templates/app/tests/pages.rs")),
 ];
 const LAYOUT_PLAIN: &str = include_str!("../templates/app/src/routes/layout-plain.perk");

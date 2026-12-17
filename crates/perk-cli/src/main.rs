@@ -21,6 +21,7 @@ Commands:
   dev               run the app, rebuilding and reloading pages on save
   check             compile every page and report errors, without building
   test              run browser tests or open the interactive harness
+  browser           control a persistent browser session
   coverage          inspect browser coverage
   lsp               start the language server over stdio
   types             print TypeScript declarations for web routes and data

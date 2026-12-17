@@ -1,5 +1,35 @@
 # Perk Test
 
+The `perk-test` Rust crate owns the runner, YAML schema, CLI starter scenario,
+browser harness and MCP server. The `perk` CLI uses the same public API.
+
+## From Rust
+
+Pass the application directory, Cargo package name and target directory to
+`Runner::new`. These paths can be absolute or relative to your working directory.
+For example, in this workspace you can run the Hello suite and read its report.
+
+```rust
+use perk_test::Runner;
+
+fn main() -> std::io::Result<()> {
+    let app = Runner::new("examples/hello", "hello", "target")?;
+    let status = app.test()?.arg("--coverage").status()?;
+    assert!(status.success());
+    let report = app.coverage()?.args(["--uncovered", "--json"]).output()?;
+    assert!(report.status.success());
+    println!("{}", String::from_utf8_lossy(&report.stdout));
+    Ok(())
+}
+```
+
+The methods `test()`, `browser()` and `coverage()` return `std::process::Command`.
+They prepare the embedded tools on first use. You control process startup,
+environment and output capture. Use `results_dir()` to find artifacts.
+`perk_test::SCHEMA` and `perk_test::STARTER_TEST` are available without Node.js.
+
+## From the CLI
+
 From an app directory, run `perk test install` once to install Chromium, then
 `perk test`. Node 22 or newer, npm and Cargo are needed on the test machine.
 The CLI installs pinned tools in Cargo's target directory on first use.
@@ -41,7 +71,7 @@ test("Increasing the count is local", async ({ page, perk }) => {
 ```
 
 YAML tests use the suffix `.test.yaml` or `.test.yml`. Perk validates them
-against [the schema](schema.json) before launching a browser. Text and
+against [the schema](runner/schema.json) before launching a browser. Text and
 accessible names use exact matching. Each step has one operation.
 
 ```yaml
@@ -127,7 +157,7 @@ branches = 80
 
 ## Developing the runner
 
-Run `npm ci --ignore-scripts` in this directory, then `node --test steps.test.cjs`.
+From `crates/perk-test/runner`, run `npm ci --ignore-scripts`, then `node --test steps.test.cjs`.
 Build Hello and the CLI, then run `node smoke.cjs ../../../target/debug/perk`
 to exercise a real MCP connection, recording and the headless inspector.
 Use `node managed.cjs ../../../target/debug/perk` to check runtime inspection

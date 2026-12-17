@@ -15,6 +15,7 @@ correctly before any JavaScript runs.
 crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
 crates/perk            request context, sessions, CSRF, router, JS value semantics
 crates/perk-cli        the `perk` command: new, add, dev, check, lsp, types, routes, build, serve, native
+crates/perk-test       Rust API and embedded runner for test, browser and coverage
 crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
 examples/account-demo     the proposal's static article and account page, with phone screens that sign in
 examples/hello            a greeting and a counter, as a page and a phone screen
@@ -68,7 +69,7 @@ installing. See [CLI](https://perk-rs.com/docs/cli/) for every option.
 
 Run `cargo run -p perk-cli -- test -p hello install` to install Chromium, then
 `cargo run -p perk-cli -- test -p hello --coverage` to exercise the running
-Hello app. The [Perk Test guide](crates/perk-cli/testing/README.md) covers
+Hello app. The [Perk Test guide](crates/perk-test/README.md) covers
 TypeScript and YAML, the interactive harness, MCP and shared mobile scenarios.
 
 ## Test pages

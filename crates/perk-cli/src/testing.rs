@@ -1,10 +1,6 @@
-//! Install a content-addressed copy of the test tooling outside the app sources.
+//! Adapt the shared CLI package selector and process handling to Perk Test.
 use crate::{CliError, cargo};
-use std::{
-    fs,
-    hash::{DefaultHasher, Hash, Hasher},
-    process::{Command, Stdio},
-};
+use perk_test::Runner;
 
 pub const USAGE: &str =
     "usage: perk test [-p package] [--url origin] [--browser chromium|firefox|webkit]
@@ -16,32 +12,6 @@ pub const USAGE: &str =
        perk coverage [--json] [--uncovered] [--open] [--baseline report.json] [--changed ref]
        perk coverage --platform ios|android [--json]
 ";
-
-macro_rules! assets {
-    ($($name:literal),*) => { &[$(($name,include_str!(concat!("../testing/", $name)))),*] };
-}
-const FILES: &[(&str, &str)] = assets!(
-    "package.json",
-    "package-lock.json",
-    "index.cjs",
-    "index.d.ts",
-    "session.cjs",
-    "coverage.cjs",
-    "fixtures.cjs",
-    "native.cjs",
-    "assertions.cjs",
-    "browser.cjs",
-    "reports.cjs",
-    "diagnostics.cjs",
-    "harness.cjs",
-    "harness.html",
-    "mcp.cjs",
-    "cli.cjs",
-    "steps.cjs",
-    "schema.json",
-    "config.cjs",
-    "home.test.yaml"
-);
 
 pub fn main(command: &str, mut args: Vec<String>) -> Result<(), CliError> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
@@ -57,56 +27,26 @@ pub fn main(command: &str, mut args: Vec<String>) -> Result<(), CliError> {
         None
     };
     let app = cargo::app(package.as_deref())?;
-    let mut hash = DefaultHasher::new();
-    FILES.hash(&mut hash);
-    let root = app.target.join("perk-test");
-    let cache = root.join(format!("{:x}", hash.finish()));
-    let dir = cache.join("perk-test");
-    let io = |e: std::io::Error| format!("preparing test tools: {e}");
-    if !dir.exists() {
-        let tmp = root.join(format!("install-{}", std::process::id()));
-        fs::create_dir_all(&tmp).map_err(io)?;
-        for (file, source) in FILES {
-            fs::write(tmp.join(file), source).map_err(io)?;
-        }
-        let status = Command::new("npm")
-            .args([
-                "ci",
-                "--ignore-scripts",
-                "--no-audit",
-                "--no-fund",
-                "--prefer-offline",
-            ])
-            .current_dir(&tmp)
-            .stdout(Stdio::null())
-            .status()
-            .map_err(|e| format!("starting npm: {e}"))?;
-        if !status.success() {
-            return Err("npm ci failed for perk-test".to_owned().into());
-        }
-        fs::create_dir_all(&cache).map_err(io)?;
-        if let Err(err) = fs::rename(&tmp, &dir) {
-            if !dir.exists() {
-                return Err(io(err).into());
-            }
-            let _ = fs::remove_dir_all(tmp);
-        }
+    let runner = Runner::new(app.dir(), &app.package, &app.target).map_err(|e| e.to_string())?;
+    let mut node = match command {
+        "test" => runner.test(),
+        "coverage" => runner.coverage(),
+        "browser" => runner.browser(),
+        _ => return Err(CliError::Usage(format!("unknown test command `{command}`"))),
     }
-    let mut node = Command::new("node");
-    node.arg(dir.join("cli.cjs"))
-        .arg(command)
-        .args(args)
-        .current_dir(app.dir())
-        .env("NODE_PATH", cache)
-        .env("PERK_PACKAGE", &app.package)
-        .env("PERK_RESULTS", root.join("results").join(&app.package));
+    .map_err(|e| e.to_string())?;
+    node.args(args);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         Err(format!("starting Node.js: {}", node.exec()).into())
     }
     #[cfg(not(unix))]
-    if node.status().map_err(io)?.success() {
+    if node
+        .status()
+        .map_err(|e| format!("starting Node.js: {e}"))?
+        .success()
+    {
         Ok(())
     } else {
         Err("tests failed".to_string().into())

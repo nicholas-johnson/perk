@@ -2,14 +2,14 @@ name: Release
 
 # Every push to main that touches a published crate releases a new patch
 # version: it bumps the workspace version (0.1.3 -> 0.1.4), commits that bump
-# back to main, tags it vX.Y.Z and publishes the five crates to crates.io.
+# back to main, tags it vX.Y.Z and publishes the changed crates to crates.io.
 #
 # For a manual release, push main and its matching vX.Y.Z tag atomically
 # and publish with Cargo. The next untagged push resumes patch releases.
 #
 # Publishing uses crates.io trusted publishing, so there is no long-lived
 # token to store. Each published crate (perk, perk-cli, perk-compiler,
-# perk-config, perk-markdown) needs this repo and `release.yml` added as a trusted publisher
+# perk-config, perk-markdown, perk-test) needs this repo and `release.yml` added as a trusted publisher
 # under its Settings on crates.io.
 
 on:
@@ -60,6 +60,18 @@ jobs:
           IFS=. read -r major minor patch <<< "$current"
           next="$major.$minor.$((patch + 1))"
           sed -i "s/^version = \"$current\"$/version = \"$next\"/" Cargo.toml
+          # Perk Test has its own patch sequence. Keep an explicit version
+          # change, including the initial release, and skip unchanged releases.
+          manifest=crates/perk-test/Cargo.toml
+          if git diff --quiet "v$current" HEAD -- crates/perk-test; then
+            echo "skip_test=true" >> "$GITHUB_OUTPUT"
+          elif git cat-file -e "v$current:$manifest" 2>/dev/null; then
+            previous=$(git show "v$current:$manifest" | sed -n 's/^version = "\(.*\)"$/\1/p')
+            if grep -Fxq "version = \"$previous\"" "$manifest"; then
+              IFS=. read -r tmajor tminor tpatch <<< "$previous"
+              sed -i "s/^version = .*/version = \"$tmajor.$tminor.$((tpatch + 1))\"/" "$manifest"
+            fi
+          fi
           cargo update --workspace
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "Releasing $current -> $next"
@@ -88,6 +100,11 @@ jobs:
       # crate builds from its packaged sources before uploading it.
       - name: Publish to crates.io
         if: steps.bump.outputs.version != ''
-        run: cargo publish --workspace
+        run: |
+          if [[ "${{ steps.bump.outputs.skip_test }}" == true ]]; then
+            cargo publish --workspace --exclude perk-test
+          else
+            cargo publish --workspace
+          fi
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

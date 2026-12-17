@@ -15,6 +15,8 @@ Use three layers of tests for a Perk app.
 
 ## Running page tests
 
+The CLI uses the [perk-test Rust crate](https://github.com/nicholas-johnson/perk/tree/main/crates/perk-test). Rust tools can use `perk_test::Runner` directly to create test, coverage and browser commands without installing the CLI.
+
 With Node.js 22 or newer, npm and Cargo installed, run these commands in an app directory.
 
 ```sh

@@ -1654,6 +1654,7 @@ dependencies = [
  "libc",
  "lsp-server",
  "perk-compiler",
+ "perk-test",
  "serde_json",
  "url",
 ]
@@ -1705,6 +1706,10 @@ dependencies = [
  "perk-compiler",
  "serde_json",
 ]
+
+[[package]]
+name = "perk-test"
+version = "0.1.0"
 
 [[package]]
 name = "phf"

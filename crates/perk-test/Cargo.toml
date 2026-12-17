@@ -1,0 +1,16 @@
+[package]
+name = "perk-test"
+version = "0.1.0"
+description = "Run Perk browser tests, inspect coverage and drive interactive test sessions from Rust"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["perk", "testing", "playwright", "browser"]
+categories = ["development-tools::testing", "web-programming"]
+include = [
+    "/src/**", "/README.md", "/runner/*.cjs", "/runner/*.json",
+    "/runner/*.html", "/runner/*.yaml", "/runner/*.ts",
+    "!/runner/node_modules/**",
+]
