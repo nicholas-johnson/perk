@@ -6,6 +6,7 @@ public struct WebPolicy: Hashable {
     public let id: String
     public let url: URL
     public let asset: String?
+    public let launch: WebLaunch?
     public let scripts: Bool
     public let confirms: Bool
     public let send: [String: String]
@@ -67,6 +68,18 @@ public struct WebPolicy: Hashable {
             scripts = true
         default: return nil
         }
+        if w.has("grant") || w.has("exchange") {
+            guard w.attr("policy") == "trusted",
+                  let grant = w.attr("grant"), grant.wholeMatch(of: #/[A-Za-z0-9_-]{16,512}/#) != nil,
+                  let raw = w.attr("exchange"), !raw.contains("\\"),
+                  let exchange = URL(string: raw, encodingInvalidCharacters: false),
+                  Self.origin(exchange) == Self.origin(url), exchange.path.hasPrefix("/"),
+                  exchange.query == nil, exchange.fragment == nil,
+                  !raw.contains(grant), !url.absoluteString.contains(grant) else { return nil }
+            launch = WebLaunch(endpoint: exchange, grant: grant)
+        } else {
+            launch = nil
+        }
     }
 
     public func allowsExternal(_ target: URL) -> Bool {
@@ -109,6 +122,7 @@ public struct WebPolicy: Hashable {
 
     public func packet(_ name: String, instance: String, widget: ResolvedWidget, request: String? = nil) -> String? {
         let input = widget.attrs["value-" + name]
+        if let launch, input?.string?.contains(launch.grant) == true { return nil }
         let value: Any
         switch send[name] {
         case "string": guard let s = input?.string else { return nil }; value = s
@@ -132,5 +146,94 @@ public struct WebPolicy: Hashable {
         guard let data = try? JSONSerialization.data(withJSONObject: envelope, options: [.withoutEscapingSlashes]),
               data.count <= 4 * 1024 * 1024 else { return nil }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// An exchange belongs to one installed document. The grant participates
+/// in view identity so rotating it destroys the previous cookie store.
+public struct WebLaunch: Hashable, CustomStringConvertible, Sendable {
+    private let endpoint: URL
+    fileprivate let grant: String
+    public var description: String { "WebLaunch(redacted)" }
+
+    fileprivate init(endpoint: URL, grant: String) {
+        self.endpoint = endpoint
+        self.grant = grant
+    }
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    static func configuration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.timeoutIntervalForRequest = 15
+        return config
+    }
+
+    var request: URLRequest {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(Routes.formEncode([Field("grant", grant)]).utf8)
+        return request
+    }
+
+    public func redeem() async throws -> HTTPCookie {
+        let session = URLSession(configuration: Self.configuration())
+        defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
+        let (_, response) = try await session.data(for: request, delegate: NoRedirect())
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, let cookie = cookie(from: http) else {
+            throw URLError(.badServerResponse)
+        }
+        return cookie
+    }
+
+    /// Foundation infers Path and accepts missing or duplicate attributes.
+    /// Check the original header before accepting the parsed cookie.
+    func cookie(from response: HTTPURLResponse) -> HTTPCookie? {
+        let name = "__Host-perk-embed"
+        guard response.url == endpoint, (200..<300).contains(response.statusCode),
+              let header = response.value(forHTTPHeaderField: "Set-Cookie"),
+              header.utf8.count <= 4096,
+              header.utf8.allSatisfy({ (32...126).contains($0) }) else { return nil }
+        let fields = header.components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let pair = fields.first, pair.hasPrefix(name + "="), pair.count > name.count + 1,
+              !pair.contains(","), !pair.contains(" ") else { return nil }
+        var attributes: [String: String] = [:]
+        for field in fields.dropFirst() {
+            let parts = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let key = parts.first?.lowercased(), attributes[key] == nil else { return nil }
+            let value = parts.count == 2 ? String(parts[1]) : ""
+            switch key {
+            case "secure", "httponly": guard parts.count == 1 else { return nil }
+            case "path": guard value == "/" else { return nil }
+            case "samesite": guard ["lax", "strict"].contains(value.lowercased()) else { return nil }
+            case "max-age": guard let seconds = Int(value), seconds > 0 else { return nil }
+            case "expires":
+                guard !value.contains("="), !value.isEmpty else { return nil }
+            default: return nil
+            }
+            attributes[key] = value
+        }
+        guard ["secure", "httponly", "path", "samesite"].allSatisfy({ attributes[$0] != nil }) else { return nil }
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: endpoint)
+        guard cookies.count == 1, let cookie = cookies.first, cookie.name == name, !cookie.value.isEmpty,
+              cookie.domain == endpoint.host, cookie.path == "/", cookie.isHTTPOnly, cookie.isSecure,
+              cookie.expiresDate.map({ $0 > Date() }) ?? (attributes["expires"] == nil && attributes["max-age"] == nil)
+        else { return nil }
+        return cookie
     }
 }

@@ -59,3 +59,32 @@ fn inbound_limit_is_utf8_bytes() {
     message.push(' ');
     assert!(!accepts("label:string", "token", &message));
 }
+
+/// Check a launch grant before exchanging it. The installed source URL and
+/// exchange URL are literals. Only the server supplies the grant, which must
+/// remain outside browser scripts, URL parameters, logs and persisted state.
+/// Each exchange consumes a fresh grant. A failure must never fall through
+/// to an unprotected document load.
+pub fn accepts_grant(policy: &str, src: &str, exchange: &str, grant: &str) -> bool {
+    fn authority(url: &str) -> Option<&str> {
+        let rest = url.strip_prefix("https://")?;
+        let host = rest.split(['/', '?', '#']).next()?;
+        if host.is_empty()
+            || host.contains('@')
+            || !url.bytes().all(|b| b.is_ascii_graphic() && b != b'\\')
+        {
+            return None;
+        }
+        Some(host.strip_suffix(":443").unwrap_or(host))
+    }
+    policy == "trusted"
+        && (16..=512).contains(&grant.len())
+        && grant
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && !exchange.contains(['?', '#'])
+        && exchange
+            .strip_prefix("https://")
+            .is_some_and(|s| s.contains('/'))
+        && authority(src).is_some_and(|host| Some(host) == authority(exchange))
+}

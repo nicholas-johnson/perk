@@ -265,7 +265,7 @@ const SPECS: &[Widget] = &[
     Widget { name: "Scroll", attrs: &["class"], events: &[], content: Content::Any },
     Widget { name: "Stack", attrs: &["class"], events: &[], content: Content::Any },
     Widget { name: "Text", attrs: &["class"], events: &[], content: Content::Text },
-    Widget { name: "WebView", attrs: &["id", "policy", "src", "asset", "class", "external", "send", "receive", "guard"], events: &["onstatus"], content: Content::None },
+    Widget { name: "WebView", attrs: &["id", "policy", "src", "asset", "class", "external", "send", "receive", "guard", "exchange", "grant"], events: &["onstatus"], content: Content::None },
     Widget { name: "TextField", attrs: &["class", "kind", "label", "multiline", "placeholder", "rows", "value"], events: &["oninput"], content: Content::None },
 ];
 
@@ -505,7 +505,9 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut 
                     .then_some(source.as_str());
                 let n = known.len();
                 known.push(bind.clone());
+                views.sources.push((bind.clone(), *load));
                 walk(body, state, known, inside, views, pager)?;
+                views.sources.pop();
                 known.truncate(n);
             }
         }

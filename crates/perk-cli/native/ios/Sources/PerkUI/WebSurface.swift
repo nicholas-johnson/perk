@@ -57,7 +57,15 @@ private struct DocumentView: View {
                 } description: {
                     Text(error)
                 } actions: {
-                    Button("Retry") { host.start(retry: true) }
+                    Button("Retry") {
+                        if policy.launch == nil { host.start(retry: true) }
+                        else {
+                            // The grant may already be spent. Ask the data
+                            // source for a new document capability.
+                            session.send(id: widget.id, event: "status", value: "retry")
+                            session.reload(resetState: false)
+                        }
+                    }
                 }
             } else if !host.ready {
                 ProgressView().accessibilityLabel("Loading document")
@@ -149,6 +157,8 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     private var foreground = true
     private var sent: [String: JSON] = [:]
     private var timeout: Task<Void, Never>?
+    private var exchange: Task<Void, Never>?
+    private var expiry: Task<Void, Never>?
     private var backTimeout: Task<Void, Never>?
     private var pending: String?
     private var leave: (() -> Void)?
@@ -195,10 +205,51 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         browser.allowsLinkPreview = false
         browser.scrollView.contentInsetAdjustmentBehavior = .never
         view = browser
-        browser.load(URLRequest(url: policy.url))
+        guard let launch = policy.launch else {
+            browser.load(URLRequest(url: policy.url))
+            return
+        }
+        let store = config.websiteDataStore.httpCookieStore
+        exchange = Task { [weak self, weak browser] in
+            do {
+                let cookie = try await launch.redeem()
+                try Task.checkCancellation()
+                await store.setCookie(cookie)
+                let cookies = await store.allCookies()
+                guard !Task.isCancelled, let self, let browser, browser === self.view else { return }
+                guard cookies.count == 1, let stored = cookies.first,
+                      stored.name == cookie.name, stored.value == cookie.value,
+                      stored.domain == cookie.domain, stored.path == "/", stored.isSecure, stored.isHTTPOnly else {
+                    self.fail("The document session could not be established.")
+                    return
+                }
+                if let deadline = cookie.expiresDate {
+                    guard deadline > Date() else {
+                        self.fail("The document session expired.")
+                        return
+                    }
+                    self.expiry = Task { [weak self, weak browser] in
+                        while deadline > Date() {
+                            do { try await Task.sleep(for: .seconds(min(3600, deadline.timeIntervalSinceNow))) }
+                            catch { return }
+                        }
+                        guard !Task.isCancelled, let self, let browser, self.view === browser else { return }
+                        self.fail("The document session expired.")
+                    }
+                }
+                browser.load(URLRequest(url: self.policy.url))
+            } catch {
+                guard !Task.isCancelled, let self, let browser, browser === self.view else { return }
+                self.fail("The document could not be authorised. Retry to request access.")
+            }
+        }
     }
 
     func dispose() {
+        exchange?.cancel()
+        exchange = nil
+        expiry?.cancel()
+        expiry = nil
         timeout?.cancel()
         cancel()
         ready = false

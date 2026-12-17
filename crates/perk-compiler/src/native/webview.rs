@@ -1,14 +1,16 @@
-//! The policy is part of the installed document. Only outbound values may
-//! depend on route parameters, a data source or mutable state.
+//! The installed document fixes the policy. Outbound values may be dynamic.
+//! A launch grant must come directly from a server source.
 
 use super::{AttrValue, Diag, static_value};
-use crate::parse::Element;
+use crate::expr::Expr;
+use crate::parse::{Element, Load, Part};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(super) struct Views {
     ids: BTreeSet<String>,
     guarded: bool,
+    pub(super) sources: Vec<(String, Load)>,
     pub(super) loop_depth: usize,
 }
 
@@ -54,6 +56,16 @@ fn https(s: &str, origin: bool) -> bool {
     let last = host.rsplit('.').next().unwrap_or_default();
     dns && (last.starts_with(|c: char| c.is_ascii_lowercase())
         || host.parse::<std::net::Ipv4Addr>().is_ok())
+}
+
+// Compare the entire validated authority. An explicit default port and
+// an omitted one identify the same origin.
+fn origin(url: &str) -> &str {
+    let authority = url["https://".len()..]
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    authority.strip_suffix(":443").unwrap_or(authority)
 }
 
 fn asset(s: &str) -> bool {
@@ -102,6 +114,33 @@ impl Views {
             }
             "trusted" | "restricted" | "local" => (),
             _ => return Err(error("policy must be trusted, restricted or local")),
+        }
+        if get("exchange").is_some() || get("grant").is_some() {
+            if policy != "trusted" {
+                return Err(error("a launch grant requires a trusted remote view"));
+            }
+            let exchange = literal("exchange")?;
+            if !https(&exchange, false)
+                || exchange.contains(['?', '#'])
+                || !exchange["https://".len()..].contains('/')
+                || origin(&exchange) != origin(&literal("src")?)
+            {
+                return Err(error(
+                    "exchange must be an HTTPS URL on the document origin with a path and no query or fragment",
+                ));
+            }
+            // Only the field reference enters screens.json. Lookup must use
+            // the nearest binding, even when a client source shadows a server one.
+            let grant = get("grant").map(|a| &a.value);
+            let direct = matches!(grant, Some(AttrValue::Parts(parts))
+                if matches!(parts.as_slice(), [Part::Expr(Expr::Path { root, segs, .. })]
+                    if !segs.is_empty() && self.sources.iter().rev().find(|(binding,_)| binding == root)
+                        .is_some_and(|(_, load)| *load == Load::Server)));
+            if !direct {
+                return Err(error(
+                    "grant requires a direct server DataSource field such as `grant={data.grant}`",
+                ));
+            }
         }
         if get("external").is_some() && !literal("external")?.split(',').all(|s| https(s, true)) {
             return Err(error(
@@ -274,6 +313,67 @@ mod tests {
             let src = format!("<script>let items = $state([])</script><Screen>{body}</Screen>");
             let err = compile_tree("webview-id", &[("index.native.perk", &src)]).unwrap_err();
             assert!(err.contains(reason), "{err}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use crate::tests::compile_tree;
+
+    fn screen(load: &str, attrs: &str) -> String {
+        format!(
+            r#"
+            <script>
+              import {{ launch }} from "$sources";
+              let draft = $state("");
+            </script>
+            <Screen>
+              <DataSource source={{launch}} load="{load}" let:data>
+                <WebView id="panel" policy="trusted" src="https://embed.example.org/document" {attrs} />
+              </DataSource>
+            </Screen>"#
+        )
+    }
+
+    #[test]
+    fn launch_requires_a_server_projection_and_literal_same_origin_exchange() {
+        let valid = r#"exchange="https://embed.example.org:443/launch" grant={data.grant}"#;
+        let ok = screen("server", valid);
+        compile_tree("launch-ok", &[("index.native.perk", &ok)]).unwrap();
+        for attrs in [
+            r#"exchange="https://embed.example.org/launch""#,
+            r#"grant={data.grant}"#,
+            r#"exchange={data.exchange} grant={data.grant}"#,
+            r#"exchange="https://embed.example.org/launch" grant="abcdefghijklmnop""#,
+            r#"exchange="https://embed.example.org/launch" grant={'abcdefghijklmnop'}"#,
+            r#"exchange="https://embed.example.org/launch" grant={draft}"#,
+            r#"exchange="https://embed.example.org/launch" grant={data}"#,
+            r#"exchange="https://embed.example.org/launch" grant={data.grant ?? draft}"#,
+            r#"exchange="https://embed.example.org/launch" grant="prefix{data.grant}""#,
+            r#"exchange="https://embed.example.org:444/launch" grant={data.grant}"#,
+            r#"exchange="https://embed.example.org.fake/launch" grant={data.grant}"#,
+            r#"exchange="http://embed.example.org/launch" grant={data.grant}"#,
+            r#"exchange="https://embed.example.org/launch?extra=1" grant={data.grant}"#,
+            r#"exchange="https://embed.example.org/launch&#35;fragment" grant={data.grant}"#,
+        ] {
+            let src = screen("server", attrs);
+            let err = compile_tree("launch-invalid", &[("index.native.perk", &src)]).unwrap_err();
+            assert!(
+                err.contains("exchange") || err.contains("grant"),
+                "{attrs}: {err}"
+            );
+        }
+        for src in [
+            screen("client", valid),
+            ok.replace("trusted", "restricted"),
+            ok.replace(
+                r#"policy="trusted" src="https://embed.example.org/document""#,
+                r#"policy="local" asset="shell.html""#,
+            ),
+        ] {
+            let err = compile_tree("launch-invalid", &[("index.native.perk", &src)]).unwrap_err();
+            assert!(err.contains("grant"), "{err}");
         }
     }
 }

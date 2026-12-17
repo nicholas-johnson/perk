@@ -33,7 +33,12 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.perk.core.*
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** State belongs to the mounted document. Attribute updates only deliver changed values. */
 @Composable
@@ -48,7 +53,8 @@ internal fun WebWidget(w: ResolvedNode.Widget) {
         }
         var retry by remember(policy) { mutableIntStateOf(0) }
         key(policy, retry) {
-            val page = remember { Document(policy, session, app, w) }
+            val scope = rememberCoroutineScope()
+            val page = remember { Document(policy, session, app, w, scope) }
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             val activity = LocalActivity.current
             DisposableEffect(page) {
@@ -107,7 +113,8 @@ internal fun WebWidget(w: ResolvedNode.Widget) {
             if (error != null) {
                 Notice("Cannot open document", error, "Retry") {
                     session.send(w.id, "status", "retry")
-                    retry++
+                    if (policy.launch == null) retry++
+                    else session.reload(resetState = false) // Only a fresh grant can reopen this document.
                 }
             } else {
                 AndroidView(
@@ -164,6 +171,7 @@ private class Document(
     val session: ScreenSession,
     val app: AppModel,
     private var widget: ResolvedNode.Widget,
+    private val scope: CoroutineScope,
 ) : WebViewClient() {
     // A fresh origin per bundled document, with no network fallback or shared storage.
     private val url: String = policy.source?.let { source ->
@@ -179,6 +187,7 @@ private class Document(
     private val bridge = WebBridge(policy.receive)
     private var browser: WebView? = null
     private var profile: String? = null
+    private var exchange: Job? = null
     private var started = false
     private var registered = false
     private var paused = false
@@ -248,9 +257,30 @@ private class Document(
             registered = true
         }
         status("loading")
-        view.loadUrl(url)
+        val launch = policy.launch
+        if (launch == null) view.loadUrl(url)
+        else exchange = scope.launch {
+            val cookie = withContext(Dispatchers.IO) {
+                try { launch.exchange() } catch (_: Exception) { null }
+            }
+            if (!awaitingGrant(view)) return@launch
+            if (cookie == null) return@launch fail("Request a new document session and try again.")
+            try {
+                cookies.setCookie(url, cookie) { accepted ->
+                    if (awaitingGrant(view)) {
+                        if (accepted) view.loadUrl(url)
+                        else fail("The browser could not start a private session.")
+                    }
+                }
+            } catch (_: Exception) {
+                fail("The browser could not start a private session.")
+            }
+        }
         return view
     }
+
+    private fun awaitingGrant(view: WebView) = current() && view === browser && profile != null &&
+        !dead && loading && bridge.phase == WebBridge.Phase.LOADING
 
     private fun post(text: String) {
         browser?.postWebMessage(WebMessage(text), Uri.parse(origin))
@@ -302,11 +332,13 @@ private class Document(
     }
 
     fun invalidate() {
+        exchange?.cancel()
         bridge.close()
         proceed = null
     }
 
     fun release(view: WebView) {
+        exchange?.cancel()
         bridge.close()
         browser = null
         if (!dead) {
@@ -321,6 +353,7 @@ private class Document(
 
     fun fail(message: String, state: String = "failed") {
         if (browser == null || error != null) return
+        exchange?.cancel()
         bridge.close()
         loading = false
         waiting = false

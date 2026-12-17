@@ -1,6 +1,12 @@
 package dev.perk.core
 
+import java.net.CookieHandler
 import java.net.URI
+import java.net.URL
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import javax.net.ssl.HttpsURLConnection
 import java.util.UUID
 
 /** Immutable capabilities of one document. Changing values do not change identity. */
@@ -13,6 +19,7 @@ internal data class WebPolicy(
     val receive: Map<String, String>,
     val send: Map<String, String>,
     val confirm: Boolean,
+    val launch: WebGrant?,
 ) {
     val bridged get() = confirm || receive.isNotEmpty() || send.isNotEmpty()
 
@@ -38,8 +45,12 @@ internal data class WebPolicy(
             val guard = w.attr("guard")
             require(guard == null || guard == "confirm")
             require(policy != "restricted" || receive.isEmpty() && send.isEmpty() && guard == null)
+            val launch = if (w.has("grant") || w.has("exchange")) {
+                require(policy == "trusted")
+                WebGrant.create(requireNotNull(source), requireNotNull(w.attr("exchange")), requireNotNull(w.attr("grant")))
+            } else null
             return WebPolicy(requireNotNull(w.attr("id")).also { require(it.isNotBlank()) },
-                source, asset, policy != "restricted", external, receive, send, guard != null)
+                source, asset, policy != "restricted", external, receive, send, guard != null, launch)
         }
 
         fun origin(url: String): String? {
@@ -151,5 +162,76 @@ internal class WebBridge(
             else -> append(c)
         }
         append('"')
+    }
+}
+
+/** One document capability. Its secret is never put into a URL or logged. */
+internal class WebGrant private constructor(private val endpoint: URI, private val secret: String) {
+    override fun equals(other: Any?) = other is WebGrant && endpoint == other.endpoint && secret == other.secret
+    override fun hashCode() = endpoint.hashCode() * 31 + secret.hashCode()
+    override fun toString() = "WebGrant(redacted)"
+
+    companion object {
+        fun create(source: String, exchange: String, grant: String): WebGrant {
+            require(grant.matches(Regex("[A-Za-z0-9_-]{16,512}")))
+            val origin = requireNotNull(WebPolicy.origin(source))
+            require(WebPolicy.origin(exchange) == origin)
+            val endpoint = URI(exchange)
+            require(endpoint.rawPath.startsWith('/') && endpoint.rawQuery == null && endpoint.rawFragment == null)
+            return WebGrant(endpoint, grant)
+        }
+
+        /** Reject ambiguous responses. Only the single validated cookie enters the profile. */
+        fun cookie(values: List<String>, now: Instant = Instant.now()): String? {
+            val raw = values.singleOrNull() ?: return null
+            if (raw.length > 4096 || raw.any { it.code !in 32..126 }) return null
+            val parts = raw.split(';').map(String::trim)
+            val pair = parts.first()
+            if (!pair.startsWith("__Host-perk-embed=")) return null
+            val value = pair.substringAfter('=')
+            if (value.isEmpty() || value.any { it in " ,\"\\" }) return null
+            val seen = mutableSetOf<String>()
+            for (attr in parts.drop(1)) {
+                val key = attr.substringBefore('=').lowercase()
+                if (!seen.add(key)) return null
+                val arg = attr.substringAfter('=', "")
+                when (key) {
+                    "secure", "httponly" -> if ('=' in attr) return null
+                    "path" -> if (arg != "/") return null
+                    "samesite" -> if (arg.lowercase() !in setOf("lax", "strict")) return null
+                    "max-age" -> if ((arg.toLongOrNull() ?: return null) <= 0 || !arg.all { it in '0'..'9' }) return null
+                    "expires" -> {
+                        val expiry = runCatching { ZonedDateTime.parse(arg, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant() }.getOrNull()
+                        if (expiry == null || !expiry.isAfter(now)) return null
+                    }
+                    else -> return null
+                }
+            }
+            return raw.takeIf { seen.containsAll(listOf("secure", "httponly", "path", "samesite")) }
+        }
+    }
+
+    /** A separate native request, independent of both the app client and the browser.
+     * Refuse a process cookie handler rather than reading or mutating a shared jar.
+     * Fixed-length streaming also disables automatic authentication/redirect retries. */
+    fun exchange(connect: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection }): String? {
+        if (CookieHandler.getDefault() != null) return null
+        val connection = connect(endpoint.toURL())
+        return try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            val body = Routes.formEncode(listOf(Field("grant", secret))).toByteArray()
+            connection.setFixedLengthStreamingMode(body.size)
+            connection.outputStream.use { it.write(body) }
+            if (connection.responseCode !in 200..299 || connection.url.toURI() != endpoint) return null
+            cookie(connection.headerFields.entries.filter { it.key.equals("Set-Cookie", ignoreCase = true) }.flatMap { it.value })
+        } finally {
+            connection.disconnect()
+        }
     }
 }

@@ -837,3 +837,64 @@ fn delivery() {
     }).collect();
     check("delivery.json", &json!(cases));
 }
+
+#[test]
+fn grants() {
+    use perk_native_spec::webview::accepts_grant;
+    let src = "https://embed.example.org/document";
+    let exchange = "https://embed.example.org/launch";
+    let sample = "abcDEF12345678_-";
+    let mut cases = vec![];
+    let mut add = |name: &str, policy: &str, src: &str, exchange: &str, grant: &str, expected: bool| {
+        let accepted = accepts_grant(policy, src, exchange, grant);
+        assert_eq!(accepted, expected, "{name}");
+        cases.push(json!({ "name":name, "policy":policy, "src":src, "exchange":exchange, "grant":grant, "accepted":accepted }));
+    };
+    add("minimum", "trusted", src, exchange, sample, true);
+    add("maximum", "trusted", src, exchange, &"A".repeat(512), true);
+    add("short", "trusted", src, exchange, &"a".repeat(15), false);
+    add("oversized", "trusted", src, exchange, &"a".repeat(513), false);
+    add("non-ASCII", "trusted", src, exchange, "abcDEF12345678_é", false);
+    add("padding", "trusted", src, exchange, "abcDEF12345678_=", false);
+    add("line break", "trusted", src, exchange, "abcDEF12345678_-\n", false);
+    add("restricted", "restricted", src, exchange, sample, false);
+    add("local", "local", src, exchange, sample, false);
+    for (name, endpoint, expected) in [
+        ("default port", "https://embed.example.org:443/launch", true),
+        ("foreign host", "https://embed.example.org.fake/launch", false),
+        ("foreign port", "https://embed.example.org:444/launch", false),
+        ("userinfo", "https://user@embed.example.org/launch", false),
+        ("insecure", "http://embed.example.org/launch", false),
+        ("query", "https://embed.example.org/launch?x=1", false),
+        ("fragment", "https://embed.example.org/launch#part", false),
+        ("missing path", "https://embed.example.org", false),
+    ] {
+        add(name, "trusted", src, endpoint, sample, expected);
+    }
+    check("grants.json", &json!(cases));
+}
+
+#[test]
+fn grant_is_resolved_from_the_server_only() {
+    let src = r#"
+        <script>import { launch } from "$sources";</script>
+        <Screen>
+            <DataSource source={launch} load="server" let:data>
+                <WebView id="panel" policy="trusted" src="https://embed.example.org/document"
+                    exchange="https://embed.example.org/launch" grant={data.grant} />
+            </DataSource>
+        </Screen>"#;
+    let bundle = compile("grant", &[("index.native.perk".into(), src.into())]);
+    let doc = document(&bundle, "/");
+    let grant = "abcDEF12345678_-";
+    assert!(!bundle.to_string().contains(grant));
+    let node = &doc["tree"][0]["children"][0]["children"][0];
+    assert_eq!(node["attrs"]["grant"], json!({"path":["data","grant"]}));
+    let screen = Screen::open(doc, &BTreeMap::new()).unwrap();
+    assert!(!screen.resolve(&[]).to_json().to_string().contains("WebView"));
+    let view = screen.resolve(&[loaded("launch", &[], json!({"grant":grant}))]);
+    let attrs = &view.tree[0]["children"][0]["attrs"];
+    assert_eq!(attrs["grant"], grant);
+    assert_eq!(attrs["exchange"], "https://embed.example.org/launch");
+    assert_eq!(attrs["src"], "https://embed.example.org/document");
+}

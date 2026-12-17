@@ -11,6 +11,7 @@ mod socket;
 mod data;
 pub mod dev;
 mod error;
+pub mod embed;
 mod head;
 mod host;
 pub mod js;
