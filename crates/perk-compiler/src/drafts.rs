@@ -140,7 +140,14 @@ impl Gen<'_> {
                 out.push_str(include_str!("drafts.js"));
             }
         }
-        let _ = writeln!(out, "const $s = state({{ {} }});", init.join(", "));
+        if let Some(probes) = &self.probes {
+            let ids = probes.points.iter().filter(|(_,(_,kind,_))| kind == "state")
+                .map(|(id,(_,_,name))| (name,id)).collect::<std::collections::BTreeMap<_,_>>();
+            let ids = serde_json::to_string(&ids).unwrap();
+            let _ = writeln!(out, "const $s = new Proxy(state({{ {} }}), {{set(target,key,value) {{ const id = ({ids})[key]; if (id) globalThis.__perkHit?.(id); return Reflect.set(target,key,value); }} }});", init.join(", "));
+        } else {
+            let _ = writeln!(out, "const $s = state({{ {} }});", init.join(", "));
+        }
     }
 }
 

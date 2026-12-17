@@ -41,10 +41,10 @@ Two dependencies matter:
 
 ```toml
 [dependencies]
-perk = "0.8"
+perk = "0.9"
 
 [build-dependencies]
-perk-compiler = "0.8"
+perk-compiler = "0.9"
 ```
 
 `perk-compiler` runs at build time. It does not link the server runtime. It does depend on `perk-markdown`, which turns a `.md` route into HTML. `perk` is linked into your binary. The generated code reaches `serde_json` and `tokio::try_join!` through `perk`, so you do not need `serde_json` yourself unless your own code uses it. You will want `serde` (for views), `tokio`, and `axum` (to serve the router).
@@ -151,7 +151,7 @@ Inside `OUT_DIR` the compiler writes:
 | `perk_assets/runtime.<hash>.js` | The shared browser runtime, if any page is interactive. |
 | `perk_assets/<name>.<hash>.css` | The stylesheet for each page with a non-empty `<style>`. |
 
-Assets are embedded into your binary with `include_str!`, so a release build is a single executable with no asset directory to deploy. They are served under `/_perk/assets/` with a year-long immutable cache header; the hash in the name changes whenever the content does. See [Generated code](/docs/generated-code/) for a walk through the generated file.
+Assets are embedded into your binary with `include_str!` or `include_bytes!`, so a release build is a single executable with no asset directory to deploy. They are served under `/_perk/assets/` with a year-long immutable cache header; the hash in the name changes whenever the content does. See [Generated code](/docs/generated-code/) for a walk through the generated file.
 
 ## Library plus binary
 
@@ -173,6 +173,24 @@ pub fn app(upstream_latency: Duration, secure_cookies: bool) -> perk::App<AppSta
 ## Actions
 
 Form actions are plain async functions registered with `App::action(path, handler)`. They do not have to live in any particular module; the demo uses `src/actions.rs`. Each takes a `RequestContext` and the submitted `Form` and returns a `Redirect` or an `Error`. See [Form actions](/docs/form-actions/).
+
+## Imported assets
+
+A web page, layout or component can import files relative to its own directory or through `$lib/`. Keep the files under `src/`. Reference the default import directly in `src`, `href` or `poster`.
+
+```svelte
+<script>
+  import guide from "$lib/guide.pdf";
+  import cover from "./cover.jpg?widths=320,640,960";
+</script>
+
+<a href={guide}>Download the guide</a>
+<img src={cover} sizes="(max-width: 640px) 100vw, 640px" alt="Guide cover">
+```
+
+Perk embeds each file in the Rust binary and writes it under `_perk/assets/` on static export. Files with the same bytes and extension share a SHA-256 URL across routes. Production serves them with a one-year immutable cache lifetime. Static exports apply the configured base to every candidate. Ordinary imports preserve the original bytes for images, fonts, PDF, MP3, MP4, WebM, WebAssembly and text files.
+
+For a still PNG, JPEG or WebP image up to 32 megapixels, add `?responsive` for widths of 320, 640, 960, 1280 and 1920 pixels. Or specify up to twelve widths of 1–8192 pixels with `?widths=`. Perk caps widths at the original size and removes duplicates. Use an `img` without explicit `width`, `height` or `srcset`. The compiler supplies those attributes and wraps the image in a `picture` with AVIF and WebP sources, PNG fallback candidates and the original `src`. The browser chooses the image using HTML alone. Image conversion adds build time and increases binary size.
 
 ## `public/`
 

@@ -1,0 +1,10 @@
+name: Decrease from two and stop at zero
+steps:
+  - goto: /
+  - click: { button: Increase }
+  - click: { button: Increase }
+  - expect: { text: "That's 2.", visible: true }
+  - click: { button: Decrease }
+  - expect: { selector: "#count", text: "1" }
+  - click: { button: Decrease }
+  - expect: { button: Decrease, disabled: true }

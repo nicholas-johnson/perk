@@ -77,16 +77,20 @@ The header above is real: three consecutive requests to the demo's account page,
 
 ## JavaScript per route
 
-The [browser budget check](https://github.com/nicholas-johnson/perk/blob/main/.github/scripts/browser-budget.py) measures a cold visit to each example. It counts each JavaScript URL once, estimates gzip per file and measures the inline JSON separately. These figures are for Perk 0.7 with development tools disabled.
+The [browser budget check](https://github.com/nicholas-johnson/perk/blob/v0.9.0/.github/scripts/browser-budget.py) measures a cold visit to each example. It counts each JavaScript URL once, estimates gzip per file and measures the inline JSON separately. These figures were measured on Perk 0.9.0 with development tools disabled.
 
 | Example | JavaScript | Gzip estimate | Inline JSON |
 | --- | ---: | ---: | ---: |
 | Article, login or receipt | 0 B | 0 B | 0 B |
-| Counter | 6,884 B | 3,005 B | 0 B |
-| [Quantity editor](/docs/state-and-events/#derived-values-and-bindings) | 10,205 B | 3,754 B | 54 B |
-| [Keyed records](/docs/blocks-and-updates/#editing-server-records) | 15,450 B | 6,587 B | 135 B |
-| Account | 12,773 B | 5,272 B | 123 B |
-| [Enhanced profile](/docs/form-actions/#progressive-enhancement) | 14,178 B | 6,381 B | 49 B |
+| [Streamed activity](/docs/server-loading/#ordered-html-streaming) | 0 B | 0 B | 0 B |
+| Client-loaded activity | 8,496 B | 4,034 B | 0 B |
+| [Navigation demo](/docs/pages-and-routes/#client-navigation) at `/preview` | 7,455 B | 2,918 B | 0 B |
+| Persistent layout at `/book/42/` | 16,121 B | 6,792 B | 0 B |
+| Counter | 6,836 B | 2,983 B | 0 B |
+| [Quantity editor](/docs/state-and-events/#derived-values-and-bindings) | 10,157 B | 3,732 B | 54 B |
+| [Keyed records](/docs/blocks-and-updates/#editing-server-records) | 15,534 B | 6,616 B | 135 B |
+| Account | 12,759 B | 5,261 B | 123 B |
+| [Enhanced profile](/docs/form-actions/#progressive-enhancement) | 14,168 B | 6,382 B | 49 B |
 
 Run `perk routes` in the account demo to see the breakdown. The account page uses a 4,885 B entry module, 5,769 B of core runtime and 2,119 B of client loading code. The profile page opts into a 3,630 B form module. Shared modules are cached by URL, so adding the two cold totals would count some files twice. Externally hosted dependencies and unbundled user imports are outside these figures.
 

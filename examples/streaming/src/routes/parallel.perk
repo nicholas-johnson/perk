@@ -1,0 +1,24 @@
+<script>
+  import { activity, quick, failed } from "$sources";
+</script>
+<title>Recent activity</title>
+<main>
+  <h1 id="heading">Recent activity</h1>
+  <DataSource source={activity} load="parallel" let:data>
+    <template slot="failure"><p id="fallback">Activity unavailable.</p></template>
+    <ul id="activity">
+      {#each data.items as item}
+        <li>{item}</li>
+      {/each}
+    </ul>
+  </DataSource>
+  <DataSource source={quick} load="parallel" let:data>
+    <template slot="failure">Unavailable.</template>
+    <p id="quick">{#each data.items as item}{item}{/each}</p>
+  </DataSource>
+  <DataSource source={failed} load="parallel" let:data>
+    <template slot="failure"><p id="fallback">Activity unavailable.</p></template>
+    <p>Success</p>
+  </DataSource>
+  <footer>End of activity</footer>
+</main>

@@ -1,6 +1,6 @@
 // One listener set per document. A fresh API scope is created by each entry
 // module, including repeat visits to a page whose imports are already cached.
-let active, current, pending, activating, restoring;
+let active, current, pending, activating, restoring, extra;
 let sequence = 0, index = 0;
 const positions = new Map(), warming = new Set();
 const route = Symbol("route");
@@ -62,6 +62,13 @@ function observe() {
   globalThis.__perkTrack?.(route);
 }
 
+function cancelPending() {
+  if (!pending) return;
+  ++sequence;
+  pending.controller.abort();
+  pending = null;
+}
+
 function changed() {
   active?.life?.update(new Set([route]));
 }
@@ -88,13 +95,9 @@ function install() {
     }
     const url = new URL(location.href);
     const next = event.state?.__perkIndex;
-    if (current.pathname === url.pathname && current.search === url.search && current.hash !== url.hash) {
+    if (!extra?.same(index, next) && current.pathname === url.pathname && current.search === url.search && current.hash !== url.hash) {
       // A browser-owned fragment change should leave the document intact.
-      if (pending) {
-        ++sequence;
-        pending.controller.abort();
-        pending = null;
-      }
+      cancelPending();
       positions.set(index, [scrollX, scrollY]);
       current = url;
       index = next ?? index + 1;
@@ -112,7 +115,11 @@ function install() {
 function destination(doc, url) {
   if (!doc.head.querySelector('meta[name="perk-navigation"][content="1"]') ||
       doc.querySelector("base,meta[http-equiv]")) return;
-  const scripts = doc.querySelectorAll('script:not(#perk-payload[type="application/json"]):not([src="/_perk/dev.js"])');
+  // Registration is document-scoped and must not run again on a managed visit.
+  let scripts = doc.querySelectorAll('script:not(#perk-payload[type="application/json"],[data-perk-sw])');
+  // dev:start
+  scripts = [...scripts].filter(s => s.getAttribute("src") !== "/_perk/dev.js");
+  // dev:end
   if (scripts.length !== 1 || scripts[0].type !== "module") return;
   const src = new URL(scripts[0].getAttribute("src"), url);
   if (!local(src) || !src.pathname.includes("/_perk/assets/")) return;
@@ -145,9 +152,7 @@ async function go(url, type, options = {}, next) {
   for (const guard of active?.before ?? []) guard({ ...visit, cancel() { cancelled = true; } });
   if (cancelled) {
     if (pending) {
-      ++sequence;
-      pending.controller.abort();
-      pending = null;
+      cancelPending();
       changed();
     }
     if (pop) {
@@ -167,6 +172,20 @@ async function go(url, type, options = {}, next) {
   };
   if (activating) return full();
   pending?.controller.abort();
+  if (pop && extra?.same(index, next)) {
+    ++sequence;
+    pending = null;
+    positions.set(index, [scrollX, scrollY]);
+    extra.save(active, index);
+    current = url;
+    index = next;
+    changed();
+    const focus = extra.restore(active, index, true);
+    await Promise.resolve();
+    focusPage(focus);
+    if (positions.has(index)) scrollTo(...positions.get(index));
+    return true;
+  }
   const controller = new AbortController();
   const id = ++sequence;
   pending = { ...visit, controller };
@@ -187,7 +206,9 @@ async function go(url, type, options = {}, next) {
     const position = [scrollX, scrollY];
     positions.set(index, position);
     activating = { ...visit, to: final };
+    extra?.save(active, index);
     globalThis.__perkStop?.();
+    extra?.activate(doc);
     active = null;
     if (pop || options.replaceState) {
       index = next ?? index;
@@ -196,6 +217,7 @@ async function go(url, type, options = {}, next) {
       history.pushState({ __perkIndex: ++index }, "", final);
       positions.delete(index);
     }
+    if (!pop) extra?.reset(index, options.replaceState);
     current = final;
     pending = null;
     const sheets = [...doc.head.querySelectorAll('link[rel="stylesheet"]')].map(sheet =>
@@ -209,7 +231,9 @@ async function go(url, type, options = {}, next) {
     src.hash = "perk-" + id;
     await Promise.all([import(src.href), ...sheets]);
     if (!active) return full();
-    focusPage(focus);
+    const restored = pop && final.href === url.href && extra?.restore(active, index, false);
+    await Promise.resolve();
+    focusPage(restored || focus);
     const saved = pop ? positions.get(index) : options.noScroll && position;
     if (saved) scrollTo(...saved);
     else {
@@ -233,18 +257,30 @@ async function go(url, type, options = {}, next) {
   }
 }
 
-export function startNav(life) {
+function shallow(url, replace, prepare) {
+  if (pending || activating || restoring) return;
+  prepare(index);
+  positions.set(index, [scrollX, scrollY]);
+  if (replace) history.replaceState(history.state, "", url);
+  else history.pushState({ __perkIndex: ++index }, "", url);
+  current = url;
+  changed();
+}
+
+export function startNav(life, extension) {
+  extra ??= extension;
   if (!current) install();
   const scope = active = { life, before: new Set(), after: new Set() };
   if (!activating) queueMicrotask(() => {
     if (scope === active) for (const callback of scope.after) callback({ type: "enter", from: null, to: new URL(current) });
   });
   return {
+    ...extra?.api(scope, () => scope === active, shallow, () => { cancelPending(); changed(); }),
     goto: (href, options) => scope === active ? go(new URL(href, location.href), "goto", options) : Promise.resolve(false),
     preloadData,
     beforeNavigate(fn) { scope.before.add(fn); return () => scope.before.delete(fn); },
     afterNavigate(fn) { scope.after.add(fn); return () => scope.after.delete(fn); },
-    page: { get url() { observe(); return new URL(current); } },
+    page: { get url() { observe(); return new URL(current); }, get state() { observe(); return extra?.state(index) ?? {}; } },
     navigating: {
       get from() { observe(); return pending?.from ?? null; },
       get to() { observe(); return pending?.to ?? null; },

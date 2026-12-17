@@ -4,6 +4,12 @@
 <script>
   let draft = $state("");
   let visits = $state(0);
+  const shared = layoutCache("brand");
+  let bookmark = $state("");
+  snapshot({
+    capture: () => bookmark,
+    restore: value => { bookmark = value; }
+  });
   beforeNavigate(({ cancel }) => {
     if (draft) cancel();
   });
@@ -13,6 +19,7 @@
     return () => window.removeEventListener("reading", increment);
   });
   $effect(() => {
+    document.querySelector("#pane").textContent = page.state.pane ?? "Desk";
     document.querySelector("#route").textContent = page.url.pathname;
     document.querySelector("#pending").textContent = navigating.to?.pathname ?? "";
   });
@@ -34,6 +41,13 @@
 <p>Current path <output id="route"></output> <output id="pending"></output></p>
 <p>Reading events <output id="events">{visits}</output></p>
 <p><a id="intent" href="/book/8/" data-perk-preload-data="hover">Look ahead to book 8</a></p>
+<label>Bookmark <input id="bookmark" bind:value={bookmark} /></label>
+<button id="details" onclick={() => pushState("?pane=details", { pane: "Details" })}>Details</button>
+<button id="summary" onclick={() => replaceState("?pane=summary", { pane: "Summary" })}>Summary</button>
+<output id="pane">Desk</output>
+<button id="save" onclick={() => shared.set("bookmark", bookmark)}>Save for this layout</button>
+<button id="load" onclick={() => { bookmark = shared.get("bookmark") ?? ""; }}>Load</button>
+<button id="forget" onclick={() => clearNavigation()}>Forget session</button>
 <section id="notes">
   <label>Draft note <input id="draft" bind:value={draft} /></label>
   <p>Clear the note before you leave the desk.</p>

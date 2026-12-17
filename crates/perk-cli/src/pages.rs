@@ -7,7 +7,9 @@ use crate::cargo::{self, Workspace};
 use crate::{CliError, value};
 
 pub const CHECK_USAGE: &str = "\
-usage: perk check [-p <package>]
+usage: perk check [--json] [-p <package>]
+
+  --json          emit an array of diagnostics with UTF-8 byte ranges
 
 Compiles every page, layout and component under src/routes and src/lib and
 reports any errors. Rust code is not compiled; use `cargo check` for that.
@@ -87,20 +89,51 @@ fn compile_app(ws: &Workspace) -> Result<Vec<RouteSummary>, String> {
     compile_quiet(&cfg)
 }
 
-pub fn check(args: Vec<String>) -> Result<(), CliError> {
+fn warnings(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<perk_compiler::tooling::Diagnostic>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_symlink() { continue }
+        if path.is_dir() { warnings(&path, root, out); }
+        else if path.extension().is_some_and(|e| e == "perk") && let Ok(src) = std::fs::read_to_string(&path) {
+            out.extend(perk_compiler::tooling::warnings(path.strip_prefix(root).unwrap_or(&path), &src));
+        }
+    }
+}
+
+pub fn check(mut args: Vec<String>) -> Result<(), CliError> {
+    use perk_compiler::tooling::{Diagnostic, capture};
+    let json = args.iter().any(|s| s == "--json");
+    args.retain(|s| s != "--json");
     let package = package_arg(args)?;
     let apps = cargo::apps(package.as_deref())?;
     let mut failed = Vec::new();
+    let mut all = Vec::new();
     for ws in &apps {
-        match compile_app(ws) {
-            Ok(routes) => eprintln!("\x1b[32m    ok\x1b[0m {} ({} routes)", ws.package, routes.len()),
+        let (result, mut issues) = capture(|| compile_app(ws));
+        for dir in ["src/routes", "src/lib"] {
+            warnings(&ws.dir().join(dir), ws.dir(), &mut issues);
+        }
+        match result {
+            Ok(routes) => if !json { eprintln!("\x1b[32m    ok\x1b[0m {} ({} routes)", ws.package, routes.len()); },
             Err(e) => {
-                eprintln!("{e}");
-                eprintln!("\x1b[31mfailed\x1b[0m {}", ws.package);
+                if !json { eprintln!("{e}"); }
+                if !issues.iter().any(|i| i.severity == "error") {
+                    issues.push(Diagnostic {file: "perk.toml".into(), start:0, end:0, line:1, column:1, severity:"error",message:e, help:None});
+                }
                 failed.push(ws.package.clone());
             }
         }
+        issues.sort_by(|a,b| (&a.file,a.start).cmp(&(&b.file,b.start)));
+        for mut issue in issues {
+            issue.file = ws.dir().join(issue.file);
+            if !json && issue.severity == "warning" {
+                eprintln!("warning: {}:{}:{}: {} {}", issue.file.display(),issue.line,issue.column,issue.message,issue.help.as_deref().unwrap_or(""));
+            }
+            all.push(issue);
+        }
     }
+    if json { println!("{}",serde_json::to_string(&all).map_err(|e|e.to_string())?); }
     if failed.is_empty() { Ok(()) } else { Err(CliError::Failed(format!("pages failed to compile in {}", failed.join(", ")))) }
 }
 

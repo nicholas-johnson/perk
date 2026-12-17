@@ -25,7 +25,7 @@ See [form actions](../site/src/routes/docs/form-actions.md#progressive-enhanceme
 
 The [router tests](../examples/account-demo/tests/acceptance.rs) count resolver calls. Two successful saves and their refreshes make two additional account reads and zero additional activity reads. The [Chromium test](../examples/account-demo/tests/profile.cjs) delays the first refresh until the second completes, loses a response after the write, cancels a request, signs out and signs in as another user. It also checks multipart data, submitter values, Retry and empty results.
 
-The cache ends with the current page. Shared layout caching and `{#await}` for browser promises remain separate proposals. Response ordering protects the displayed result. Applications that need concurrent write conflict detection still need to enforce it in Rust.
+The cache ends with the current page. Perk 0.9 adds [shared layout caches](navigation-history.md) and [browser promises](p7-syntax-and-reactivity.md#browser-promises). Response ordering protects the displayed result. Applications that need concurrent write conflict detection still need to enforce it in Rust.
 
 ## Production measurements
 

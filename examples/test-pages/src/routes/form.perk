@@ -12,12 +12,12 @@
   {#if data.hasText}<p id="last">Last message: {data.text}</p>{:else}<p id="last">No message yet.</p>{/if}
 </DataSource>
 <form id="server-form" method="post" action="/form/echo">
-  <input name="message" placeholder="Rendered by Rust"><button>Send</button>
+  <input aria-label="Message" name="message" placeholder="Rendered by Rust"><button>Send</button>
 </form>
 <button id="show-second" onclick={() => second = !second}>Show a form rendered by the browser</button>
 {#if second}
 <form id="browser-form" method="post" action="/form/echo">
-  <input name="message" value="from the browser"><button>Send</button>
+  <input aria-label="Message" name="message" value="from the browser"><button>Send</button>
 </form>
 {/if}
 

@@ -54,4 +54,8 @@ function displayName(payload: Account): string {
 
 Web form success still uses HTTP redirects. Invalid forms render HTML with feedback. The generated action types describe existing responses and do not add a browser protocol.
 
-Resolver types are compiled later by Cargo. Perk knows field paths and iterated lists at template compilation time. Scalar values and whole-object reads therefore use `unknown`. Narrow values before using them. The handoff includes fields chosen for browser use, so fields referenced only by Rust rendering are absent.
+## Projected Rust types in P6
+
+The 0.9 compiler reads top-level async resolver signatures and matching named structs in `src/sources.rs` or `src/sources/mod.rs`. It maps Rust strings, booleans and common numeric fields to TypeScript primitives. `Option<T>` adds `null`. Lists include only the item fields selected by that view. A template read of `displayName` can resolve to `display_name` in Rust.
+
+The generated shapes still allow missing fields. Unknown types and whole-object reads stay `unknown`. Custom Serde attributes can prevent inference. Neither the resolver index nor the editor adds fields to the browser handoff. Use `cargo check` for Rust and a TypeScript checker for code that consumes the generated declarations.

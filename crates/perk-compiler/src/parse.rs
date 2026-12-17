@@ -4,6 +4,8 @@
 use crate::Diag;
 #[path = "source_views.rs"]
 mod source_views;
+#[path = "await_block.rs"]
+mod await_block;
 use source_views::SourceViews;
 use crate::expr::{self, Expr};
 
@@ -25,6 +27,8 @@ pub enum Node {
     Element(Element),
     If {
         id: usize,
+        /// Original template locations survive derived-expression expansion.
+        arm_positions: Vec<usize>,
         branches: Vec<(Expr, Vec<Node>)>,
         els: Option<Vec<Node>>,
     },
@@ -94,6 +98,7 @@ pub struct Element {
 
 #[derive(Debug, Clone)]
 pub struct Attr {
+    pub pos: usize,
     pub name: String,
     pub value: AttrValue,
 }
@@ -149,6 +154,9 @@ enum Stop {
     Else(String, usize),
     EndIf(usize),
     EndEach(usize),
+    Then(String, usize),
+    Catch(String, usize),
+    EndAwait(usize),
     EndSnippet(usize),
     EndKey(usize),
 }
@@ -161,6 +169,7 @@ struct Parser<'a> {
     records: crate::composition::Records,
     entrances: std::collections::BTreeSet<String>,
     depth: usize,
+    regions: usize,
     /// Inside `<head>`: `<script>` is head content, not the page script.
     in_head: bool,
     /// Inside `<svg>`: `<title>` is the drawing's, not the document's.
@@ -169,10 +178,11 @@ struct Parser<'a> {
 }
 
 pub fn parse(src: &str) -> Result<PageFile, Diag> {
-    let mut p = Parser { src, i: 0, next_id: 0, snippets: vec![], entrances: Default::default(), records: Default::default(), depth: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
+    let mut p = Parser { src, i: 0, next_id: 0, snippets: vec![], entrances: Default::default(), records: Default::default(), depth: 0, regions: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
     let (nodes, stop) = p.nodes()?;
     match stop {
         Stop::Eof => {}
+        Stop::Then(_, pos) | Stop::Catch(_, pos) | Stop::EndAwait(pos) => return Err(Diag::new(pos, "unexpected promise branch outside `{#await}`")),
         Stop::Close(tag, pos) => {
             return Err(Diag::new(pos, format!("unexpected closing tag `</{tag}>`")));
         }
@@ -283,6 +293,13 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn region(&mut self) -> Result<(Vec<Node>, Stop), Diag> {
+        self.regions += 1;
+        let result = self.nodes();
+        self.regions -= 1;
+        result
+    }
+
     fn nodes(&mut self) -> Result<(Vec<Node>, Stop), Diag> {
         let mut constants = Vec::new();
         let outer = self.snippets.len();
@@ -320,17 +337,25 @@ impl<'a> Parser<'a> {
                 let t = t.trim_end();
                 if let Some(cond) = t.strip_prefix("#if ") {
                     nodes.push(self.if_block(cond, inner_pos + lead + 4)?);
+                } else if let Some(task) = t.strip_prefix("#await ") {
+                    nodes.push(self.await_block(task.trim(), pos)?);
+                } else if t == ":then" || t.starts_with(":then ") {
+                    return Ok((nodes, Stop::Then(t[5..].trim().into(), pos)));
+                } else if t == ":catch" || t.starts_with(":catch ") {
+                    return Ok((nodes, Stop::Catch(t[6..].trim().into(), pos)));
+                } else if t == "/await" {
+                    return Ok((nodes, Stop::EndAwait(pos)));
                 } else if let Some(rest) = t.strip_prefix("#each ") {
                     nodes.push(self.each_block(rest, inner_pos + lead + 6, pos)?);
                 } else if let Some(rest) = t.strip_prefix("#key ") {
                     let expr = expr::parse(rest, inner_pos + lead + 5)?;
-                    let (children, end) = self.nodes()?;
+                    let (children, end) = self.region()?;
                     if !matches!(end, Stop::EndKey(_)) {
                         return Err(Diag::new(pos, "`{#key}` is not closed with `{/key}`"));
                     }
                     let attrs = vec![
-                        Attr { name: "data-perk-reset".into(), value: AttrValue::Parts(vec![Part::Expr(expr)]) },
-                        Attr { name: "style".into(), value: AttrValue::Static("display:contents".into()) },
+                        Attr { pos, name: "data-perk-reset".into(), value: AttrValue::Parts(vec![Part::Expr(expr)]) },
+                        Attr { pos, name: "style".into(), value: AttrValue::Static("display:contents".into()) },
                     ];
                     nodes.push(Node::Element(Element { id: self.id(), tag: "span".into(), attrs, children, void: false, scope: ScopeMark::Plain, pos }));
                 } else if t == "/key" {
@@ -342,7 +367,7 @@ impl<'a> Parser<'a> {
                 } else if t == "/each" {
                     return Ok((nodes, Stop::EndEach(pos)));
                 } else if let Some(spec) = t.strip_prefix("#snippet ") {
-                    let (body, end) = self.nodes()?;
+                    let (body, end) = self.region()?;
                     if !matches!(end, Stop::EndSnippet(_)) {
                         return Err(Diag::new(pos, "expected `{/snippet}`"));
                     }
@@ -429,12 +454,14 @@ impl<'a> Parser<'a> {
 
     fn if_block(&mut self, cond: &str, cond_pos: usize) -> Result<Node, Diag> {
         let id = self.id();
+        let mut arm_positions = vec![cond_pos];
         let mut branches = vec![(expr::parse(cond, cond_pos)?, Vec::new())];
         let mut els = None;
         loop {
-            let (body, stop) = self.nodes()?;
+            let (body, stop) = self.region()?;
             match stop {
                 Stop::Else(rest, pos) if els.is_none() => {
+                    arm_positions.push(pos.saturating_sub(5));
                     let target = branches.last_mut().unwrap();
                     target.1 = body;
                     if let Some(c) = rest.strip_prefix("if ") {
@@ -450,7 +477,7 @@ impl<'a> Parser<'a> {
                         Some(e) => *e = body,
                         None => branches.last_mut().unwrap().1 = body,
                     }
-                    return Ok(Node::If { id, branches, els });
+                    return Ok(Node::If { id, arm_positions, branches, els });
                 }
                 _ => return Err(Diag::new(cond_pos, "`{#if}` is not closed with `{/if}`")),
             }
@@ -477,12 +504,12 @@ impl<'a> Parser<'a> {
         if index.as_deref().is_some_and(|s| !is_ident(s)) {
             return Err(Diag::new(spec_pos, "invalid index name"));
         }
-        let (body, stop) = self.nodes()?;
+        let (body, stop) = self.region()?;
         if let Stop::Else(ref rest, at) = stop {
             if !rest.is_empty() {
                 return Err(Diag::new(at, "expected `{:else}` in an each block"));
             }
-            let (fallback, end) = self.nodes()?;
+            let (fallback, end) = self.region()?;
             if !matches!(end, Stop::EndEach(_)) {
                 return Err(Diag::new(pos, "`{#each}` is not closed with `{/each}`"));
             }
@@ -492,7 +519,7 @@ impl<'a> Parser<'a> {
             };
             segs.push("length".into());
             let rows = Node::Each { id, expr, item, index, key, body, pos };
-            return Ok(Node::If { id: self.id(), branches: vec![(length, vec![rows])], els: Some(fallback) });
+            return Ok(Node::If { id: self.id(), arm_positions: vec![pos, pos], branches: vec![(length, vec![rows])], els: Some(fallback) });
         }
         if !matches!(stop, Stop::EndEach(_)) {
             return Err(Diag::new(pos, "`{#each}` is not closed with `{/each}`"));
@@ -533,24 +560,20 @@ impl<'a> Parser<'a> {
                 if let Some(spread) = short.strip_prefix("...") {
                     let spread = spread.trim();
                     let offset = at + inner.trim_end().len() - spread.len();
-                    let fields = if spread.starts_with('{') {
-                        Some(object(spread, offset)?)
-                    } else {
-                        self.records.resolve(&self.page, spread)?
-                    };
+                    let fields = self.records.spread(&self.page, spread, offset)?;
                     if let Some(fields) = fields {
                         for (name, value) in fields {
                             if name.to_ascii_lowercase().starts_with("on") || name.eq_ignore_ascii_case("style") {
                                 return Err(Diag::new(offset, "pass events and styles explicitly outside a spread"));
                             }
-                            attrs.push(Attr { name, value: AttrValue::Parts(vec![Part::Expr(value)]) });
+                            attrs.push(Attr { pos: offset, name, value: AttrValue::Parts(vec![Part::Expr(value)]) });
                         }
                     } else if component && tag != "DataSource" && !crate::native::is_widget(&tag) {
                         let path = expr::parse(spread, offset)?;
                         if !matches!(path, Expr::Path {..}) {
                             return Err(Diag::new(offset, "a component spread needs a field path or object literal"));
                         }
-                        attrs.push(Attr { name: "...".into(), value: AttrValue::Parts(vec![Part::Expr(path)]) });
+                        attrs.push(Attr { pos: offset, name: "...".into(), value: AttrValue::Parts(vec![Part::Expr(path)]) });
                     } else {
                         return Err(Diag::new(offset, "use a literal object to spread known attributes on an element"));
                     }
@@ -560,7 +583,7 @@ impl<'a> Parser<'a> {
                     } else {
                         AttrValue::Parts(vec![Part::Expr(expr::parse(&inner, at)?)])
                     };
-                    attrs.push(Attr {name: short.into(), value});
+                    attrs.push(Attr {pos: at, name: short.into(), value});
                 } else {
                     return Err(Diag::new(at, "expected a shorthand name or a spread"));
                 }
@@ -751,10 +774,10 @@ impl<'a> Parser<'a> {
                 },
                 ("load", AttrValue::Static(v)) => {
                     load = Some(match v.as_str() {
-                        "stream" => { views.stream = true; Load::Server }
+                        "stream" | "parallel" => { views.parallel = v == "parallel"; views.stream = true; Load::Server }
                         "server" => Load::Server,
                         "client" => Load::Client,
-                        _ => return Err(Diag::new(pos, "`load` must be \"server\", \"stream\" or \"client\"")),
+                        _ => return Err(Diag::new(pos, "`load` must be \"server\", \"stream\", \"parallel\" or \"client\"")),
                     })
                 }
                 (n, AttrValue::Bare) if n.starts_with("let:") => bind = n[4..].to_owned(),
@@ -798,7 +821,7 @@ impl<'a> Parser<'a> {
         self.i += len;
         let is_handler = is_event_name(&name, component);
         if !self.rest().starts_with('=') {
-            return Ok(Attr { name, value: AttrValue::Bare });
+            return Ok(Attr { pos, name, value: AttrValue::Bare });
         }
         self.i += 1;
         let r = self.rest();
@@ -834,56 +857,14 @@ impl<'a> Parser<'a> {
         if is_handler && !matches!(value, AttrValue::Handler { .. }) {
             return Err(Diag::new(pos, format!("`{name}` needs a function, for example `{name}={{() => …}}`")));
         }
-        Ok(Attr { name, value })
+        Ok(Attr { pos, name, value })
     }
 }
 
 /// Parses `{ name: expr, short, … }`, the inside of `args={{ … }}`.
 /// `short` is `short: short`. `src` starts at byte offset `base`.
 pub(crate) fn object(src: &str, base: usize) -> Result<Vec<(String, Expr)>, Diag> {
-    let open = src.find('{').unwrap();
-    let close = src.rfind('}').filter(|c| *c > open && src[c + 1..].trim().is_empty()).ok_or_else(|| Diag::new(base + open, "expected `}` to close the object"))?;
-    let mut entries: Vec<(String, Expr)> = Vec::new();
-    let mut start = open + 1;
-    let b = src.as_bytes();
-    let mut i = start;
-    let mut quote = None;
-    while i <= close {
-        let c = b[i];
-        match quote {
-            Some(_) if c == b'\\' => i += 1,
-            Some(q) if c == q => quote = None,
-            Some(_) => {}
-            None if c == b'"' || c == b'\'' => quote = Some(c),
-            None if c == b',' || i == close => {
-                let item = &src[start..i];
-                let lead = item.len() - item.trim_start().len();
-                let at = base + start + lead;
-                let item = item.trim();
-                if !item.is_empty() {
-                    let (name, value) = match item.split_once(':') {
-                        Some((n, v)) => (n.trim(), Some((v, base + start + lead + item.find(':').unwrap() + 1))),
-                        None => (item, None),
-                    };
-                    if !is_ident(name) || name.starts_with("__") {
-                        return Err(Diag::new(at, format!("`{name}` is not an argument name")).help("write `name: value` or `name`, where the name is an identifier that does not start with `__`"));
-                    }
-                    if entries.iter().any(|(n, _)| n == name) {
-                        return Err(Diag::new(at, format!("argument `{name}` is given twice")));
-                    }
-                    let value = match value {
-                        Some((v, p)) => expr::parse(v, p)?,
-                        None => Expr::Path { root: name.to_owned(), segs: vec![], pos: at },
-                    };
-                    entries.push((name.to_owned(), value));
-                }
-                start = i + 1;
-            }
-            None => {}
-        }
-        i += 1;
-    }
-    Ok(entries)
+    expr::arguments(src, base)
 }
 
 fn split_parts(raw: &str, base: usize) -> Result<Vec<Part>, Diag> {

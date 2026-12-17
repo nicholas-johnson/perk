@@ -19,9 +19,15 @@
 //! ```
 
 mod browser;
+mod endpoints;
+mod worker;
+mod assets;
+mod resolvers;
+pub mod tooling;
 mod operations;
 pub use browser::JsSizes;
 mod codegen;
+mod testing;
 mod component;
 mod composition;
 mod component_features;
@@ -62,7 +68,7 @@ const RUNTIME_JS: &str = include_str!("runtime.js");
 pub const NATIVE_SCREENS: &str = "perk_native/screens.json";
 
 /// The schema version of [`NATIVE_SCREENS`] and of each screen's document.
-pub use native::DOCUMENT_VERSION as NATIVE_VERSION;
+pub use native::{DOCUMENT_VERSION as NATIVE_VERSION, NativeContract, NativeType};
 
 /// The browser runtime. Lines between `// dev:start` and `// dev:end` are
 /// hooks for the `perk dev` client; production builds leave them out.
@@ -117,7 +123,8 @@ impl Diag {
 
     /// Formats the diagnostic with the offending source line, rustc style.
     pub fn render(&self, file: &str, src: &str) -> String {
-        let pos = self.pos.min(src.len());
+        let pos = src.floor_char_boundary(self.pos.min(src.len()));
+        tooling::record(file, src, pos, self);
         let line_start = src[..pos].rfind('\n').map_or(0, |i| i + 1);
         let line_no = src[..pos].matches('\n').count() + 1;
         let line_end = src[pos..].find('\n').map_or(src.len(), |i| pos + i);
@@ -343,7 +350,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let render = cfg.render_markdown.unwrap_or(markdown::default_render);
     let prepared = route::prepare(&cfg.routes_dir, cfg.css_scope, render)?;
     if cargo_directives {
-        for path in &prepared.component_files {
+        for path in prepared.component_files.iter().chain(&prepared.assets.inputs) {
             println!("cargo:rerun-if-changed={}", path.display());
         }
     }
@@ -354,6 +361,9 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let operations = operations::Operations::load(&cfg.crate_dir, cargo_directives)?;
     let mut browser = browser::Browser::new(cfg.dev);
     let mut assets: Vec<(String, &str, String)> = Vec::new();
+    let testing = cargo_directives && testing::enabled();
+    let mut points = std::collections::BTreeMap::new();
+    let registration = worker::registration(!cfg.dev && load_file_config(&cfg.crate_dir)?.build.service_worker, &mut assets);
     let mut modules = String::new();
     let mut routes = String::new();
     let mut summaries = Vec::new();
@@ -381,6 +391,10 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         }
     }
     let mut declarations = typescript::PRELUDE.to_owned();
+    let types = resolvers::Resolvers::load(&cfg.crate_dir);
+    if cargo_directives && !types.path.as_os_str().is_empty() {
+        println!("cargo:rerun-if-changed={}", types.path.display());
+    }
     let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut not_found = "None".to_owned();
     let mut error_page_render = "None".to_owned();
@@ -446,13 +460,16 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             pending.push(PendingNative { stem, pattern: file.pattern.clone(), params: file.params.clone(), optional: file.optional.clone(), has_data: page.has_data, paired: false, document: page.document });
             continue;
         }
-        let page = match codegen::generate_routed(&file.page, &opts, &file.params, file.markdown.as_ref()) {
+        let page = match codegen::generate_probed(&file.page, &opts, &file.params, file.markdown.as_ref(), &types, testing.then_some(file.pattern.as_str()), registration.as_ref().map(|r| r.0.as_str())) {
             Ok(p) => p,
             Err(d) => {
                 errors.push_str(&route::render_diag(&prepared.spans, &d));
                 continue;
             }
         };
+        if let Some(probes) = page.probes {
+            probes.manifest(&prepared.spans, display, &mut points);
+        }
         let path = file.pattern.clone();
         if !file.not_found && !file.error_page {
             let _ = writeln!(declarations, "  {path:?}: {};", page.declaration);
@@ -490,6 +507,21 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             assets.push((name.clone(), "text/javascript; charset=utf-8", js));
             format!("/_perk/assets/{name}")
         });
+        let mut helper = String::new();
+        if page.parallel {
+            let js = browser_source(include_str!("parallel.js"), cfg.dev);
+            let name = format!("parallel.{}.js", hash(&js));
+            sizes.page += js.len();
+            sizes.gzip += browser::gzip_len(&js);
+            if !assets.iter().any(|(n, _, _)| n == &name) {
+                assets.push((name.clone(), "text/javascript; charset=utf-8", js));
+            }
+            helper = format!("const PARALLEL_JS: &str = {name:?};");
+        }
+        if let Some((_, raw, gzip)) = &registration {
+            sizes.page += raw;
+            sizes.gzip += gzip;
+        }
         let js_bytes = sizes.total();
         let mut css_bytes = global_css_bytes + page.css.as_ref().map_or(0, String::len);
         let mut css_urls = global_css.clone();
@@ -515,7 +547,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         };
         let _ = writeln!(
             modules,
-            "/// Compiled from `src/routes/{display}`.\n#[allow(unused, unused_mut, non_snake_case, non_upper_case_globals, clippy::all)]\npub mod page_{stem} {{\nconst CSS: &[&str] = &{:?};\nconst JS: Option<&str> = {:?};\n{}{params_impl}}}\n",
+            "/// Compiled from `src/routes/{display}`.\n#[allow(unused, unused_mut, non_snake_case, non_upper_case_globals, clippy::all)]\npub mod page_{stem} {{\n{helper}const CSS: &[&str] = &{:?};\nconst JS: Option<&str> = {:?};\n{}{params_impl}}}\n",
             css_urls, js_url, page.rust
         );
         if file.not_found {
@@ -576,8 +608,24 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
 
     // `public/`: copied as it is, at the same paths.
     let public = public_files(&cfg.crate_dir.join("public"))?;
+    let endpoints = endpoints::compile(cfg, &prepared, &public, &mut modules, cargo_directives)?;
     let mut public_bytes = 0u64;
     let mut public_out = String::new();
+    if registration.is_some() {
+        if public.iter().any(|(url, _)| url == "/perk-sw.js") || summaries.iter().any(|r| r.path == "/perk-sw.js") {
+            return Err("service_worker reserves /perk-sw.js".into());
+        }
+        worker::emit(cfg, &assets, &prepared.assets, &mut public_out)?;
+    }
+    for (name, bytes) in &prepared.assets.files {
+        fs::write(asset_dir.join(name), bytes).map_err(|e| e.to_string())?;
+        let _ = writeln!(
+            public_out,
+            r#"            ::perk::PublicFile {{ path: "/_perk/assets/{name}", content_type: {:?}, body: include_bytes!(concat!(env!("OUT_DIR"), "/perk_assets/{name}")), etag: {:?} }},"#,
+            content_type(name),
+            hash_bytes(bytes)
+        );
+    }
     for (url, file) in &public {
         let clash = if url.starts_with("/_perk/") {
             Some("`/_perk/` belongs to Perk".to_owned())
@@ -612,7 +660,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     out.push_str(&markdown_rs(&prepared.catalog, prepared.samples));
     out.push_str(&operations.rust(st));
     out.push_str(&modules);
-    let _ = writeln!(out, "pub fn manifest() -> ::perk::Manifest<{st}> {{\n    ::perk::Manifest {{\n        routes: vec![\n{routes}        ],\n        assets: vec![");
+    let _ = writeln!(out, "pub fn manifest() -> ::perk::Manifest<{st}> {{\n    ::perk::Manifest {{\n        endpoints: vec![{endpoints}],\n        routes: vec![\n{routes}        ],\n        assets: vec![");
     for (name, ct, body) in &assets {
         fs::write(asset_dir.join(name), body).map_err(|e| e.to_string())?;
         let _ = writeln!(out, "            ::perk::Asset {{ path: \"/_perk/assets/{name}\", content_type: {ct:?}, body: include_str!(concat!(env!(\"OUT_DIR\"), \"/perk_assets/{name}\")) }},");
@@ -623,6 +671,10 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     fs::write(cfg.out_dir.join("operations.d.ts"), operations.types(true)).map_err(|e| e.to_string())?;
     fs::write(cfg.out_dir.join("perk.d.ts"), declarations).map_err(|e| e.to_string())?;
     fs::write(cfg.out_dir.join("perk_generated.rs"), out).map_err(|e| e.to_string())?;
+    if testing {
+        let json = serde_json::to_vec(&points).map_err(|e| e.to_string())?;
+        fs::write(cfg.out_dir.join("perk-test.json"), json).map_err(|e| e.to_string())?;
+    }
     Ok(summaries)
 }
 
@@ -740,6 +792,7 @@ impl Build {
         println!("cargo:rerun-if-changed=src/app.css");
         println!("cargo:rerun-if-changed=public");
         println!("cargo:rerun-if-env-changed=PERK_DEV");
+        println!("cargo:rerun-if-env-changed=PERK_TEST");
         let file = match FileConfig::load(&crate_dir) {
             Ok(file) => file.build,
             Err(e) => {

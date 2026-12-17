@@ -95,6 +95,22 @@ class AppModelTest {
     }
 
     @Test
+    fun olderBundledScreenIgnoresNewServerFields() = runTest {
+        val server = FakeServer()
+        val body = tasks.replace("{\"show\":", """{"control":{"widget":"NativeView","name":"Dial"},"show":""")
+        server.answer = { 200 to body }
+        val app = app(server)
+        advanceUntilIdle()
+        app.open("/todos", app.stack[0])
+        advanceUntilIdle()
+        val screen = app.stack[1]
+        assertEquals("1.2.0", server.requests.first().headers["Perk-App-Version"])
+        assertEquals(ScreenSession.Phase.Ready, screen.phase)
+        assertTrue("0. Buy milk" in texts(screen.tree))
+        assertTrue(widgets(screen.tree, "NativeView").isEmpty())
+    }
+
+    @Test
     fun aScreenWithNoSourcesAsksTheServerForNothing() = runTest {
         val server = FakeServer()
         val app = app(server)

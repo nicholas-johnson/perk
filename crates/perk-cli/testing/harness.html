@@ -1,0 +1,426 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:"
+/>
+<title>Perk Test</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #f4f5f7;
+    color: #182334;
+    font: 14px system-ui;
+  }
+  header,
+  section,
+  footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+  header {
+    background: #142338;
+    color: white;
+    height: 64px;
+  }
+  h1 {
+    font-size: 19px;
+    letter-spacing: -0.6px;
+    margin: 0 20px 0 0;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid #ccd4df;
+    background: white;
+    color: inherit;
+    min-width: 0;
+  }
+  button,
+  select {
+    cursor: pointer;
+  }
+  button:hover {
+    background: #e1ebfc;
+  }
+  header button,
+  header select,
+  header input {
+    color: #182334;
+  }
+  .primary {
+    background: #255dce;
+    color: white;
+    border-color: transparent;
+  }
+  .primary:hover {
+    background: #17449d;
+  }
+  #url,
+  #command {
+    flex: 1;
+  }
+  main {
+    display: grid;
+    grid-template-columns: 280px minmax(320px, 1fr) 330px;
+    height: calc(100vh - 165px);
+  }
+  aside {
+    background: white;
+    padding: 16px;
+    overflow: auto;
+  }
+  h2 {
+    font-size: 12px;
+    color: #596477;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin: 0 0 12px;
+  }
+  article {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    padding: 14px;
+  }
+  img {
+    max-width: 100%;
+    max-height: calc(100vh - 200px);
+    box-shadow: 0 4px 16px #19243320;
+    cursor: crosshair;
+  }
+  pre,
+  ol {
+    font:
+      13px/1.6 ui-monospace,
+      monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  ol {
+    padding-left: 24px;
+  }
+  li {
+    padding: 3px 6px;
+  }
+  li.current {
+    background: #e0edff;
+  }
+  aside section {
+    padding: 10px 0;
+    flex-wrap: wrap;
+  }
+  aside input,
+  aside select {
+    width: 100%;
+  }
+  #format,
+  #filter {
+    flex: 1;
+    width: auto;
+  }
+  #record.active {
+    background: #b6243d;
+    color: white;
+  }
+  #steps {
+    max-height: calc(100vh - 570px);
+    overflow: auto;
+    margin-top: 0;
+  }
+  button:hover {
+    border-color: #7892b2;
+  }
+  footer {
+    background: white;
+    border-top: 1px solid #dde1e7;
+  }
+  #status {
+    margin: 0;
+    padding: 8px 16px;
+    white-space: nowrap;
+    overflow: auto;
+  }
+  #status.error {
+    color: #a11b33;
+  }
+</style>
+<header>
+  <h1>Perk Test</h1>
+  <button id="run">Run suite</button><button id="record">● Record</button>
+  <input id="url" aria-label="App path" value="/" /><button id="go">Go</button
+  ><button id="refresh">Refresh</button>
+  <label><input id="overlay" type="checkbox" />Coverage</label>
+  <label><input type="checkbox" id="js" checked /> JS</label>
+  <select id="size" aria-label="Viewport">
+    <option>Desktop</option>
+    <option>Mobile</option>
+  </select>
+</header>
+<main>
+  <aside>
+    <h2>Test selection</h2>
+    <section>
+      <input id="filter" placeholder="Filter by test name" /> <button id="filtered">Run</button>
+    </section>
+    <h2>Scenario</h2>
+    <select id="file">
+      <option value="">Choose a YAML test</option>
+    </select>
+    <section>
+      <button id="next">Step</button><button id="play">Play</button><button id="pause">Pause</button>
+    </section>
+    <ol id="steps"></ol>
+    <h2>Recording</h2>
+    <input id="name" placeholder="test-name" />
+    <section>
+      <select id="format">
+        <option>yaml</option>
+        <option>typescript</option></select
+      ><button id="save">Save recording</button>
+    </section>
+  </aside>
+  <article><img id="preview" alt="App preview" /></article>
+  <aside>
+    <h2>Selected element</h2>
+    <pre id="element">Click the preview to pick an element.</pre>
+    <section>
+      <button id="click">Click</button><button id="fill">Fill</button><button id="assert">Assert</button>
+      <select id="matcher">
+        <option>visible</option>
+        <option>hidden</option>
+        <option>text</option>
+        <option>value</option>
+        <option>enabled</option>
+        <option>disabled</option>
+        <option>focused</option>
+        <option>accessibleName</option>
+      </select>
+      <input id="value" placeholder="Value" />
+    </section>
+    <details>
+      <summary>Network and screenshots</summary>
+      <section>
+        <button id="offline">Go offline</button>
+        <button id="capture">Capture PNG</button>
+        <input id="endpoint" placeholder="Request path e.g. /save" />
+        <input id="delay" type="number" min="0" placeholder="Delay in ms" />
+        <input id="code" type="number" min="100" max="599" placeholder="Response status e.g. 503" />
+        <button id="mock">Apply mock</button><button id="unmock">Clear mocks</button>
+      </section>
+    </details>
+    <select id="panel">
+      <option>Accessibility</option>
+      <option>Network</option>
+      <option>Console</option>
+      <option>Results</option>
+      <option>State</option>
+      <option>Server calls</option>
+      <option>Coverage</option>
+      <option>Components</option>
+      <option>Render trace</option>
+    </select>
+    <pre id="details"></pre>
+  </aside>
+</main>
+<footer>
+  <input id="command" placeholder="Enter a YAML step, e.g. click: { button: Increase }" /><button
+    id="send"
+    class="primary"
+  >
+    Run step
+  </button>
+</footer>
+<pre id="status" role="status">Opening app…</pre>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let state,
+    selection,
+    scenario = [],
+    position = 0,
+    playing = false,
+    results = '';
+  function display() {
+    $('details').textContent = [
+      state.tree,
+      JSON.stringify(state.network, null, 2),
+      JSON.stringify(state.console, null, 2),
+      results,
+      JSON.stringify(state.state, null, 2),
+      JSON.stringify(state.calls, null, 2),
+      JSON.stringify(state.coverage, null, 2),
+      JSON.stringify(state.components, null, 2),
+      JSON.stringify(state.trace, null, 2),
+    ][$('panel').selectedIndex];
+    $('steps').replaceChildren(
+      ...scenario.map((s, i) => {
+        const li = document.createElement('li');
+        const [[op, target]] = Object.entries(s);
+        const value =
+          typeof target === 'object'
+            ? Object.entries(target)
+                .map(([key, v]) => key + ' ' + JSON.stringify(v))
+                .join(', ')
+            : String(target);
+        li.textContent = op + ' ' + value;
+        li.title = JSON.stringify(s);
+        li.onclick = () => {
+          $('command').value = li.title;
+        };
+        if (i === position) li.className = 'current';
+        return li;
+      }),
+    );
+  }
+  async function send(op, data) {
+    $('status').textContent = 'Working…';
+    try {
+      state = await control(op, data);
+      let pixels = 'data:image/png;base64,' + state.image;
+      if (state.outlines.length) {
+        const img = new Image();
+        img.src = pixels;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(img, 0, 0);
+        context.lineWidth = 3;
+        for (const box of state.outlines) {
+          context.strokeStyle = box.color;
+          context.strokeRect(box.x - 2, box.y - 2, box.width + 4, box.height + 4);
+        }
+        pixels = canvas.toDataURL();
+      }
+      $('preview').src = pixels;
+      $('url').value = state.url;
+      $('record').classList.toggle('active', state.recording);
+      $('record').textContent = state.recording ? '● Recording' : '● Record';
+      $('js').checked = state.js;
+      if (op === 'capture') {
+        const link = document.createElement('a');
+        link.download = 'perk.png';
+        link.href = 'data:image/png;base64,' + state.image;
+        link.click();
+      }
+      if (op === 'save' && state.result.endsWith('.yaml'))
+        $('file').add(new Option(state.result, state.result));
+      $('status').className = '';
+      $('status').textContent = op === 'save' ? 'Saved ' + state.result : 'Ready';
+      if (op === 'init') for (const file of state.result) $('file').add(new Option(file, file));
+      if (op === 'load') {
+        scenario = state.result;
+        position = 0;
+      }
+      if (op === 'record' || (op === 'step' && !$('file').value)) {
+        scenario = state.steps;
+        position = scenario.length;
+      }
+      if (op === 'run') {
+        results = state.result;
+        $('panel').value = 'Results';
+      }
+      display();
+      return state;
+    } catch (e) {
+      $('status').textContent = e.message;
+      $('status').className = 'error';
+      playing = false;
+    }
+  }
+  async function next() {
+    if (position >= scenario.length) return;
+    if (await send('step', scenario[position])) {
+      position++;
+      display();
+    }
+  }
+  $('next').onclick = next;
+  $('play').onclick = async () => {
+    if (playing) return;
+    playing = true;
+    while (playing && position < scenario.length) await next();
+    playing = false;
+  };
+  $('pause').onclick = () => (playing = false);
+  $('file').onchange = () => {
+    if ($('file').value) send('load', $('file').value);
+    else {
+      scenario = [];
+      position = 0;
+      display();
+    }
+  };
+  $('run').onclick = () => send('run');
+  $('filtered').onclick = () => send('run', $('filter').value);
+  $('refresh').onclick = () => send('refresh');
+  $('go').onclick = () => send('step', { goto: $('url').value });
+  $('send').onclick = () => send('step', $('command').value);
+  $('command').onkeydown = (e) => {
+    if (e.key === 'Enter') $('send').click();
+  };
+  $('record').onclick = () => {
+    if (state.recording) {
+      $('name').focus();
+      return;
+    }
+    $('file').value = '';
+    send('record');
+  };
+  $('save').onclick = () => send('save', { name: $('name').value, format: $('format').value });
+  $('size').onchange = () =>
+    send('resize', $('size').selectedIndex ? { width: 390, height: 760 } : { width: 900, height: 760 });
+  $('panel').onchange = display;
+  $('capture').onclick = () => send('capture');
+  $('mock').onclick = () =>
+    send('mock', {
+      path: $('endpoint').value,
+      delay: Number($('delay').value),
+      status: Number($('code').value),
+    });
+  $('unmock').onclick = () => send('unmock');
+  $('offline').onclick = async () => {
+    const offline = $('offline').textContent === 'Go offline';
+    if (await send('step', { offline })) $('offline').textContent = offline ? 'Go online' : 'Go offline';
+  };
+  $('js').onchange = () => send('javascript', $('js').checked);
+  $('overlay').onchange = () => send('overlay', $('overlay').checked);
+  $('preview').onwheel = (e) => {
+    e.preventDefault();
+    send('scroll', e.deltaY);
+  };
+  $('preview').onclick = async (e) => {
+    const img = e.target;
+    const response = await send('pick', {
+      x: (e.offsetX * img.naturalWidth) / img.width,
+      y: (e.offsetY * img.naturalHeight) / img.height,
+    });
+    if (!response) return;
+    selection = response.result.locator;
+    $('element').textContent =
+      JSON.stringify(selection, null, 2) +
+      '\n' +
+      response.result.source.map((p) => p.file + ':' + p.line).join('\n');
+    $('value').value = response.result.value || response.result.text || '';
+  };
+  $('click').onclick = () => send('step', { click: selection });
+  $('fill').onclick = () => send('step', { fill: { ...selection, value: $('value').value } });
+  $('assert').onclick = () => {
+    const k = $('matcher').value;
+    const field =
+      k === 'hidden'
+        ? { visible: false }
+        : { [k]: ['text', 'value', 'accessibleName'].includes(k) ? $('value').value : true };
+    send('step', { expect: { ...selection, ...field } });
+  };
+  send('init');
+</script>

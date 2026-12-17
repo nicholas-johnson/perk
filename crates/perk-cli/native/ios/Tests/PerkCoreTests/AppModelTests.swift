@@ -102,6 +102,23 @@ final class AppModelTests: XCTestCase {
 
     let tasks = #"{"s":{"list":{"show":"all","showAll":true,"showOpen":false,"showDone":false,"emptyLabel":"Nothing to do.","leftLabel":"1 task left","hasDone":false,"items":[{"id":"t1","text":"Buy milk","done":false,"textClass":"open","toggleLabel":"Finish Buy milk","note":null}]}}}"#
 
+    func testOlderBundledScreenIgnoresNewServerFields() async throws {
+        let server = FakeServer()
+        // The installed v1 document has no NativeView. An additive data
+        // response cannot add a widget or change the installed layout.
+        let body = tasks.replacingOccurrences(of: #""list":{"show""#, with: #""list":{"control":{"widget":"NativeView","name":"Dial"},"show""#)
+        server.answer { _ in (200, body) }
+        let (app, _) = try app(server)
+        await settle()
+        app.open("/todos", from: app.stack[0])
+        await settle()
+        let screen = app.stack[1]
+        XCTAssertEqual(server.requests.first?.headers["Perk-App-Version"], "1.2.0")
+        XCTAssertEqual(screen.phase, .ready)
+        XCTAssertTrue(texts(screen.resolved.tree).contains("0. Buy milk"))
+        XCTAssertTrue(widgets(screen.resolved.tree, named: "NativeView").isEmpty)
+    }
+
     func testAScreenWithNoSourcesAsksTheServerForNothing() async throws {
         let server = FakeServer()
         let (app, _) = try app(server)

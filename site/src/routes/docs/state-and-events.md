@@ -153,7 +153,7 @@ A handler inside a `{#each}` that Rust renders can read the item and the index. 
 </DataSource>
 ```
 
-A region that depends on `$state` inside that loop still cannot read the item. One block is shared by every row, so the compiler rejects it. Load the source with `load="client"`, or move the region outside the loop.
+Reactive regions can read the item and index too. Rust writes their projected fields next to each [block marker](/docs/handoff-payload/#loop-items-are-not-in-the-payload).
 
 ## How events are delegated
 
@@ -164,7 +164,7 @@ When an event fires, the listener walks from the event target up to the document
 - Handlers keep working after a block re-renders, because nothing was bound to the old elements.
 - Non-bubbling events such as `focus` and `blur` still reach your handler, because the listener is in the capture phase.
 - If both an element and one of its ancestors have a handler for the same event, both run, innermost first.
-- `event.stopPropagation()` inside a Perk handler does **not** stop Perk handlers on ancestors, because they are all called by the same document listener. Check `event.target` in the outer handler if you need to tell them apart.
+- `event.stopPropagation()` skips delegated handlers on ancestors. `event.preventDefault()` cancels the default action and still allows propagation.
 
 ## Page script code
 

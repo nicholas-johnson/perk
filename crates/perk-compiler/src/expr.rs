@@ -139,7 +139,7 @@ fn tokenize(src: &str, base: usize) -> Result<Vec<Tok>, Diag> {
             i += 1;
             out.push(Tok::Str(val));
         } else {
-            const PUNCT: &[&str] = &["??", "?.", "?", ":", "++", "--", "+", "-", "*", "/", "%", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", ".", "(", ")", ","];
+            const PUNCT: &[&str] = &["??", "?.", "?", ":", "++", "--", "+", "-", "*", "/", "%", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", ".", "(", ")", ",", "{", "}", "[", "]"];
             let rest = &src[i..];
             let Some(p) = PUNCT.iter().find(|p| rest.starts_with(**p)) else {
                 let ch = rest.chars().next().unwrap();
@@ -177,7 +177,61 @@ pub fn parse(src: &str, base: usize) -> Result<Expr, Diag> {
     Ok(e)
 }
 
+pub(crate) fn arguments(src: &str, base: usize) -> Result<Vec<(String, Expr)>, Diag> {
+    let mut p = Parser { toks: tokenize(src, base)?, i: 0, end: base + src.len() };
+    match p.argument(0)? {
+        Expr::Obj(fields) if p.i == p.toks.len() => Ok(fields),
+        _ => Err(Diag::new(p.pos(), "expected an argument object")),
+    }
+}
+
 impl Parser {
+    // Containers are accepted only in an argument, leaving ordinary template
+    // expressions and their diagnostics unchanged.
+    fn argument(&mut self, depth: usize) -> Result<Expr, Diag> {
+        if depth > 32 {
+            return Err(Diag::new(self.pos(), "argument nesting exceeds 32 levels"));
+        }
+        if self.eat("[") {
+            let mut items = Vec::new();
+            while !self.eat("]") {
+                items.push(self.argument(depth + 1)?);
+                if self.eat("]") { break; }
+                if !self.eat(",") {
+                    return Err(Diag::new(self.pos(), "expected a comma or closing bracket"));
+                }
+            }
+            return Ok(Expr::List(items));
+        }
+        if self.eat("{") {
+            let mut fields = Vec::new();
+            while !self.eat("}") {
+                let Some(Tok::Ident(name, pos)) = self.toks.get(self.i).cloned() else {
+                    return Err(Diag::new(self.pos(), "expected an argument name"));
+                };
+                self.i += 1;
+                if !crate::parse::is_ident(&name) || name.starts_with("__") {
+                    return Err(Diag::new(pos, format!("`{name}` is not an argument name")));
+                }
+                if fields.iter().any(|(n, _)| n == &name) {
+                    return Err(Diag::new(pos, format!("argument `{name}` is given twice")));
+                }
+                let value = if self.eat(":") {
+                    self.argument(depth + 1)?
+                } else {
+                    Expr::Path { root: name.clone(), segs: vec![], pos }
+                };
+                fields.push((name, value));
+                if self.eat("}") { break; }
+                if !self.eat(",") {
+                    return Err(Diag::new(self.pos(), "expected a comma or closing brace"));
+                }
+            }
+            return Ok(Expr::Obj(fields));
+        }
+        self.conditional()
+    }
+
     fn pos(&self) -> usize {
         match self.toks.get(self.i) {
             Some(Tok::Ident(_, p) | Tok::Punct(_, p)) => *p,

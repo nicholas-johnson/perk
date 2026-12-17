@@ -8,7 +8,7 @@ export function loading(page, instances, refresh, signal, esc) {
   function load(name, args, force, reset) {
     const q = new URLSearchParams(location.search);
     for (const k of [...q.keys()]) if (k.startsWith("__")) q.delete(k);
-    for (const [k, v] of Object.entries(args ?? {})) v == null ? q.delete(k) : q.set(k, v);
+    for (const [k, v] of Object.entries(args ?? {})) v == null ? q.delete(k) : q.set(k, typeof v === "object" ? JSON.stringify(v) : v);
     q.set("__only", name);
     const key = q + "";
     let st = sources.get(key);

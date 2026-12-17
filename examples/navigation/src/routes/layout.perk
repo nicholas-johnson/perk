@@ -1,4 +1,4 @@
-<header id="brand"><a href="/">Reading room</a></header>
+<header id="brand" data-perk-persist="brand"><a href="/">Reading room</a> <label>Search <input id="search" type="search" /></label></header>
 <slot />
 <style global>
   :root { font: 112.5%/1.6 system-ui, sans-serif; color: #16282b; background: #f5f4ee; }

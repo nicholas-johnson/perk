@@ -6,12 +6,13 @@ use std::path::{Component, Path, PathBuf};
 use crate::{CliError, value};
 
 pub const USAGE: &str = "\
-usage: perk new <path> [--name <name>] [--static] [--tailwind] [--perk-path <dir> | --git <url>]
+usage: perk new <path> [--name <name>] [--template blog|dashboard] [--static] [--tailwind] [--perk-path <dir> | --git <url>]
 
 Creates a Perk application at <path>: a prerendered home page, a counter
 with browser state, a page that loads server data, a layout, a component and
 tests. Inside a Cargo workspace it is added to the workspace's members.
 
+  --template      blog (static) or dashboard (demo session and Rust resolver)
   --name          the package name (default: the last part of <path>)
   --static        a static site: output = \"static\", public/, and a Pages workflow
   --tailwind      turn on Tailwind CSS (needs the Tailwind CLI; see the README)
@@ -35,6 +36,7 @@ const FILES: &[(&str, &str)] = &[
     ("src/routes/index.perk", include_str!("../templates/app/src/routes/index.perk")),
     ("src/routes/counter.perk", include_str!("../templates/app/src/routes/counter.perk")),
     ("src/routes/hello.perk", include_str!("../templates/app/src/routes/hello.perk")),
+    ("tests/browser/home.test.yaml", include_str!("../testing/home.test.yaml")),
     ("tests/pages.rs", include_str!("../templates/app/tests/pages.rs")),
 ];
 const LAYOUT_PLAIN: &str = include_str!("../templates/app/src/routes/layout-plain.perk");
@@ -51,13 +53,13 @@ const PACKAGE_JSON: &str = "{\n  \"private\": true,\n  \"devDependencies\": {\n 
 enum Dep {
     Path(PathBuf),
     Git(String),
-    /// The crates.io release matching this command, such as `"0.8"`.
+    /// The crates.io release matching this command, such as `"0.9"`.
     Registry,
 }
 
 /// The version requirement new apps put on the crates.io releases: the
-/// command's own major and minor version, so `perk new` from 0.8.x writes
-/// `"0.8"` and the app gets the compatible patch releases.
+/// command's own major and minor version, so `perk new` from 0.9.x writes
+/// `"0.9"` and the app gets the compatible patch releases.
 fn registry_requirement() -> String {
     let mut parts = env!("CARGO_PKG_VERSION").split('.');
     let major = parts.next().unwrap_or("0");
@@ -65,7 +67,11 @@ fn registry_requirement() -> String {
     format!("{major}.{minor}")
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Template { App, Blog, Dashboard }
+
 struct Options {
+    template: Template,
     path: PathBuf,
     name: Option<String>,
     tailwind: bool,
@@ -76,9 +82,14 @@ struct Options {
 fn parse(args: Vec<String>) -> Result<Options, CliError> {
     let mut args = args.into_iter();
     let mut path = None;
-    let mut opts = Options { path: PathBuf::new(), name: None, tailwind: false, static_site: false, dep: None };
+    let mut opts = Options { template: Template::App, path: PathBuf::new(), name: None, tailwind: false, static_site: false, dep: None };
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--template" => opts.template = match value(&mut args, "--template")?.as_str() {
+                "blog" => Template::Blog,
+                "dashboard" => Template::Dashboard,
+                _ => return Err(CliError::Usage("choose --template blog or --template dashboard".into())),
+            },
             "--name" => opts.name = Some(value(&mut args, "--name")?),
             "--static" => opts.static_site = true,
             "--tailwind" => opts.tailwind = true,
@@ -89,6 +100,10 @@ fn parse(args: Vec<String>) -> Result<Options, CliError> {
             _ if path.is_some() => return Err(CliError::Usage(format!("unexpected argument `{arg}`"))),
             _ => path = Some(PathBuf::from(arg)),
         }
+    }
+    if opts.template == Template::Blog { opts.static_site = true; }
+    if opts.template == Template::Dashboard && opts.static_site {
+        return Err(CliError::Usage("the dashboard requires a running Rust server".into()));
     }
     opts.path = path.ok_or_else(|| CliError::Usage("missing <path>".into()))?;
     Ok(opts)
@@ -134,7 +149,7 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
             (req.clone(), req)
         }
     };
-    let files = app_files(&name, &perk_dep, &compiler_dep, opts.tailwind, opts.static_site);
+    let files = app_files(&name, &perk_dep, &compiler_dep, opts.tailwind, opts.static_site, opts.template);
     for (rel, body) in &files {
         let path = dir.join(rel);
         if let Some(parent) = path.parent() {
@@ -177,14 +192,20 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
 }
 
 /// Every file of a new app, with its placeholders filled.
-fn app_files(name: &str, perk_dep: &str, compiler_dep: &str, tailwind: bool, static_site: bool) -> Vec<(&'static str, String)> {
-    let nav_links: &[(&str, &str)] = if static_site { &[("/", "Home"), ("/about", "About")] } else { &[("/", "Home"), ("/counter", "Counter"), ("/hello", "Hello")] };
+fn app_files(name: &str, perk_dep: &str, compiler_dep: &str, tailwind: bool, static_site: bool, template: Template) -> Vec<(&'static str, String)> {
+    let nav_links: &[(&str, &str)] = if template == Template::Dashboard { &[("/", "Home"), ("/dashboard", "Projects")] } else if static_site { &[("/", "Home"), ("/about", "About")] } else { &[("/", "Home"), ("/counter", "Counter"), ("/hello", "Hello")] };
     let nav = if tailwind {
         nav_links.iter().map(|(href, label)| format!("  <a class=\"hover:underline\" href=\"{href}\">{label}</a>")).collect::<Vec<_>>().join("\n")
     } else {
         nav_links.iter().map(|(href, label)| format!("<a href=\"{href}\">{label}</a>")).collect::<Vec<_>>().join(" ")
     };
     let head = if static_site { "<head>\n  <link rel=\"icon\" href=\"/favicon.svg\">\n</head>\n" } else { "" };
+    let actions = if template == Template::Dashboard {
+        r#"
+        .login_path("/")
+        .action("/enter", sources::enter)
+        .action("/leave", sources::leave)"#
+    } else { "" };
     let fill = |s: &str| {
         s.replace("{{name}}", name)
             .replace("{{crate}}", &name.replace('-', "_"))
@@ -194,6 +215,7 @@ fn app_files(name: &str, perk_dep: &str, compiler_dep: &str, tailwind: bool, sta
             .replace("{{output}}", if static_site { "static" } else { "server" })
             .replace("{{nav}}", &nav)
             .replace("{{head}}", head)
+            .replace("{{actions}}", actions)
     };
     let mut files: Vec<(&str, String)> = FILES.iter().map(|(p, s)| (*p, fill(s))).collect();
     files.push(("src/routes/layout.perk", fill(if tailwind { LAYOUT_TAILWIND } else { LAYOUT_PLAIN })));
@@ -215,6 +237,30 @@ fn app_files(name: &str, perk_dep: &str, compiler_dep: &str, tailwind: bool, sta
                 files.push((path, body));
             }
         }
+    }
+    let extra: &[(&str, &str)] = match template {
+        Template::App => &[],
+        Template::Blog => &[
+            ("src/routes/index.perk", include_str!("../templates/blog/index.perk")),
+            ("src/routes/posts/first-light.perk", include_str!("../templates/blog/post.perk")),
+            ("src/routes/about.perk", include_str!("../templates/blog/about.perk")),
+            ("tests/pages.rs", include_str!("../templates/blog/tests.rs")),
+            ("README.md", include_str!("../templates/blog/README.md")),
+        ],
+        Template::Dashboard => {
+            files.retain(|(path, _)| !matches!(*path, "src/routes/counter.perk" | "src/routes/hello.perk"));
+            &[
+                ("src/routes/index.perk", include_str!("../templates/dashboard/index.perk")),
+                ("src/routes/dashboard.perk", include_str!("../templates/dashboard/dashboard.perk")),
+                ("src/sources.rs", include_str!("../templates/dashboard/sources.rs")),
+                ("tests/pages.rs", include_str!("../templates/dashboard/tests.rs")),
+                ("README.md", include_str!("../templates/dashboard/README.md")),
+            ]
+        }
+    };
+    for &(path, body) in extra {
+        files.retain(|(name, _)| *name != path);
+        files.push((path, fill(body)));
     }
     if tailwind {
         files.push(("package.json", PACKAGE_JSON.into()));
@@ -318,7 +364,7 @@ mod tests {
             for static_site in [false, true] {
                 let dir = std::env::temp_dir().join(format!("perk-new-test-{}-{tailwind}-{static_site}", std::process::id()));
                 let _ = fs::remove_dir_all(&dir);
-                for (rel, body) in app_files("my-app", "{ path = \"x\" }", "{ path = \"y\" }", tailwind, static_site) {
+                for (rel, body) in app_files("my-app", "{ path = \"x\" }", "{ path = \"y\" }", tailwind, static_site, Template::App) {
                     assert!(!body.replace("${{", "").contains("{{"), "{rel} has an unfilled placeholder");
                     let path = dir.join(rel);
                     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -357,6 +403,28 @@ mod tests {
                 let _ = fs::remove_dir_all(&dir);
             }
         }
+    }
+
+    #[test]
+    fn extra_templates_are_explicit_and_standalone() {
+        for (name, template, is_static, route) in [
+            ("blog", Template::Blog, true, "src/routes/posts/first-light.perk"),
+            ("dashboard", Template::Dashboard, false, "src/routes/dashboard.perk"),
+        ] {
+            let opts = parse(vec![name.into(), "--template".into(), name.into()]).ok().unwrap();
+            assert!(opts.template == template);
+            assert_eq!(opts.static_site, is_static);
+            for tailwind in [false,true] {
+                let files = app_files("starter", "x", "y", tailwind, is_static, template);
+                assert!(files.iter().any(|(path,_)| *path == route));
+                assert!(!files.iter().any(|(path,_)| *path == "src/routes/counter.perk"));
+                let lib = &files.iter().find(|(path,_)| *path == "src/lib.rs").unwrap().1;
+                assert_eq!(lib.contains("sources::enter"), !is_static);
+                assert!(!lib.contains("{{actions}}"));
+            }
+        }
+        assert!(parse(vec!["x".into(),"--static".into(),"--template".into(),"dashboard".into()]).is_err());
+        assert!(parse(vec!["x".into(),"--template".into(),"typo".into()]).is_err());
     }
 
     #[test]

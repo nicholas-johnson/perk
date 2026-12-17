@@ -12,6 +12,7 @@
 
 mod android;
 mod delivery;
+mod extensions;
 mod files;
 mod ios;
 mod web;

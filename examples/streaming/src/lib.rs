@@ -41,6 +41,11 @@ pub mod sources {
         })
     }
 
+    pub async fn quick(_: &Ctx) -> Result<Feed, perk::Error> {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        Ok(Feed { items: vec!["Ready"] })
+    }
+
     pub async fn failed(ctx: &Ctx) -> Result<Feed, perk::Error> {
         activity(ctx).await?;
         Err(perk::Error::Upstream("internal details".into()))

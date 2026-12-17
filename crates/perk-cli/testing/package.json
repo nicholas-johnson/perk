@@ -1,0 +1,16 @@
+{
+  "name": "perk-test",
+  "private": true,
+  "version": "0.1.0",
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "axe-core": "4.14.1",
+    "playwright": "1.58.2",
+    "smol-toml": "1.9.1",
+    "yaml": "2.9.0",
+    "zod": "4.6.7"
+  }
+}

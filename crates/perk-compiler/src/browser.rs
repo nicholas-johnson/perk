@@ -22,7 +22,7 @@ impl JsSizes {
     }
 }
 
-fn gzip_len(body: &str) -> usize {
+pub(crate) fn gzip_len(body: &str) -> usize {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(body.as_bytes()).unwrap();
     encoder.finish().unwrap().len()
@@ -49,7 +49,7 @@ impl Module {
     }
 }
 
-pub(crate) struct Browser([Module; 5]);
+pub(crate) struct Browser([Module; 6]);
 
 impl Browser {
     pub fn new(dev: bool) -> Self {
@@ -61,6 +61,7 @@ impl Browser {
                 "navigation",
                 super::browser_source(include_str!("navigation.js"), dev),
             ),
+            Module::new("__HISTORY__", "history", super::browser_source(include_str!("navigation-history.js"), dev)),
             Module::new("__LIFECYCLE__", "lifecycle", super::browser_source(include_str!("lifecycle.js"), dev)),
             Module::new("__FORMS__", "forms", super::browser_source(include_str!("forms.js"), dev)),
         ])
@@ -68,6 +69,7 @@ impl Browser {
 
     pub fn link(&mut self, js: &str, project: Option<&Path>) -> (String, JsSizes) {
         let mut sizes = JsSizes::default();
+        let mut history = 0;
         let mut imports = Vec::new();
         let mut linked = js.to_owned();
         // Only the generated import prelude is eligible for substitution.
@@ -79,6 +81,7 @@ impl Browser {
             &mut sizes.runtime,
             &mut sizes.loading,
             &mut sizes.navigation,
+            &mut history,
             &mut sizes.lifecycle,
             &mut sizes.forms,
         ]) {
@@ -94,6 +97,7 @@ impl Browser {
                 sizes.gzip += module.gzip;
             }
         }
+        sizes.navigation += history;
         let entry = match project {
             Some(dir) => super::bundle_browser(&linked, &imports, dir),
             None => linked,

@@ -208,6 +208,60 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
 pub(crate) struct Records(BTreeMap<String, std::ops::Range<usize>>);
 
 impl Records {
+    /// Only values may vary at runtime. Check every possible attribute name
+    /// once, before expansion, including for branches that SSR never selects.
+    pub fn spread(
+        &mut self,
+        page: &crate::parse::PageFile,
+        source: &str,
+        pos: usize,
+    ) -> Result<Option<Vec<(String, Expr)>>, Diag> {
+        use oxc_ast::ast::Expression;
+        use oxc_span::{GetSpan, SourceType};
+        if source.starts_with('{') {
+            return crate::parse::object(source, pos).map(Some);
+        }
+        if !source.contains('?') {
+            return self.resolve(page, source);
+        }
+        let arena = oxc_allocator::Allocator::default();
+        let Ok(parsed) =
+            oxc_parser::Parser::new(&arena, source, SourceType::mjs()).parse_expression()
+        else {
+            return Err(Diag::new(pos, "expected a conditional spread"));
+        };
+        let Expression::ConditionalExpression(choice) = parsed.without_parentheses() else {
+            return self.resolve(page, source);
+        };
+        let test = choice.test.span();
+        let test = expr::parse(test.source_text(source), pos + test.start as usize)?;
+        let bad = || {
+            Diag::new(
+                pos,
+                "both spread alternatives need the same statically known keys",
+            )
+        };
+        let mut fields = |e: &Expression<'_>| {
+            let span = e.without_parentheses().span();
+            self.spread(page, span.source_text(source), pos + span.start as usize)?
+                .ok_or_else(bad)
+        };
+        let mut yes = fields(&choice.consequent)?;
+        let mut no = fields(&choice.alternate)?;
+        if yes.len() != no.len() {
+            return Err(bad());
+        }
+        for (name, value) in &mut yes {
+            let at = no.iter().position(|(key, _)| key == name).ok_or_else(bad)?;
+            *value = Expr::Cond(
+                Box::new(test.clone()),
+                Box::new(value.clone()),
+                Box::new(no.swap_remove(at).1),
+            );
+        }
+        Ok(Some(yes))
+    }
+
     pub fn resolve(
         &mut self,
         page: &crate::parse::PageFile,

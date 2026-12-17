@@ -86,6 +86,7 @@ struct WidgetView: View {
         case "TextField": FieldWidget(w: w)
         case "Image": ImageWidget(w: w)
         case "Row": RowWidget(w: w)
+        case "NativeView": NativeHost(w: w).id(w.id)
         case "List": ListWidget(w: w)
         case "Scroll": ScrollWidget(w: w)
         #if PERK_WEB
@@ -128,6 +129,12 @@ struct Line: View {
 }
 
 struct RowWidget: View {
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var size
+    private var vertical: Bool {
+        w.stacks(compact: width == .compact, largeText: size.isAccessibilitySize)
+    }
+
     let w: ResolvedWidget
     @Environment(ScreenSession.self) private var session
     @Environment(AppModel.self) private var app
@@ -139,7 +146,7 @@ struct RowWidget: View {
                 app.open(href, from: session)
             } label: {
                 HStack(spacing: 8) {
-                    Line(w: w, vertical: false)
+                    Line(w: w, vertical: vertical)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if inList {
                         Image(systemName: "chevron.forward")
@@ -153,7 +160,7 @@ struct RowWidget: View {
             .buttonStyle(.plain)
             .layoutValue(key: GrowKey.self, value: Style(w).grow)
         } else {
-            Line(w: w, vertical: false)
+            Line(w: w, vertical: vertical)
         }
     }
 }

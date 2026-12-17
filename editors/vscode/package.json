@@ -1,8 +1,8 @@
 {
   "name": "perk",
   "displayName": "Perk",
-  "description": "Syntax highlighting for Perk (.perk) pages and components",
-  "version": "0.1.0",
+  "description": "Perk syntax highlighting, diagnostics, completions and go-to-definition",
+  "version": "0.2.0",
   "publisher": "perk-rs",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -18,14 +18,27 @@
   "engines": {
     "vscode": "^1.75.0"
   },
-  "categories": ["Programming Languages"],
-  "keywords": ["perk", "rust", "ssr", "template", "syntax"],
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "perk",
+    "rust",
+    "ssr",
+    "template",
+    "syntax"
+  ],
   "contributes": {
     "languages": [
       {
         "id": "perk",
-        "aliases": ["Perk", "perk"],
-        "extensions": [".perk"],
+        "aliases": [
+          "Perk",
+          "perk"
+        ],
+        "extensions": [
+          ".perk"
+        ],
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icon.png",
@@ -44,15 +57,43 @@
           "meta.embedded.expression.perk": "javascript"
         }
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Perk",
+      "properties": {
+        "perk.languageServer.path": {
+          "type": "string",
+          "scope": "machine",
+          "default": "perk",
+          "description": "Path to a CLI with perk lsp. Reload the window after changing this setting."
+        },
+        "perk.languageServer.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start perk lsp when opening a local Perk file. Reload the window after changing this setting."
+        }
+      }
+    }
   },
   "scripts": {
     "check": "node scripts/check.mjs",
-    "package": "vsce package"
+    "package": "vsce package",
+    "vscode:prepublish": "esbuild extension.js --bundle --platform=node --external:vscode --outfile=dist/extension.js"
   },
   "devDependencies": {
     "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.27.2",
+    "vscode-languageclient": "^9.0.1",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.1.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:perk"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
   }
 }

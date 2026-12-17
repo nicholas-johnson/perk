@@ -1,0 +1,14 @@
+<script>
+  let enabled = $state(false)
+  let total = $state(2)
+  let status = $state("")
+</script>
+<Screen>
+  <Row adaptive>
+    <NativeView name="Dial" props="enabled:boolean,count:number,label:string"
+      events="change:number,toggle:boolean,status:string"
+      value-enabled={enabled} value-count={total} value-label="Count"
+      onchange={(n) => total += n} ontoggle={(v) => enabled = v}
+      onstatus={(v) => status = v} />
+  </Row>
+</Screen>

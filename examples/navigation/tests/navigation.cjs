@@ -55,14 +55,14 @@ async function check(browser, origin) {
   await page.waitForFunction(() => document.querySelector("#route")?.textContent === "/");
   await page.evaluate(() => { window.originalDocument = document; });
   const sameDocument = () => page.evaluate(() => window.originalDocument === document);
-  async function arrived(path) {
+  async function arrived(path, focus = "h1") {
     await page.waitForURL(origin + path);
     await page.waitForFunction(title =>
       document.querySelector("[data-perk-announcer]")?.textContent === title, expected.get(path).title);
     assert.equal(await sameDocument(), true, path);
     assert.deepEqual(await snapshot(page), expected.get(path));
     assert.equal(await page.evaluate(() => window.readers.size), path === "/" ? 1 : 0);
-    assert.equal(await page.evaluate(() => document.activeElement.tagName), "H1");
+    assert.equal(await page.evaluate(selector => document.activeElement.matches(selector), focus), true, focus);
   }
   const click = selector => page.locator(selector).evaluate(el => el.click());
   const reading = () => page.evaluate(() => window.dispatchEvent(new Event("reading")));
@@ -93,7 +93,7 @@ async function check(browser, origin) {
   await page.click("#read");
   assert.equal(await page.textContent("#read"), "Read 1");
   await page.goBack();
-  await arrived("/");
+  await arrived("/", "#draft");
   await page.waitForFunction(() => scrollY === 400);
   await reading();
   assert.equal(await page.textContent("#events"), "1");
@@ -177,6 +177,132 @@ async function notes(browser, origin) {
   console.log("Shared notes, bindings, component switching and reduced motion passed");
 }
 
+async function historyChecks(browser, origin) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [], requests = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", req => requests.push(req.url()));
+  const click = selector => page.locator(selector).evaluate(el => el.click());
+  const wait = selector => page.waitForSelector(selector);
+  await page.goto(origin + "/?pane=summary");
+  await page.waitForFunction(() => document.querySelector("#route")?.textContent === "/");
+  assert.equal(await page.textContent("#pane"), "Desk", "direct visit starts with server state");
+  const header = await page.locator("#brand").elementHandle();
+  await page.fill("#search", "layout text");
+  await page.fill("#bookmark", "first");
+  await click("#save");
+  await page.evaluate(() => scrollTo(0, 280));
+  const count = requests.length;
+  const length = await page.evaluate(() => history.length);
+  await click("#details");
+  await page.waitForURL(origin + "/?pane=details");
+  await click("#summary");
+  await page.waitForFunction(() => document.querySelector("#pane").textContent === "Summary");
+  assert.equal(await page.evaluate(() => history.length), length + 1);
+  await page.fill("#bookmark", "second");
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector("#pane").textContent === "Desk");
+  assert.equal(await page.inputValue("#bookmark"), "first");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "bookmark");
+  assert.equal(await page.evaluate(() => scrollY), 280);
+  await page.goForward();
+  await page.waitForFunction(() => document.querySelector("#pane").textContent === "Summary");
+  assert.equal(await page.inputValue("#bookmark"), "second");
+  assert.equal(requests.length, count, "shallow traversals must not issue a GET");
+  assert.equal(await page.evaluate(() => JSON.stringify(history.state).includes("second")), false);
+  await click("#book");
+  await wait("#read");
+  assert.equal(await header.evaluate(node => node === document.querySelector("#brand")), true);
+  assert.equal(await page.inputValue("#search"), "layout text");
+  await page.goBack();
+  await wait("#bookmark");
+  await page.waitForFunction(() => document.querySelector("#bookmark")?.value === "second");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "bookmark");
+  await click("#load");
+  assert.equal(await page.inputValue("#bookmark"), "first", "shared layout cache");
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let fetched;
+  const onWire = new Promise(resolve => { fetched = resolve; });
+  await page.route(origin + "/book/42/", async route => {
+    const response = await route.fetch();
+    fetched();
+    await held;
+    await route.fulfill({ response }).catch(() => {});
+  }, { times: 1 });
+  await click("#book");
+  await page.waitForFunction(() => document.querySelector("#pending")?.textContent === "/book/42/");
+  await onWire;
+  const cancelled = page.waitForEvent("requestfailed", req => req.url() === origin + "/book/42/");
+  await click("#forget");
+  release();
+  await cancelled;
+  await page.waitForLoadState("networkidle");
+  assert.equal(await page.locator("#bookmark").count(), 1, "a pending visit cannot commit after sign-out");
+  await click("#book");
+  await wait("#read");
+  assert.equal(await header.evaluate(node => node.isConnected), false);
+  assert.equal(await page.inputValue("#search"), "");
+  await page.goBack();
+  await wait("#bookmark");
+  await click("#load");
+  assert.equal(await page.inputValue("#bookmark"), "", "sign-out clears snapshots and layout data");
+
+  // Model a different session identity returned by the destination server.
+  await page.fill("#bookmark", "private");
+  await click("#save");
+  await page.fill("#search", "private search");
+  await page.route(origin + "/book/42/", async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace("</head>", '<meta name="perk-identity" content="other"></head>');
+    await route.fulfill({ response, body });
+  });
+  await click("#book");
+  await wait("#read");
+  assert.equal(await page.inputValue("#search"), "");
+  await page.goBack();
+  await wait("#bookmark");
+  await click("#load");
+  assert.equal(await page.inputValue("#bookmark"), "");
+  const fresh = await page.locator("#brand").elementHandle();
+  await click("#preview");
+  await wait("#back");
+  assert.equal(await fresh.evaluate(node => node.isConnected), false);
+  await click("#back");
+  await wait("#bookmark");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Shallow state, snapshots, shared layout identity and sign-out passed");
+}
+
+async function outletCheck(browser, origin) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  // Exercise a layout where the changing content sits inside the region.
+  await page.route(url => url.pathname === "/" || url.pathname === "/book/42/", async route => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replace('data-perk-persist="brand"', '')
+      .replace('<header id="brand"', '<div data-perk-persist="brand"><header id="brand"')
+      .replace('</header>', '</header><div data-perk-outlet>')
+      .replace('</body>', '</div></div></body>');
+    await route.fulfill({ response, body });
+  });
+  await page.goto(origin);
+  await page.waitForFunction(() => document.querySelector("#route")?.textContent === "/");
+  const region = await page.locator("[data-perk-persist]").elementHandle();
+  const child = await page.locator("[data-perk-outlet]").elementHandle();
+  await page.fill("#search", "retained");
+  await page.click("#book");
+  await page.waitForSelector("#read");
+  assert.equal(await region.evaluate(node => node.isConnected), true);
+  assert.equal(await child.evaluate(node => node.isConnected), false);
+  assert.equal(await page.inputValue("#search"), "retained");
+  await page.close();
+  console.log("Persistent shell and replaced outlet passed");
+}
+
 async function main() {
   const server = spawn("target/debug/navigation-demo", ["serve", "127.0.0.1:0"], { env: { PATH: "" } });
   let browser;
@@ -186,6 +312,8 @@ async function main() {
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     await check(browser, origin);
     await notes(browser, origin);
+    await historyChecks(browser, origin);
+    await outletCheck(browser, origin);
   } finally {
     server.kill();
     await browser?.close();

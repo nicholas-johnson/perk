@@ -1,0 +1,2 @@
+[build]
+service_worker = true

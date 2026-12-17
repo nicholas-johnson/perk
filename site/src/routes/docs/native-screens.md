@@ -81,18 +81,83 @@ The compiler checks each widget and its attributes. The names are reserved on th
 | --- | --- | --- |
 | `<Screen>` | `title`, `class` | The whole screen, once, around everything else. Its children stack from the top. `title` goes in the navigation bar. |
 | `<Stack>` | `class` | Children one under another. |
-| `<Row>` | `href`, `class` | Children side by side. With `href`, pressing the row opens that screen. |
+| `<Row>` | `href`, `class`, `adaptive` | Children side by side. An adaptive row stacks vertically at compact widths or large accessibility text sizes. With `href`, pressing the row opens that screen. |
 | `<Text>` | `class` | Text and `{expressions}`. It holds no widgets. |
 | `<Image>` | `src`, `alt`, `class` | A picture from the server or from a full URL. `src` is required. `alt` is what a screen reader says. |
 | `<List>` | `class` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. |
 | `<Scroll>` | `class` | Scrolls its children when they are taller than the screen. |
 | `<Button>` | `onclick`, `href` or `action` with `fields`; `disabled`, `label`, `class` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
 | `<TextField>` | `bind:value`, `value`, `oninput`, `placeholder`, `label`, `kind`, `class` | Use `multiline` and optional `rows` for longer text. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
+| `<NativeView>` | `name`, `props`, `events`, `value-*`, `on*` | A SwiftUI or Compose view supplied by your app. |
 | `<WebView>` | `id`, `policy`, `asset` or `src` | An optional embedded document. |
 | `<Preference>` | `key`, `bind:value`, optional `scope` and `action` | Persistent state and background writes. |
 | `<FilePicker>` | `label`, `name`, `action` | Pick and upload a file. |
 
-A `<Button>`, `<List>`, `<Scroll>` or `<TextField>` cannot go inside a `<Button>`: a press has one target.
+Keep buttons, file pickers, lists, native views, scrolling containers, text fields and embedded documents outside a `<Button>`. A press has one target.
+
+## App-provided native views
+
+Declare the contract in a bundled screen or a reusable native component. For example, a slider can send a number back to the same state it reads.
+
+```html
+<script>
+  let volume = $state(0.5)
+</script>
+<Screen title="Volume">
+  <Row adaptive>
+    <Text>Volume {volume}</Text>
+    <NativeView name="Level" props="amount:number" value-amount={volume}
+      events="change:number" onchange={(level) => volume = level} />
+  </Row>
+</Screen>
+```
+
+Place the corresponding SwiftUI view in `native/ios/Level.swift` beside your crate's `src` directory.
+
+```swift
+import SwiftUI
+
+struct Level: View {
+    let input: PerkLevel
+
+    var body: some View {
+        Slider(value: Binding(
+            get: { input.prop_amount },
+            set: { input.on_change($0) }
+        ), in: 0...1)
+        .accessibilityLabel("Volume")
+    }
+}
+```
+
+Place its Compose implementation in `native/android/Level.kt`.
+
+```kotlin
+package dev.perk.ui
+
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.Composable
+
+@Composable
+internal fun Level(input: PerkLevel) {
+    Slider(value = input.prop_amount.toFloat(),
+           onValueChange = { input.on_change(it.toDouble()) })
+}
+```
+
+Run `perk native run ios` or `perk native run android` again after changing the contract or native code. The CLI generates `PerkLevel` and registers the view for the selected target. The same name must have one schema across all screens. Use ASCII letters and digits with an uppercase initial for view names and a lowercase initial for fields. Each declaration accepts up to 64 properties and events in total. Use a comma to separate fields.
+
+| Screen type | Swift | Kotlin |
+| --- | --- | --- |
+| `string` | `String` | `String` |
+| `boolean` | `Bool` | `Boolean` |
+| `number` | `Double` | `Double` |
+
+Supply every property. Use expressions for numbers and booleans. A missing or mistyped dynamic value shows a diagnostic in place of the view. Handlers are optional. Emit on the main thread and use finite numbers. Perk discards events from disposed hosts. Keep durable state in the screen or an explicit preference. Use `onDisappear` and `scenePhase` on iOS, or `DisposableEffect` and the activity lifecycle on Android, to stop work and release SDK resources.
+
+An adaptive row stacks for compact horizontal size classes or accessibility Dynamic Type on iOS. On Android it stacks below 600 dp or at a font scale of 1.5 or higher. Rotation can change the layout while the screen keeps its state. A new process starts fresh except for explicitly persisted values.
+
+The [native-controls example](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls) asks for one location reading and handles denial. Optional `native/ios/Info.fragment.xml` entries go inside the root Info.plist dictionary. Optional `native/android/Manifest.fragment.xml` elements go before the application element. These files are trusted app source. They apply to the whole target whenever it uses a native extension. Declare only permissions the app needs.
 
 ## Tabs and platform integrations
 
@@ -380,4 +445,4 @@ The app does not contain code generated from a screen. Each platform has a runti
 
 ## What is not there yet
 
-Store purchases, dedicated tablet layouts and custom platform widgets remain on the roadmap. Screens ship inside the app, not over the air. Uploading to a store is by hand. See the [roadmap](/docs/roadmap/#phone-apps).
+Screens ship inside the app. Purchases, offline content management and store submission remain with the application. See the [roadmap](/docs/roadmap/#phone-apps).

@@ -13,7 +13,6 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Diag;
@@ -117,45 +116,57 @@ fn normalize(path: &Path) -> PathBuf {
 /// Loads every component reachable from `roots` (route-file imports).
 /// Nodes are still in each file's own coordinates; the caller shifts them
 /// into the diagnostic buffer and then calls [`Set::inline`].
-pub fn load(routes_dir: &Path, roots: &[(PathBuf, CompImport)], errors: &mut String) -> Set {
-    let lib = lib_dir(routes_dir);
+pub fn load(routes_dir: &Path, roots: &[(PathBuf, CompImport)], errors: &mut String, buffers: Option<&crate::tooling::Buffers>) -> Set {
+    load_with_assets(routes_dir, roots, errors, buffers, &mut crate::assets::Pipeline::new(true))
+}
+
+pub fn load_with_assets(routes_dir: &Path, roots: &[(PathBuf, CompImport)], errors: &mut String, buffers: Option<&crate::tooling::Buffers>, assets: &mut crate::assets::Pipeline) -> Set {
+    let mut loader = Loader { routes_dir, lib: lib_dir(routes_dir), buffers, assets };
     let mut by_path = BTreeMap::new();
     let mut stack = Vec::new();
     for (from, import) in roots {
         let as_script = ComponentImport { name: import.name.clone(), spec: import.spec.clone(), pos: import.pos };
-        if let Err(d) = load_one(routes_dir, &lib, from, &as_script, Some(import.path.clone()), &mut by_path, &mut stack, errors) {
+        if let Err(d) = load_one(&mut loader, from, &as_script, Some(import.path.clone()), &mut by_path, &mut stack, errors) {
             errors.push_str(&d);
         }
     }
     Set { by_path, uses: RefCell::new(BTreeMap::new()), scripts: RefCell::new(String::new()), targets: RefCell::default() }
 }
 
-fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport, resolved: Option<PathBuf>, by_path: &mut BTreeMap<PathBuf, Component>, stack: &mut Vec<PathBuf>, errors: &mut String) -> Result<(), String> {
+struct Loader<'a> {
+    assets: &'a mut crate::assets::Pipeline,
+    routes_dir: &'a Path,
+    lib: PathBuf,
+    buffers: Option<&'a crate::tooling::Buffers>,
+}
+
+fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, resolved: Option<PathBuf>, by_path: &mut BTreeMap<PathBuf, Component>, stack: &mut Vec<PathBuf>, errors: &mut String) -> Result<(), String> {
+    let (routes_dir, lib, buffers) = (loader.routes_dir, loader.lib.as_path(), loader.buffers);
     let path = match resolved {
         Some(path) => path,
         None => resolve(from, &import.spec, lib, import.pos).map_err(|d| {
-            let src = fs::read_to_string(from).unwrap_or_default();
+            let src = crate::tooling::read(buffers, from).unwrap_or_default();
             let display = display_path(routes_dir, from);
             d.render(&display, &src)
         })?,
     };
     if let Some(d) = crate::native::client_mismatch(from, &path, &import.spec, import.pos) {
-        let src = fs::read_to_string(from).unwrap_or_default();
+        let src = crate::tooling::read(buffers, from).unwrap_or_default();
         return Err(d.render(&display_path(routes_dir, from), &src));
     }
     if stack.iter().any(|p| p == &path) {
         let cycle = stack_display(routes_dir, stack, &path);
-        let src = fs::read_to_string(from).unwrap_or_default();
+        let src = crate::tooling::read(buffers, from).unwrap_or_default();
         let d = Diag::new(import.pos, format!("component cycle: {cycle}")).help("a component cannot import itself, even through another component");
         return Err(d.render(&display_path(routes_dir, from), &src));
     }
     if by_path.contains_key(&path) {
         return Ok(());
     }
-    let src = match fs::read_to_string(&path) {
+    let src = match crate::tooling::read(buffers, &path) {
         Ok(s) => s,
         Err(e) => {
-            let from_src = fs::read_to_string(from).unwrap_or_default();
+            let from_src = crate::tooling::read(buffers, from).unwrap_or_default();
             let d = Diag::new(import.pos, format!("cannot read component `{}`", import.spec)).help(format!("{e}. `$lib` is `src/lib`, next to `src/routes`"));
             return Err(d.render(&display_path(routes_dir, from), &from_src));
         }
@@ -165,6 +176,7 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
         Ok(p) => p,
         Err(d) => return Err(d.render(&display, &src)),
     };
+    loader.assets.lower(routes_dir, &path, &mut page).map_err(|d| d.render(&display, &src))?;
     if let Some((body, pos)) = &page.module_script {
         if let Some(i) = body.find("export const prerender = true") {
             let d = Diag::new(pos + i, "`prerender` belongs on the page, not on a component");
@@ -235,9 +247,9 @@ fn load_one(routes_dir: &Path, lib: &Path, from: &Path, import: &ComponentImport
     stack.push(path.clone());
     let mut resolved = Vec::new();
     for nested in imports {
-        match load_one(routes_dir, lib, &path, &nested, None, by_path, stack, errors) {
+        match load_one(loader, &path, &nested, None, by_path, stack, errors) {
             Ok(()) => {
-                if let Ok(nested_path) = resolve(&path, &nested.spec, lib, nested.pos) {
+                if let Ok(nested_path) = resolve(&path, &nested.spec, &loader.lib, nested.pos) {
                     resolved.push(CompImport { name: nested.name, path: nested_path, spec: nested.spec, pos: nested.pos });
                 }
             }
@@ -603,7 +615,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     }
     for name_attr in provided.keys() {
         if !comp.props.contains(name_attr) && !comp.handler_names.contains(name_attr) {
-            diags.push(Diag::new(pos, format!("`<{name}>` has no prop `{name_attr}`")).help("a prop is a name the component's template reads"));
+            diags.push(Diag::new(attrs.iter().find(|a| a.name == *name_attr).map_or(pos, |a| a.pos), format!("`<{name}>` has no prop `{name_attr}`")).help("a prop is a name the component's template reads"));
         }
     }
     let mut nodes = comp.nodes.clone();
@@ -659,6 +671,10 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             diags.push(Diag::new(pos, format!("`<{name}>` needs an element to carry `slot`")).help("the `slot` attribute is placed on the component's root element"));
         }
     }
+    if crate::testing::enabled() && !crate::native::is_native_file(&comp.path) {
+        nodes.insert(0, Node::Text(format!("\0perk-test-component:{}", comp.display)));
+        nodes.push(Node::Text("\0perk-test-component:".into()));
+    }
     Some(nodes)
 }
 
@@ -670,7 +686,7 @@ fn attach_events(nodes: &mut [Node], events: &[(String, String, usize)]) -> bool
     for n in nodes {
         if let Node::Element(e) = n {
             for (name, js, pos) in events {
-                e.attrs.push(crate::parse::Attr { name: name.clone(), value: AttrValue::Handler { js: js.clone(), pos: *pos } });
+                e.attrs.push(crate::parse::Attr { pos: *pos, name: name.clone(), value: AttrValue::Handler { js: js.clone(), pos: *pos } });
             }
             return true;
         }
@@ -998,8 +1014,8 @@ pub(crate) fn expr_source(e: &Expr) -> String {
                 crate::expr::Op::Mul => "*",
                 crate::expr::Op::Div => "/",
                 crate::expr::Op::Rem => "%",
-                crate::expr::Op::And => return format!("(!!({}) && !!({}))", expr_source(a), expr_source(b)),
-                crate::expr::Op::Or => return format!("(!!({}) || !!({}))", expr_source(a), expr_source(b)),
+                crate::expr::Op::And => return format!("(({}) && ({}))", expr_source(a), expr_source(b)),
+                crate::expr::Op::Or => return format!("(({}) || ({}))", expr_source(a), expr_source(b)),
                 crate::expr::Op::Eq => "===",
                 crate::expr::Op::Ne => "!==",
                 crate::expr::Op::Lt => "<",
@@ -1238,7 +1254,7 @@ fn fill_slots(nodes: &mut Vec<Node>, named: &mut BTreeMap<String, Vec<Node>>, de
 fn stamp_slot(nodes: &mut [Node], name: &str) -> bool {
     for n in nodes {
         if let Node::Element(e) = n {
-            e.attrs.push(crate::parse::Attr { name: "slot".into(), value: AttrValue::Static(name.to_owned()) });
+            e.attrs.push(crate::parse::Attr { pos: e.pos, name: "slot".into(), value: AttrValue::Static(name.to_owned()) });
             return true;
         }
     }

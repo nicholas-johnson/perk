@@ -5,7 +5,12 @@ async fn main() {
         eprintln!("{e}");
         std::process::exit(2);
     });
-    let addr = std::env::args().nth(1).unwrap_or_else(|| config.server.addr.clone());
+    let mut args = std::env::args().skip(1);
+    let addr = match args.next().as_deref() {
+        Some("serve") => args.next(),
+        other => other.map(str::to_owned),
+    }
+    .unwrap_or_else(|| config.server.addr.clone());
     let app = test_pages::app(config.server.secure_cookies.unwrap_or(false)).configure(&config);
     let router = app.into_router().await.expect("prerender failed");
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");

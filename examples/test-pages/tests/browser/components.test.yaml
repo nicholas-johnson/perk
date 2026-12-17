@@ -1,0 +1,5 @@
+name: A component renders its title and children
+steps:
+  - goto: /components
+  - expect: { heading: Hello }
+  - expect: { selector: "#inside", text: "A card body." }

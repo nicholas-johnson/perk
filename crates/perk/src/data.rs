@@ -141,11 +141,37 @@ impl Args {
     }
 }
 
+/// Deserialize one JSON-encoded argument inside a normal query/form struct.
+/// Use `#[serde(deserialize_with = "perk::structured")]` on a nested field.
+pub fn structured<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+    serde_json::from_str(&raw).map_err(serde::de::Error::custom)
+}
+
+// JS stringifies integral numbers without a decimal point. Match that wire
+// format so Serde can decode integer fields on both first render and refresh.
+fn argument_json(value: &crate::js::Val) -> serde_json::Value {
+    use crate::js::Val;
+    match value {
+        Val::Num(n) if n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0 => (*n as i64).into(),
+        Val::List(xs) => xs.iter().map(argument_json).collect(),
+        Val::Obj(fields) => fields.iter()
+            .filter(|(_, v)| !matches!(v, Val::Undefined))
+            .map(|(k, v)| (k.to_string(), argument_json(v))).collect(),
+        other => crate::js::json_val(other),
+    }
+}
+
 /// The text a template value has as an argument: JavaScript `String(v)`, or
 /// `None` for `null` and `undefined`.
 pub fn arg_value(v: &crate::js::Val) -> Option<String> {
     match v {
         crate::js::Val::Undefined | crate::js::Val::Null => None,
+        crate::js::Val::Obj(_) | crate::js::Val::List(_) => Some(argument_json(v).to_string()),
         v => Some(v.to_text().into_owned()),
     }
 }
@@ -202,7 +228,21 @@ where
 
 /// Calls a resolver with or without arguments. Called by generated code.
 pub fn resolve<'a, S, M, F: Resolver<'a, S, M>>(f: F, source: &'static str, ctx: &'a RequestContext<S>, args: Args) -> impl Future<Output = Result<F::View, Error>> + Send + 'a {
+    #[cfg(debug_assertions)]
+    test_event("sources", source);
     f.resolve(source, ctx, args)
+}
+
+/// The test runner provides a private file for its child process. Only record
+/// declared names, never arguments, session identifiers or response data.
+#[cfg(debug_assertions)]
+pub(crate) fn test_event(kind: &str, name: &str) {
+    use std::io::Write;
+    let Some(path) = std::env::var_os("PERK_TEST_EVENTS") else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open(path) {
+        let line = format!("{}\n", serde_json::json!([kind, name]));
+        let _ = file.write_all(line.as_bytes());
+    }
 }
 
 /// Which parts of a serialized view a page reads. The compiler builds one

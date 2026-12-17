@@ -86,21 +86,20 @@ Conditions in `{#if}` and the operands of `!`, `&&` and `||` use JavaScript's `B
 | `""` | no |
 | any other string, including `"0"` and `"false"` | yes |
 
-## Logical operators return booleans
+## Logical operators
 
-This is the one place the template language departs from JavaScript on purpose. `a && b` and `a || b` always produce `true` or `false`, never one of their operands. Rust compiles them to `Val::Bool(a.truthy() && b.truthy())`, and the browser code is `!!(a) && !!(b)`, so the targets still agree.
-
-The consequence is that the common JavaScript fallback idiom shows the word `true`:
+The renderers preserve the selected operand. For `a && b`, a falsy left operand wins. For `a || b`, a truthy left operand wins. In either case the right operand is only evaluated when needed.
 
 ```perk title=fallback.perk
 <script>
   let name = $state("");
+  let count = $state(0);
 </script>
 <p>{name || "Anonymous"}</p>
-<p>{#if name}{name}{:else}Anonymous{/if}</p>
+<p>{count && "In stock"}</p>
 ```
 
-The first paragraph renders `true`. Use `{#if}` with `{:else}` as in the second, or compute the fallback in the resolver.
+These render `Anonymous` and `0`. Use `{#if count}In stock{/if}` to hide the zero. Older templates that relied on a boolean result can use `!!(a && b)` or `!!(a || b)`.
 
 ## Strict equality
 

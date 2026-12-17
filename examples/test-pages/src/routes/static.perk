@@ -2,12 +2,18 @@
   export const prerender = true;
 </script>
 
+<script>
+  import swatch from "$lib/swatch.png?widths=4,8";
+</script>
+
 <title>Static page</title>
 
 <p><a href="/">← All pages</a></p>
 
 <h1>Static page</h1>
 <p>Prerendered at build time. No state, no handlers, so no JavaScript at all.</p>
+
+<img src={swatch} sizes="8px" alt="Blue and orange">
 
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }

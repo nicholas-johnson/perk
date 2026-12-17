@@ -95,7 +95,7 @@ pub struct Asset {
     pub body: &'static str,
 }
 
-/// A file from the app's `public/` directory, served and written as it is.
+/// A public file or a content-hashed binary import, served and written as bytes.
 pub struct PublicFile {
     pub path: &'static str,
     pub content_type: &'static str,
@@ -106,9 +106,11 @@ pub struct PublicFile {
 
 /// Everything the compiler generated for an application.
 pub struct Manifest<S> {
+    /// Fixed paths compiled from `+server.rs` files.
+    pub endpoints: Vec<(&'static str, crate::Endpoint<S>)>,
     pub routes: Vec<Route<S>>,
     pub assets: Vec<Asset>,
-    /// Files from `public/`.
+    /// Files from `public/` and binary imports under `/_perk/assets/`.
     pub public: Vec<PublicFile>,
     /// Phone screens, including those that share a path with a web page.
     /// HTML routes stay in [`Self::routes`].
@@ -595,7 +597,14 @@ impl<S: Send + Sync + 'static> App<S> {
         Fut: Future<Output = R> + Send + 'static,
         R: ActionReply,
     {
+        #[cfg(debug_assertions)]
+        let action_name = {
+            crate::data::test_event("registered", path);
+            path.to_owned()
+        };
         self.actions.push((path.to_owned(), Arc::new(move |ctx, form| {
+            #[cfg(debug_assertions)]
+            crate::data::test_event("actions", &action_name);
             let fut = f(ctx, form);
             Box::pin(async move { fut.await.into_reply() })
         })));
@@ -837,6 +846,9 @@ impl<S: Send + Sync + 'static> App<S> {
         if !self.manifest.static_output {
             return out;
         }
+        for (path, _) in &self.manifest.endpoints {
+            out.push(format!("endpoint {path} requires a running server"));
+        }
         for (path, _) in &self.actions {
             out.push(format!("form action {path}: a static site has no server to post to"));
         }
@@ -937,6 +949,17 @@ impl<S: Send + Sync + 'static> App<S> {
             upload_limit: self.upload_limit,
         });
         let mut router = Router::new();
+
+        for (path, methods) in self.manifest.endpoints {
+            let taken = self.actions.iter().map(|a| &a.0)
+                .chain(self.commands.iter().map(|a| &a.0))
+                .chain(self.sockets.iter().map(|a| &a.0))
+                .chain(self.files.iter().map(|f| &f.path));
+            if taken.into_iter().any(|url| url == path) {
+                return Err(Error::Internal(format!("endpoint {path} conflicts with a registered handler")));
+            }
+            router = router.route(path, methods.with_state(shared.state.clone()));
+        }
 
         // Axum cannot register competing /{id=int} and /{slug} routes,
         // or a data suffix after a rest segment. Select page patterns in
@@ -1152,8 +1175,9 @@ impl<S: Send + Sync + 'static> App<S> {
                     let etag = format!("\"{}\"", file.etag);
                     let res = Response::builder()
                         .header(header::CONTENT_TYPE, file.content_type)
-                        // Not content-hashed, so a browser checks back hourly.
-                        .header(header::CACHE_CONTROL, if crate::dev::enabled() { "no-cache" } else { "public, max-age=3600" })
+                        .header(header::CACHE_CONTROL, if crate::dev::enabled() || file.path == "/perk-sw.js" { "no-cache" }
+                            else if file.path.starts_with("/_perk/assets/") { "public, max-age=31536000, immutable" }
+                            else { "public, max-age=3600" })
                         .header(header::ETAG, &etag);
                     if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == etag.as_bytes()) {
                         return res.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
@@ -1756,6 +1780,7 @@ mod form_tests {
         };
         App::new(
             Manifest {
+                endpoints: vec![],
                 routes: vec![route],
                 assets: Vec::new(),
                 public: Vec::new(),
@@ -2148,6 +2173,7 @@ mod error_page_tests {
         let mut either = route("/both", missing);
         either.trailing_slash = "ignore";
         let router = App::new(Manifest {
+                endpoints: vec![],
             routes: vec![rest, either],
             assets: vec![Asset { path: "/app.js", body: "script", content_type: "text/javascript" }],
             public: vec![], screens: vec![], native_data: vec![],
@@ -2169,6 +2195,7 @@ mod error_page_tests {
     async fn error_perk_renders_the_status_and_falls_back_when_it_fails() {
         let router = App::new(
             Manifest {
+                endpoints: vec![],
                 routes: vec![route("/nope", forbid), route("/boom", explode)],
                 assets: Vec::new(),
                 public: Vec::new(),

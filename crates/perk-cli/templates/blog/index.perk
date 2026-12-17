@@ -1,0 +1,15 @@
+<title>{{name}} · Field notes</title>
+<header>
+  <p>Field notes</p>
+  <h1>{{name}}</h1>
+</header>
+<article>
+  <time datetime="2026-01-17">17 January 2026</time>
+  <h2><a href="/posts/first-light">First light</a></h2>
+  <p>One hour before the shops open, the harbour belongs to the gulls.</p>
+</article>
+<style>
+  h1 { font: bold 3rem Georgia, serif; margin-top: 0; }
+  article { border-top: 1px solid; padding: 2rem 0; }
+  time { font-variant-numeric: tabular-nums; }
+</style>

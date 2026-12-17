@@ -156,6 +156,7 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
         "FilePicker" -> FilePickerWidget(w)
         "Image" -> ImageWidget(w)
         "Row" -> RowWidget(w)
+        "NativeView" -> NativeHost(w)
         "List" -> ListWidget(w)
         "Scroll" -> ScrollWidget(w)
         "WebView" -> WebWidget(w)
@@ -184,14 +185,16 @@ internal fun Line(w: ResolvedNode.Widget, vertical: Boolean, inside: Modifier = 
 
 @Composable
 private fun RowWidget(w: ResolvedNode.Widget) {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val vertical = w.stacks(compact = configuration.screenWidthDp < 600, largeText = configuration.fontScale >= 1.5f)
     val href = w.attr("href")
     if (href == null || LocalInList.current) {
         // A linked row of a list is pressed anywhere across the list.
-        Line(w, vertical = false)
+        Line(w, vertical = vertical)
     } else {
         val app = LocalApp.current
         val session = LocalSession.current
-        Line(w, vertical = false, inside = Modifier.clickable(role = Role.Button) { app.open(href, session) })
+        Line(w, vertical = vertical, inside = Modifier.clickable(role = Role.Button) { app.open(href, session) })
     }
 }
 

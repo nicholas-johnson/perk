@@ -48,7 +48,8 @@ fn property(text: &str) -> String {
 }
 
 /// Writes the Gradle project and returns its directory.
-fn generate(project: &Project, server: &str, sdk: &Path) -> Result<PathBuf, String> {
+pub(super) fn generate(project: &Project, server: &str, sdk: &Path) -> Result<PathBuf, String> {
+    let extensions = super::extensions::Extensions::prepare(project, super::extensions::Target::Android)?;
     let root = project.dir.join("android");
     write(&root.join("settings.gradle.kts"), files::ANDROID_SETTINGS.as_bytes())?;
     write(&root.join("build.gradle.kts"), files::ANDROID_ROOT_BUILD.as_bytes())?;
@@ -75,6 +76,7 @@ fn generate(project: &Project, server: &str, sdk: &Path) -> Result<PathBuf, Stri
     let main = app.join("src/main");
     let icon = if project.icon.is_some() { "\n        android:icon=\"@mipmap/perk_icon\"" } else { "" };
     let manifest = super::delivery::manifest(project, icon);
+    let manifest = manifest.replace("{{extensionPermissions}}", &extensions.permissions);
     write(&main.join("AndroidManifest.xml"), manifest.as_bytes())?;
     super::delivery::messaging(project, &main.join("res/values/perk_messaging.xml"))?;
     write(&main.join("assets/perk.json"), project.settings(server).as_bytes())?;
@@ -89,6 +91,7 @@ fn generate(project: &Project, server: &str, sdk: &Path) -> Result<PathBuf, Stri
         *source = &launch;
     }
     let widgets;
+    extensions.install(&mut ui);
     if web.enabled {
         core.extend_from_slice(files::ANDROID_WEB_CORE);
         ui.extend_from_slice(files::ANDROID_WEB_UI);

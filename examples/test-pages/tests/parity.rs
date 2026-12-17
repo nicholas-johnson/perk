@@ -62,7 +62,11 @@ function render(key, c) {
   return data === undefined ? LOADING : def.render({ ...c, [def.bind]: data }, r);
 }
 const blocks = {};
-for (const key of input.blocks) blocks[key] = render(key, page.ssr[key]?.(P) ?? {});
+for (const id of input.blocks) {
+  const [key] = id.split("@");
+  const marker = { previousSibling: { data: input.rows[id] } };
+  blocks[id] = render(key, page.ssr[key]?.(P, marker) ?? {});
+}
 // Every server-rendered handler must build into a function from the payload scope.
 for (const [key, make] of Object.entries(page.handlers)) {
   if (!page.ssr[key]) continue;
@@ -86,13 +90,21 @@ fn ssr_blocks(html: &str) -> Vec<(String, String)> {
         } else if let Some(key) = inner.strip_prefix("/perk:") {
             let (open, start) = stack.pop().expect("balanced markers");
             assert_eq!(open, key, "markers nest properly");
-            out.push((open, html[start..at].to_owned()));
+            let marker = start - format!("<!--perk:{key}-->").len();
+            let id = if row_data(html, marker).is_some() { format!("{open}@{marker}") } else { open };
+            out.push((id, html[start..at].to_owned()));
         }
         i = end;
     }
     assert!(stack.is_empty(), "unclosed block marker");
     out.reverse();
     out
+}
+
+fn row_data(html: &str, marker: usize) -> Option<&str> {
+    let before = html[..marker].strip_suffix("-->")?;
+    let (_, data) = before.rsplit_once("<!--")?;
+    data.starts_with('{').then_some(data)
 }
 
 /// Block and handler ids differ between server (`b3`, `h0`) and browser
@@ -118,6 +130,8 @@ fn normalize(html: &str) -> String {
                 let c = &rest[m + 4..end - 3];
                 out.push_str(if c.starts_with("perk:") {
                     "<!--perk-->"
+                } else if c.starts_with('{') {
+                    ""
                 } else if c.starts_with("/perk:") {
                     "<!--/perk-->"
                 } else {
@@ -174,7 +188,12 @@ async fn load(router: &Router, path: &str) -> Page {
 
 /// Renders `blocks` in Node with optional state overrides and source data.
 fn run(node: &str, page: &Page, blocks: &[String], overrides: Value, sources: Value) -> BTreeMap<String, String> {
+    let rows = blocks.iter().filter_map(|id| {
+        let (_, marker) = id.split_once('@')?;
+        Some((id, row_data(&page.html.body, marker.parse().unwrap()).unwrap()))
+    }).collect::<BTreeMap<_, _>>();
     let input = json!({
+        "rows": rows,
         "blocks": blocks,
         "overrides": overrides,
         "sources": sources,

@@ -104,10 +104,18 @@ fn a_handler_in_a_server_loop_reads_its_row() {
 }
 
 #[test]
-fn a_block_reading_a_server_loop_item_is_diagnosed() {
+fn a_block_reading_a_server_loop_item_captures_its_projection() {
     let src = "<script>import { activity } from \"$sources\";\nlet open = $state(false);</script>\n<DataSource source={activity} load=\"server\">{#each data.items as item}{#if open}<p>{item.id}</p>{/if}{/each}</DataSource>";
-    let d = compile_page(src, &OPTS).err().expect("a shared block cannot read the row");
-    assert!(d.msg.contains("server-rendered `{#each}`"), "{}", d.msg);
+    let page = compile_page(src, &OPTS).unwrap();
+    assert!(page.rust.contains("row_comment") && page.rust.contains("perk::project"));
+    assert!(page.js.unwrap().contains("JSON.parse(n.previousSibling.data)"));
+
+    let nested = src.replace("{ activity }", "{ activity, details }").replace(
+        "<p>{item.id}</p>",
+        r#"<DataSource source={details} load="client"><p>{data.note} {item.id}</p></DataSource>"#,
+    );
+    let page = compile_page(&nested, &OPTS).unwrap();
+    assert!(!page.rust.contains("to_value(v_details)"));
 }
 
 #[test]
@@ -1212,7 +1220,7 @@ fn native_widgets_take_a_closed_set_of_attributes() {
     }
     // The unknown-attribute help lists what the widget does take.
     let err = compile_tree("native-attrs-help", &[("index.native.perk", "<Screen><Row id=\"x\"><Text>Hi</Text></Row></Screen>\n")]).unwrap_err();
-    assert!(err.contains("`<Row>` takes `class` and `href`"), "{err}");
+    assert!(err.contains("`<Row>` takes `adaptive`, `class` and `href`"), "{err}");
 }
 
 #[test]
@@ -1417,6 +1425,13 @@ fn navigation_api_is_scoped_and_opt_in() {
     assert!(!js.contains(" = startNav("));
     crate::javascript::validate(&js, 0, false).unwrap();
 
+    assert!(!js.contains("__HISTORY__"));
+    let region = r#"<script context="module">export const navigate = true;</script><header data-perk-persist="brand"></header>"#;
+    let js = compile_page(region, &OPTS).unwrap().js.unwrap();
+    assert!(js.contains("__HISTORY__") && !js.contains("__RUNTIME__"));
+    let plain_region = compile_page("<header data-perk-persist='brand'></header>", &OPTS).unwrap();
+    assert!(plain_region.js.is_none());
+
     let plain = compile_page("<a href='/today'>Visit</a>", &OPTS).unwrap();
     assert!(plain.js.is_none() && !plain.rust.contains("perk-navigation"));
 }
@@ -1486,4 +1501,39 @@ fn pure_helpers_accept_only_supported_operands() {
             assert!(compile_page(&src, &OPTS).is_err(), "{src}");
         }
     }
+}
+
+#[test]
+fn endpoint_conflicts_and_incompatible_outputs_are_build_errors() {
+    let endpoint = ("api/status/+server.rs", "pub async fn get() {}");
+    for other in [
+        ("api/status.perk", "Status"),
+        ("api/[slug].perk", "Status"),
+        ("src/lib.rs", r#"fn app() { app.action("/api/status", save); }"#),
+        ("public/api/status", "static file"),
+    ] {
+        let error = compile_tree("endpoint", &[("index.perk", "Home"), endpoint, other]).err().unwrap();
+        assert!(error.contains("conflicts"), "{error}");
+    }
+    let error = compile_files("static-endpoint", &[("index.perk", "Home"), endpoint], true, Some("[build]\noutput = \"static\"")).err().unwrap();
+    assert!(error.contains("require a server"), "{error}");
+}
+
+#[test]
+fn service_worker_registration_is_opt_in_and_counted() {
+    let files = [("index.perk", "<p>Home</p>")];
+    let plain = compile_tree("no-worker", &files).unwrap();
+    assert!(plain.js.is_empty() && !plain.rust.contains("perk-sw.js"));
+    let cached = compile_files("worker", &files, true, Some("[build]\nservice_worker = true\nbase = \"/docs\"")).unwrap();
+    assert!(cached.rust.contains("/perk-sw.js") && cached.rust.contains("/_perk/assets/register."));
+    assert!(cached.js.contains("serviceWorker") && cached.js.contains("perk:update"));
+    assert!(!cached.rust.contains("js_bytes: 0,"));
+}
+
+#[test]
+fn ordered_and_parallel_streams_cannot_mix() {
+    let src = r#"<script>import { a, b } from "$sources";</script>
+<DataSource source={a} load="stream"><template slot="failure">Failed</template>A</DataSource>
+<DataSource source={b} load="parallel"><template slot="failure">Failed</template>B</DataSource>"#;
+    assert!(compile_page(src, &OPTS).err().unwrap().msg.contains("cannot mix"));
 }

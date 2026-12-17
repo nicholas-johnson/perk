@@ -57,7 +57,7 @@ A layout can write a [`<head>` block](#the-document-head) like a page. Where bot
 ## Route groups and layout resets
 
 > [!NOTE]
-> The routing additions and navigation APIs on this page are available in Perk 0.8.0.
+> The routing additions and navigation APIs on this page are available in Perk 0.9.0.
 
 A directory in parentheses organises files and contributes its layout without adding a URL segment. In the example below, `(library)` has a layout, and its `book` subdirectory has another. A root layout wraps both.
 
@@ -158,7 +158,7 @@ A component can add to the [document head](#the-document-head), with tags that r
 
 ### Sharing component state
 
-In the development checkout a component can explicitly bind a prop to a parent's writable state. The editor component declares its binding with `$bindable()`. The parent must supply it.
+In Perk 0.9 a component can bind a prop to a parent's writable state. The editor component declares its binding with `$bindable()`. The parent must supply it.
 
 ```svelte title=NoteEditor.perk
 <script>
@@ -183,7 +183,7 @@ Use a top-level `setContext` on the page or layout to make that same state visib
 <svelte:component this={compact ? NoteLine : NoteCard} />
 ```
 
-The compiler resolves the two imported alternatives and connects each consumer to its nearest provider. Each request has independent state. Read a context alias in markup or an inline handler.
+The compiler resolves the imported alternatives and connects each consumer to its nearest provider. You can nest choices such as `compact ? NoteLine : editing ? NoteEditor : NoteCard` when all branches accept the supplied props. Each request has independent state. Read a context alias in markup or an inline handler.
 
 ```svelte title=NoteLine.perk
 <script>
@@ -192,7 +192,7 @@ The compiler resolves the two imported alternatives and connects each consumer t
 <p in:fade>{text}</p>
 ```
 
-Bare `in:fade` and `in:fly` use CSS animations and respect reduced-motion preferences. They run when an element enters the document. An update that reuses an element does not replay its entrance.
+Bare `in:fade` and `in:fly` use CSS on entry. Use `out:fade` or `out:fly` to animate removal from a reactive region. `transition:fade` and `transition:fly` apply in both directions. Reusing an element skips the animation. Exiting elements become inert while they fade out over 160 ms. Reduced motion skips these animations. Without JavaScript the server renders the initial branch and only CSS entrances can run.
 
 ## Dynamic segments
 
@@ -263,7 +263,7 @@ Ordinary links work without a navigation module. Opt in on both pages or a share
 <button onclick={() => goto("/catalogue")}>Catalogue</button>
 ```
 
-Perk fetches HTML with the current same-origin session. It tears down the old page, replaces the full document tree including layouts, metadata and stylesheets, and starts the destination module. The latest visit wins. Browser history restores scroll position. Focus moves to an autofocus target, the heading, the main region or the document body. A polite live region announces the title.
+Perk fetches HTML with the current same-origin session. It tears down the old page, updates the document tree, metadata and stylesheets, and starts the destination module. The latest visit wins. Browser history restores scroll position. Focus moves to an autofocus target, the heading, the main region or the document body. A polite live region announces the title.
 
 | Browser API | Behaviour |
 | --- | --- |
@@ -275,7 +275,41 @@ Perk fetches HTML with the current same-origin session. It tears down the old pa
 
 Use `data-perk-preload-data="hover"` on a link or ancestor for pointer hover and keyboard focus. Use `"tap"` for pointer down. The `data-sveltekit-preload-data` spelling also works. Use `data-perk-reload` for an ordinary full visit.
 
-External links, downloads, modified clicks and same-page fragments stay under browser control. A page without the opt-in marker, a document with additional scripts or an incompatible response requires a full visit. Navigation guards only cover managed visits. Page state and layout instances are recreated on arrival.
+External links, downloads, modified clicks and same-page fragments stay under browser control. A page without the opt-in marker, a document with additional scripts or an incompatible response requires a full visit. Navigation guards only cover managed visits. Page state and layout instances are recreated on arrival by default.
+
+### Persistent layouts and history
+
+Mark a shared layout region with a unique key on routes using `navigate = true`. Keep the route content outside that region or put the changing content inside a single `data-perk-outlet`.
+
+```svelte
+<header data-perk-persist="desk">
+  <label>Search <input type="search" /></label>
+</header>
+<slot />
+```
+
+Perk keeps the same header node and its browser state when both responses have matching server markup. It replaces any designated outlet. Use distinct, non-nested regions. Page scripts, effects and subscriptions still restart on each full route change. Store shared values in the region's `layoutCache("desk")` Map. Leaving the layout, resetting it or changing its server markup drops that cache.
+
+For personalised layouts, render a non-secret `<meta name="perk-identity" content="…">` in the head of **every** participating response. Use a different opaque label for each signed-in session. Missing labels share one anonymous identity. A change clears every region, history snapshot and shallow value before the destination activates. Call `clearNavigation()` after sign-out and immediately visit the signed-out page. This clears in-memory data and prevents the old DOM from being reused. Rust still owns session invalidation and access checks.
+
+A page can record a small, structured-cloneable value for each history entry.
+
+```svelte
+<script context="module">
+  export const navigate = true;
+</script>
+<script>
+  let note = $state("");
+  snapshot({
+    capture: () => note,
+    restore: value => { note = value; }
+  });
+</script>
+<label>Note <input id="note" bind:value={note} /></label>
+<button onclick={() => pushState("?panel=details", { panel: "details" })}>Details</button>
+```
+
+`pushState(url, state)` adds an entry and `replaceState(url, state)` changes the current one. Keep the same origin and path. Read `page.state` and `page.url` inside `$effect`. Traversing these entries updates the current page without fetching HTML or disposing it. Back to a different route fetches fresh HTML and restores its snapshot after startup. Use stable IDs for focus restoration. History values live only in memory. A direct visit or reload starts with the server-rendered page and empty state. Use a regular link for URLs that require fresh server data.
 
 ## What a page renders
 

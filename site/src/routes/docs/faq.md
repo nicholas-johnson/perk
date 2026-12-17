@@ -7,7 +7,7 @@ order: 703
 
 ## Is Perk ready for production?
 
-Version 0.8 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
+Version 0.9 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
 
 ## Do I need Node.js or a bundler?
 
@@ -23,24 +23,24 @@ No. Rust runs on the server as native code. The browser runs JavaScript. Nothing
 
 ## Why can't I call a function in a template?
 
-Because the template is rendered twice: once by Rust, then again by the browser for any part that changes. Both must produce identical text, and Rust cannot run an arbitrary JavaScript function, nor guarantee the browser's locale, time zone or engine behave the same way. Compute the value in your resolver and expose it as a field. See [Expressions](/docs/expressions/#why-the-language-is-small).
+Rust renders the first page and the browser updates the parts that change. Both must produce the same text. Perk 0.9 supports [portable helpers](/docs/expressions/#portable-helpers) such as two-argument `Math.min` and `Math.max`. For other calculations, compute the value in your Rust resolver and expose it as a field.
 
-## Why does `{name || "Anonymous"}` show `true`?
+## How do I give a field a fallback?
 
-In Perk templates, `&&` and `||` produce booleans in both renderers. Use `{#if name}{name}{:else}Anonymous{/if}`. See [Expressions](/docs/expressions/#and-return-booleans).
+Use `{name || "Anonymous"}` for all falsy values. Use `{name ?? "Anonymous"}` to keep an empty string. See [Expressions](/docs/expressions/#logical-operators).
 
 ## How is this different from SvelteKit?
 
 The authoring model is inspired by Svelte: a template, a script and a style in one file, with `$state` and `{#if}`/`{#each}` blocks. The differences are where code runs and how much ships:
 
-| | SvelteKit | Perk 0.8 |
+| | SvelteKit | Perk 0.9 |
 | --- | --- | --- |
 | Server rendering | JavaScript on Node or an edge runtime | Native Rust, compiled from the template |
 | Data loading | JavaScript `load` functions | Rust resolvers in `crate::sources` |
 | Browser code | Hydrates the whole page | Adopts only the blocks that can change |
 | Static pages | Ship the framework unless configured otherwise | Ship no JavaScript at all |
 | Template expressions | Any JavaScript | A small, portable subset |
-| Maturity | Mature ecosystem | First milestone |
+| Maturity | Mature ecosystem | Pre-1.0, with [documented limits](/docs/roadmap/#known-limits-in-what-exists) |
 
 ## Can one route have a phone screen?
 

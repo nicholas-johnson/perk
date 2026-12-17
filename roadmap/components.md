@@ -39,6 +39,8 @@ HTML accepts literal objects and named constant records declared before the spre
 <a {...link}>Read</a>
 ```
 
+Use `{...(busy ? waiting : ready)}` to choose between records or object literals with the same known keys. Rust renders the initial branch and the browser tracks reactive conditions. See [P7](p7-syntax-and-reactivity.md).
+
 Keys must be identifiers. Write event and style attributes explicitly. Components also accept one field path spread, such as `{...row}`. Its field names come from the component's rendered props. Explicit values override that path spread. Use `{title}` as shorthand for `title={title}`.
 
 ## Local snippets

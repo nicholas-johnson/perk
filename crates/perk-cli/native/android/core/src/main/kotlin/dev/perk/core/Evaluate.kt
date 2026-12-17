@@ -41,8 +41,8 @@ object Evaluate {
             fun rhs() = eval(e["right"], scope)
             when (op) {
                 "??" -> return if (a === Val.Null || a === Val.Undefined) rhs() else a
-                "&&" -> return Val.Bool(a.truthy && rhs().truthy)
-                "||" -> return Val.Bool(a.truthy || rhs().truthy)
+                "&&" -> return if (a.truthy) rhs() else a
+                "||" -> return if (a.truthy) a else rhs()
                 "min" -> return Val.Num(kotlin.math.min(a.number, rhs().number))
                 "max" -> return Val.Num(kotlin.math.max(a.number, rhs().number))
                 "includes" -> {
@@ -97,7 +97,15 @@ object Evaluate {
         val op = handler["op"]?.string ?: return null
         val current = scope.state[name] ?: Val.Undefined
         val param = handler["param"]?.string
-        val inner = if (param != null && value != null) Scope(scope.state, scope.params, scope.bindings + (param to Val.Str(value))) else scope
+        val inner = if (param != null && value != null) {
+            val input = when (handler["inputType"]?.string) {
+                "number" -> Val.Num(value.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null)
+                "boolean" -> Val.Bool(value.toBooleanStrictOrNull() ?: return null)
+                "string", null -> Val.Str(value)
+                else -> return null
+            }
+            Scope(scope.state, scope.params, scope.bindings + (param to input))
+        } else scope
         fun rhs() = eval(handler["expr"], inner)
         val next = when (op) {
             "=" -> rhs()

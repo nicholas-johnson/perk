@@ -1,13 +1,13 @@
 ---
 title: Roadmap
-description: New web and native features in Perk 0.8, implementation milestones and current limits.
+description: New web and native features in Perk 0.9, implementation milestones and current limits.
 section: Project
 order: 702
 ---
 
-**Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
+**Perk 0.9 ships P6 through P10 and Perk Test.** See the [upgrade guide](/docs/perk-0-9/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
-**Perk 0.8 adds route groups, optional navigation, ordered HTML streaming and typed operations.** Native apps gain [tabs, verified links, uploads and embedded documents](/docs/native-screens/). For features you can use now, see [what exists today](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
 The [implementation roadmap on GitHub](https://github.com/nicholas-johnson/perk/tree/main/roadmap) breaks each milestone into tasks and acceptance checks.
 
@@ -27,7 +27,7 @@ The [implementation roadmap on GitHub](https://github.com/nicholas-johnson/perk/
 
 ### P0. Keep the runtime small and make the compiler scope-aware
 
-**Complete.** The test counter now loads 6,884 B of JavaScript, down from 14,600 B. Navigation and client loading have separate hashed modules. The article and plain login form still ship zero JS. CI starts the compiled example servers without Node on the tool path and measures both JavaScript and inline data.
+**Complete.** The test counter now loads 6,836 B of JavaScript, down from 14,600 B. Navigation and client loading have separate hashed modules. The article and plain login form still ship zero JS. CI starts the compiled example servers without Node on the tool path and measures both JavaScript and inline data.
 
 Oxc resolves JavaScript references at build time. Function parameters and local variables can shadow state names. See [state and events](/docs/state-and-events/) and [performance](/docs/performance/#javascript-per-route) for examples.
 
@@ -62,13 +62,13 @@ Native screens use the same operators and support `<TextField bind:value={draft}
 
 **Complete.** [Enhanced POST forms](/docs/form-actions/#progressive-enhancement) share the Rust action and validation with ordinary forms. The browser handles pending state, cancellation, field feedback and uncertain completion. Native apps keep their existing action protocol.
 
-[Dependency keys](/docs/client-loading/#dependency-keys) target page-local refreshes. Custom pending, empty and failure templates accept static HTML. The profile example verifies that two saves refresh only the account and that a delayed response cannot overwrite the latest view. Shared layout caching and browser promise blocks remain separate proposals.
+[Dependency keys](/docs/client-loading/#dependency-keys) target page-local refreshes. Custom pending, empty and failure templates accept static HTML. The profile example verifies that two saves refresh only the account and that a delayed response cannot overwrite the latest view. P7 adds browser promises and P10 adds layout caching in Perk 0.9.
 
 ### P4. Improve routing and opt-in navigation
 
 **Complete in Perk 0.8.** [Route groups and layout resets](/docs/pages-and-routes/#route-groups-and-layout-resets), parameter matchers, nested error pages and trailing slash settings work in the Rust compiler and router. The prerender crawler, Swift and Kotlin share the same route precedence.
 
-[Opt-in navigation](/docs/pages-and-routes/#client-navigation) updates layouts, head and styles, handles history and focus, and announces the destination. The navigation demo tests guards, preloading, repeat visits and stale responses in Chromium. Snapshots and shallow routing remain separate proposals.
+[Opt-in navigation](/docs/pages-and-routes/#client-navigation) updates layouts, head and styles, handles history and focus, and announces the destination. The navigation demo tests guards, preloading, repeat visits and stale responses in Chromium. The development branch adds [persistent layouts, snapshots and shallow routing](/docs/pages-and-routes/#persistent-layouts-and-history).
 
 ### P5. Add advanced capabilities on demand
 
@@ -81,14 +81,27 @@ Native screens use the same operators and support `<TextField bind:value={draft}
 | [Component state](/docs/pages-and-routes/#sharing-component-state) | Explicit bindings, page and layout context, two imported component alternatives and CSS entrances. |
 | [Remote operations](/docs/data-sources/#typed-remote-operations) | Generated Rust and TypeScript contracts, batched queries and separate commands with application-controlled rollback. |
 
-Out-of-order HTML replacement, arbitrary helper functions and runtime component lookup remain separate proposals.
+P8 adds experimental parallel streaming in Perk 0.9. Arbitrary server-side JavaScript and runtime component lookup remain outside the supported syntax.
 
-## Work that can proceed in parallel
+### P6. Developer tools
 
-- **Developer tools.** Reuse compiler diagnostics in a language server and editor extension. Start with errors, completions and go-to-definition. Add type checking and accessibility warnings for the supported template syntax.
-- **Native apps.** Prioritise adaptive layouts and native widget extensions. Extend the shared test vectors for every portable feature. Version screen changes and test older installed clients against newer servers.
-- **Build and deployment.** Prioritise hashed asset imports and responsive image generation. Keep service workers, offline caching and deployment version checks optional. Target static hosts and providers that can run the compiled Rust app.
-- **Server APIs.** Use axum and tower for custom HTTP methods, middleware and rewrites today. Add conventions for colocated Rust endpoints and request hooks when repeated application code justifies them.
+**Released in Perk 0.9.** The [CLI guide](/docs/cli/#perk-lsp) covers language server setup, structured diagnostics, accessibility warnings, improved resolver types and the blog and dashboard starters.
+
+### P7. Syntax and reactivity
+
+**Released in Perk 0.9.** Reactive blocks inside server-rendered loops use each row’s scope. Conditional spreads and component choices require known keys and imports. Exit transitions respect reduced motion. Browser promise blocks render their pending branch on the server. Logical operators preserve the selected value across targets.
+
+### P8. Assets and rendering performance
+
+**Released in Perk 0.9.** Imported files have content-based URLs. Responsive images use native browser selection with AVIF, WebP and a fallback. Experimental `load="parallel"` sends each completed section as HTML. Scripts place results in their slots. With scripts disabled, results appear below the shell in completion order.
+
+### P9. Native extensibility
+
+**Released in Perk 0.9.** App-provided SwiftUI and Compose views have typed properties and events. Adaptive rows respond to width and text size. An example integrates a location SDK. Each application controls permissions and platform lifecycle.
+
+### P10. Application architecture
+
+**Released in Perk 0.9.** Opt-in navigation supports persistent layouts, shallow history and snapshots. Structured resolver arguments and fixed-path Rust endpoints extend the server API. Optional service workers cache only versioned assets and notify the browser when an update is waiting.
 
 ## Deliberate differences from SvelteKit
 
@@ -96,7 +109,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 
 ## What exists today
 
-| Area | Available in 0.8 |
+| Area | Available in 0.9 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
@@ -111,38 +124,40 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Phone | A `.native.perk` screen is drawn by a real app on iOS and on Android. `perk native run ios` and `perk native run android` build a debug app, open it in a simulator or an emulator, and redraw it when a screen is saved. `perk native build` makes the signed `.ipa` and `.aab` the stores take. Every widget is a SwiftUI or Jetpack Compose view, with navigation, data sources, actions, a session token in the Keychain or the Keystore, and `[native] min_version` to turn old apps away. One set of test vectors holds the two runtimes to the same behaviour |
 | Static output | `prerender = true` on a page or layout, dynamic routes with `App::entries`, a link-checking crawl, `[build] output = "static"`, `[build] base` for a subdirectory or relative URLs, `App::build(dir)`, `perk new --static` |
 | Document head | `<head>` blocks and `<title>` anywhere, keyed and merged innermost-first, title templates, `<html />` and `<body />` attributes |
-| Files | `public/`, file routes (`App::file`, `App::prerendered_file`), `404.perk` |
+| Files | Hashed imports, responsive images, optional service worker, `public/`, file routes (`App::file`, `App::prerendered_file`), `404.perk` |
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
-| Diagnostics | Compile errors with file, line, column and a help line |
+| Developer tools | Structured errors and accessibility warnings, language server, projected types, browser tests and coverage |
+
+## After 0.9
+
+Before 1.0, priorities include compatibility policies, upgrade testing and production deployment checks. See the [milestones and acceptance checks](https://github.com/nicholas-johnson/perk/tree/main/roadmap#released-in-perk-09).
 
 ## Not built yet
 
-These are absent from the code. Where a page in the docs mentions one, it links here.
+These are the remaining gaps and limits of the current implementation.
 
 ### Phone apps
 
 Perk 0.8 supports [native screens](/docs/native-screens/), optional embedded documents, persistent preferences, paginated search, multipart uploads, tabs, verified links and optional push registration. The [phone app tutorial](/tutorials/phone-app/) introduces the core workflow. Remaining work includes the following items.
 
-- **Additional platform integrations.** Purchases, direct camera access and app-defined Swift or Kotlin widgets remain open.
-- **Tablet layouts.** The iOS app is an iPhone app, in portrait, and neither app lays a screen out differently on a large display.
+- **Additional platform integrations.** Purchases and built-in camera capture remain open. Perk 0.9 supports app-defined native widgets.
 - **Offline content.** Retryable preference writes can wait for connectivity. Downloading private documents and managing their expiry need application-specific access rules.
 - **Screens over the air.** Screens ship inside the app, so a changed screen is a new release.
 - **Store upload.** `perk native build` stops at the signed file. Uploading it is by hand.
 
 ### Authoring
 
-- **Directives.** Component bindings and arbitrary dynamic spreads remain open.
-- **More block types.** No `{#await}`. `{@html}` writes server-loaded data only.
+- **Directives.** [Explicit component bindings](/docs/pages-and-routes/#sharing-component-state) work in 0.8. Arbitrary dynamic spreads remain open.
+- **Browser promises.** P7 supports `{#await}` with a pending server fallback. `{@html}` remains restricted to trusted server data.
 
 ### State and updates
 
 - **Rendering cost.** The runtime generates block HTML before patching the live DOM.
-- **A shared block cannot read a server-rendered row.** A handler inside a `{#each}` that Rust renders reads that row from `data-perk-row`. A region that depends on `$state` inside the same loop still cannot, because one block is shared by every row.
 
 ### Routing and data
 
-- **Structured source arguments stay flat text.**
-- **TypeScript inference.** Generated declarations preserve projected field names. Resolver leaf values are `unknown` until narrowed.
+- **Structured arguments.** P10 adds nested filters and lists to web sources. The transport still uses query strings, so large inputs belong in commands.
+- **TypeScript inference.** Perk 0.8 emits `unknown` for resolver leaves. P6 infers simple saved Rust types. Full Rust type resolution and inference through arbitrary serializers remain open.
 
 A route can take several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A page can call `reload("source")`, and `App::command` accepts a JSON body.
 
@@ -152,8 +167,7 @@ A route can take several `[param]` segments, a rest segment (`[...path]`, one or
 
 ### Tooling
 
-- **More project templates.** `perk new` writes one starter app; there are no templates for, say, a blog or a signed-in dashboard. See [CLI](/docs/cli/).
-- **Editor support.** [VS Code and Cursor](https://github.com/nicholas-johnson/perk/tree/main/editors/vscode) have syntax highlighting. A language server is still planned.
+- Full TypeScript checking inside templates, refactoring and rename support remain open.
 
 ## Known limits in what exists
 
@@ -161,10 +175,8 @@ These work, with constraints worth knowing:
 
 - **State declarations are top-level.** Perk accepts literals and, on web pages, field paths on imported server sources. Oxc checks JavaScript syntax and scopes, while Perk checks the narrower expression language used in templates.
 - **The first use of a component keeps its `$state` names.** Further uses on the page get their own. A `let name = "…"` is a default prop, and an event on the tag lands on the root element. See [Components](/docs/pages-and-routes/#components).
-- **`&&` and `||` produce booleans** in templates. See [Expressions](/docs/expressions/#and-return-booleans).
 - **The module script is read, not run.** The compiler reads literal `prerender` and `navigate` exports, plus `trailingSlash` in Perk 0.8.
 - **One `<style>` per page.** A second one silently replaces the first.
-- **Delegated `stopPropagation`.** Stopping propagation in a Perk handler does not stop Perk handlers on ancestor elements.
 
 ## How this list changes
 

@@ -166,57 +166,98 @@ pub fn dynamic(
     let AttrValue::Parts(parts) = attrs.remove(at).value else {
         return Err(bad());
     };
-    let [Part::Expr(Expr::Cond(test, yes, no))] = parts.as_slice() else {
+    let [Part::Expr(choice)] = parts.as_slice() else {
         return Err(bad());
     };
-    if attrs.iter().any(|a| a.name == "this") {
+    if !matches!(choice, Expr::Cond(..)) || attrs.iter().any(|a| a.name == "this") {
         return Err(bad());
     }
-    let mut branch = |e: &Expr| {
-        let Expr::Path { root, segs, .. } = e else {
-            return Err(bad());
-        };
-        if !segs.is_empty() || !root.starts_with(|c: char| c.is_ascii_uppercase()) {
-            return Err(bad());
+    fn branch(
+        e: &Expr,
+        attrs: &[Attr],
+        children: &[Node],
+        pos: usize,
+        id: &mut impl FnMut() -> usize,
+        bad: &impl Fn() -> Diag,
+    ) -> Result<Node, Diag> {
+        match e {
+            Expr::Cond(test, yes, no) => Ok(Node::If {
+                id: id(),
+                arm_positions: vec![pos; 2],
+                branches: vec![(
+                    (**test).clone(),
+                    vec![branch(yes, attrs, children, pos, id, bad)?],
+                )],
+                els: Some(vec![branch(no, attrs, children, pos, id, bad)?]),
+            }),
+            Expr::Path { root, segs, .. }
+                if segs.is_empty() && root.starts_with(|c: char| c.is_ascii_uppercase()) =>
+            {
+                Ok(Node::Use {
+                    id: id(),
+                    name: root.clone(),
+                    attrs: attrs.to_vec(),
+                    children: children.to_vec(),
+                    pos,
+                })
+            }
+            _ => Err(bad()),
         }
-        Ok(vec![Node::Use {
-            id: id(),
-            name: root.clone(),
-            attrs: attrs.clone(),
-            children: children.clone(),
-            pos,
-        }])
-    };
-    let (first, second) = (branch(yes)?, branch(no)?);
-    Ok(Node::If {
-        id: id(),
-        branches: vec![((**test).clone(), first)],
-        els: Some(second),
-    })
+    }
+    branch(choice, &attrs, &children, pos, &mut id, &bad)
 }
 
-pub fn entrance(attrs: &mut [Attr], pos: usize, used: &mut BTreeSet<String>) -> Result<(), Diag> {
-    let mut found = false;
-    for attr in attrs {
-        if attr.name.starts_with("transition:") || attr.name.starts_with("out:") {
-            return Err(Diag::new(
-                pos,
-                "only CSS entrances in:fade and in:fly are supported",
-            ));
-        }
-        let Some(name) = attr.name.strip_prefix("in:") else {
+pub fn entrance(
+    attrs: &mut Vec<Attr>,
+    pos: usize,
+    used: &mut BTreeSet<String>,
+) -> Result<(), Diag> {
+    let (mut enter, mut leave) = (None, None);
+    for attr in attrs.iter() {
+        let Some((direction, name)) = attr.name.split_once(':') else {
             continue;
         };
-        if found || !matches!(name, "fade" | "fly") || !matches!(attr.value, AttrValue::Bare) {
+        if !matches!(direction, "in" | "out" | "transition") {
+            continue;
+        }
+        if !matches!(name, "fade" | "fly")
+            || !matches!(attr.value, AttrValue::Bare)
+            || direction != "out" && enter.is_some()
+            || direction != "in" && leave.is_some()
+        {
             return Err(Diag::new(
                 pos,
-                "use one bare in:fade or in:fly on an HTML element",
+                "use one bare in:fade or in:fly and out:fade or out:fly, or one transition:fade or transition:fly",
             ));
         }
-        found = true;
-        used.insert(name.to_owned());
-        attr.value = AttrValue::Static(name.to_owned());
-        attr.name = "data-perk-in".into();
+        if direction != "out" {
+            enter = Some(name.to_owned());
+        }
+        if direction != "in" {
+            leave = Some(name.to_owned());
+        }
+    }
+    if enter.is_some() || leave.is_some() {
+        attrs.retain(|a| {
+            !a.name.starts_with("in:")
+                && !a.name.starts_with("out:")
+                && !a.name.starts_with("transition:")
+        });
+        if let Some(name) = enter {
+            used.insert(name.clone());
+            attrs.push(Attr {
+                name: "data-perk-in".into(),
+                pos,
+                value: AttrValue::Static(name),
+            });
+        }
+        if let Some(name) = leave {
+            attrs.push(Attr {
+                name: "data-perk-out".into(),
+                pos,
+                value: AttrValue::Static(name),
+            });
+        }
     }
     Ok(())
 }
@@ -307,6 +348,9 @@ mod tests {
         let equivalent = build("{#if compact}<Small/>{:else}<Full/>{/if}");
         assert_eq!(dynamic.js.len(), equivalent.js.len());
         eprintln!("choice {} bytes", dynamic.js.len());
+        let nested = build("<svelte:component this={compact ? Small : compact ? Full : Small}/>");
+        let explicit = build("{#if compact}<Small/>{:else}{#if compact}<Full/>{:else}<Small/>{/if}{/if}");
+        assert_eq!(nested.js.len(), explicit.js.len());
     }
 
     #[test]
@@ -316,6 +360,11 @@ mod tests {
             ("<Editor bind:value={missing}/>", "writable"),
             ("<Note/>", "no setContext"),
             ("<i in:unknown/>", "in:fade"),
+            ("<i transition:fade out:fly/>", "out:fly"),
+            ("<i out:spin/>", "out:fade"),
+            ("<i {...(true ? {title: 1} : {id: 2})}/>", "same statically known keys"),
+            ("<i {...(true ? {onclick: 1} : {onclick: 2})}/>", "events and styles"),
+            ("<svelte:component this={true ? Editor : false ? Note : unknown}/>", "imported components"),
             ("<svelte:component this={Name}/>", "imported components"),
         ] {
             let src = format!(

@@ -65,7 +65,7 @@ The names available include `$state` and `$derived` variables declared in the pa
 
 ### Portable helpers
 
-Perk 0.8 supports two-argument `Math.min` and `Math.max` and one-argument `.includes()` on a local state array. Rust, browser JavaScript, Swift and Kotlin use the same operations. The browser only needs the stock field in this example.
+Perk 0.9 supports two-argument `Math.min` and `Math.max` and one-argument `.includes()` on a local state array. Rust, browser JavaScript, Swift and Kotlin use the same operations. The browser only needs the stock field in this example.
 
 ```perk title=shipping.perk
 <script>
@@ -151,9 +151,9 @@ This is better than it might first appear. The formatting runs once per request,
 
 ## Gotchas
 
-### `&&` and `||` return booleans
+### Logical operators
 
-In JavaScript, `a || b` returns one of its operands. In a Perk template, `&&` and `||` always produce `true` or `false`, in both renderers. So this does **not** do what it would in JavaScript:
+`a || b` returns the first truthy value or the last value. `a && b` returns the first falsy value or the last value. Both short-circuit in Rust, the browser and native views.
 
 ```perk title=fallback.perk
 <script>
@@ -163,17 +163,7 @@ In JavaScript, `a || b` returns one of its operands. In a Perk template, `&&` an
 <p>{name || "Anonymous"}</p>
 ```
 
-It renders `true`. Write the fallback as a branch instead:
-
-```perk title=fallback-fixed.perk
-<script>
-  let name = $state("");
-</script>
-
-<p>{#if name}{name}{:else}Anonymous{/if}</p>
-```
-
-Inside `{#if}` conditions and boolean attributes this difference never matters, which is where you will use `&&` and `||` almost every time.
+This renders `Anonymous`. Use `??` if you want to keep empty strings, zero and false. Use `!!(a || b)` for an explicit boolean.
 
 ### `.length` must come last
 

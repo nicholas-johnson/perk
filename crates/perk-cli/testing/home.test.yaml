@@ -1,0 +1,4 @@
+name: Home page renders
+steps:
+  - goto: /
+  - expect: { role: heading, level: 1, visible: true }

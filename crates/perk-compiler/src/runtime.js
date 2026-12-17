@@ -125,7 +125,7 @@ export function start($s, page) {
   // Finds block markers under `root`. Runtime blocks already exist; server
   // rendered ones are adopted with the scope the compiler described.
   function bind(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
+    const walker = document.createTreeWalker(root, 128); // NodeFilter.SHOW_COMMENT
     const stack = [];
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const m = /^(\/?)perk:(\w+)$/.exec(n.data);
@@ -137,7 +137,7 @@ export function start($s, page) {
       }
       let inst = instances.get(m[2]);
       if (!inst) {
-        inst = { id: "s" + seq++, key: m[2], scope: page.ssr[m[2]]?.(P) ?? {}, kids: new Set(), handlers: new Set() };
+        inst = { id: "s" + seq++, key: m[2], scope: page.ssr[m[2]]?.(P, n) ?? {}, kids: new Set(), handlers: new Set() };
         instances.set(inst.id, inst);
         stack.at(-1)?.kids.add(inst.id);
       }
@@ -154,6 +154,8 @@ export function start($s, page) {
     const end = "/" + n.data;
     while ((n = n.nextSibling)) if (n.nodeType === 8 && n.data === end) return n;
   }
+
+  const remove = page.remove ?? (n => n.remove());
 
   function reconcile(parent, cursor, end, first, limit = null) {
     const rows = new Map();
@@ -178,7 +180,7 @@ export function start($s, page) {
           while (cursor !== marker) {
             const stale = cursor;
             cursor = cursor.nextSibling;
-            stale.remove();
+            remove(stale);
           }
           const previous = closing(marker);
           reconcile(parent, marker.nextSibling, previous, next.nextSibling, stop);
@@ -225,7 +227,8 @@ export function start($s, page) {
         }
         cursor = old.nextSibling;
       } else if (cursor !== end && cursor?.hasAttribute?.("data-perk-reset") && next.hasAttribute?.("data-perk-reset")) {
-        cursor.replaceWith(next);
+        parent.insertBefore(next, cursor);
+        remove(cursor);
         cursor = next.nextSibling;
       } else {
         parent.insertBefore(next, cursor);
@@ -234,7 +237,7 @@ export function start($s, page) {
     while (cursor && cursor !== end) {
       const stale = cursor;
       cursor = cursor.nextSibling;
-      stale.remove();
+      remove(stale);
     }
   }
 
@@ -262,7 +265,7 @@ export function start($s, page) {
 
   function refresh(match, keys = new Set()) {
     const targets = [...instances.values()].filter((i) => i.start?.isConnected && match(i));
-    targets.sort((a, b) => (a.start.compareDocumentPosition(b.start) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    targets.sort((a, b) => (a.start.compareDocumentPosition(b.start) & 4 ? -1 : 1)); // DOCUMENT_POSITION_FOLLOWING
     // An outer block re-renders its children, which drops them from `instances`.
     for (const t of targets) if (instances.has(t.id)) rerender(t);
     page.life?.update(keys);
@@ -287,8 +290,8 @@ export function start($s, page) {
     // the loop values that row rendered, merged in before the factory runs.
     const factory = page.handlers[id];
     const fn = function (ev) {
-      const c = { ...(page.ssr[id]?.(P) ?? {}) };
-      const raw = this?.getAttribute?.("data-perk-row");
+      const c = page.ssr[id]?.(P) ?? {};
+      const raw = this?.dataset?.perkRow;
       if (raw) Object.assign(c, JSON.parse(raw));
       const inner = factory?.(c, true);
       return typeof inner === "function" ? inner.call(this, ev) : inner;
@@ -301,8 +304,9 @@ export function start($s, page) {
     document.addEventListener(
       type,
       (ev) => {
-        for (let el = ev.target; el && el !== document; el = el.parentNode) {
-          const spec = el.getAttribute?.("data-perk-on");
+        for (const el of ev.composedPath()) {
+          if (ev.cancelBubble) break;
+          const spec = el.dataset?.perkOn;
           if (!spec) continue;
           for (const part of spec.split(" ")) {
             const [t, id] = part.split(":");

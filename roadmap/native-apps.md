@@ -19,13 +19,13 @@ The native runtime must work without a browser or JavaScript engine. Embedded co
 - Preserve view identity across native updates. Expose readiness, failure, suspension, dismissal and renderer loss. Invalidate the bridge on navigation and disposal.
 - Test with local fixtures. Verify that focus survives a native control update, a stale message is ignored and a failed load can recover.
 
-The [WebView widget](../site/src/routes/docs/native-screens.md#embedded-documents) is implemented in Perk 0.8. A general native extension API remains a proposal. Applications own the content, service integrations, identity rules and persistence policies.
+The [WebView widget](../site/src/routes/docs/native-screens.md#embedded-documents) is implemented in Perk 0.8. Perk 0.9 adds [app-defined native views](p9-native-extensibility.md). Applications own the content, service integrations, identity rules and persistence policies.
 
 ## Shared syntax
 
 For each new portable construct, define the expected value or action in [perk-native-spec](../crates/perk-native-spec). Add test vectors and implement them in [Swift](../crates/perk-cli/native/ios) and [Kotlin](../crates/perk-cli/native/android) before advertising support.
 
-| Proposed construct | Native behaviour |
+| Construct | Native behaviour |
 | --- | --- |
 | Arithmetic, ternaries and nullish fallback | Evaluate using the same value rules as the web compiler |
 | Pure `$derived` | Recompute from screen state or projected fields |
@@ -33,12 +33,15 @@ For each new portable construct, define the expected value or action in [perk-na
 | Keyed rows | Preserve the identity of controls when records move |
 | DOM references and browser effects | Report a compile error in a phone screen |
 
-## Platform priorities
+## Delivery checks for 0.8
 
-1. **Universal Links and Android App Links.** Resolve a verified URL to a screen and its parameters. Define the browser fallback for web-only pages. Test cold launch and a running app.
-2. **File uploads.** Connect native pickers to multipart Rust actions. Test cancellation, size limits, validation and interrupted requests.
-3. **Adaptive layouts.** Cover rotation, larger text and tablet widths while retaining the same data contract.
-4. **Native extensions.** Define typed properties, events and lifecycle for app-provided Swift and Kotlin widgets. Keep bundled screens reproducible.
+1. **Universal Links and Android App Links.** Verify the configured host association and the browser fallback for web-only pages. Test cold launch and a running app.
+2. **File uploads.** Native pickers submit multipart Rust actions. Test cancellation, size limits, validation and interrupted requests.
+
+## [P9](p9-native-extensibility.md) in Perk 0.9
+
+1. **Adaptive layouts.** `<Row adaptive>` follows compact widths and accessibility text settings. Generated iOS projects target iPhone and iPad, with portrait and landscape support.
+2. **Native extensions.** `<NativeView>` generates typed bindings to app-provided SwiftUI and Compose controls. The [location example](../examples/native-controls) demonstrates permission handling and cleanup.
 
 See [native delivery](native-delivery.md) for tabs, verified links, sign-in and optional notifications. Preferences support replay of explicitly retryable writes. Store purchases, durable content downloads and submission automation remain separate decisions. Keep screen changes in app releases.
 

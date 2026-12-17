@@ -151,6 +151,46 @@ class VectorTest {
     }
 
     @Test
+    fun disposedNativeMountIgnoresLateSDKResults() {
+        val doc = load("screens.json")["cases"]!!.array!!.first { it["name"]?.string == "extension" }["document"]!!
+        val screen = Screen(doc, emptyMap())
+        val resolved = screen.resolve(emptyList())
+        val root = resolved.tree.first() as ResolvedNode.Widget
+        val row = root.children.first() as ResolvedNode.Widget
+        val dial = row.children.first() as ResolvedNode.Widget
+        val mount = NativeMount()
+        fun status(value: String) = mount.deliver {
+            assertTrue(screen.dispatch(resolved, dial.id, "status", value))
+        }
+        status("Location permission denied")
+        assertEquals(Val.Str("Location permission denied"), screen.state["status"])
+        mount.dispose()
+        status("Ready")
+        assertEquals(Val.Str("Location permission denied"), screen.state["status"])
+    }
+
+    @Test
+    fun adaptiveRowRetainsTypedStateAcrossSizeChanges() {
+        val doc = load("screens.json")["cases"]!!.array!!.first { it["name"]?.string == "extension" }["document"]!!
+        val screen = Screen(doc, emptyMap())
+        val resolved = screen.resolve(emptyList())
+        val root = resolved.tree.first() as ResolvedNode.Widget
+        val row = root.children.first() as ResolvedNode.Widget
+        val dial = row.children.first() as ResolvedNode.Widget
+        assertEquals(false, screen.dispatch(resolved, dial.id, "change", "NaN"))
+        assertTrue(screen.dispatch(resolved, dial.id, "change", "3"))
+        for ((compact, large, vertical) in listOf(Triple(true, false, true), Triple(false, false, false), Triple(false, true, true), Triple(true, false, true))) {
+            val current = screen.resolve(emptyList()).tree.first() as ResolvedNode.Widget
+            val line = current.children.first() as ResolvedNode.Widget
+            val next = line.children.first() as ResolvedNode.Widget
+            assertEquals(vertical, line.stacks(compact, large))
+            assertEquals(false, current.stacks(compact, large))
+            assertEquals(dial.id, next.id)
+            assertEquals(5.0, next.attrs["value-count"]?.number)
+        }
+    }
+
+    @Test
     fun screens() {
         val cases = load("screens.json")["cases"]!!.array!!
         assertTrue(cases.size >= 6)

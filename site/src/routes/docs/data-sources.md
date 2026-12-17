@@ -211,14 +211,14 @@ Perk adds a second boundary: only fields a template reads are ever serialized. I
 A page chooses how to load each source:
 
 - `load="server"` calls the resolver while rendering the HTML. See [Server loading](/docs/server-loading/).
-- `load="stream"` sends a late section in the original HTML response in Perk 0.8. See [Ordered HTML streaming](/docs/server-loading/#ordered-html-streaming).
+- `load="stream"` sends a late section in the original HTML response in Perk 0.9. See [Ordered HTML streaming](/docs/server-loading/#ordered-html-streaming).
 - `load="client"` renders a loading placeholder, and the browser fetches the data from the page's `__data.json`, which calls the same resolver with the same session and args. See [Client loading](/docs/client-loading/).
 
 You write the resolver once. The authorization check, the upstream call and the shape of the view are identical on both paths. This is why the acceptance test can show that Alice and Bob each see only their own data through both the HTML and the endpoint.
 
 ## Typed remote operations
 
-Perk 0.8 generates Rust types and browser functions from `src/operations.toml`. Use a source for initial HTML. Use an operation for a later query or command with a specific public result.
+Perk 0.9 generates Rust types and browser functions from `src/operations.toml`. Use a source for initial HTML. Use an operation for a later query or command with a specific public result.
 
 ```toml
 [query.viewer]
@@ -312,9 +312,13 @@ Each `ActivityItem` also has an `account_id`. No template reads it, so it is not
 
 **Prerendered routes.** `app.build(dir)` writes `{route}/__data.json` next to `index.html` for each prerendered route that loads sources, and the router serves that file with `Cache-Control: public, max-age=300`. That file is the web view's shape. A request with `__only`, or with `__client=native`, still runs live, so a prerendered page's client sources keep working when the app is running.
 
-## Limitations in v0.8
+## Structured arguments
 
-- Arguments are flat text values, as in a query string. Nested objects and lists are not supported.
+In Perk 0.9, `args={{ filter: { page, tags: ["books", "maps"] }, per: 25 }}` passes a nested JSON value alongside a normal scalar. Annotate the Rust field with `#[serde(deserialize_with = "perk::structured")]` and derive `Deserialize` on the filter type. Client-side state changes send the updated value in the query string. Validate incoming values and keep sensitive data out of URLs.
+
+## Limitations in v0.9
+
+- Structured arguments are JSON-encoded in the URL. Keep values small and omit secrets.
 - A page declares one set of `args` per source. Client sources can [reload with fresh values](/docs/client-loading/#dependency-keys).
 - There is no built-in caching of resolver results across requests. Each page request calls each server source once.
 - Sources handle reads. Use [form actions](/docs/form-actions/) for submissions or `App::command` for JSON writes.

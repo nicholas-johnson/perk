@@ -17,9 +17,23 @@ Perk 0.7 completed P0 through P3. [P4](p4-routing-and-navigation.md) and [P5](p5
 
 The [P5 measurements](p5-advanced-features.md#proxy-measurements) cover proxy buffering, JavaScript costs and batched requests.
 
+## Released in Perk 0.9
+
+Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/testing.md). Parallel streaming is experimental. Direct DOM updates were benchmarked separately. See the [upgrade guide](../site/src/routes/docs/perk-0-9.md).
+
+| Priority | Release | Work | Acceptance example |
+| --- | --- | --- | --- |
+| [P6](developer-tools.md) | 0.9 | Developer tools, inferred types, accessibility and starters | Fix an incorrect component prop in an unsaved file and follow a projected field to its Rust definition |
+| [P7](p7-syntax-and-reactivity.md) | 0.9 | Syntax and reactivity | A reactive expression in a server-rendered loop updates only its own row |
+| [P8](p8-assets-and-performance.md) | 0.9 | Assets and rendering performance | Two pages reuse the same responsive images with zero selection JavaScript |
+| [P9](p9-native-extensibility.md) | 0.9 | Native extensibility and adaptive layouts | A custom native control keeps state across rotation |
+| [P10](p10-application-architecture.md) | 0.9 | Routing, data and deployment | A shared layout survives a visit and drops private data on sign-out |
+
+Before 1.0, publish a compatibility policy for templates, crates and installed native clients. Test upgrades, document migrations and audit security defaults, performance budgets and production deployments.
+
 ## Parallel work
 
-- [Developer tools](developer-tools.md) can start with compiler diagnostics in P0.
+- [Developer tools](developer-tools.md) share the compiler’s diagnostics and type projections. Run the editor tests when changing syntax.
 - [Native apps](native-apps.md) tracks shared language changes and phone-specific capabilities.
 - [Assets, deployment and server APIs](platform.md) covers build-time work and Rust hosting.
 

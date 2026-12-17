@@ -1,6 +1,6 @@
 # P5. Add advanced capabilities on demand
 
-[Roadmap](README.md) · [Previous milestone](p4-routing-and-navigation.md)
+[Roadmap](README.md) · [Previous milestone](p4-routing-and-navigation.md) · [Next milestone](developer-tools.md)
 
 **Implemented in Perk 0.8.** The four examples below define the supported scope. Use matching compiler and runtime revisions. Applications that construct `perk::Page` by hand now set `stream: None` for buffered responses.
 
@@ -24,7 +24,7 @@ With scripts off, the client-loaded fixture fetched only its HTML. For the last 
 - [Access control](../examples/streaming/src/routes/protected.perk) runs in an ordinary server source before streaming begins. Resolve permissions, status, cookies and redirects up front.
 - Deferred resolvers must be read-only. A late error keeps the committed status and renders the required static failure template. The [failure fixture](../examples/streaming/src/routes/failure.perk) displayed its fallback around 510 ms with scripts on, then completed the footer.
 - The [response tests](../examples/streaming/tests/ordered.rs) drop a body while a resolver is pending and check the pending count returns to zero. Deferred data is excluded from the browser payload and data endpoint.
-- The [streaming guide](../site/src/routes/docs/server-loading.md#ordered-html-streaming) lists restrictions. Out-of-order replacement remains deferred.
+- The [streaming guide](../site/src/routes/docs/server-loading.md#ordered-html-streaming) lists restrictions. See the [P8 parallel streaming prototype](p8-assets-and-performance.md#parallel-streaming-prototype) for completion-order delivery.
 
 ## 2. Portable expression helpers
 
@@ -41,7 +41,7 @@ The [reading notes page](../examples/navigation/src/routes/components.perk) shar
 | Static choice with `in:fade` and `in:fly` | 379 B CSS, 0 B JS |
 | Complete notes example including layouts | 7,495 B JS, 773 B CSS, 26 B handoff |
 
-The compiler accepts two imported alternatives, explicit parent state bindings and CSS entrances with reduced-motion support. See [the component guide](../site/src/routes/docs/pages-and-routes.md#sharing-component-state). Runtime component lookup, arbitrary transition functions and delayed removal remain outside this scope.
+The compiler accepts two imported alternatives, explicit parent state bindings and CSS entrances with reduced-motion support. See [the component guide](../site/src/routes/docs/pages-and-routes.md#sharing-component-state). The [P7 changes](p7-syntax-and-reactivity.md) add nested component choices and delayed removal for supported exit transitions. Runtime lookup and arbitrary transition functions remain outside this scope.
 
 ## 4. Typed remote operations
 

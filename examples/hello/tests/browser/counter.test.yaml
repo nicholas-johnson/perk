@@ -1,0 +1,9 @@
+name: Increment and reset
+steps:
+  - goto: /
+  - expect: { button: Reset, disabled: true }
+  - click: { button: Increase }
+  - expect: { selector: "#count", text: "1" }
+  - expect: { text: "That's one.", visible: true }
+  - click: { button: Reset }
+  - expect: { selector: "#count", text: "0" }

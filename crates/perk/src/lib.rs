@@ -21,6 +21,8 @@ mod session;
 mod site;
 mod stream;
 pub use stream::HtmlStream;
+/// A colocated endpoint receives the same shared state as Perk resolvers.
+pub type Endpoint<S> = axum::routing::MethodRouter<std::sync::Arc<S>>;
 #[doc(hidden)]
 pub use app::document_parts;
 
@@ -28,7 +30,7 @@ pub use app::{ActionReply, App, Asset, BoxFut, BuildReport, DataFn, FileContext,
 pub use socket::{LiveSocket, SocketHub};
 pub use host::{compose, html as host_html, swiftui};
 pub use head::Head;
-pub use data::{Args, Client, Data, ONLY, Resolver, RouteInput, Shape, arg_value, defaults as data_defaults, project, resolve};
+pub use data::{Args, Client, Data, ONLY, Resolver, RouteInput, Shape, structured, arg_value, defaults as data_defaults, project, resolve};
 pub use context::{RequestContext, User};
 pub use error::Error;
 pub use session::{BackendError, CookiePolicy, DEFAULT_IDLE_TIMEOUT, SessionBackend, SessionData, SessionStore, check_values, constant_time_eq, random_token};

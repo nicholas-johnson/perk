@@ -80,6 +80,13 @@ impl Gen<'_> {
                 "a streamed section cannot be in a loop or the document head",
             ));
         }
+        if !self.streams.is_empty() && self.parallel != views.parallel {
+            return Err(Diag::new(*pos, "cannot mix ordered and parallel streaming"));
+        }
+        self.parallel = views.parallel;
+        if self.parallel {
+            out.push_str(r#"out.push_str(&format!("<template data-perk-slot=\"{}\"></template>", __sections.len()));"#);
+        }
         self.use_source(source, Load::Server, args, *pos, scope)?;
         // The streaming endpoint does not opt deferred fields into __data.json.
         self.streams.insert(source.clone(), self.args_fn(source)?);

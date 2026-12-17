@@ -40,10 +40,24 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/node_modules" CHROME_BIN="$(command -v google-chrome)"
           target/debug/perk types --operations -p account-demo > "$RUNNER_TEMP/operations.d.ts"
           "$RUNNER_TEMP/node_modules/.bin/tsc" --noEmit --strict --target es2022 "$RUNNER_TEMP/operations.d.ts" examples/account-demo/tests/operations.ts
+          target/debug/perk types -p account-demo > "$RUNNER_TEMP/perk.d.ts"
+          cp examples/account-demo/tests/projections.ts "$RUNNER_TEMP/projections.ts"
+          "$RUNNER_TEMP/node_modules/.bin/tsc" --noEmit --strict --target es2022 "$RUNNER_TEMP/projections.ts"
           node examples/test-pages/tests/editor.cjs
           node examples/account-demo/tests/profile.cjs
           node examples/navigation/tests/navigation.cjs
           HTTPD=off RUNS=1 node examples/streaming/tests/benchmark.cjs
+      - name: Exercise Perk Test in Chromium
+        run: |
+          npm ci --prefix crates/perk-cli/testing --no-audit --no-fund --ignore-scripts
+          node --test crates/perk-cli/testing/steps.test.cjs
+          target/debug/perk test -p hello install
+          target/debug/perk test -p hello --coverage
+          target/debug/perk test -p account-demo --coverage
+          target/debug/perk test -p test-pages --coverage
+          (cd crates/perk-cli/testing && node smoke.cjs ../../../target/debug/perk)
+          (cd crates/perk-cli/testing && node managed.cjs ../../../target/debug/perk)
+          (cd crates/perk-cli/testing && node integration.cjs ../../../target/debug/perk)
       - name: Build the site
         run: cargo run --release -p site -- build site/dist
       - uses: actions/upload-pages-artifact@v3

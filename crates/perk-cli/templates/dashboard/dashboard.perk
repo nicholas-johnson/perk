@@ -1,0 +1,23 @@
+<script>
+  import { projects } from "$sources";
+  import Card from "$lib/Card.perk";
+</script>
+<title>Projects · {{name}}</title>
+<DataSource source={projects} load="server" let:data>
+  <h1>{data.team} projects</h1>
+  <section>
+  <label><input type="checkbox" id="active" /> Active only</label>
+  {#each data.items as project (project.id)}
+    <div class:complete={!project.active}>
+      <Card title={project.name}>
+        <p>{project.active ? "In progress" : "Complete"}</p>
+      </Card>
+    </div>
+  {/each}
+  </section>
+</DataSource>
+<form action="/leave" method="post"><button type="submit">Sign out</button></form>
+
+<style>
+  section:has(#active:checked) .complete { display: none; }
+</style>

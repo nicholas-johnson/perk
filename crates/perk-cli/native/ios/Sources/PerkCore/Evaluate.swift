@@ -53,8 +53,8 @@ public enum Evaluate {
                 case .null, .undefined: return rhs()
                 default: return a
                 }
-            case "&&": return .bool(a.truthy && rhs().truthy)
-            case "||": return .bool(a.truthy || rhs().truthy)
+            case "&&": return a.truthy ? rhs() : a
+            case "||": return a.truthy ? a : rhs()
             default: break
             }
             let b = rhs()
@@ -112,7 +112,18 @@ public enum Evaluate {
         let current = scope.state[name] ?? .undefined
         var inner = scope
         if let param = handler["param"]?.string, let value {
-            inner.bindings.append((param, .str(value)))
+            let input: Val
+            switch handler["inputType"]?.string {
+            case "number":
+                guard let n = Double(value), n.isFinite else { return nil }
+                input = .num(n)
+            case "boolean":
+                guard let b = Bool(value) else { return nil }
+                input = .bool(b)
+            case "string", nil: input = .str(value)
+            default: return nil
+            }
+            inner.bindings.append((param, input))
         }
         func rhs() -> Val { eval(handler["expr"], inner) }
         switch op {

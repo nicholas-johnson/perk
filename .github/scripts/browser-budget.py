@@ -104,9 +104,9 @@ with server("navigation-demo") as fetch:
     measure(fetch, "/components", 7495, 26)
     measure(fetch, "/catalogue", 0, 0)
     measure(fetch, "/book/new", 0, 0)
-    measure(fetch, "/preview", 6591, 0, navigation=True)
-    measure(fetch, "/book/42/", 12753, 0, navigation=True)
-    measure(fetch, "/", 16052, 0, navigation=True)
+    measure(fetch, "/preview", 7455, 0, navigation=True)
+    measure(fetch, "/book/42/", 16121, 0, navigation=True)
+    measure(fetch, "/", 20597, 0, navigation=True)
 with server("streaming-demo") as fetch:
     for path in ["/buffered", "/streaming", "/failure"]:
         assert b"End of activity" in measure(fetch, path, 0, 0)

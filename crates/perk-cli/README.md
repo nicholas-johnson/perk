@@ -18,7 +18,9 @@ component and tests. `--tailwind` turns on Tailwind.
 | `perk new <path>` | Creates an app |
 | `perk add page blog/[slug]` | Adds a page; also `add layout <dir>` and `add component <Name>` |
 | `perk dev` | Runs the app; rebuilds, restarts and updates open pages on save |
-| `perk check` | Compiles every page and reports errors, without running Cargo |
+| `perk test --coverage` | Runs browser scenarios and reports coverage |
+| `perk lsp --stdio` | Starts the language server |
+| `perk check` | Checks templates without compiling Rust. Use `--json` for structured diagnostics |
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then prerenders into `dist/` |
 | `perk serve [addr]` | Runs a release build |

@@ -32,6 +32,11 @@ async function exercise(browser, origin, fallback) {
   };
   await checkEdit();
   // Trigger without focusing the button. The user is still editing the input.
+  await page.locator("#insert").evaluate(button => button.click());
+  assert.equal(await page.inputValue('[data-record="4"] input'), "New");
+  await checkEdit();
+  await page.locator('[data-record="4"] .remove').evaluate(button => button.click());
+  await checkEdit();
   await page.locator("#reverse").evaluate(button => button.click());
   assert.deepEqual(await page.locator("article").evaluateAll(els => els.map(el => el.dataset.record)), ["3","2","1"]);
   await checkEdit();
@@ -69,6 +74,52 @@ async function exercise(browser, origin, fallback) {
   console.log("Editable rows passed", fallback ? "(insertBefore)" : "(native move)");
 }
 
+async function reactivity(browser, origin, reducedMotion) {
+  const page = await browser.newPage({ reducedMotion });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(origin + "/reactivity");
+  await page.waitForSelector("#resolved");
+  assert.equal(await page.textContent("#resolved"), "Result 0");
+  assert.equal(await page.textContent("#logic"), "zero / 0");
+  await page.click("#stop");
+  assert.equal(await page.textContent("#clicks"), "0");
+  await page.click("#bubble");
+  assert.equal(await page.textContent("#clicks"), "1");
+  assert.equal(await page.textContent("#logic"), "1 / clicked");
+  const rows = ["0. Wrench <M8>", "1. Rope & pulley", "2. Crab 🦀 figurine"];
+  assert.deepEqual(await page.locator("article strong").allTextContents(), rows);
+  await page.locator(".select").nth(1).click();
+  assert.deepEqual(await page.locator(".chosen").allTextContents(), ["Rope & pulley"]);
+  await page.locator(".select").nth(0).click();
+  assert.deepEqual(await page.locator(".chosen").allTextContents(), ["Wrench <M8>"]);
+  const field = page.locator("article input").nth(1);
+  await field.fill("unsaved");
+  await field.evaluate(el => el.setSelectionRange(2, 5));
+  const toggle = () => page.evaluate(() => document.querySelector("#toggle").click());
+  await toggle();
+  assert.equal(await page.locator("[data-perk-leaving][inert]").count(), reducedMotion === "reduce" ? 0 : 3);
+  assert.equal(await page.locator("#props").isDisabled(), true);
+  assert.equal(await page.getAttribute("#props", "title"), "hidden");
+  await toggle();
+  assert.deepEqual(await page.locator("article strong").allTextContents(), rows);
+  assert.deepEqual(await field.evaluate(el => [el === document.activeElement, el.value, el.selectionStart, el.selectionEnd]),
+    [true, "unsaved", 2, 5]);
+  await page.click("#next");
+  await page.waitForSelector("#pending");
+  await page.click("#next");
+  await page.waitForFunction(() => document.querySelector("#resolved")?.textContent === "Result 2");
+  await page.waitForTimeout(350);
+  assert.equal(await page.textContent("#resolved"), "Result 2");
+  assert.equal(await page.locator("[data-perk-leaving]").count(), 0);
+  await page.click("#next");
+  assert.equal(await page.textContent("#error"), "No result");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Reactive regions passed", reducedMotion);
+}
+
 async function main() {
   const server = spawn("target/debug/test-pages", ["127.0.0.1:0"], { env: { PATH: "" } });
   let browser;
@@ -78,7 +129,13 @@ async function main() {
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     await exercise(browser, origin, false);
     await exercise(browser, origin, true);
+    await reactivity(browser, origin, "no-preference");
+    await reactivity(browser, origin, "reduce");
     const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.goto(origin + "/reactivity");
+    assert.equal(await page.locator("article strong").count(), 3);
+    assert.equal(await page.getAttribute("#props", "title"), "visible");
+    assert.equal(await page.textContent("#pending"), "Waiting for browser");
     await page.goto(origin + "/editor");
     assert.equal(await page.locator("article input").count(), 3);
     assert.match(await page.locator("article strong").nth(1).textContent(), /^Bravo /);

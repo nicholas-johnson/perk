@@ -57,7 +57,7 @@ Declare a snippet before use in the same scope. Each call expands at compile tim
 <a {...link}>Guide</a>
 ```
 
-A spread on HTML takes a literal object with known keys or a dedicated constant record declared earlier in the page script. Write events and styles explicitly. [Components](/docs/pages-and-routes/#components) also accept a field path spread and browser callback props. Use slots to pass markup between files.
+A spread on HTML takes a literal object with known keys or a dedicated constant record declared earlier in the page script. You can switch between two such records with identical keys, as in `<button {...(busy ? waiting : ready)}>Save</button>`. Rust selects the initial values. The browser updates them when state changes. Write events and styles explicitly. [Components](/docs/pages-and-routes/#components) also accept a field path spread and browser callback props. Use slots to pass markup between files.
 
 ## Elements
 
@@ -229,7 +229,7 @@ It takes one field of a server-loaded source, or of an `{#each}` item from one. 
 Perk does not sanitise the HTML. Build it in a resolver from text you trust, such as files in your repository, and clean anything a user wrote. With the `markdown` feature, `perk::markdown::render(&text)` turns GitHub-flavoured Markdown into HTML with an `id` on every heading:
 
 ```toml
-perk = { version = "0.8", features = ["markdown"] }
+perk = { version = "0.9", features = ["markdown"] }
 ```
 
 ## The document head
@@ -238,13 +238,34 @@ A `<head>` block, or a bare `<title>`, adds to the document's head from anywhere
 
 For `bind:this`, `use:action` and `{#key}` blocks, see [Browser lifecycle](/docs/state-and-events/#browser-lifecycle).
 
+## Browser promises
+
+```perk title=promise.perk
+<script>
+  async function status() {
+    return navigator.onLine ? "Online" : "Offline";
+  }
+</script>
+
+{#await status()}
+  <p>Connection status unavailable.</p>
+{:then result}
+  <p>{result}</p>
+{:catch error}
+  <p>{error.message}</p>
+{/await}
+```
+
+Rust renders the pending content. It stays visible with scripts disabled. A named promise or function declared in the page script supplies the browser result. State read synchronously by the task triggers a fresh run when it changes. The browser ignores obsolete results and results that arrive after navigation.
+
+Use a `{:then}` branch and an optional `{:catch}` branch. Each accepts a single identifier. Keep the block outside loops and conditionals. Use a server-loaded `DataSource` when the result must be available without JavaScript. Promise values render as escaped text and cannot supply `{@html}`.
+
 ## Not supported
 
 These are compile errors or are not recognised in this release:
 
 | Construct | Status |
 | --- | --- |
-| `{#await}` | Compile error: unknown block |
 | Function and method calls in `{…}` | Compile error; see [Expressions](/docs/expressions/) |
 | `<slot />` in a page | `<slot />` belongs in [`layout.perk`](/docs/pages-and-routes/#layouts) or a component |
 

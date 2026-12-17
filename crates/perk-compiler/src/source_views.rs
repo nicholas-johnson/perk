@@ -5,6 +5,7 @@ use super::*;
 #[derive(Debug, Clone, Default)]
 pub struct SourceViews {
     pub stream: bool,
+    pub parallel: bool,
     pub depends: Vec<String>,
     pub pending: Option<Vec<Node>>,
     pub failure: Option<Vec<Node>>,
@@ -108,6 +109,7 @@ impl SourceViews {
                 let count = Expr::Path { root, segs, pos };
                 Ok(vec![Node::If {
                     id,
+                    arm_positions: vec![pos; 2],
                     branches: vec![(count, body)],
                     els: Some(nodes),
                 }])

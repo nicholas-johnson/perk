@@ -268,7 +268,7 @@ pub(crate) fn apply_base(html: &str, page: &str, base: &Base) -> String {
     out
 }
 
-const URL_ATTRS: &[&str] = &["href", "src", "action"];
+const URL_ATTRS: &[&str] = &["href", "srcset", "src", "action", "poster"];
 
 fn rewrite_tag(tag: &str, page: &str, base: &Base) -> String {
     let bytes = tag.as_bytes();
@@ -289,12 +289,33 @@ fn rewrite_tag(tag: &str, page: &str, base: &Base) -> String {
             let start = abs + name.len() + 2;
             let end = tag[start..].find(q).map_or(tag.len(), |p| start + p);
             out.push_str(&tag[k..start]);
-            out.push_str(&map_attr_url(page, &tag[start..end], base));
+            if name == "srcset" {
+                out.push_str(&map_srcset(page, &tag[start..end], base));
+            } else {
+                out.push_str(&map_attr_url(page, &tag[start..end], base));
+            }
             k = end;
         } else {
             out.push_str(&tag[k..abs + name.len()]);
             k = abs + name.len();
         }
+    }
+    out
+}
+
+// Each candidate starts with a non-whitespace URL. Preserve commas
+// inside URLs (in particular data: URLs), descriptors and separators.
+fn map_srcset(page: &str, mut raw: &str, base: &Base) -> String {
+    let mut out = String::new();
+    while !raw.is_empty() {
+        let start = raw.trim_start_matches(|c: char| c == ',' || c.is_ascii_whitespace());
+        out.push_str(&raw[..raw.len() - start.len()]);
+        let url = start.split_ascii_whitespace().next().unwrap_or_default().trim_end_matches(',');
+        out.push_str(&map_attr_url(page, url, base));
+        raw = &start[url.len()..];
+        let end = raw.find(',').unwrap_or(raw.len());
+        out.push_str(&raw[..end]);
+        raw = &raw[end..];
     }
     out
 }
@@ -605,6 +626,14 @@ mod tests {
         let html = r##"<a href="/docs/x/#top">x</a><a href="https://e.com/">e</a><a href="//cdn/x">c</a><a href="#here">h</a><a href="/s?q=1&amp;r=2">s</a>"##;
         let l = links(html, "/", &Base::Root);
         assert_eq!(l, vec![("/docs/x/".into(), Some("top".into())), (String::new(), Some("here".into())), ("/s".into(), None)]);
+    }
+
+    #[test]
+    fn srcset_candidates_keep_descriptors_and_external_urls() {
+        let html = r#"<source srcset="data:image/png;base64,foo 1x, /a.png 2x, //cdn/b.png 3x"><img srcset="/c.png, /d.png 2x" src="/e.png">"#;
+        let out = apply_base(html, "/page", &Base::Prefix("/demo".into()));
+        assert!(out.contains("data:image/png;base64,foo 1x, /demo/a.png 2x, //cdn/b.png 3x"));
+        assert!(out.contains(r#"srcset="/demo/c.png, /demo/d.png 2x" src="/demo/e.png""#));
     }
 
     #[test]

@@ -162,8 +162,8 @@ pub fn eval(expr: &Value, scope: &Scope) -> Val {
         let rhs = || eval(&e["right"], scope);
         match op {
             "??" => return if matches!(a, Val::Undefined | Val::Null) { rhs() } else { a },
-            "&&" => return Val::Bool(a.truthy() && rhs().truthy()),
-            "||" => return Val::Bool(a.truthy() || rhs().truthy()),
+            "&&" => return if a.truthy() { rhs() } else { a },
+            "||" => return if a.truthy() { a } else { rhs() },
             "min" | "max" => return js::extreme(&a, &rhs(), op == "max"),
             "includes" => return js::includes(&a, &rhs()),
             "+" => return js::add(&a, &rhs()),
@@ -212,13 +212,20 @@ pub fn js_string(v: &Val) -> String {
 /// What a handler leaves in the `$state` it assigns.
 ///
 /// `handler` is `{"set","op","expr","param"}` from a document. `value` is
-/// what the event passes: the text of a `<TextField>`, and nothing for a press.
+/// the text of a `<TextField>` or a NativeView scalar encoded by its generated
+/// adapter. Bare presses have no value. Only typed handlers parse the scalar.
 pub fn assign(handler: &Value, scope: &Scope, value: Option<&str>) -> Option<(String, Val)> {
     let name = handler.get("set")?.as_str()?.to_owned();
     let current = scope.state.get(&name).cloned().unwrap_or(Val::Undefined);
     let mut bindings = scope.bindings.clone();
     if let (Some(param), Some(value)) = (handler.get("param").and_then(Value::as_str), value) {
-        bindings.push((param.to_owned(), text(value)));
+        let value = match handler["inputType"].as_str() {
+            Some("number") => Val::Num(value.parse::<f64>().ok().filter(|n| n.is_finite())?),
+            Some("boolean") => Val::Bool(value.parse().ok()?),
+            Some("string") | None => text(value),
+            _ => return None,
+        };
+        bindings.push((param.to_owned(), value));
     }
     let inner = Scope { state: scope.state, params: scope.params, bindings };
     let rhs = || eval(&handler["expr"], &inner);
@@ -494,6 +501,12 @@ impl Resolver<'_> {
                 Some(Value::String(s))
             } else {
                 match self.eval(value, bindings) {
+                    v if widget == "NativeView" && name.starts_with("value-") => match v {
+                        Val::Num(n) if n.is_finite() => Some(json!(n)),
+                        Val::Bool(b) => Some(Value::Bool(b)),
+                        Val::Str(s) => Some(Value::String(s.to_string())),
+                        _ => None,
+                    },
                     Val::Null | Val::Undefined | Val::Bool(false) => None,
                     Val::Bool(true) => Some(Value::Bool(true)),
                     other => Some(Value::String(other.to_text().into_owned())),

@@ -26,7 +26,7 @@ Generated manifests include `trailing_slash` and `error_pages` on each Rust `Rou
 
 ## Browser navigation
 
-[Navigation](../crates/perk-compiler/src/navigation.js) is opt-in via `export const navigate = true`. A managed visit replaces the full document tree and starts a fresh destination module. Layout instances and page-local subscriptions are disposed. Pages with additional scripts or incompatible policies, and destinations without opt-in, fall back to full visits. Snapshots, persistent layouts and shallow routing remain outside this milestone.
+[Navigation](../crates/perk-compiler/src/navigation.js) is opt-in via `export const navigate = true`. A managed visit replaces the full document tree and starts a fresh destination module. Layout instances and page-local subscriptions are disposed. Pages with additional scripts or incompatible policies, and destinations without opt-in, fall back to full visits. The follow-up [P10 implementation](navigation-history.md) adds opt-in persistent regions, snapshots and shallow routing.
 
 [The API guide](../site/src/routes/docs/pages-and-routes.md#client-navigation) covers `goto`, `beforeNavigate`, `afterNavigate`, reactive `page.url` and `navigating`, and intent preloading. Preloads use same-origin GETs and the browser HTTP cache. No extra HTML cache survives a session change.
 
@@ -41,7 +41,7 @@ The [router tests](../examples/navigation/tests/routes.rs) check HTML, static ou
 - [x] Check that preloads carry the current session and issue only GET requests.
 - [x] Follow a fragment and open a plain catalogue page using ordinary browser navigation.
 
-The [browser budgets](../.github/scripts/browser-budget.py) measure 0 B of JS for the catalogue and new arrivals, 6,591 B for the navigation-only preview and 12,753 B for the interactive book. The shared navigation module accounts for 6,526 B on a cold visit. All pre-existing fixtures still ship zero navigation bytes.
+At P4 the [browser budgets](../.github/scripts/browser-budget.py) measured 0 B of JS for the catalogue and new arrivals, 6,591 B for the navigation-only preview and 12,753 B for the interactive book. The shared navigation module accounts for 6,526 B on a cold visit. All pre-existing fixtures still ship zero navigation bytes.
 
 ```sh
 cargo test --workspace --locked

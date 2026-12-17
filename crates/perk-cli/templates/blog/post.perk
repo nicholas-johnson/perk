@@ -1,0 +1,13 @@
+<title>First light · {{name}}</title>
+<article>
+  <time datetime="2026-01-17">17 January 2026</time>
+  <h1>First light</h1>
+  <p>One hour before the shops open, the harbour belongs to the gulls. I take a seat by the water and watch the fishing boats come in.</p>
+  <p>By the time I finish my coffee, the first market stalls are open.</p>
+</article>
+<a href="/">All posts</a>
+<style>
+  article { font: 1.35rem/1.7 Georgia, serif; }
+  h1 { line-height: 1.2; }
+  time { font: 1rem system-ui; }
+</style>

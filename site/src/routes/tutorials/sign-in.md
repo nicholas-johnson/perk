@@ -38,14 +38,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-perk = "0.8"
+perk = "0.9"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [build-dependencies]
-perk-compiler = "0.8"
+perk-compiler = "0.9"
 ```
 
 ```rust title=build.rs
@@ -361,7 +361,7 @@ Two more details:
 
 ## About `next`
 
-The redirect puts the page you wanted in `?next=`, but neither pages nor actions can read query parameters yet, so this tutorial's `login` action always sends you to `/notes`. When query access lands you'll be able to redirect to `next`. When you do, accept only paths that start with a single `/`, so the parameter can't send people to another site. Track it on the [roadmap](/docs/roadmap/).
+This tutorial always sends you to `/notes` after sign-in. To return to the requested page, read `next` through the login page's [source arguments](/docs/data-sources/#arguments) and pass it to the action in a hidden form field. A visitor can edit that field. In the action, match the submitted value against the app routes you allow and fall back to `/notes` for any other value.
 
 Also note that if an *action* returns `Unauthorized` (say, `require_user` inside a form handler), Perk redirects to the login path without a `next`. The login path is `/login` by default; change it with `App::login_path("/sign-in")`.
 

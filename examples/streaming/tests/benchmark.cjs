@@ -14,7 +14,7 @@ async function listen(server) {
   return server.address().port;
 }
 
-async function apache(dir, origin) {
+async function apache(dir, origin, root) {
   // Ask the OS for an unused loopback port. The child only serves this proxy.
   const probe = http.createServer();
   const port = await listen(probe);
@@ -35,7 +35,17 @@ LoadModule authz_core_module "${modules}/mod_authz_core.so"
 LoadModule proxy_module "${modules}/mod_proxy.so"
 LoadModule proxy_http_module "${modules}/mod_proxy_http.so"
 ProxyRequests Off
-ProxyPass "/" "${origin}/"
+ProxyPreserveHost On
+${root ? `DocumentRoot "${root}"
+<Directory "${root}">
+  Require all granted
+</Directory>
+<FilesMatch "[.]js$">
+  ForceType text/javascript
+</FilesMatch>
+<FilesMatch "[.]html$">
+  ForceType text/html
+</FilesMatch>` : `ProxyPass "/" "${origin}/"`}
 `);
   const child = spawn(process.env.HTTPD || "/usr/sbin/httpd", ["-X", "-f", config], { stdio: "inherit" });
   const url = "http://127.0.0.1:" + port;
@@ -70,6 +80,7 @@ async function visit(browser, base, path, scripts) {
     }
     throw Error("Paint timeout for " + path + " " + await page.content());
   }
+  const quick = path === "/parallel" ? await until(() => document.querySelector("#quick")?.getBoundingClientRect().height && performance.now()) : null;
   const list = complete ? await until(selector => document.querySelector(selector)?.getBoundingClientRect().height && performance.now()) : null;
   await until(() => performance.getEntriesByName("first-contentful-paint").length);
   const heading = await page.evaluate(() => Math.round(performance.getEntriesByName("first-contentful-paint")[0].startTime));
@@ -79,13 +90,21 @@ async function visit(browser, base, path, scripts) {
     assert.equal(await page.textContent("#fallback"), "Activity unavailable.");
     assert.doesNotMatch(await page.content(), /internal details/);
   }
+  if (path === "/parallel") {
+    await page.waitForLoadState("load");
+    assert.equal(await page.textContent("#fallback"), "Activity unavailable.");
+    assert.equal(await page.textContent("#quick"), "Ready");
+    assert.equal(await page.locator("main #quick").count(), scripts ? 1 : 0);
+    assert.equal(await page.locator("main #activity + #quick + #fallback").count(), scripts ? 1 : 0);
+    assert.doesNotMatch(await page.content(), /internal details/);
+  }
   const bytes = { document: 0, script: 0, fetch: 0 };
   for (const response of responses) {
     const kind = response.request().resourceType();
     bytes[kind] = (bytes[kind] || 0) + (await response.body()).length;
   }
   await page.close();
-  return { heading, list, requests: responses.length, ...bytes };
+  return { heading, list, quick, requests: responses.length, ...bytes };
 }
 
 async function main() {
@@ -107,7 +126,7 @@ async function main() {
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     const runs = Number(process.env.RUNS || 3);
     for (const scripts of [true, false]) {
-      for (const path of ["/buffered", "/client", "/streaming", "/failure", "/held"]) {
+      for (const path of ["/buffered", "/client", "/streaming", "/failure", "/parallel", "/held"]) {
         const results = [];
         for (let i = 0; i < runs; i++) {
           results.push(await visit(browser, path === "/held" ? delayed : proxy.url, path === "/held" ? "/streaming" : path, scripts));
@@ -115,7 +134,11 @@ async function main() {
         const median = key => results.map(r => r[key]).sort((a,b) => a-b)[Math.floor(runs / 2)];
         const summary = Object.fromEntries(Object.keys(results[0]).map(key => [key, median(key)]));
         console.log(scripts ? "JS" : "no JS", path, JSON.stringify(summary));
-        if (path !== "/client") {
+        if (path === "/parallel") {
+          assert.ok(summary.quick < summary.list - 150);
+          assert.equal(summary.requests, scripts ? 2 : 1);
+          assert.equal(summary.script > 0, scripts);
+        } else if (path !== "/client") {
           assert.equal(summary.requests, 1);
           assert.equal(summary.script, 0);
         }
@@ -130,4 +153,5 @@ async function main() {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { apache };
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

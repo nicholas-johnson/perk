@@ -13,16 +13,22 @@
 <DataSource source={samples} load="server" let:data>
   {#if live}
   <div id="out">
+    <label for="a-quoted">Quoted value</label>
     <input id="a-quoted" value={data.quotes}>
+    <label for="a-true">Disabled by true</label>
     <input id="a-true" disabled={data.yes}>
+    <label for="a-false">Enabled by false</label>
     <input id="a-false" disabled={data.no}>
+    <label for="a-null">Enabled by null</label>
     <input id="a-null" disabled={data.nothing}>
     <button id="a-pressed" aria-pressed={data.yes}>Yes</button>
     <button id="a-unpressed" aria-pressed={data.no}>No</button>
+    <label for="a-some">Optional title</label>
     <input id="a-some" title={data.something}>
     <p id="a-mixed" class="tag {data.lower} tag-{data.count}">mixed</p>
     <p id="a-empty" data-value={data.empty}>empty string</p>
     <p id="a-number" data-value={data.sum}>number</p>
+    <label for="a-bare">Checked by default</label>
     <input id="a-bare" type="checkbox" checked>
     <p id="a-static" title='single "quoted"'>static</p>
   </div>

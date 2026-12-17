@@ -1,0 +1,7 @@
+name: Signed-in account
+fixtures:
+  user: alice
+  viewport: { width: 390, height: 760 }
+steps:
+  - goto: /account
+  - expect: { button: Sign out, visible: true }

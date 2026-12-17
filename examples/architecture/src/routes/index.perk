@@ -1,0 +1,14 @@
+<script context="module">export const navigate = true;</script>
+<script>
+  import { results } from "$sources";
+  let page = $state(1);
+</script>
+<title>Catalogue</title>
+<h1>Catalogue</h1>
+<DataSource source={results} load="client" args={{ filter: { page, tags: ["books", "maps"] }, per: 25 }} let:data>
+  <p id="results">{data.summary}</p>
+</DataSource>
+<button onclick={() => page++}>Next</button>
+<style>h1 { color: navy; }</style>
+
+<a href="/server">Server results</a>

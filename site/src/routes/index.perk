@@ -1,7 +1,6 @@
 <script>
   import { landing } from "$sources";
   import Header from "$lib/Header.perk";
-  import Mark from "$lib/Mark.perk";
   import Seo from "$lib/Seo.perk";
 </script>
 
@@ -10,15 +9,42 @@
 <Header active="" />
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
-<div>
-  <a class="badge" href="/docs/roadmap/"><b>v0.8</b> What’s new →</a>
-  <h1><span class="r">Proper Frontend DX with the speed of Rust.</span><br><span class="b">The browser sees clean HTML, CSS and JS.</span></h1>
-  <p class="sub">Write a Svelte-style template and let Rust render the first page. Perk sends JavaScript only for the interactions you use. Add a native screen on the same route for SwiftUI and Jetpack Compose.</p>
-  <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
-  <div class="install"><span>$</span> cargo run -p account-demo -- serve</div>
+<div class="hero-intro">
+  <a class="badge" href="/docs/perk-0-9/"><b>v0.9</b> What’s new →</a>
+  <h1>Svelte-style pages.<br><span class="r">Rendered in Rust.</span></h1>
+  <p class="sub">Serve HTML with just enough JavaScript. Add SwiftUI and Jetpack Compose screens on the same routes.</p>
 </div>
-<div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="big-mark"><Mark /></div>
-  <span class="tag-float t1">fn render(ctx)</span><span class="tag-float t2">&lt;button onclick&gt;</span><span class="tag-float t3">0 B JS · static</span></div>
+<section class="hero-bench" id="compared" aria-labelledby="hero-bench-title">
+  <div class="hero-bench-head">
+    <h2 id="hero-bench-title">100-row catalog</h2>
+    <span>1 core · 32 connections</span>
+  </div>
+  <figure class="hero-bench-chart">
+    <figcaption>Pages per second <span>Higher is better ↑</span></figcaption>
+    <dl style="--max: 29945">
+      <div class="hero-bench-perk" style="--value: 29945"><dt>Perk</dt><dd>29,945</dd></div>
+      <div style="--value: 2459"><dt>SvelteKit</dt><dd>2,459</dd></div>
+      <div style="--value: 272"><dt>Next.js</dt><dd>272</dd></div>
+    </dl>
+  </figure>
+  <figure class="hero-bench-chart memory">
+    <figcaption>Peak memory <span>Lower is better ↓</span></figcaption>
+    <dl style="--max: 270.4">
+      <div class="hero-bench-perk" style="--value: 5.4"><dt>Perk</dt><dd>5.4 MB</dd></div>
+      <div style="--value: 204.5"><dt>SvelteKit</dt><dd>204.5 MB</dd></div>
+      <div style="--value: 270.4"><dt>Next.js</dt><dd>270.4 MB</dd></div>
+    </dl>
+  </figure>
+  <div class="hero-bench-foot">
+    <p>Rendered on every request · 13 Dec 2026<br>Perk 0.4.0 · SvelteKit 3.5.2 · Next.js 16.5.1</p>
+    <a href="/benchmark/">Benchmark →</a>
+    <a href="/docs/performance/">Performance →</a>
+  </div>
+</section>
+<div class="hero-actions">
+  <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
+  <div class="install"><span>$</span> cargo install perk-cli --version "0.9"</div>
+</div>
 </div></section>
 
 <section class="band split" id="tour" aria-labelledby="tour-title">
@@ -43,22 +69,12 @@
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.8</p><h2 id="release-title">Web pages and native screens, one Rust server</h2><p>Choose when to stream data, which routes share a layout and where a native app needs an embedded document.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.9</p><h2 id="release-title">Test a page, keep its state, extend a native screen</h2><p>Run browser tests against your Rust app and bring platform SDKs into SwiftUI and Compose.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/pages-and-routes/#route-groups-and-layout-resets"><span class="num">Route groups</span><h3>Share a layout</h3><p>Group related pages without adding a segment to their URLs. Reset the layout for a full-screen view.</p></a>
-  <a class="card" href="/docs/server-loading/#ordered-html-streaming"><span class="num">load="stream"</span><h3>Show the page sooner</h3><p>Send the heading and main content while Rust waits for a slower section. Both arrive in one HTML response.</p></a>
-  <a class="card" href="/docs/native-screens/#embedded-documents"><span class="num">WebView</span><h3>Embed a document</h3><p>Keep navigation and controls in SwiftUI or Compose. Exchange typed messages with a bundled reader or a trusted HTTPS editor.</p></a>
+  <a class="card" href="/docs/testing/#running-page-tests"><span class="num">Perk Test</span><h3>Test a user journey</h3><p>Describe clicks and assertions in YAML. Run them in Chromium and see which parts of the page they cover.</p></a>
+  <a class="card" href="/docs/pages-and-routes/#persistent-layouts-and-history"><span class="num">Navigation</span><h3>Keep a layout alive</h3><p>Keep a search field in place across visits. Restore focus and scroll when readers go back.</p></a>
+  <a class="card" href="/docs/native-screens/#app-provided-native-views"><span class="num">NativeView</span><h3>Use a platform SDK</h3><p>Connect a SwiftUI view or Compose function to screen state with typed properties and events.</p></a>
 </div>
-</section>
-
-<section class="band reveal" id="compared"><div class="band-head"><p class="eyebrow">Compared</p><h2>One core. Nine servers. The numbers written down.</h2><p>On 13 December 2026 a cached page in Perk 0.4.0, a small render, and a 100-row catalog were measured against Axum, Actix Web, Go, Node, Fastify, Express, SvelteKit and Next.js. The server had one core. Perk's prerendered page did 120,850 requests per second. The catalog, rendered on every request, did 29,945, and the process stayed at 5.4 MB. SvelteKit's catalog did 2,459. Next.js did 272.</p></div>
-<div class="stats cmp-stats">
-<div class="stat"><b class="r">121k</b><span>requests per second, cached page, served from memory</span></div>
-<div class="stat"><b class="r">30k</b><span>requests per second, 100-row catalog, rendered every time</span></div>
-<div class="stat"><b class="g">5.4 MB</b><span>peak resident memory while serving that catalog</span></div>
-<div class="stat"><b>20 ms</b><span>from process start to the first response</span></div>
-</div>
-<p class="cmp-more"><a class="btn" href="/benchmark/">See the full comparison <span aria-hidden="true">→</span></a></p>
 </section>
 
 <section class="band reveal" id="one-file"><div class="band-head"><p class="eyebrow">One file, two targets</p><h2>Write the page once. Get a server and a browser out of it.</h2><p>This is the account page from the design proposal. On the right is exactly what the compiler produced for it when this site was built.</p></div><div class="showcase">

@@ -3,6 +3,18 @@ import Foundation
 /// The document schema this runtime reads.
 public let documentVersion = 1
 
+/// Each appearance gets a fresh mount. An SDK may retain its last callback
+/// even after cancellation. Never forward it to a later view at the same id.
+@MainActor
+public final class NativeMount {
+    private var active = true
+    public init() {}
+    public func dispose() { active = false }
+    public func deliver(_ event: () -> Void) {
+        if active { event() }
+    }
+}
+
 /// What a `<DataSource>` has to show.
 public enum Loaded: Sendable {
     case value(Val)
@@ -66,8 +78,12 @@ public struct ResolvedWidget: Sendable {
     /// The widget's position in the document. It is the same from one
     /// resolve to the next, so a view keeps its focus and scroll position.
     public let id: String
-    /// `.bool(true)` for a bare attribute, `.string` for any other.
+    /// NativeView values preserve scalar types. Other attributes are bare flags or strings.
     public let attrs: [String: JSON]
+
+    public func stacks(compact: Bool, largeText: Bool) -> Bool {
+        has("adaptive") && (compact || largeText)
+    }
     public let style: [String: JSON]
     /// The events this widget handles, sorted: `click`, `input`.
     public let on: [String]
@@ -312,6 +328,15 @@ private struct Resolver {
                 attrs[name] = .string(s)
             } else {
                 let v = eval(value, bindings)
+                if widget == "NativeView", name.hasPrefix("value-") {
+                    switch v {
+                    case .num(let n) where n.isFinite: attrs[name] = .number(n)
+                    case .str(let s): attrs[name] = .string(s)
+                    case .bool(let b): attrs[name] = .bool(b)
+                    default: break
+                    }
+                    continue
+                }
                 switch v {
                 case .null, .undefined, .bool(false): break
                 case .bool(true): attrs[name] = .bool(true)

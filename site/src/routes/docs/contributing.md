@@ -11,7 +11,7 @@ Perk is small on purpose, and the whole codebase is readable in an afternoon. Th
 
 ```text
 perk/
-├── Cargo.toml                     workspace: edition 2024, version 0.8.0
+├── Cargo.toml                     workspace: edition 2024, version 0.9.0
 ├── README.md
 ├── crates/
 │   ├── perk-compiler/          build-time compiler
@@ -74,7 +74,7 @@ cargo test -p perk-compiler
 cargo test -p account-demo
 ```
 
-The acceptance tests drive the router with `tower::ServiceExt::oneshot`, so they need no network and no browser. Browser behaviour (handler attachment, block updates, client loading) was checked by hand in Chromium for this release; there is no automated browser test yet. If your change affects `runtime.js`, say in your pull request how you tested it in a browser.
+The acceptance tests drive the router with `tower::ServiceExt::oneshot`, so they need no network and no browser. Run `perk test -p hello` to exercise handler attachment and block updates in Chromium. See [Testing](/docs/testing/) for setup. If your change affects `runtime.js`, include the browser scenarios you verified in your pull request.
 
 To see your change in a running app:
 

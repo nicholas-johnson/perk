@@ -3,6 +3,380 @@
     {
       "document": {
         "state": {
+          "enabled": {
+            "bool": false
+          },
+          "status": {
+            "lit": ""
+          },
+          "total": {
+            "num": 2
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {},
+            "children": [
+              {
+                "attrs": {
+                  "adaptive": true
+                },
+                "children": [
+                  {
+                    "attrs": {
+                      "events": {
+                        "lit": "change:number,toggle:boolean,status:string"
+                      },
+                      "name": {
+                        "lit": "Dial"
+                      },
+                      "props": {
+                        "lit": "enabled:boolean,count:number,label:string"
+                      },
+                      "value-count": {
+                        "path": [
+                          "total"
+                        ]
+                      },
+                      "value-enabled": {
+                        "path": [
+                          "enabled"
+                        ]
+                      },
+                      "value-label": {
+                        "lit": "Count"
+                      }
+                    },
+                    "children": [],
+                    "on": {
+                      "change": {
+                        "expr": {
+                          "path": [
+                            "n"
+                          ]
+                        },
+                        "inputType": "number",
+                        "op": "+=",
+                        "param": "n",
+                        "set": "total"
+                      },
+                      "status": {
+                        "expr": {
+                          "path": [
+                            "v"
+                          ]
+                        },
+                        "inputType": "string",
+                        "op": "=",
+                        "param": "v",
+                        "set": "status"
+                      },
+                      "toggle": {
+                        "expr": {
+                          "path": [
+                            "v"
+                          ]
+                        },
+                        "inputType": "boolean",
+                        "op": "=",
+                        "param": "v",
+                        "set": "enabled"
+                      }
+                    },
+                    "widget": "NativeView"
+                  }
+                ],
+                "on": {},
+                "widget": "Row"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 1
+      },
+      "name": "extension",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "adaptive": true
+                    },
+                    "children": [
+                      {
+                        "attrs": {
+                          "events": "change:number,toggle:boolean,status:string",
+                          "name": "Dial",
+                          "props": "enabled:boolean,count:number,label:string",
+                          "value-count": 2.0,
+                          "value-enabled": false,
+                          "value-label": "Count"
+                        },
+                        "children": [],
+                        "id": "0.0.0",
+                        "on": [
+                          "change",
+                          "status",
+                          "toggle"
+                        ],
+                        "style": {},
+                        "widget": "NativeView"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Row"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "enabled": false,
+            "status": "",
+            "total": 2
+          }
+        },
+        {
+          "do": "event",
+          "event": "change",
+          "id": "0.0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "adaptive": true
+                    },
+                    "children": [
+                      {
+                        "attrs": {
+                          "events": "change:number,toggle:boolean,status:string",
+                          "name": "Dial",
+                          "props": "enabled:boolean,count:number,label:string",
+                          "value-count": 2.5,
+                          "value-enabled": false,
+                          "value-label": "Count"
+                        },
+                        "children": [],
+                        "id": "0.0.0",
+                        "on": [
+                          "change",
+                          "status",
+                          "toggle"
+                        ],
+                        "style": {},
+                        "widget": "NativeView"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Row"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "enabled": false,
+            "status": "",
+            "total": 2.5
+          },
+          "value": "0.5"
+        },
+        {
+          "do": "event",
+          "event": "toggle",
+          "id": "0.0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "adaptive": true
+                    },
+                    "children": [
+                      {
+                        "attrs": {
+                          "events": "change:number,toggle:boolean,status:string",
+                          "name": "Dial",
+                          "props": "enabled:boolean,count:number,label:string",
+                          "value-count": 2.5,
+                          "value-enabled": true,
+                          "value-label": "Count"
+                        },
+                        "children": [],
+                        "id": "0.0.0",
+                        "on": [
+                          "change",
+                          "status",
+                          "toggle"
+                        ],
+                        "style": {},
+                        "widget": "NativeView"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Row"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "enabled": true,
+            "status": "",
+            "total": 2.5
+          },
+          "value": "true"
+        },
+        {
+          "do": "event",
+          "event": "toggle",
+          "id": "0.0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "adaptive": true
+                    },
+                    "children": [
+                      {
+                        "attrs": {
+                          "events": "change:number,toggle:boolean,status:string",
+                          "name": "Dial",
+                          "props": "enabled:boolean,count:number,label:string",
+                          "value-count": 2.5,
+                          "value-enabled": false,
+                          "value-label": "Count"
+                        },
+                        "children": [],
+                        "id": "0.0.0",
+                        "on": [
+                          "change",
+                          "status",
+                          "toggle"
+                        ],
+                        "style": {},
+                        "widget": "NativeView"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Row"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "enabled": false,
+            "status": "",
+            "total": 2.5
+          },
+          "value": "false"
+        },
+        {
+          "do": "event",
+          "event": "status",
+          "id": "0.0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "adaptive": true
+                    },
+                    "children": [
+                      {
+                        "attrs": {
+                          "events": "change:number,toggle:boolean,status:string",
+                          "name": "Dial",
+                          "props": "enabled:boolean,count:number,label:string",
+                          "value-count": 2.5,
+                          "value-enabled": false,
+                          "value-label": "Count"
+                        },
+                        "children": [],
+                        "id": "0.0.0",
+                        "on": [
+                          "change",
+                          "status",
+                          "toggle"
+                        ],
+                        "style": {},
+                        "widget": "NativeView"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Row"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "enabled": false,
+            "status": "Location permission denied",
+            "total": 2.5
+          },
+          "value": "Location permission denied"
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
           "caption": {
             "lit": ""
           },

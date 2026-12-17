@@ -7,12 +7,52 @@ order: 501
 
 A Perk app is an axum `Router`, so you can test it the way you test any axum service: build the router, send it requests with `tower::ServiceExt::oneshot`, and inspect the responses. Nothing listens on a port and no browser is involved. The account demo's acceptance tests in `examples/account-demo/tests/acceptance.rs` work this way, and this guide follows them.
 
-There are two kinds of test worth writing:
+Use three layers of tests for a Perk app.
 
 - **HTTP tests** check what your app does: the HTML a signed-in user sees, how many upstream calls a page makes, which requests are refused.
 - **Compiler tests** check what a page compiles to: whether it ships JavaScript, which sources load where, which fields cross into the browser.
+- **Browser tests** run the compiled app in a real browser and check what happens after a click, form submission or navigation.
 
-Browser behaviour, such as a button re-rendering a block, has no test harness yet. Check it by hand in a browser.
+## Running page tests
+
+With Node.js 22 or newer, npm and Cargo installed, run these commands in an app directory.
+
+```sh
+perk test install
+perk test
+perk test --ui
+```
+
+New apps include a browser test. In an older app, run `perk test init` to add a starter YAML test and its schema. The runner starts a server on a free loopback port. To use a server you already started, pass `--url http://127.0.0.1:3000`.
+
+The Hello example exercises the running counter with this YAML scenario.
+
+```yaml title=tests/browser/counter.test.yaml
+name: Increment and reset
+steps:
+  - goto: /
+  - expect: { button: Reset, disabled: true }
+  - click: { button: Increase }
+  - expect: { selector: "#count", text: "1" }
+  - click: { button: Reset }
+  - expect: { selector: "#count", text: "0" }
+```
+
+For a Playwright test, import `test` and `expect` from `perk-test`. The CLI supplies the package when it runs the suite.
+
+```ts title=tests/browser/greeting.spec.ts
+import { test, expect } from "perk-test";
+
+test("The greeting updates locally", async ({ page, perk }) => {
+  await page.goto("/");
+  await perk.startTracking();
+  await page.getByLabel("What should I call you?").fill("Nick");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hello, Nick.");
+  await perk.expectNoRequests();
+});
+```
+
+Run `perk test --coverage` to instrument a local debug build, then `perk coverage --uncovered` to find missed routes, event handlers and conditional branches. Use `perk test mcp` for a stdio MCP session. The inspector and MCP recorder save literal input values, so use test data.
 
 ## Set up
 
@@ -245,7 +285,7 @@ The compiler's [`compile_page`](/docs/compiler-api/#compile-page) compiles one p
 
 ```toml
 [dev-dependencies]
-perk-compiler = "0.8"
+perk-compiler = "0.9"
 ```
 
 Then assert on the output, as the compiler's own tests in `crates/perk-compiler/src/tests.rs` do:

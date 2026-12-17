@@ -413,7 +413,7 @@ fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) 
 #[test]
 fn screens() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("screens");
-    let files: Vec<(String, String)> = ["upload", "preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
+    let files: Vec<(String, String)> = ["extension", "upload", "preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
         .iter()
         .map(|name| {
             let rel = format!("{name}.native.perk");
@@ -445,6 +445,12 @@ fn screens() {
     let picks = json!({ "items": [{ "id": "a", "text": "Ada" }, { "id": "b", "text": "Bea 😀" }] });
 
     let cases = vec![
+        run("extension", document(&compiled, "/extension"), &[], vec![
+            Step::Event(&[0, 0, 0], "change", Some("0.5")),
+            Step::Event(&[0, 0, 0], "toggle", Some("true")),
+            Step::Event(&[0, 0, 0], "toggle", Some("false")),
+            Step::Event(&[0, 0, 0], "status", Some("Location permission denied")),
+        ]),
         run("upload", document(&compiled, "/upload"), &[], vec![
             Step::Event(&[0, 0], "input", Some("line one\nline two 📷")),
             Step::Event(&[0, 1], "status", Some("cancelled")),

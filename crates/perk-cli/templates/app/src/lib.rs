@@ -17,5 +17,5 @@ pub struct AppState {
 /// it off only for plain `http://` on localhost.
 pub fn app(secure_cookies: bool) -> perk::App<AppState> {
     let state = AppState { app_name: "{{name}}".into() };
-    perk::App::new(generated::manifest(), state).secure_cookies(secure_cookies)
+    perk::App::new(generated::manifest(), state).secure_cookies(secure_cookies){{actions}}
 }

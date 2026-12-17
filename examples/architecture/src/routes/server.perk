@@ -1,0 +1,9 @@
+<script context="module">export const navigate = true;</script>
+<script>
+  import { results } from "$sources";
+</script>
+<title>Server results</title>
+<DataSource source={results} load="server" args={{ filter: { page: 3, tags: ["one, two", "three"] }, per: 15 }} let:data>
+  <p>{data.summary}</p>
+</DataSource>
+<a href="/">Catalogue</a>

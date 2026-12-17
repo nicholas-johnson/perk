@@ -9,7 +9,7 @@ The `perk` crate is what your application and the generated code run against. It
 
 ```toml
 [dependencies]
-perk = "0.8"
+perk = "0.9"
 ```
 
 Everything below is exported from the crate root unless it says `perk::js`.
@@ -333,3 +333,17 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool;
 | `html_safe_json` | `fn html_safe_json(v: &serde_json::Value) -> String` | JSON that cannot close a `<script>` element. |
 
 The crate also has a hidden `__private` module that re-exports `serde_json` and `tokio::try_join` for generated code. It is not part of the API.
+
+## Colocated endpoints
+
+A file at `src/routes/api/status/+server.rs` can expose a fixed path directly.
+
+```rust
+pub async fn get() -> &'static str {
+    "ok"
+}
+```
+
+The build compiles public async HTTP handlers into the Rust router. Use `get`, `head`, `post`, `put`, `patch`, `delete` or `options`. Extract shared state with `axum::extract::State<std::sync::Arc<crate::AppState>>`. Keep helpers private. A path belongs to one endpoint, page, action or file. Static-only builds reject endpoints.
+
+Handlers use axum directly. Apply the authorization and request validation your API needs. Perk form actions handle session-backed submissions and CSRF checks. For dynamic endpoints, add routes to the router returned by `app.into_router().await?`.

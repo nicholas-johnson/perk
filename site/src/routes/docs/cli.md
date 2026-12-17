@@ -27,6 +27,9 @@ Inside a checkout of the repository you can also run it without installing, as `
 | `perk add <kind> <name>` | Adds a page, layout or component to an app. |
 | `perk dev` | Runs the app, and on every save rebuilds it, restarts it and updates open pages. |
 | `perk check` | Compiles every page, layout and component and reports errors, without running Cargo. |
+| `perk test` | Runs [browser tests](/docs/testing/) written in YAML or TypeScript. Add `--ui` for the harness, `--coverage` to measure exercised code or use `perk test mcp` for a stdio server. |
+| `perk browser` | Opens a persistent page for shell commands. Start with `perk browser open /` and finish with `perk browser close`. |
+| `perk coverage` | Reads the latest test report. Use `--json`, `--uncovered` or `--open`. |
 | `perk types` | Prints TypeScript declarations for web routes, data and action replies. |
 | `perk routes` | Lists every route, which clients it has, how it is served, and the JavaScript and CSS it ships. |
 | `perk build [dir]` | Runs the app's own `build` command from a release build. |
@@ -36,6 +39,8 @@ Inside a checkout of the repository you can also run it without installing, as `
 `perk --help` lists them, and `perk <command> --help` shows a command's options. Every command that acts on an app takes `-p <package>`. Without it, the command uses the only binary package in the workspace that depends on `perk`, or the one whose directory you are in.
 
 ### perk new
+
+Perk 0.9 adds `perk new journal --template blog` for a static blog and `perk new team --template dashboard` for a Rust-backed project list with a demo session. Anyone can enter the demo account. Replace that action before serving private data.
 
 ```bash
 perk new my-app
@@ -68,7 +73,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.8.x writes `perk = "0.8"` and `perk-compiler = "0.8"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.9.x writes `perk = "0.9"` and `perk-compiler = "0.9"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -116,6 +121,12 @@ perk check
 
 Runs the page compiler directly on `src/routes` and `src/lib`, with the app's `perk.toml`, and prints the same diagnostics as a build. It finishes in milliseconds because it does not compile Rust. Use `cargo check` for that. Without `-p` it checks every app in the workspace. It exits with status 1 if any page fails.
 
+### perk lsp
+
+Configure your language client to run `perk lsp --stdio` for `.perk` files. The [VS Code and Cursor extension](https://github.com/nicholas-johnson/perk/tree/main/editors/vscode) starts the server automatically in a trusted workspace.
+
+Try completion inside an imported component tag or on a projected field. Use go-to-definition on an imported resolver to jump to its Rust function. The editor checks unsaved documents independently. For workspace-wide checks, run `perk check --json`. It prints a JSON array with file paths, zero-based UTF-8 byte offsets (`start` inclusive and `end` exclusive), one-based lines and columns, severity, message and optional help. Errors fail the check. Accessibility warnings about labels, image alternatives and keyboard controls are advisory.
+
 ### perk types
 
 ```bash
@@ -128,7 +139,7 @@ Run this in the app directory after changing routes or templates. Use `-p <packa
 
 When a contract exists, the default output includes an `Operations` interface. The `--operations` option emits a declaration for the [typed remote operations](/docs/data-sources/#typed-remote-operations) module.
 
-For a route pattern `R` from `perk routes`, use `Params<R>` for URL parameters, `Handoff<R>` for the inline JSON or `null`, and `ClientSources<R>` for client-loaded sources. Field paths follow the compiler's projections. Leaf values have type `unknown` because Rust resolver return types are compiled later. Narrow them before use.
+For a route pattern `R` from `perk routes`, use `Params<R>` for URL parameters, `Handoff<R>` for the inline JSON or `null`, and `ClientSources<R>` for client-loaded sources. Field paths follow the compiler's projections. Perk 0.9 infers common primitives, nullable fields and lists from saved resolver signatures and structs in `src/sources.rs` or `src/sources/mod.rs`. Narrow unknown values before use.
 
 The account demo can use these declarations in a TypeScript module beside `perk.d.ts`.
 

@@ -1,0 +1,29 @@
+<script>
+  let status = $state("No reading yet")
+  let metres = $state(0)
+  let visible = $state(true)
+</script>
+<Screen title="Location accuracy">
+  <Scroll>
+    <Stack>
+      <Text>Check how precise a single reading is. Coordinates stay on your device.</Text>
+      <Row adaptive>
+        {#if visible}
+          <NativeView name="Accuracy" props="label:string" value-label="Check accuracy"
+            events="status:string,reading:number"
+            onstatus={(value) => status = value} onreading={(value) => metres = value} />
+        {/if}
+        <Button onclick={() => visible = !visible}>{visible ? "Hide control" : "Show control"}</Button>
+      </Row>
+      <Text>{status}</Text>
+      {#if status === "Ready"}
+        <Text>Within {metres} metres</Text>
+      {/if}
+    </Stack>
+  </Scroll>
+</Screen>
+<style>
+  Screen { padding: 20; }
+  Stack { gap: 16; }
+  Row { gap: 12; }
+</style>

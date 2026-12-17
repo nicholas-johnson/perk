@@ -147,6 +147,47 @@ final class VectorTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testDisposedNativeMountIgnoresLateSDKResults() throws {
+        let cases = try load("screens.json")["cases"]?.array ?? []
+        let document = try XCTUnwrap(cases.first { $0["name"]?.string == "extension" }?["document"])
+        var screen = try Screen(document: document, params: [:])
+        let resolved = screen.resolve([])
+        guard case .widget(let root) = resolved.tree.first,
+              case .widget(let row) = root.children.first,
+              case .widget(let dial) = row.children.first else { return XCTFail("missing dial") }
+        let mount = NativeMount()
+        func status(_ value: String) {
+            mount.deliver { XCTAssertTrue(screen.dispatch(resolved, id: dial.id, event: "status", value: value)) }
+        }
+        status("Location permission denied")
+        XCTAssertEqual(screen.state["status"]?.text, "Location permission denied")
+        mount.dispose()
+        status("Ready")
+        XCTAssertEqual(screen.state["status"]?.text, "Location permission denied")
+    }
+
+    func testAdaptiveRowRetainsTypedStateAcrossSizeChanges() throws {
+        let cases = try load("screens.json")["cases"]?.array ?? []
+        let document = try XCTUnwrap(cases.first { $0["name"]?.string == "extension" }?["document"])
+        var screen = try Screen(document: document, params: [:])
+        let resolved = screen.resolve([])
+        guard case .widget(let root) = resolved.tree.first,
+              case .widget(let row) = root.children.first,
+              case .widget(let dial) = row.children.first else { return XCTFail("missing dial") }
+        XCTAssertFalse(screen.dispatch(resolved, id: dial.id, event: "change", value: "NaN"))
+        XCTAssertTrue(screen.dispatch(resolved, id: dial.id, event: "change", value: "3"))
+        for (compact, large, vertical) in [(true, false, true), (false, false, false), (false, true, true), (true, false, true)] {
+            guard case .widget(let root) = screen.resolve([]).tree.first,
+                  case .widget(let row) = root.children.first,
+                  case .widget(let next) = row.children.first else { return XCTFail("lost dial") }
+            XCTAssertEqual(row.stacks(compact: compact, largeText: large), vertical)
+            XCTAssertFalse(root.stacks(compact: compact, largeText: large))
+            XCTAssertEqual(next.id, dial.id)
+            XCTAssertEqual(next.attrs["value-count"]?.number, 5)
+        }
+    }
+
     func testScreens() throws {
         let cases = try load("screens.json")["cases"]?.array ?? []
         XCTAssertGreaterThanOrEqual(cases.count, 6)

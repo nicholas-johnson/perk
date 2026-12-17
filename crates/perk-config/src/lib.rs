@@ -75,12 +75,36 @@ pub struct Config {
     pub server: ServerConfig,
     pub sessions: SessionsConfig,
     pub native: NativeConfig,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test: Option<TestConfig>,
+}
+
+/// Browser runner settings. Omitted values use Playwright and Perk defaults.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct TestConfig {
+    pub browser: Option<String>,
+    pub headless: Option<bool>,
+    pub timeout: Option<u64>,
+    pub screenshot: Option<String>,
+    pub trace: Option<String>,
+    pub coverage: TestCoverage,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TestCoverage {
+    pub enabled: bool,
+    #[serde(flatten)]
+    pub thresholds: std::collections::BTreeMap<String, u8>,
 }
 
 /// `[build]`: read by the compiler from `build.rs`, and by `perk`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct BuildConfig {
+    /// Precache only compiled, versioned public assets. Default off.
+    pub service_worker: bool,
     /// Scope `<style>` blocks to the file that wrote them. Default: on.
     pub css_scope: bool,
     /// Generate an app-wide Tailwind stylesheet. Default: off.
@@ -104,7 +128,7 @@ pub struct BuildConfig {
 
 impl Default for BuildConfig {
     fn default() -> Self {
-        Self { css_scope: true, tailwind: false, tailwind_input: None, dist: "dist".into(), output: Output::Server, base: None }
+        Self { service_worker: false, css_scope: true, tailwind: false, tailwind_input: None, dist: "dist".into(), output: Output::Server, base: None }
     }
 }
 

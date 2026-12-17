@@ -1,0 +1,6 @@
+<title>{{name}} · Demo workspace</title>
+<h1>{{name}}</h1>
+<p>Try the project dashboard using a shared demonstration account. All records are fictional.</p>
+<form method="post" action="/enter">
+  <button type="submit">Open demo dashboard</button>
+</form>

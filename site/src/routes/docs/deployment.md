@@ -146,3 +146,16 @@ Request-time pages, their `__data.json`, requests with `?__only=` (client loads)
 - [ ] CDN, if any, respects `private`, `no-store` and `Vary: Cookie`.
 - [ ] No session reads or `POST` forms on prerendered pages.
 - [ ] Upstream service URLs and credentials read by your own code, never placed in a view.
+
+## Optional asset caching
+
+```toml
+[build]
+service_worker = true
+```
+
+The default is off. Enable this setting to register a worker on production pages. Serve `perk-sw.js` from the deployment root over HTTPS or localhost with revalidation. It checks the SHA-256 digest of every generated asset before caching. It excludes pages, application data, non-versioned public files, credentials and requests with extra query parameters.
+
+The browser emits a `perk:update` event on `window` when a new worker is waiting. Let users finish edits before closing the old tabs. The next worker clears obsolete asset caches for that scope on activation. A server-only change that leaves the worker and assets unchanged does not trigger an update.
+
+For Rust behind Apache, use `ProxyPreserveHost On` to preserve the original host for form origin checks. Disable buffering when streaming.

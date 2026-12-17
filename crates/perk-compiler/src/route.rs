@@ -55,6 +55,7 @@ pub struct PreparedPage {
 }
 
 pub struct Prepared {
+    pub assets: crate::assets::Pipeline,
     pub pages: Vec<PreparedPage>,
     pub spans: Vec<Span>,
     /// Component files this build read. Used to rebuild when one changes.
@@ -118,12 +119,17 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
     let mut rels = Vec::new();
     collect(routes_dir, routes_dir, &mut rels).map_err(|e| format!("reading {}: {e}", routes_dir.display()))?;
     rels.sort();
+    prepare_files(routes_dir, css_scope, render_markdown, rels, None)
+}
+
+pub(crate) fn prepare_files(routes_dir: &Path, css_scope: bool, render_markdown: markdown::RenderFn, rels: Vec<PathBuf>, buffers: Option<&crate::tooling::Buffers>) -> Result<Prepared, String> {
 
     let mut errors = String::new();
+    let mut assets = crate::assets::Pipeline::new(buffers.is_some());
     let mut parsed = Vec::new();
     for rel in rels {
         let path = routes_dir.join(&rel);
-        let src = match fs::read_to_string(&path) {
+        let src = match crate::tooling::read(buffers, &path) {
             Ok(s) => s,
             Err(e) => return Err(format!("reading {}: {e}", path.display())),
         };
@@ -135,13 +141,17 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
             }
             continue;
         }
-        let page = match parse::parse(&src) {
+        let mut page = match parse::parse(&src) {
             Ok(p) => p,
             Err(d) => {
                 errors.push_str(&d.render(&format!("src/routes/{display}"), &src));
                 continue;
             }
         };
+        if let Err(d) = assets.lower(routes_dir, &path, &mut page) {
+            errors.push_str(&d.render(&format!("src/routes/{display}"), &src));
+            continue;
+        }
         let client = if native::is_native_file(&rel) { Client::Native } else { Client::Web };
         let route_rel = native::route_rel(&rel);
         let (pattern, params, classified) = match route_pattern(&route_rel) {
@@ -197,7 +207,7 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
             roots.push((from.clone(), c.clone()));
         }
     }
-    let mut components = component::load(routes_dir, &roots, &mut errors);
+    let mut components = component::load_with_assets(routes_dir, &roots, &mut errors, buffers, &mut assets);
     for f in &mut parsed {
         f.layout = f.route_rel.file_name().is_some_and(|n| n == "layout.perk");
     }
@@ -272,24 +282,7 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
         }
     }
     let component_files: Vec<PathBuf> = components.by_path.keys().cloned().collect();
-    for path in &component_files {
-        let Some(comp) = components.by_path.get_mut(path) else {
-            continue;
-        };
-        let base = buf.len();
-        buf.push_str(&comp.src);
-        spans.push(Span { base, src: comp.src.clone(), display: comp.display.clone() });
-        buf.push('\n');
-        shift_nodes(&mut comp.nodes, base);
-        if let Some(at) = &mut comp.style_at {
-            *at += base;
-        }
-    }
-    if let Err(diags) = components.inline(css_scope) {
-        for d in diags {
-            errors.push_str(&render_diag(&spans, &d));
-        }
-    }
+    inline_components(&mut components, css_scope, &mut buf, &mut spans, &mut errors);
     if errors.is_empty() {
         for f in &mut parsed {
             let mut diags = Vec::new();
@@ -380,13 +373,32 @@ pub fn prepare(routes_dir: &Path, css_scope: bool, render_markdown: markdown::Re
             pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, error_page, markdown });
         }
     }
-    if errors.is_empty() {
+    if buffers.is_none() && errors.is_empty() {
         errors.push_str(&check_links(&pages, &spans));
     }
     if !errors.is_empty() {
         return Err(errors);
     }
-    Ok(Prepared { pages, spans, component_files, catalog, samples })
+    Ok(Prepared { pages, spans, component_files, catalog, samples, assets })
+}
+
+/// Use the same mapping when opening a standalone component in the editor.
+pub(crate) fn inline_components(components: &mut Set, css_scope: bool, buf: &mut String, spans: &mut Vec<Span>, errors: &mut String) {
+    for comp in components.by_path.values_mut() {
+        let base = buf.len();
+        buf.push_str(&comp.src);
+        spans.push(Span { base, src: comp.src.clone(), display: comp.display.clone() });
+        buf.push('\n');
+        shift_nodes(&mut comp.nodes, base);
+        if let Some(at) = &mut comp.style_at {
+            *at += base;
+        }
+    }
+    if let Err(diags) = components.inline(css_scope) {
+        for d in diags {
+            errors.push_str(&render_diag(spans, &d));
+        }
+    }
 }
 
 pub fn render_diag(spans: &[Span], d: &Diag) -> String {
@@ -1037,7 +1049,7 @@ fn stamp_layer(nodes: &mut [Node], layer: usize) {
         match n {
             Node::Element(e) if matches!(e.tag.as_str(), "head" | "html" | "body") => {
                 if !e.attrs.iter().any(|a| a.name == LAYER_ATTR) {
-                    e.attrs.push(parse::Attr { name: LAYER_ATTR.into(), value: AttrValue::Static(layer.to_string()) });
+                    e.attrs.push(parse::Attr { pos: e.pos, name: LAYER_ATTR.into(), value: AttrValue::Static(layer.to_string()) });
                 }
             }
             Node::Element(e) => stamp_layer(&mut e.children, layer),
@@ -1190,6 +1202,7 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
             Node::Use { children, pos, attrs, .. } => {
                 *pos += delta;
                 for a in attrs {
+                    a.pos += delta;
                     match &mut a.value {
                         AttrValue::Handler { pos, .. } => *pos += delta,
                         AttrValue::Parts(parts) => {
@@ -1209,6 +1222,7 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
             Node::Element(e) => {
                 e.pos += delta;
                 for a in &mut e.attrs {
+                    a.pos += delta;
                     match &mut a.value {
                         AttrValue::Handler { pos, .. } => *pos += delta,
                         AttrValue::Parts(parts) => {
@@ -1224,7 +1238,8 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
                 }
                 shift_nodes(&mut e.children, delta);
             }
-            Node::If { branches, els, .. } => {
+            Node::If { branches, els, arm_positions, .. } => {
+                for pos in arm_positions { *pos += delta; }
                 for (cond, body) in branches {
                     shift_expr(cond, delta);
                     shift_nodes(body, delta);

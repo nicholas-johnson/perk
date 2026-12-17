@@ -48,15 +48,9 @@ error: `formatDate(…)` cannot be rendered by the Rust server renderer
 
 `$state(items)` and `$state(1 + 2)` fail because the server renders the initial value. On the web you can use a field from an imported server source, such as `$state(records.items)`. Otherwise use a literal string, number, boolean, `null`, array or object. `$state(-1)` is a negative number and is allowed.
 
-### A block cannot see the loop item
+### Loop details disappear after an update
 
-```text
-error: `item` comes from a server-rendered `{#each}`, so the browser cannot see it here
-```
-
-**Cause.** A region that depends on `$state` inside a loop Rust rendered is one block shared by every row. The [handoff payload](/docs/handoff-payload/) carries source fields, not individual loop items, so that block has no `item`.
-
-**Fix.** Load the source with `load="client"`, so the browser renders the loop and has each item, or move the region outside the loop. A handler on an element in that loop can read the row: Rust writes it on the element as `data-perk-row`.
+A server-rendered row can pass fields to a reactive block, even when the block starts hidden. Check the JSON comment immediately before the block marker in the HTML. Preserve those comments if you minify the page. See [Loop items](/docs/handoff-payload/#loop-items-are-not-in-the-payload).
 
 ### A server source inside a state-dependent region
 
@@ -99,9 +93,9 @@ pub struct ActivityItem {
 
 Check what the browser actually receives in the `perk-payload` script tag or the page's `__data.json` response.
 
-### The page shows "true" instead of a value
+### The page shows zero instead of hiding a label
 
-`{name || "Anonymous"}` renders `true`. In templates, `&&` and `||` always return a boolean. Use `{#if name}{name}{:else}Anonymous{/if}` or compute the fallback in the resolver. See [JS value semantics](/docs/js-value-semantics/#logical-operators-return-booleans).
+`{count && "In stock"}` returns `0` when the count is zero. Write `{#if count}In stock{/if}` to hide the label. See [JS value semantics](/docs/js-value-semantics/#logical-operators).
 
 ### A click handler runs once, or not at all
 

@@ -1,0 +1,11 @@
+name: Counter feedback on every platform
+native:
+  ios: { Increase: One more }
+  android: { Increase: One more }
+steps:
+  - goto: /
+  - expect: { text: "Hello, world.", visible: true }
+  - click: { button: Increase }
+  - expect: { text: "That's one.", visible: true }
+  - click: { button: Reset }
+  - expect: { text: "Press + to count.", visible: true }

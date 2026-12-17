@@ -386,6 +386,7 @@ pub(crate) fn directives(tag: &str, attrs: &mut Vec<Attr>, pos: usize) -> Result
             )));
         }
         keep.push(Attr {
+            pos,
             name: "class".into(),
             value: AttrValue::Parts(parts),
         });
@@ -437,6 +438,7 @@ pub(crate) fn directives(tag: &str, attrs: &mut Vec<Attr>, pos: usize) -> Result
     let js = format!("function () {{ {path} = {read} }}");
     attrs[index].value = AttrValue::Parts(vec![Part::Expr(target)]);
     attrs.push(Attr {
+        pos,
         name: event.into(),
         value: AttrValue::Handler { js, pos },
     });

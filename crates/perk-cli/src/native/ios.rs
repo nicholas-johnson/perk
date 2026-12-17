@@ -34,10 +34,11 @@ fn accent_colorset(accent: Option<&str>) -> String {
 }
 
 /// Writes the Xcode project and returns its directory.
-fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
+pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
     if project.name.contains("$(") || project.name.contains("${") {
         return Err(format!("`[native] name` in perk.toml is `{}`. Xcode reads `$(` as the start of a build setting, so an iOS app's name cannot hold it", project.name));
     }
+    let extensions = super::extensions::Extensions::prepare(project, super::extensions::Target::Ios)?;
     let root = project.dir.join("ios");
     let team = project.config.native.apple_team.as_deref().unwrap_or("");
     let build = project.build.to_string();
@@ -62,6 +63,7 @@ fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
     // Only a debug app may talk to a server without TLS, and only to one
     // on this machine.
     let info = if project.mode == Mode::Run { files::IOS_INFO_DEBUG } else { files::IOS_INFO };
+    let info = info.replace("{{extensionPermissions}}", &extensions.permissions);
     write(&app.join("Info.plist"), info.as_bytes())?;
     write(&app.join("perk.json"), project.settings(server).as_bytes())?;
     write(&app.join("screens.json"), project.screens.as_bytes())?;
@@ -86,6 +88,7 @@ fn generate(project: &Project, server: &str) -> Result<PathBuf, String> {
     let mut package = files::IOS_PACKAGE.to_owned();
     let mut core = files::IOS_CORE.to_vec();
     let mut ui = files::IOS_UI.to_vec();
+    extensions.install(&mut ui);
     if web.enabled {
         package = package.replace(r#"path: "Sources/PerkCore")"#, r#"path: "Sources/PerkCore", swiftSettings: [.define("PERK_WEB")])"#)
             .replace(r#"path: "Sources/PerkUI")"#, r#"path: "Sources/PerkUI", swiftSettings: [.define("PERK_WEB")])"#);

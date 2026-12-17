@@ -3,6 +3,15 @@ package dev.perk.core
 /** The document schema this runtime reads. */
 const val DOCUMENT_VERSION = 1
 
+/** One mount per composition. Check on the UI thread when delivering SDK events. */
+internal class NativeMount {
+    private var active = true
+    fun dispose() { active = false }
+    fun deliver(event: () -> Unit) {
+        if (active) event()
+    }
+}
+
 /** What a `<DataSource>` has to show. */
 sealed class Loaded {
     data class Value(val value: Val) : Loaded()
@@ -44,7 +53,7 @@ sealed class ResolvedNode {
          * resolve to the next, so a view keeps its focus and scroll position.
          */
         val id: String,
-        /** `Json.Bool(true)` for a bare attribute, `Json.Str` for any other. */
+        /** NativeView values preserve scalar types. Other attributes are bare flags or strings. */
         val attrs: Map<String, Json>,
         val style: Map<String, Json>,
         /** The events this widget handles, sorted: `click`, `input`. */
@@ -58,6 +67,8 @@ sealed class ResolvedNode {
 
         /** True when the attribute is present at all. */
         fun has(name: String): Boolean = attrs.containsKey(name)
+
+        fun stacks(compact: Boolean, largeText: Boolean): Boolean = has("adaptive") && (compact || largeText)
 
         fun handles(event: String): Boolean = event in on
     }
@@ -281,6 +292,15 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>) {
                 attrs[name] = Json.Str(s.toString())
             } else {
                 val v = eval(value, bindings)
+                if (widget == "NativeView" && name.startsWith("value-")) {
+                    when (v) {
+                        is Val.Num -> if (v.value.isFinite()) attrs[name] = Json.Num(v.value)
+                        is Val.Str -> attrs[name] = Json.Str(v.value)
+                        is Val.Bool -> attrs[name] = Json.Bool(v.value)
+                        else -> Unit
+                    }
+                    continue
+                }
                 when {
                     v === Val.Null || v === Val.Undefined || v == Val.Bool(false) -> {}
                     v == Val.Bool(true) -> attrs[name] = Json.Bool(true)

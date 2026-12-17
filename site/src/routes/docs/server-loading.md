@@ -76,7 +76,7 @@ See [Errors](/docs/errors/) for the exact pages and what is logged.
 
 ## Ordered HTML streaming
 
-In Perk 0.8, use `load="stream"` for a slow, nonessential section on a request-rendered web page. The response can show the heading while Rust waits for the list. The visitor can read both with scripts disabled.
+In Perk 0.9, use `load="stream"` for a slow, nonessential section on a request-rendered web page. The response can show the heading while Rust waits for the list. The visitor can read both with scripts disabled.
 
 ```perk title=activity.perk
 <script>
@@ -185,3 +185,9 @@ Sources that read only public data are fine to use on prerendered pages. See [Pr
 | Search engines or previews should see it | The page is prerendered but needs personal data |
 
 Most pages use server loading for almost everything. It costs no JavaScript, makes no extra request from the browser, and keeps the source off HTTP entirely unless another page loads it on the client.
+
+## Parallel streaming
+
+For independent sections, `load="parallel"` sends the page shell first, then each section as it finishes. Use the same required failure template as for ordered streaming. A small external script moves each result into its original slot. With scripts disabled the results remain readable after the shell in completion order. Use ordered streaming when reading order must remain fixed.
+
+Resolve access checks before the shell. A late error renders the section fallback. Closing the response drops unfinished Rust futures. Use a full document visit, keep the section self-contained and disable proxy buffering. Parallel and ordered streaming cannot share one page.

@@ -9,12 +9,12 @@ You write a page as a template, a script, and a stylesheet. At build time,
 browser module for the interactive parts. The server sends HTML that reads
 correctly before any JavaScript runs.
 
-**New in 0.8** · [Group routes and reset layouts](examples/navigation), [stream slow sections](examples/streaming) and [call typed Rust operations](examples/account-demo/src/operations.toml). The [reader example](examples/reader) pairs web pages with SwiftUI and Compose screens. It shows how to embed a document, remember a reading position and protect unsaved changes.
+**[New in 0.9](https://perk-rs.com/docs/perk-0-9/)** · Run browser scenarios with Perk Test, get editor feedback with `perk lsp`, import responsive images and [keep layouts across visits](examples/navigation). Try [typed native views](examples/native-controls) and [colocated Rust endpoints](examples/architecture).
 
 ```
 crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
 crates/perk            request context, sessions, CSRF, router, JS value semantics
-crates/perk-cli        the `perk` command: new, add, dev, check, types, routes, build, serve, native
+crates/perk-cli        the `perk` command: new, add, dev, check, lsp, types, routes, build, serve, native
 crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
 examples/account-demo     the proposal's static article and account page, with phone screens that sign in
 examples/hello            a greeting and a counter, as a page and a phone screen
@@ -23,7 +23,7 @@ examples/navigation       route matching, layout resets, navigation and shared c
 examples/streaming        compare buffered, client-loaded and streamed activity lists
 examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
 site                      generator for perk-rs.com (docs, tutorials, landing page)
-editors/vscode            syntax highlighting for .perk files in VS Code and Cursor
+editors/vscode            Perk language client and syntax highlighting for VS Code and Cursor
 ```
 
 ## Start a new app
@@ -52,7 +52,9 @@ the crates by path). The other commands:
 |---|---|
 | `perk add page blog/[slug]` | Adds a page; also `add layout <dir>` and `add component <Name>` |
 | `perk dev` | Runs the app; rebuilds, restarts and updates open pages on save |
-| `perk check` | Compiles every page and reports errors, without running Cargo |
+| `perk test --coverage` | Runs browser scenarios and reports coverage |
+| `perk lsp --stdio` | Starts the language server |
+| `perk check` | Checks templates without compiling Rust. Use `--json` for structured diagnostics |
 | `perk types` | Prints TypeScript declarations for routes, projected data and action results |
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
@@ -61,6 +63,13 @@ the crates by path). The other commands:
 
 From a checkout, `cargo run -p perk-cli -- <command>` runs it without
 installing. See [CLI](https://perk-rs.com/docs/cli/) for every option.
+
+## Perk Test
+
+Run `cargo run -p perk-cli -- test -p hello install` to install Chromium, then
+`cargo run -p perk-cli -- test -p hello --coverage` to exercise the running
+Hello app. The [Perk Test guide](crates/perk-cli/testing/README.md) covers
+TypeScript and YAML, the interactive harness, MCP and shared mobile scenarios.
 
 ## Test pages
 
@@ -431,7 +440,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.8", features = ["redis"] }
+perk = { version = "0.9", features = ["redis"] }
 ```
 
 ```rust
@@ -536,7 +545,7 @@ Compare `/buffered` and `/client` with the same 500 ms activity resolver.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.8 versions of the CLI, compiler and runtime.
+Use matching 0.9 versions of the CLI, compiler and runtime.
 
 ### Components
 

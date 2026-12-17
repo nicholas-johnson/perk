@@ -14,6 +14,8 @@ use crate::expr::{self, Expr, Op};
 use crate::parse::{AttrValue, Node, PageFile, Part};
 use crate::script;
 
+mod extension;
+pub use extension::{NativeContract, NativeType};
 mod input;
 mod preference;
 mod webview;
@@ -36,7 +38,7 @@ impl Client {
 
 /// Widgets a native screen may use. These names are reserved: the parser
 /// treats them as elements, not as components, on every client.
-pub const WIDGETS: &[&str] = &["Button", "FilePicker", "Image", "List", "Preference", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
+pub const WIDGETS: &[&str] = &["Button", "FilePicker", "Image", "List", "NativeView", "Preference", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
 
 pub fn is_widget(name: &str) -> bool {
     WIDGETS.contains(&name)
@@ -171,6 +173,7 @@ pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos:
     }.ok_or_else(|| Diag::new(pos, format!("bind a {tag} to a single `$state` variable")).help("write `bind:value={draft}`"))?;
     attr.name = "value".into();
     attrs.push(crate::parse::Attr {
+        pos,
         name: "oninput".into(),
         value: AttrValue::Handler { js: format!("(__perkInput) => {target} = __perkInput"), pos },
     });
@@ -259,8 +262,9 @@ const SPECS: &[Widget] = &[
     Widget { name: "FilePicker", attrs: &["accept", "action", "class", "fields", "label", "maxBytes", "name"], events: &["onstatus"], content: Content::None },
     Widget { name: "Image", attrs: &["alt", "class", "src"], events: &[], content: Content::None },
     Widget { name: "List", attrs: &["class"], events: &[], content: Content::Any },
+    Widget { name: "NativeView", attrs: &["name", "props", "events"], events: &[], content: Content::None },
     Widget { name: "Preference", attrs: &["action", "key", "retry", "retryable", "scope", "value"], events: &["oninput", "onsaved", "onstatus"], content: Content::None },
-    Widget { name: "Row", attrs: &["class", "href"], events: &[], content: Content::Any },
+    Widget { name: "Row", attrs: &["adaptive", "class", "href"], events: &[], content: Content::Any },
     Widget { name: "Screen", attrs: &["class", "title"], events: &[], content: Content::Any },
     Widget { name: "Scroll", attrs: &["class"], events: &[], content: Content::Any },
     Widget { name: "Stack", attrs: &["class"], events: &[], content: Content::Any },
@@ -273,7 +277,7 @@ const SPECS: &[Widget] = &[
 pub const FIELD_KINDS: &[&str] = &["text", "email", "number", "password", "url"];
 
 /// Widgets that cannot sit inside a `<Button>`: a press has one target.
-const NOT_IN_BUTTON: &[&str] = &["Button", "FilePicker", "List", "Scroll", "TextField", "WebView"];
+const NOT_IN_BUTTON: &[&str] = &["Button", "FilePicker", "List", "NativeView", "Scroll", "TextField", "WebView"];
 
 fn spec(tag: &str) -> Option<&'static Widget> {
     SPECS.iter().find(|w| w.name == tag)
@@ -319,7 +323,7 @@ fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
 /// `inside` names the widgets around it, outermost first.
 fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
     let Some(w) = spec(&e.tag) else {
-        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, FilePicker, TextField, Scroll, WebView and Preference"));
+        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, FilePicker, TextField, Scroll, NativeView, WebView and Preference"));
     };
     let tag = w.name;
     if tag == "Screen"
@@ -335,6 +339,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
             let example = match tag {
                 "FilePicker" => r#"<FilePicker label="Upload" name="file" action="/upload" />"#,
                 "Preference" => r#"<Preference key="label" bind:value={label} />"#,
+                "NativeView" => r#"<NativeView name="Dial" />"#,
                 "WebView" => r#"<WebView id="panel" policy="local" asset="index.html" />"#,
                 "Image" => r#"<Image src="/logo.png" alt="Perk" />"#,
                 _ => r#"<TextField value={name} oninput={(text) => name = text} />"#,
@@ -349,6 +354,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
         _ => {}
     }
 
+    let contract = extension::contract(e)?;
     let mut seen: Vec<&str> = Vec::new();
     for a in &e.attrs {
         let name = a.name.as_str();
@@ -357,7 +363,8 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
         }
         seen.push(name);
         if let AttrValue::Handler { js, pos } = &a.value {
-            if !(w.events.contains(&name) || tag == "WebView" && name.starts_with("on")) {
+            if !(w.events.contains(&name) || tag == "WebView" && name.starts_with("on")
+                || name.strip_prefix("on").is_some_and(|n| contract.as_ref().is_some_and(|c| c.events.contains_key(n)))) {
                 let help = match name {
                     "onclick" => "`<Button onclick={() => count += 1}>` is the widget that takes a press".to_owned(),
                     "oninput" => "`<TextField oninput={(text) => name = text}>` is the widget that takes typing".to_owned(),
@@ -373,7 +380,8 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
             }
             continue;
         }
-        if !(w.attrs.contains(&name) || tag == "WebView" && name.starts_with("value-")) {
+        if !(w.attrs.contains(&name) || tag == "WebView" && name.starts_with("value-")
+            || name.strip_prefix("value-").is_some_and(|n| contract.as_ref().is_some_and(|c| c.props.contains_key(n)))) {
             return Err(Diag::new(e.pos, format!("`<{tag}>` has no `{name}` attribute")).help(takes(w)));
         }
         check_attr(tag, name, &a.value, e.pos)?;
@@ -408,6 +416,8 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
                 return Err(Diag::new(pos, "`fields` takes an object").help("write `fields={{ id: item.id, text: draft }}`. Each name is a form field the action reads"));
             }
         }
+        "adaptive" if tag == "Row" && matches!(value, AttrValue::Bare) => {}
+        "adaptive" if tag == "Row" => return Err(Diag::new(pos, "write `<Row adaptive>`")),
         "multiline" if tag == "TextField" => {}
         "retryable" if tag == "Preference" => {}
         "disabled" => {
@@ -935,10 +945,11 @@ fn nodes_json(nodes: &[Node], edges: bool) -> Result<String, Diag> {
     Ok(format!("[{}]", parts.join(",")))
 }
 
-fn handler_json(assign: &Assign) -> String {
+fn handler_json(assign: &Assign, ty: Option<NativeType>) -> String {
     let expr = assign.expr.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
     let param = assign.param.as_deref().map(|p| format!(",\"param\":{}", jstr(p))).unwrap_or_default();
-    format!("{{\"set\":{},\"op\":{},\"expr\":{expr}{param}}}", jstr(&assign.name), jstr(assign.op))
+    let ty = ty.map(|t| format!(",\"inputType\":{}", jstr(t.tag()))).unwrap_or_default();
+    format!("{{\"set\":{},\"op\":{},\"expr\":{expr}{param}{ty}}}", jstr(&assign.name), jstr(assign.op))
 }
 
 fn node_json(n: &Node) -> Result<Option<String>, Diag> {
@@ -951,6 +962,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
         Node::Slot { .. } | Node::Use { .. } => None,
         Node::Element(e) => {
             let mut attrs = Vec::new();
+            let contract = extension::contract(e)?;
             let mut on = Vec::new();
             let mut fields = String::new();
             for a in &e.attrs {
@@ -958,7 +970,8 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                     AttrValue::Handler { js, pos } => {
                         let assign = parse_handler(js, *pos)?;
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
-                        on.push(format!("{}:{}", jstr(event), handler_json(&assign)));
+                        let ty = contract.as_ref().and_then(|c| c.events.get(event)).copied();
+                        on.push(format!("{}:{}", jstr(event), handler_json(&assign, ty)));
                     }
                     AttrValue::Object { entries } => {
                         let entries: Vec<String> = entries.iter().map(|(name, expr)| format!("{{\"name\":{},\"value\":{}}}", jstr(name), expr_json(expr))).collect();

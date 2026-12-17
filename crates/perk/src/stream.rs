@@ -1,4 +1,4 @@
-//! Ordered, pull-driven HTML. A pending resolver belongs to the HTTP body,
+//! Ordered or parallel, pull-driven HTML. A pending resolver belongs to the HTTP body,
 //! so dropping the body cancels the resolver without any background tasks.
 use crate::BoxFut;
 use axum::body::Bytes;
@@ -8,12 +8,32 @@ use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
 pub struct HtmlStream {
+    parallel: bool,
     shell: Bytes,
     cursor: usize,
     sections: VecDeque<(usize, BoxFut<'static, String>)>,
 }
 
 impl HtmlStream {
+    /// Emit the shell, each ready fragment, then the payload and closing tags.
+    #[doc(hidden)]
+    pub fn parallel(
+        html: String,
+        tail: usize,
+        sections: Vec<(usize, BoxFut<'static, String>)>,
+    ) -> Self {
+        Self {
+            parallel: true,
+            shell: Bytes::from(html),
+            cursor: tail,
+            sections: sections
+                .into_iter()
+                .map(|(_, task)| task)
+                .enumerate()
+                .collect(),
+        }
+    }
+
     /// Generated code records UTF-8 byte offsets into the body. No placeholder
     /// in the document can accidentally match text supplied by a user.
     #[doc(hidden)]
@@ -23,6 +43,7 @@ impl HtmlStream {
         sections: Vec<(usize, BoxFut<'static, String>)>,
     ) -> Self {
         Self {
+            parallel: false,
             shell: Bytes::from(html),
             cursor: 0,
             sections: sections
@@ -38,6 +59,28 @@ impl futures_core::Stream for HtmlStream {
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let state = self.get_mut();
+        if state.parallel {
+            if state.cursor != 0 {
+                return Poll::Ready(Some(Ok(state
+                    .shell
+                    .split_to(std::mem::take(&mut state.cursor)))));
+            }
+            if state.sections.is_empty() {
+                return Poll::Ready(
+                    (!state.shell.is_empty()).then(|| Ok(std::mem::take(&mut state.shell))),
+                );
+            }
+            for (index, (slot, task)) in state.sections.iter_mut().enumerate() {
+                if let Poll::Ready(html) = task.as_mut().poll(cx) {
+                    let chunk = format!(
+                        r#"<div data-perk-chunk="{slot}">{html}</div><perk-arrived hidden></perk-arrived>"#
+                    );
+                    state.sections.remove(index);
+                    return Poll::Ready(Some(Ok(Bytes::from(chunk))));
+                }
+            }
+            return Poll::Pending;
+        }
         let end = state
             .sections
             .front()

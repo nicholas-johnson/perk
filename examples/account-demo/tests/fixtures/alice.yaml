@@ -1,0 +1,6 @@
+name: Sign in as Alice
+steps:
+  - goto: /login
+  - select: { role: combobox, name: Account, value: alice }
+  - click: { button: Sign in }
+  - expect: { button: Sign out, visible: true }

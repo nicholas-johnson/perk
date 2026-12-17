@@ -1771,9 +1771,9 @@
         "b": ""
       },
       "source": "a && b",
-      "text": "false",
+      "text": "",
       "truthy": false,
-      "value": false
+      "value": ""
     },
     {
       "expr": {
@@ -1794,9 +1794,9 @@
         "b": ""
       },
       "source": "a || b",
-      "text": "true",
+      "text": "1",
       "truthy": true,
-      "value": true
+      "value": 1
     },
     {
       "expr": {
@@ -1817,9 +1817,9 @@
         "b": []
       },
       "source": "a && b",
-      "text": "true",
+      "text": "",
       "truthy": true,
-      "value": true
+      "value": []
     },
     {
       "expr": {
@@ -1840,9 +1840,9 @@
         "b": []
       },
       "source": "a || b",
-      "text": "true",
+      "text": "x",
       "truthy": true,
-      "value": true
+      "value": "x"
     },
     {
       "expr": {
@@ -1863,9 +1863,9 @@
         "b": null
       },
       "source": "a && b",
-      "text": "false",
+      "text": "0",
       "truthy": false,
-      "value": false
+      "value": 0
     },
     {
       "expr": {
@@ -1886,9 +1886,9 @@
         "b": null
       },
       "source": "a || b",
-      "text": "false",
+      "text": "",
       "truthy": false,
-      "value": false
+      "value": null
     },
     {
       "expr": {
@@ -1909,9 +1909,9 @@
         "b": "y"
       },
       "source": "a && b",
-      "text": "false",
+      "text": "",
       "truthy": false,
-      "value": false
+      "value": null
     },
     {
       "expr": {
@@ -1932,9 +1932,9 @@
         "b": "y"
       },
       "source": "a || b",
-      "text": "true",
+      "text": "y",
       "truthy": true,
-      "value": true
+      "value": "y"
     },
     {
       "expr": {
@@ -1966,9 +1966,9 @@
         "c": 0
       },
       "source": "!(a === b) || c",
-      "text": "false",
+      "text": "0",
       "truthy": false,
-      "value": false
+      "value": 0
     },
     {
       "expr": {
@@ -2025,9 +2025,9 @@
         "c": []
       },
       "source": "(a || b) && c",
-      "text": "true",
+      "text": "",
       "truthy": true,
-      "value": true
+      "value": []
     },
     {
       "expr": {

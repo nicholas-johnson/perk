@@ -30,6 +30,7 @@
 <title>Editable records</title>
 <h1>Editable records</h1>
 <label>Heading <input id="heading" bind:value={heading} /></label>
+<button id="insert" onclick={() => rows.unshift({ id: 4, title: "New" })}>Insert</button>
 <button id="reverse" onclick={() => rows.reverse()}>Reverse</button>
 <button id="refresh" onclick={() => reload("records")}>Refresh</button>
 <button id="discard" onclick={() => reload("records", { reset: true })}>Discard edits</button>

@@ -77,7 +77,7 @@ Any call, including a method call such as `data.name.toUpperCase()`, is rejected
 | `unterminated attribute value` | A quoted attribute value with no closing quote. | Close the quote. |
 | `` unclosed `{` in attribute `` | `class="a {x"`. | Close the brace. |
 | `` unclosed `{` `` | A `{` in text or an attribute with no matching `}`. An unclosed string inside braces also ends up here, because the scanner skips strings. | Close it. To show a literal brace, use `&#123;`. |
-| `` unknown block `{…}` `` | A tag starting with `#`, `/`, `:` or `@` that is not `#if`, `#each`, `:else`, `/if` or `/each`. `{#await}` does not exist; `{@html}` is the only `@` block. | Use one of the supported blocks. |
+| `` unknown block `{…}` `` | The template uses an unrecognised block tag. | See [Template syntax](/docs/template-syntax/). |
 | `` `{#if}` is not closed with `{/if}` `` | Missing `{/if}`, a `{/each}` in its place, or a second `{:else}` after the final `{:else}`. | Close the block correctly. |
 | `` expected `{:else}` or `{:else if …}` `` | Anything else after `:else`, such as `{:else unless x}`. | Use `{:else}` or `{:else if cond}`. |
 | `` `{:else}` outside `{#if}` `` | `{:else}` with no open `{#if}`. | Move it inside the `{#if}`. |
@@ -188,21 +188,7 @@ These come from the code generator, which knows where each name comes from and w
 | `` `X` is not defined here `` | A template name that is not a `$state` variable, a `<DataSource>` binding in scope, or an `{#each}` item or index. Script `const`s and functions are not visible to templates. | Read a field from a source, or declare state. |
 | `an object key in `$state` is a name or a string` | A computed key in an object literal. | Write `name: value`. |
 | `` a `load="server"` source cannot appear inside a region the browser renders `` | A server source inside `{#if}` or `{#each}` that depends on state, or inside a client source. | Load it with `load="client"`, or move it outside the region. |
-| `` `X` comes from a server-rendered `{#each}`, so the browser cannot see it here `` | A state-dependent region inside a server-rendered loop reads the loop item. One block is shared by every row. | See below. A handler can read the row. |
-
-```perk fail title=feed.perk
-<script>
-  import { activity } from "$sources";
-  let open = $state(false);
-</script>
-<DataSource source={activity} load="server">
-  {#each data.items as item}
-    {#if open}<p>{item.description}</p>{/if}
-  {/each}
-</DataSource>
-```
-
-The browser rebuilds that region from the handoff payload, which carries source fields but not individual loop items, and one block key is shared by every row. **Fix:** load the source with `load="client"` so the browser renders the loop, or move the region outside the loop. A handler on an element Rust rendered is different: the fields it reads are written on that element as `data-perk-row`, and the click merges them into the handler.
+| `` await a promise or function declared in the page script `` | A browser promise block uses a name outside the script. | Declare the task in the page script or load the data in a resolver. |
 
 ```perk fail title=late.perk
 <script>

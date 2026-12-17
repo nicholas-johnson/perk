@@ -82,3 +82,26 @@ async fn access_is_decided_before_starting_the_stream() {
     assert!(!text(response.into_body()).await.contains("Recent activity"));
     assert_eq!(state.started.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn parallel_shell_precedes_results_and_owns_every_future() {
+    let app = streaming_demo::app();
+    let state = app.state();
+    let router = app.into_router().await.unwrap();
+    let response = get(&router, "/parallel").await;
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    let mut body = response.into_body();
+    let shell = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    let shell = std::str::from_utf8(&shell).unwrap();
+    assert_eq!(shell.matches("data-perk-slot").count(), 3);
+    assert!(shell.contains("<footer>") && !shell.contains("</body>"));
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    assert!(std::str::from_utf8(&first).unwrap().contains("Ready"));
+    assert_eq!(state.pending.load(Ordering::SeqCst), 2);
+    drop(body);
+    assert_eq!(state.pending.load(Ordering::SeqCst), 0);
+    let html = text(get(&router, "/parallel").await.into_body()).await;
+    assert!(html.contains("Saved a note") && html.contains("Activity unavailable."));
+    assert!(!html.contains("internal details"));
+    assert!(html.trim_end().ends_with("</body>\n</html>"));
+}

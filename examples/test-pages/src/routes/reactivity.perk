@@ -1,0 +1,41 @@
+<script>
+  import { items } from "$sources";
+  let open = $state(true);
+  let clicks = $state(0);
+  let request = $state(0);
+  let selected = $state(-1);
+  const shown = { title: "visible", disabled: false };
+  const hidden = { disabled: true, title: "hidden" };
+  async function load(i) {
+    if (i === 1) await new Promise(done => setTimeout(done, 300));
+    if (i === 3) throw new Error("No result");
+    return "Result " + i;
+  }
+</script>
+<title>Reactive regions</title>
+<button id="toggle" onclick={() => open = !open}>Toggle</button>
+<button id="props" {...(open ? shown : hidden)}>Details</button>
+<div id="parent" onclick={() => clicks++}>
+  <button id="stop" onclick={event => event.stopPropagation()}>Stop</button>
+  <button id="bubble" onclick={event => event.preventDefault()}>Bubble</button>
+</div>
+<output id="clicks">{clicks}</output>
+<output id="logic">{clicks || "zero"} / {clicks && "clicked"}</output>
+<DataSource source={items} load="server">
+  {#each data.items as item, i}
+    <article>
+      <input aria-label={item.name} />
+      <button class="select" onclick={() => selected = i}>Select</button>
+      {#if selected === i}<span class="chosen">{item.name}</span>{/if}
+      {#if open}<strong transition:fade>{i}. {item.name}</strong>{/if}
+    </article>
+  {/each}
+</DataSource>
+<button id="next" onclick={() => request++}>Next</button>
+{#await load(request)}
+  <p id="pending">Waiting for browser</p>
+{:then result}
+  <p id="resolved">{result}</p>
+{:catch error}
+  <p id="error">{error.message}</p>
+{/await}

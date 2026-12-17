@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 37, "{paths:?}");
+    assert_eq!(paths.len(), 38, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -18,6 +18,22 @@ async fn every_route_renders() {
         assert_eq!(res.header("content-type"), "text/html; charset=utf-8", "{path}");
         assert!(res.body.starts_with("<!doctype html>"), "{path}");
         assert!(res.body.contains("<title>"), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn reactive_row_comments_expose_only_the_read_fields() {
+    let html = send(&router().await, get("/reactivity", None)).await.body;
+    let rows: Vec<_> = html.split("<!--").filter(|s| s.starts_with('{')).map(|s| {
+        serde_json::from_str::<serde_json::Value>(s.split_once("-->").unwrap().0).unwrap()
+    }).collect();
+    assert_eq!(rows.len(), 6);
+    for (index, pair) in rows.chunks_exact(2).enumerate() {
+        for row in pair {
+            assert_eq!(row["i"], index);
+            assert_eq!(row["item"].as_object().unwrap().len(), 1);
+            assert!(row["item"]["name"].is_string());
+        }
     }
 }
 
@@ -605,4 +621,37 @@ async fn shipping_helpers_only_project_the_stock_count() {
         assert_eq!(data["s"], expected);
     }
     assert!(!page.body.contains("1234"));
+}
+
+#[tokio::test]
+async fn responsive_assets_are_immutable_and_follow_the_static_base() {
+    use tower::ServiceExt;
+    let router = router().await;
+    let html = send(&router, get("/static", None)).await.body;
+    for text in ["<picture", "image/avif", "image/webp", "width=\"8\"", "height=\"4\""] {
+        assert!(html.contains(text), "{html}");
+    }
+    assert_eq!(html.matches("sizes=\"8px\"").count(), 3);
+    assert!(!html.contains("<script"));
+    let files = test_pages::generated::manifest().public.into_iter()
+        .filter(|p| p.path.starts_with("/_perk/assets/file.")).collect::<Vec<_>>();
+    assert!(files.len() >= 6);
+    for file in &files {
+        assert!(html.contains(file.path));
+        let r = router.clone().oneshot(get(file.path, None)).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()["cache-control"], "public, max-age=31536000, immutable");
+        assert_eq!(r.headers()["content-type"], file.content_type);
+    }
+    let dir = std::env::temp_dir().join(format!("perk-picture-{}", std::process::id()));
+    for (base, prefix) in [("/demo", "/demo/"), ("", "../")] {
+        test_pages::app(false).base(base).build(&dir).await.unwrap();
+        let html = std::fs::read_to_string(dir.join("static/index.html")).unwrap();
+        for file in &files {
+            let name = file.path.trim_start_matches('/');
+            assert!(html.contains(&format!("{prefix}{name}")), "{html}");
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), file.body);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

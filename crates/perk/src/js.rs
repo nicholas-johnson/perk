@@ -518,6 +518,13 @@ pub fn row_json(parts: &[(&str, serde_json::Value)]) -> String {
     serde_json::Value::Object(map).to_string()
 }
 
+/// Keep row data adjacent to a reactive block without adding a DOM element.
+/// A double hyphen can only occur inside a JSON string, even for negative numbers.
+pub fn row_comment(parts: &[(&str, serde_json::Value)]) -> String {
+    let body = row_json(parts).replace('<', "\\u003c").replace('>', "\\u003e").replace("--", "\\u002d\\u002d");
+    format!("<!--{body}-->")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +575,15 @@ mod tests {
         attr(&mut out, "aria-pressed", &Val::Bool(false));
         attr(&mut out, "aria-pressed", &Val::Null);
         assert_eq!(out, " disabled aria-pressed=\"true\" aria-pressed=\"false\"");
+    }
+
+    #[test]
+    fn row_comment_preserves_numbers_and_cannot_end_early() {
+        let row = serde_json::json!({"n":-4.5, "s":"--><script><!--"});
+        let encoded = row_comment(&[("row", row.clone())]);
+        let body = &encoded[4..encoded.len() - 3];
+        assert!(!body.contains("--") && !body.contains(['<', '>']));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(body).unwrap()["row"], row);
     }
 
     #[test]

@@ -53,7 +53,7 @@ The compiler walks the template. For every block the browser may re-render, and 
 | A `load="client"` `<DataSource>` | Nothing. The browser fetches that view itself. |
 | A `$state` variable, or a global such as `alert` | Nothing. |
 | An item of a server-rendered `{#each}`, read by a handler | Written on the element as `data-perk-row`, not in this payload. |
-| An item of a server-rendered `{#each}`, read by a browser block | Compile error; see below. |
+| An item of a server-rendered `{#each}`, read by a browser block | Rust writes the projected fields beside that block’s marker. |
 
 The projection follows the whole path the template reads, through nested fields and `{#each}` items. In an event handler, which is free JavaScript, it records the first field after the binding. For example:
 
@@ -116,9 +116,9 @@ The result is still valid JSON that decodes to exactly the same strings, and it 
 
 The payload carries sources, not template variables. An item of a server-rendered `{#each}` exists only while the Rust renderer runs the loop. A handler that reads it does not put the row in this payload. Rust writes the fields that handler reads onto the element as `data-perk-row`, and the click merges them into the handler.
 
-A region the browser re-renders is one block shared by every row, so it still cannot read the item. The compiler rejects that page:
+Each reactive region has its own scope. Rust writes a JSON comment with the projected row fields and any index the block reads immediately before its opening marker. Keep these comments intact. The browser adopts them on startup, including for a block whose initial branch is empty.
 
-```perk fail title=activity.perk
+```perk title=activity.perk
 <script>
   import { activity } from "$sources";
   let open = $state(false);
@@ -133,10 +133,7 @@ A region the browser re-renders is one block shared by every row, so it still ca
 </DataSource>
 ```
 
-Two ways to give that region the item:
-
-1. **Load the source on the client.** Inside a `load="client"` region, the browser renders the loop, and every handler and block in it can read `item`.
-2. **Move the region out of the loop.** For example, one control outside the list that acts on the whole view.
+Here every region receives just its own `item.description`. Any data sent to the browser is visible in the HTML, even if the block starts closed.
 
 A `{#each}` over `$state` is rendered by the browser after the first paint, so a handler inside it can read the item from the list the browser already holds. The first paint still writes `data-perk-row` for that handler.
 

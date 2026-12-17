@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />{{permissions}}
+    {{extensionPermissions}}
 
     <!-- Backups are off: the session token is tied to a key that never leaves this phone. -->
     <application
