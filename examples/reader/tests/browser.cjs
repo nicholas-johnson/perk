@@ -63,7 +63,15 @@ async function fixtures(browser) {
   await page.evaluate(() => deliver("size","large"));
   await page.waitForFunction(() => Math.abs(document.querySelector('[data-id="p20"]').getBoundingClientRect().top) < 2);
   await page.evaluate(() => deliver("mode","pages"));
-  await page.waitForFunction(() => {const r = document.querySelector('[data-id="p20"]').getBoundingClientRect();return r.left < innerWidth && r.right > 0;});
+  await page.waitForFunction(() => {const r = document.querySelector('[data-id="p20"]').getBoundingClientRect();return !restoring && r.left < innerWidth && r.right > 0;});
+  await page.evaluate(() => {
+    const article = document.querySelector("article");
+    article.scrollLeft = article.clientWidth * 1.8;
+  });
+  await page.waitForFunction(() => {
+    const article = document.querySelector("article");
+    return Math.abs(article.scrollLeft - 2 * article.clientWidth) < 2;
+  });
   await open("editor");
   await page.evaluate(() => deliver("open","Draft"));
   await page.locator("textarea").focus();

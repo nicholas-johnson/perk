@@ -4,9 +4,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Draft</title>
 <style>
-body { margin:0; background:#fffaf1; color:#273b38 }
+
+body { position:fixed; inset:0; display:flex; flex-direction:column; margin:0; background:#fffaf1; color:#273b38 }
 body.night { background:#1b2e35; color:#fffaf1 }
-textarea { width:100%; height:90dvh; padding:1rem; box-sizing:border-box; background:inherit; color:inherit; font:1.25rem/1.6 Georgia,serif; border:0 }
+textarea { width:100%; flex:1; min-height:0; resize:none; padding:1rem; box-sizing:border-box; background:inherit; color:inherit; font:1.25rem/1.6 Georgia,serif; border:0 }
+output { padding:.5rem 1rem; min-height:1.4em; }
 </style>
 <textarea aria-label="Draft text" placeholder="Start writing" disabled></textarea>
 <output aria-live="polite"></output>
