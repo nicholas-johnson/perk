@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ViewGroup.LayoutParams
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebMessage
@@ -209,6 +210,10 @@ private class Document(
     @SuppressLint("SetJavaScriptEnabled")
     fun create(context: Context): WebView {
         val view = WebView(context)
+        // AndroidView measures a bounded slot, but WebView also reads its own
+        // layout params when resolving CSS viewport heights. Wrap-content can
+        // collapse a full-height flex document to zero before it has content.
+        view.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         browser = view
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             profile = runCatching { DocumentProfiles.attach(view) }.getOrNull()
