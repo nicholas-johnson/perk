@@ -99,7 +99,7 @@ A phone app opens at `/`, so it needs a screen there. Create `src/routes/index.n
 
 Three things differ from a web page:
 
-- **The tags are widgets.** There are nine: `Screen`, `Stack`, `Row`, `Text`, `Image`, `List`, `Scroll`, `Button` and `TextField`. HTML tags are an error here.
+- **The tags are widgets.** The [widget reference](/docs/native-screens/#widgets) lists the available controls. HTML tags are an error here.
 - **A handler is one assignment.** `count += 1` runs in the native expression evaluator. Anything more than an assignment to `$state` is a compile error.
 - **`<style>` is not CSS.** Sizes are plain numbers, and `role: title` asks for the platform's own title text. `label` is what a screen reader says for a button that shows only a symbol.
 
@@ -405,4 +405,4 @@ An app older than `min_version` shows a screen that asks its user to update, in 
 - [Native screens](/docs/native-screens/) is the reference: every widget, attribute and style property, and what the app does on each kind of answer from the server.
 - [CLI](/docs/cli/#perk-native) lists the options of `perk native`.
 - `examples/todos` and `examples/account-demo` in the repository are larger apps with screens: a list with four actions, and sign-in with a token.
-- The [roadmap](/docs/roadmap/#phone-apps) lists what a phone app cannot do yet, such as push notifications and offline writes.
+- The [roadmap](/docs/roadmap/#phone-apps) lists what a phone app cannot do yet, such as in-app purchases and offline content downloads.

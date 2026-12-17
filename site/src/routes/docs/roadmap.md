@@ -86,7 +86,7 @@ Out-of-order HTML replacement, arbitrary helper functions and runtime component 
 ## Work that can proceed in parallel
 
 - **Developer tools.** Reuse compiler diagnostics in a language server and editor extension. Start with errors, completions and go-to-definition. Add type checking and accessibility warnings for the supported template syntax.
-- **Native apps.** Prioritise universal links and file uploads, then adaptive layouts and native widget extensions. Extend the shared test vectors for every portable feature. Version screen changes and test older installed clients against newer servers.
+- **Native apps.** Prioritise adaptive layouts and native widget extensions. Extend the shared test vectors for every portable feature. Version screen changes and test older installed clients against newer servers.
 - **Build and deployment.** Prioritise hashed asset imports and responsive image generation. Keep service workers, offline caching and deployment version checks optional. Target static hosts and providers that can run the compiled Rust app.
 - **Server APIs.** Use axum and tower for custom HTTP methods, middleware and rewrites today. Add conventions for colocated Rust endpoints and request hooks when repeated application code justifies them.
 
@@ -121,12 +121,11 @@ These are absent from the code. Where a page in the docs mentions one, it links 
 
 ### Phone apps
 
-The apps run. See [Native screens](/docs/native-screens/) and the [phone app tutorial](/tutorials/phone-app/). What they do not have:
+The development checkout supports [native screens](/docs/native-screens/), optional embedded documents, persistent preferences, paginated search, multipart uploads, tabs, verified links and optional push registration. The [phone app tutorial](/tutorials/phone-app/) introduces the core workflow. Remaining work includes the following items.
 
-- **Push notifications and universal links.** A link to the site opens the browser, not the app.
-- **File uploads, purchases, the camera, and other device features.** A screen has nine widgets, and there is no way to add Swift or Kotlin of your own beside them.
+- **Additional platform integrations.** Purchases, direct camera access and app-defined Swift or Kotlin widgets remain open.
 - **Tablet layouts.** The iOS app is an iPhone app, in portrait, and neither app lays a screen out differently on a large display.
-- **Offline writes.** An action needs the server.
+- **Offline content.** Retryable preference writes can wait for connectivity. Downloading private documents and managing their expiry need application-specific access rules.
 - **Screens over the air.** Screens ship inside the app, so a changed screen is a new release.
 - **Store upload.** `perk native build` stops at the signed file. Uploading it is by hand.
 

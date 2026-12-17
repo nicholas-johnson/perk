@@ -34,3 +34,17 @@ The optional browser test uses Playwright Core with an installed Chrome. The chi
 For the original native text baseline, use the reader fixture at commit `eeb7694`. The first version used only controls present in 0.7.0. The same fixture on the release and development checkout returned 359,012 bytes of HTML, 274,621 bytes of web JSON and 249,728 bytes of native JSON for the long chapter. These are uncompressed response sizes. The later fixture includes richer content and a separate document projection.
 
 For device measurements, record the hardware, OS, build mode and fixture revision. Measure launch to first readable paragraph, peak resident memory, missed frames during a repeatable scroll and requests over one minute. Compare identical builds on the same device. Report the two HTML files separately with `wc -c examples/reader/web/*.html`. Emulator timing under contention does not establish a physical device performance budget.
+
+## Development verification
+
+These measurements use the synthetic fixture and debug builds on 17 December 2026. The packaged reader at `8440d6f` serves 2,000 paragraphs at `/chapter/journey`. Guest responses over loopback, without compression, measured 419,561 bytes of HTML, 302,660 bytes of web JSON and 326,721 bytes of native JSON. The installed iOS shell files matched the source byte for byte. The reader file was 5,474 bytes and the editor was 2,604 bytes. The original text baseline above uses a simpler projection.
+
+| Environment | Observed |
+| --- | --- |
+| iPhone 16 Pro Simulator, iOS 18.6 | The release baseline and development builds opened the catalogue. The attached WKWebView test exercised the handshake, two-way messages, a host update, guarded Back and disposal. Full navigation through an actual chapter on iPhone remains unverified. |
+| Medium Phone emulator, Android 16, 2 cores, 2 GiB, software rendering | Opened a book, changed type size and reopened at the same paragraph after force-stop. Verified preview isolation visually, navigated from search to paragraph 919, switched tabs, typed through a theme change, saved and left a draft. Verified page alignment after a horizontal swipe on the long chapter. |
+| Chromium | Verified scripts-disabled preview, type and position restoration, cross-context saves, escaped embedded content, missing-ID fallback, page settling, caret preservation and stale acknowledgement handling. |
+
+During Android development the system reported a cold activity launch of 5,736 ms. A long-chapter swipe before the page-settling fix produced 22 janky frames out of 31. A later app-process sample after a long-chapter swipe measured 158,645 KiB total PSS. These are diagnostic samples under host contention. The activity launch excludes the first chapter load, and app-process PSS excludes separate renderer processes. Do not use them as release targets.
+
+Before distribution, repeat on physical devices. Record first useful render, peak memory including renderers, scrolling responsiveness and requests per minute. Exercise VoiceOver, TalkBack, composing keyboards, offline recovery and real delivery services. The synthetic app has no configured HTTPS release server or signing identities. Neither store build was signed. The subsequent optional grant exchange is covered by protocol and transport tests and still needs a live, isolated HTTPS endpoint for device verification.

@@ -94,6 +94,17 @@ The compiler checks each widget and its attributes. The names are reserved on th
 
 A `<Button>`, `<List>`, `<Scroll>` or `<TextField>` cannot go inside a `<Button>`: a press has one target.
 
+## Tabs and platform integrations
+
+Add optional capabilities under `[native]` in `perk.toml`, then rebuild both apps. A minimal tab setup looks like this.
+
+```toml
+[native]
+tabs = [{label = "Home", path = "/"}, {label = "Search", path = "/search"}]
+```
+
+Each tab keeps its navigation stack. List exact HTTPS hosts in `link_hosts` and publish the platform association files. Configure `auth_start`, `auth_callback` and `auth_finish` together for system browser sign-in. Keep the callback on its own host. Use `push_action` to receive device registration events and `<Button href="perk:notifications">` to ask for permission. The [platform setup guide](https://github.com/nicholas-johnson/perk/blob/main/roadmap/native-delivery.md) covers entitlements, provider setup and callback validation.
+
 ## Embedded documents
 
 The native navigation stack presents each document. A view can occupy the whole available screen or share it with native controls. Give it a stable alphanumeric `id`, a literal policy and one source. Keep it outside loops, lists and scrolling containers. Set `WebView { grow: 1; }` to fill the remaining space.
@@ -152,6 +163,24 @@ function selected(value) {
 The limits include the whole UTF-8 envelope. Document to host allows 64 KiB and host to document allows 4 MiB. Use `textContent` when displaying text from a message. Validate application data inside any JSON strings separately. A fresh document gets a new instance. The host checks the frame, origin, version, instance, name, size and value before dispatch.
 
 Observe `loading`, `ready`, `failed`, `retry`, `back`, `suspended` and `lost` through `onstatus`. State updates change the bound values in place. For one editor per screen, set `guard="confirm"`. The host sends `back` with a request ID as the value. Reply with `dismiss` and that same value only when the latest changes have been acknowledged. A timeout leaves the document open with options to retry, stay or explicitly discard. Keep recoverable edits as you type.
+
+### Private remote documents
+
+A trusted document can request a separate browser session. Put the launch grant in a native-only server projection. The exchange URL must be a literal HTTPS path on the same origin as the document.
+
+```html
+<DataSource source={launch} load="server" let:data>
+  <WebView id="workspace" policy="trusted"
+    src="https://embed.example.org/document"
+    exchange="https://embed.example.org/launch" grant={data.grant} />
+</DataSource>
+```
+
+1. Authorise the user and the document in the Rust resolver. Issue a short-lived, single-use grant. The native client posts just the `grant` form field to the exchange endpoint. Keep grants out of URLs, page scripts, the bridge and logs.
+2. The endpoint consumes the grant atomically and answers with a successful status and a single `__Host-perk-embed` cookie. Require `Secure`, `HttpOnly`, `Path=/`, `SameSite=Strict` or `Lax`, and omit `Domain`. Redirects fail the exchange. Only the isolated document store receives the cookie.
+3. Validate the cookie and current document permissions on every request. Check Origin and CSRF on mutations. Authorise any live socket separately. After expiry or a consumed grant, request a new authorised source value before reopening the view.
+
+The optional Rust helper `perk::embed::EmbedSessions` works within one server process. Construct it with the same `SessionStore` passed to `App::session_store`. Use `with_profile_key` for a profile ID stored in the parent session. Define an `EmbedTarget` with trusted origin, site and document identifiers. Call `issue` from the resolver, `exchange` from the dedicated HTTPS POST handler and `identity` from the document handler. Use `revoke` when rights change. Grants last 30 seconds and cookies last five minutes. A multi-worker deployment needs a shared store with atomic consumption.
 
 ## Preferences and background saves
 
@@ -214,8 +243,9 @@ Use `<TextField bind:value={name} />` for the same edit as the last line. The co
 
 A handler is one assignment to `$state`: `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. `formatDate(sort)`, a block body and any other JavaScript are rejected, because native handlers use Perk’s expression evaluator. On the web, handlers stay arbitrary JavaScript and stay in the browser.
 
-A `<Button>` does one thing. Besides `onclick`:
+A `<Button>` accepts a single operation. In addition to `onclick`, you can use the following attributes.
 
+- `more="entries"` requests the next page of an enclosing client source.
 - `href="/work/{item.slug}"` opens a screen. A path that has no screen, and a full URL, open in the phone's browser.
 - `action="/add"` posts to that [action](/docs/form-actions/), with `fields` as the form's fields: `fields={{ id: item.id, text: draft }}`.
 
