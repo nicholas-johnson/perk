@@ -74,7 +74,8 @@ async fn the_site_serves_and_builds() {
     assert!(home.contains(&format!("<title>{title}</title>")));
     assert!(home.contains(&format!(r#"<meta property="og:title" content="{title}">"#)));
     assert!(home.contains(r#"href="/playground/">Try Perk"#));
-    for route in ["/playground", "/examples", "/docs/comparison"] {
+    assert!(home.contains(r#"href="/docs/quickstart/">Quickstart</a>"#));
+    for route in ["/playground", "/docs/quickstart", "/examples", "/docs/comparison"] {
         assert_eq!(get(&router, route).await.0, StatusCode::OK, "{route}");
     }
     assert!(home.contains("generated · render()"), "the landing page shows the compiler's output");

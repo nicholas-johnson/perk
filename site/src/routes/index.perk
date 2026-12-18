@@ -42,7 +42,7 @@
   </div>
 </section>
 <div class="hero-actions">
-  <div class="cta"><a class="btn primary" href="/playground/">Try Perk <span aria-hidden="true">→</span></a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
+  <div class="cta"><a class="btn primary" href="/playground/">Try Perk <span aria-hidden="true">→</span></a><a class="btn" href="/docs/quickstart/">Quickstart</a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
   <div class="install"><span>$</span> cargo install perk-cli --version "0.10"</div>
 </div>
 </div></section>
