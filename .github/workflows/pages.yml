@@ -53,6 +53,11 @@ jobs:
           HTTPD=off RUNS=1 node examples/streaming/tests/benchmark.cjs
       - name: Exercise Perk Test in Chromium
         run: |
+          # The Rust cache can restore the runner directory without its JS files.
+          # Let the CLI unpack a complete runner from this build.
+          if [ -d target/perk-test ]; then
+            mv target/perk-test "$RUNNER_TEMP/restored-perk-test"
+          fi
           npm ci --prefix crates/perk-test/runner --no-audit --no-fund --ignore-scripts
           node --test crates/perk-test/runner/steps.test.cjs
           target/debug/perk test -p hello install
