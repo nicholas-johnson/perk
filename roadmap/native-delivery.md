@@ -38,6 +38,14 @@ Each entry in `link_hosts` is an exact lowercase DNS host. Declare each subdomai
 
 The allowlist rejects ambiguous links, including explicit ports, credentials in the authority, empty paths, network paths, dot segments and encoded path separators. The app classifies the raw URL before navigating. Incoming links and push taps confer no permissions.
 
+### Selecting a site
+
+Listing two or more distinct hosts in `link_hosts` enables site selection. A verified link that opens a native screen selects its host. A web-only link opens in the browser and leaves the selection unchanged. A screen can also offer a site picker with buttons such as `<Button href="perk:host/www.example.com">Main site</Button>`. Only exact hosts on the list are accepted.
+
+The app remembers the last choice on this device for the configured server. Until a site is selected, requests use the server default. After selection, native API requests to that same server include `Perk-Link-Host`. Apps with fewer than two hosts omit the header. Validate the host again on the server, authorise the requested content independently and vary any shared response cache by site. This header grants no access.
+
+A site change checks the current screen's leave guard, clears all tab stacks and returns to the first tab. A deep link then opens its target there. Each site has its own preferences and retryable saves. An in-flight action or pending non-retryable save can delay a switch. Retry it once the save finishes.
+
 ## Browser sign-in
 
 Set all three `auth_*` keys together. The start and finish paths belong to the app's Rust server. Use a separate HTTPS callback host, with an exact path and no configured query or fragment. Start authentication with an explicit native button.

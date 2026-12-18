@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: What Perk is, the idea behind it, who it is for, and what you can build in 0.9.
+description: What Perk is, the idea behind it, who it is for, and what you can build in 0.10.
 section: Start here
 order: 101
 ---
@@ -71,9 +71,9 @@ Perk is aimed at teams who:
 
 It is probably not what you want today if you need a large single-page application, a rich component library, or a mature ecosystem. See the [FAQ](/docs/faq/) for more on fit.
 
-## Status: v0.9
+## Status: v0.10
 
-This is version 0.9. Version 0.3 was the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
+This is version 0.10. Version 0.3 was the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
 
 What works today:
 
@@ -87,7 +87,7 @@ What works today:
 See [Pages and routes](/docs/pages-and-routes/) for layouts, path segments and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. What is still open is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
-> Perk is at 0.9. Until 1.0, a new minor version (0.10, 0.11) may change the API; patch releases (0.9.x) do not.
+> Until 1.0, a minor release may change the API. Patch releases in the 0.10 series preserve it.
 
 ## Where to go next
 

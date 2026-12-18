@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add optional TypeScript checks with `perk.languageServer.typescript`.
+- Support references, rename and shorthand expansion with perk-cli 0.10.
+
 ## 0.2.0 (development)
 
 - Connect to `perk lsp` for diagnostics, completions and go-to-definition.

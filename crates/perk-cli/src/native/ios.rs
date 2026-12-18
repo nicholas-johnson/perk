@@ -63,7 +63,11 @@ pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, Strin
     // Only a debug app may talk to a server without TLS, and only to one
     // on this machine.
     let info = if project.mode == Mode::Run { files::IOS_INFO_DEBUG } else { files::IOS_INFO };
-    let info = info.replace("{{extensionPermissions}}", &extensions.permissions);
+    let mut permissions = extensions.permissions.clone();
+    if web.camera && !permissions.contains("<key>NSCameraUsageDescription</key>") {
+        permissions.push_str("<key>NSCameraUsageDescription</key><string>Take a photo to upload when you choose the camera.</string>\n");
+    }
+    let info = info.replace("{{extensionPermissions}}", &permissions);
     write(&app.join("Info.plist"), info.as_bytes())?;
     write(&app.join("perk.json"), project.settings(server).as_bytes())?;
     write(&app.join("screens.json"), project.screens.as_bytes())?;
@@ -89,9 +93,17 @@ pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, Strin
     let mut core = files::IOS_CORE.to_vec();
     let mut ui = files::IOS_UI.to_vec();
     extensions.install(&mut ui);
+    let mut flags = Vec::new();
+    if web.playback { flags.push(r#".define("PERK_PLAYBACK")"#); }
+    if web.photo { flags.push(r#".define("PERK_PHOTO")"#); }
+    if web.camera { flags.push(r#".define("PERK_CAMERA")"#); }
+    if web.enabled { flags.push(r#".define("PERK_WEB")"#); }
+    if !flags.is_empty() {
+        package = package.replace(r#"path: "Sources/PerkUI")"#,
+            &format!(r#"path: "Sources/PerkUI", swiftSettings: [{}])"#, flags.join(", ")));
+    }
     if web.enabled {
-        package = package.replace(r#"path: "Sources/PerkCore")"#, r#"path: "Sources/PerkCore", swiftSettings: [.define("PERK_WEB")])"#)
-            .replace(r#"path: "Sources/PerkUI")"#, r#"path: "Sources/PerkUI", swiftSettings: [.define("PERK_WEB")])"#);
+        package = package.replace(r#"path: "Sources/PerkCore")"#, r#"path: "Sources/PerkCore", swiftSettings: [.define("PERK_WEB")])"#);
         core.extend_from_slice(files::IOS_WEB_CORE);
         ui.extend_from_slice(files::IOS_WEB_UI);
     }
@@ -386,6 +398,25 @@ mod tests {
         assert!(options.contains("<string>app-store-connect</string>") && options.contains("<string>ABCDE12345</string>"), "{options}");
         assert!(export_options("ABCDE12345", (15, 2)).contains("<string>app-store</string>"));
     }
+    #[test]
+    fn camera_permission_follows_the_installed_screens() {
+        let mut project = Project::sample("ios-camera", Mode::Run);
+        for widget in ["Camera", "PhotoPicker", "Audio", "Video", "Text"] {
+            let enabled = widget == "Camera";
+            project.screens = serde_json::json!({"screens":[{"document":{"tree":[
+                {"widget":"Screen","children":[{"widget":widget,"attrs":{}}]}
+            ]}}]}).to_string();
+            generate(&project, "http://127.0.0.1:3040").unwrap();
+            let text = |name: &str| std::fs::read_to_string(project.dir.join(name)).unwrap();
+            assert_eq!(text("ios/App/Info.plist").contains("NSCameraUsageDescription"), enabled);
+            let settings = text("ios/Perk/Package.swift");
+            assert_eq!(settings.contains("PERK_CAMERA"), enabled);
+            assert_eq!(settings.contains("PERK_PHOTO"), matches!(widget, "Camera" | "PhotoPicker"));
+            assert_eq!(settings.contains("PERK_PLAYBACK"), matches!(widget, "Video" | "Audio"));
+        }
+        std::fs::remove_dir_all(project.dir).unwrap();
+    }
+
     #[test]
     fn web_runtime_follows_the_installed_screens() {
         let mut project = Project::sample("ios-web", Mode::Run);

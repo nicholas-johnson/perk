@@ -1,0 +1,4 @@
+<Stack>
+  <Icon name="search" label="Search" />
+  <Text>{message}</Text>
+</Stack>

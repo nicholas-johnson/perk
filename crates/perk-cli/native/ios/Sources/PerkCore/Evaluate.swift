@@ -59,6 +59,14 @@ public enum Evaluate {
             }
             let b = rhs()
             switch op {
+            case "abs": return .num(abs(a.number))
+            case "floor": return .num(a.number.rounded(.down))
+            case "ceil": return .num(a.number.rounded(.up))
+            case "trunc": return .num(a.number.rounded(.towardZero))
+            case "round":
+                let x = a.number
+                // JS rounds negative ties toward zero, including -0.5 to -0.
+                return .num(x.truncatingRemainder(dividingBy: 1) == -0.5 ? x.rounded(.towardZero) : x.rounded())
             case "min", "max":
                 let x = a.number, y = b.number
                 if x.isNaN || y.isNaN { return .num(.nan) }

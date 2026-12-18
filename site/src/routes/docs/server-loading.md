@@ -76,7 +76,7 @@ See [Errors](/docs/errors/) for the exact pages and what is logged.
 
 ## Ordered HTML streaming
 
-In Perk 0.9, use `load="stream"` for a slow, nonessential section on a request-rendered web page. The response can show the heading while Rust waits for the list. The visitor can read both with scripts disabled.
+Use `load="stream"` for a slow, nonessential section on a request-rendered web page. The response can show the heading while Rust waits for the list. The visitor can read both with scripts disabled.
 
 ```perk title=activity.perk
 <script>
@@ -188,6 +188,29 @@ Most pages use server loading for almost everything. It costs no JavaScript, mak
 
 ## Parallel streaming
 
-For independent sections, `load="parallel"` sends the page shell first, then each section as it finishes. Use the same required failure template as for ordered streaming. A small external script moves each result into its original slot. With scripts disabled the results remain readable after the shell in completion order. Use ordered streaming when reading order must remain fixed.
+Perk 0.10 stabilises parallel streaming. Use `load="parallel"` for independent sections that can appear in any order. Rust sends the shell first. A fast second section can appear while the first is still loading.
 
-Resolve access checks before the shell. A late error renders the section fallback. Closing the response drops unfinished Rust futures. Use a full document visit, keep the section self-contained and disable proxy buffering. Parallel and ordered streaming cannot share one page.
+```svelte
+<script>
+  import { activity, quick } from "$sources";
+</script>
+
+<main>
+  <h1>Recent activity</h1>
+  <DataSource source={activity} load="parallel" let:data>
+    <template slot="failure">Activity unavailable.</template>
+    <ul>{#each data.items as item}<li>{item}</li>{/each}</ul>
+  </DataSource>
+  <DataSource source={quick} load="parallel" let:data>
+    <template slot="failure">Summary unavailable.</template>
+    <p>{#each data.items as item}{item}{/each}</p>
+  </DataSource>
+</main>
+```
+
+A small external script places results in their original slots. If scripts are blocked or disabled, all results remain visible below the shell in completion order. A late script leaves a focused section where it is. Choose [ordered streaming](#ordered-html-streaming) for a fixed reading order without JavaScript.
+
+- Use a request-rendered page and full document navigation. Choose one streaming mode per page. Each deferred source needs a nonempty, static failure template.
+- Put the slot in a container for flow content. Return a complete table or list. A bare table row loses its structure when parsed outside a table. Keep forms, scripts, browser state and raw HTML out of parallel sections.
+- Decide access, redirects, cookies and status before streaming. A late error displays only the fallback. Dropping the response cancels unfinished resolver futures. Set timeouts on upstream operations so one stalled source cannot hold the response open.
+- Perk sends `Cache-Control: private, no-store` and `X-Accel-Buffering: no` on streamed responses. A proxy can ignore the buffering hint. Test arrival times through your production proxy.

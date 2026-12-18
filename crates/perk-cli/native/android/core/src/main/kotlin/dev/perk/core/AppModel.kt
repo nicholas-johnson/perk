@@ -23,7 +23,7 @@ class AppModel(
     /** The main thread. A test passes its own. */
     main: CoroutineContext = Dispatchers.Main.immediate,
     io: CoroutineContext = Dispatchers.IO,
-    preferences: PreferenceStore = MemoryPreferences(),
+    private val preferences: PreferenceStore = MemoryPreferences(),
     installationDirectory: java.io.File? = null,
 ) {
     /** What the app shows now. */
@@ -45,6 +45,13 @@ class AppModel(
 
     val client = Client(config.server, config.version, tokens, transport, io, installationDirectory?.let(config::installation))
     private val scope = CoroutineScope(SupervisorJob() + main)
+
+    private val hostKey = "perk.linkHost." + client.server
+
+    init {
+        val hosts = config.navigation.linkHosts
+        if (hosts.size > 1) client.linkHost = preferences.read(hostKey)?.value?.takeIf { it in hosts }
+    }
 
     internal val saves = Preferences(client, preferences, scope)
 
@@ -146,10 +153,13 @@ class AppModel(
                 when (val target = Routes.target(manifest.routes, source.path, path)) {
                     is Target.Screen -> {
                         val fragment = uri.fragment
-                        if (!fragment.isNullOrEmpty() && target.query.none { it.name == "fragment" }) {
+                        val destination = if (!fragment.isNullOrEmpty() && target.query.none { it.name == "fragment" }) {
                             val separator = if ('?' in path) "&" else "?"
-                            open(path + separator + Routes.formEncode(listOf(Field("fragment", fragment))), source)
-                        } else open(path, source)
+                            path + separator + Routes.formEncode(listOf(Field("fragment", fragment)))
+                        } else path
+                        if (navigation.linkHosts.size > 1 && uri.host != client.linkHost) {
+                            switchHost(uri.host, source, destination)
+                        } else open(destination, source)
                     }
                     is Target.Web -> openBrowser(url)
                     else -> return false
@@ -158,6 +168,30 @@ class AppModel(
             else -> return false
         }
         return true
+    }
+
+    private fun switchHost(host: String, source: ScreenSession, destination: String? = null) {
+        if (navigation.linkHosts.size < 2 || host !in navigation.linkHosts) return
+        source.beforeLeaving {
+            if (stack.lastOrNull() !== source) return@beforeLeaving
+            saves.flush()
+            val previous = stack + parked.values.flatten()
+            if (saves.hasPendingOnce || previous.any { it.posting }) {
+                state.value = state.value.copy(alert = "A save is in progress. Try switching sites again shortly.")
+                return@beforeLeaving
+            }
+            previous.forEach { it.clearPrivateState() }
+            parked.clear()
+            browserLogin = null
+            intended = null
+            client.linkHost = host
+            preferences.write(hostKey, PreferenceValue(host, null, null))
+            saves.reconcileIdentity()
+            val root = navigation.tabs.firstOrNull()?.path ?: "/"
+            val next = listOf(session(root)) + listOfNotNull(destination?.takeIf { it != root }?.let { session(it) })
+            state.value = state.value.copy(stack = next, tab = 0, alert = null)
+            next.last().start()
+        }
     }
 
     private fun reloadCurrent() {
@@ -191,6 +225,10 @@ class AppModel(
      */
     fun open(href: String, from: ScreenSession) {
         if (stack.lastOrNull() !== from) return
+        if (href.startsWith("perk:host/")) {
+            switchHost(href.removePrefix("perk:host/"), from)
+            return
+        }
         if (href == "perk:notifications") {
             if (navigation.pushAction != null) requestNotifications()
             return

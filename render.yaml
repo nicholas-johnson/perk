@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: perk-hello
+    runtime: static
+    buildCommand: cargo run --locked --release -p hello -- build dist
+    staticPublishPath: ./dist

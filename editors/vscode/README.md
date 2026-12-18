@@ -15,7 +15,11 @@ The development extension launches `perk lsp` in trusted workspaces. It reports 
 
 ## Try the development build
 
-Build the CLI with `cargo build --locked -p perk-cli` at the repository root. Set `perk.languageServer.path` in your user settings to the absolute path of `target/debug/perk`. Set `perk.languageServer.enabled` to false to use only the grammar. Reload the window after changing either setting.
+Build the CLI with `cargo build --locked -p perk-cli` at the repository root. Set `perk.languageServer.path` in your user settings to the absolute path of `target/debug/perk`. Set `perk.languageServer.enabled` to false to use only the grammar. Reload the window after changing settings.
+
+With perk-cli 0.10 or newer, use Shift+F12 to find references and F2 to rename a prop across components and callers. Code actions can expand attribute shorthand. The built-in Rust checker reports nullable reads and common prop type errors.
+
+For stricter web template checks, install Node and run `npm install --save-dev typescript@5.9.3` in the app. Set `perk.languageServer.typescript` to `true` in user settings and reload. This machine setting defaults to off. The checker loads the local TypeScript package in trusted workspaces. Run `perk check --typescript` in CI for equivalent checks.
 
 Run the packaging commands below and install the local VSIX. Use perk-cli 0.9 or newer for language server support. Other editors can launch `perk lsp --stdio` for the `perk` language and `*.perk` files. The protocol uses full text changes and UTF-16 positions.
 
@@ -58,7 +62,7 @@ Build the CLI and extension first. From the repository root, make a disposable a
 ```sh
 testdir=$(mktemp -d)
 export PATH="$PWD/target/debug:$PATH"
-perk new "$testdir/example" --perk-path "$PWD"
+perk new "$testdir/example" --yes --perk-path "$PWD"
 code --user-data-dir="$testdir/profile" --extensions-dir="$testdir/extensions" \
   --extensionDevelopmentPath="$PWD/editors/vscode" \
   --extensionTestsPath="$PWD/editors/vscode/test/language-server.cjs" "$testdir/example"

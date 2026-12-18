@@ -1,0 +1,1 @@
+<NativeView name="RingDrawing" props="fraction:number,label:string" value-fraction={fraction} value-label={label} />

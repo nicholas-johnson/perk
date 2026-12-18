@@ -107,6 +107,8 @@ public final class Client {
     public let tokens: TokenStore
     private let transport: Transport
     private var installation: UUID?
+    // Routing hint only. The transport origin always remains the configured server.
+    var linkHost: String?
 
     convenience init(config: AppConfig, tokens: TokenStore, transport: Transport) {
         self.init(server: config.server, version: config.version, tokens: tokens, transport: transport)
@@ -142,6 +144,7 @@ public final class Client {
 
     private func headers() -> [String: String] {
         var h = ["Perk-Client": "native", "Perk-App-Version": version, "Accept": "application/json"]
+        if let linkHost { h["Perk-Link-Host"] = linkHost }
         if let installation { h["Perk-Installation"] = installation.uuidString.lowercased() }
         if let token = tokens.token, !token.isEmpty {
             h["Authorization"] = "Bearer " + token
@@ -157,7 +160,7 @@ public final class Client {
         } catch {
             return .failure(.message("The server could not be reached. Check your connection and try again."))
         }
-        guard !Task.isCancelled, request.headers["Authorization"] == headers()["Authorization"] else {
+        guard !Task.isCancelled, request.headers["Perk-Link-Host"] == linkHost, request.headers["Authorization"] == headers()["Authorization"] else {
             return .failure(.message("This request belongs to a previous session."))
         }
         let body = try? JSON.parse(response.body)
@@ -247,7 +250,7 @@ public final class Client {
             body = Data(Routes.formEncode(fields).utf8)
         }
         let result = await send(HTTPRequest(method: "POST", url: server + action, headers: h, body: body))
-        if case .success = result, Task.isCancelled || h["Authorization"] != headers()["Authorization"] {
+        if case .success = result, Task.isCancelled || h["Perk-Link-Host"] != linkHost || h["Authorization"] != headers()["Authorization"] {
             return .failure(.message("This action belongs to a previous session."))
         }
         return result.map { answer in

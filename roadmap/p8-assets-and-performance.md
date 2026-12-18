@@ -13,9 +13,11 @@ The [browser benchmark](../examples/test-pages/tests/patch-benchmark.cjs) compar
 | Reconcile | 32 ms | 4,453,788 B | 2,782 B |
 | Direct | 5 ms | 1,612,488 B | 2,809 B |
 
-Both kept the original input, focus, edit and selection. CDP TaskDuration measures main-thread work including instrumentation. Heap sampling includes collected objects and estimates allocation volume, excluding native DOM memory. These figures describe this fixture only. Direct patches cost 27 B extra compressed here. Keep the existing binding fast path and use this benchmark before expanding automatic code generation. The comparison callbacks are confined to the test.
+Both kept the original input, focus, edit and selection. CDP TaskDuration measures main-thread work including instrumentation. Heap sampling includes collected objects and estimates allocation volume, excluding native DOM memory. These figures describe this fixture only. Direct patches cost 27 B extra compressed here. Keep the existing binding fast path and use this benchmark before expanding automatic code generation. These numbers describe the original hand-written callbacks in 0.9. [P11](p11-performance.md) measures the generated implementation.
 
 ## Parallel streaming prototype
+
+For the subsequent stabilisation work and updated measurements, see [P11](p11-performance.md#parallel-streaming).
 
 Use [`load="parallel"`](../examples/streaming/src/routes/parallel.perk) for independent blocks of body content. The Rust server sends the shell with placeholders, polls the sections together and writes complete fragments in readiness order. A hashed async script moves each fragment to its slot. When scripts are disabled or blocked, every result appears after the shell in arrival order. Choose ordered `load="stream"` for strict reading order without scripts. A page cannot mix modes. Parallel streaming needs a request-rendered full document.
 

@@ -292,6 +292,11 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>) {
                 attrs[name] = Json.Str(s.toString())
             } else {
                 val v = eval(value, bindings)
+                if (name == "options" && v is Val.Arr && v.items.all { it is Val.Str } &&
+                    widget in setOf("Picker", "SegmentedControl", "RadioGroup")) {
+                    attrs[name] = Json.Arr(v.items.map { Json.Str(it.text) })
+                    continue
+                }
                 if (widget == "NativeView" && name.startsWith("value-")) {
                     when (v) {
                         is Val.Num -> if (v.value.isFinite()) attrs[name] = Json.Num(v.value)

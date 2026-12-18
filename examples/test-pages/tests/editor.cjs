@@ -74,6 +74,40 @@ async function exercise(browser, origin, fallback) {
   console.log("Editable rows passed", fallback ? "(insertBefore)" : "(native move)");
 }
 
+async function directUpdates(browser, origin) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(origin + "/patch");
+  const result = await page.evaluate(async () => {
+    const field = document.querySelector("#field");
+    const label = document.querySelector("#label");
+    const text = [...label.childNodes].find(n => n.nodeType === Node.TEXT_NODE);
+    field.focus();
+    field.value = "unsaved";
+    field.setSelectionRange(1, 4);
+    let templates = 0;
+    const create = document.createElement.bind(document);
+    document.createElement = (tag, ...args) => {
+      if (tag === "template") templates++;
+      return create(tag, ...args);
+    };
+    await globalThis.run(10);
+    return [templates, field === document.activeElement, field.value, field.selectionStart,
+      field.selectionEnd, field.title, text.parentNode === label, text.data];
+  });
+  assert.deepEqual(result, [0, true, "unsaved", 1, 4, "10", true, "10"]);
+  await page.goto(origin + "/counter");
+  const dec = await page.locator("#dec").elementHandle();
+  assert.equal(await dec.getAttribute("disabled"), "");
+  await page.click("#inc");
+  assert.equal(await dec.getAttribute("disabled"), null);
+  await dec.click();
+  assert.equal(await dec.getAttribute("disabled"), "");
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function reactivity(browser, origin, reducedMotion) {
   const page = await browser.newPage({ reducedMotion });
   page.setDefaultTimeout(5000);
@@ -90,10 +124,22 @@ async function reactivity(browser, origin, reducedMotion) {
   assert.equal(await page.textContent("#logic"), "1 / clicked");
   const rows = ["0. Wrench <M8>", "1. Rope & pulley", "2. Crab 🦀 figurine"];
   assert.deepEqual(await page.locator("article strong").allTextContents(), rows);
-  await page.locator(".select").nth(1).click();
+  const second = await page.locator(".select").nth(1).elementHandle();
+  const outputs = page.locator(".select output");
+  assert.deepEqual(await outputs.allTextContents(), ["", "", ""]);
+  await second.click();
+  assert.equal(await second.getAttribute("aria-pressed"), "true");
+  assert.equal(await second.getAttribute("title"), "Rope & pulley");
+  assert.deepEqual(await outputs.allTextContents(), ["", "Rope & pulley", ""]);
   assert.deepEqual(await page.locator(".chosen").allTextContents(), ["Rope & pulley"]);
   await page.locator(".select").nth(0).click();
   assert.deepEqual(await page.locator(".chosen").allTextContents(), ["Wrench <M8>"]);
+  assert.equal(await second.getAttribute("aria-pressed"), "false");
+  assert.equal(await second.getAttribute("title"), null);
+  assert.deepEqual(await outputs.allTextContents(), ["Wrench <M8>", "", ""]);
+  assert.equal(await outputs.locator("*").count(), 0);
+  await second.click();
+  assert.deepEqual(await outputs.allTextContents(), ["", "Rope & pulley", ""]);
   const field = page.locator("article input").nth(1);
   await field.fill("unsaved");
   await field.evaluate(el => el.setSelectionRange(2, 5));
@@ -120,6 +166,67 @@ async function reactivity(browser, origin, reducedMotion) {
   console.log("Reactive regions passed", reducedMotion);
 }
 
+async function syntax(browser, origin, reducedMotion, javaScriptEnabled = true) {
+  const page = await browser.newPage({ reducedMotion, javaScriptEnabled });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(origin + "/syntax");
+  async function initial() {
+    assert.equal(await page.textContent("#toggle"), "Close");
+    assert.equal(await page.getAttribute("#toggle", "title"), "Switch");
+    assert.equal(await page.getAttribute("#fixed", "title"), "Always");
+    assert.equal(await page.getAttribute("#dynamic", "title"), "Initial");
+    assert.equal(await page.getAttribute("#dynamic", "role"), "button");
+    assert.equal(await page.getAttribute("#dynamic", "tabindex"), null);
+    assert.equal(await page.isDisabled("#dynamic"), true);
+    assert.equal(await page.isDisabled("#conditional"), true);
+    assert.equal(await page.getAttribute("#conditional", "title"), null);
+    assert.equal(await page.textContent("#numbers"), "1.5|-2|-1|-1|-1");
+  }
+  await initial();
+  assert.equal(await page.inputValue("#bound"), "Original");
+  if (javaScriptEnabled) {
+    await page.fill("#bound", "Changed");
+    assert.equal(await page.textContent("#mirror"), "Changed");
+    const motion = reducedMotion !== "reduce";
+    assert.equal(await page.locator("#notice").evaluate(el => getComputedStyle(el).animationDuration), motion ? "0.3s" : "0s");
+    // Observe the exit in the same task even on slow machines.
+    const exit = await page.evaluate(async () => {
+      document.querySelector("#toggle").click();
+      await new Promise(requestAnimationFrame);
+      const el = document.querySelector("[data-perk-leaving]");
+      if (!el) return null;
+      const animation = el.getAnimations().find(a => !a.animationName);
+      const {duration, delay} = animation.effect.getTiming();
+      return [el.inert, el.id, duration, delay, animation.effect.getKeyframes().at(-1).transform];
+    });
+    assert.deepEqual(exit, motion ? [true, "", 300, 20, "translate(-12px, 4px)"] : null);
+    assert.equal(await page.inputValue("#bound"), "Changed");
+    assert.equal(await page.getAttribute("#bound", "placeholder"), "Name");
+    assert.equal(await page.textContent("#toggle"), "Open");
+    assert.equal(await page.getAttribute("#fixed", "title"), "Always");
+    assert.equal(await page.getAttribute("#dynamic", "title"), "Updated");
+    assert.equal(await page.getAttribute("#dynamic", "tabindex"), "2");
+    for (const name of ["role", "onclick", "data-perk-on"]) {
+      assert.equal(await page.getAttribute("#dynamic", name), null);
+    }
+    assert.equal(await page.isDisabled("#dynamic"), false);
+    assert.equal(await page.isDisabled("#conditional"), false);
+    assert.equal(await page.getAttribute("#conditional", "title"), "Ready");
+    assert.equal(await page.textContent("#numbers"), "2.75|2|3|3|2");
+    await page.click("#toggle");
+    await initial();
+    assert.equal(await page.inputValue("#bound"), "Changed");
+    assert.equal(await page.getAttribute("#bound", "placeholder"), null);
+    await page.waitForSelector("[data-perk-leaving]", { state: "detached" });
+    assert.equal(await page.locator("#notice").count(), 1);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Template syntax passed", javaScriptEnabled ? reducedMotion : "without JavaScript");
+}
+
 async function main() {
   const server = spawn("target/debug/test-pages", ["127.0.0.1:0"], { env: { PATH: "" } });
   let browser;
@@ -127,11 +234,18 @@ async function main() {
     const [output] = await once(server.stdout, "data");
     const origin = output.toString().trim().split(" ").pop();
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    await syntax(browser, origin, "no-preference", false);
+    await syntax(browser, origin, "no-preference");
+    await syntax(browser, origin, "reduce");
+    await directUpdates(browser, origin);
     await exercise(browser, origin, false);
     await exercise(browser, origin, true);
     await reactivity(browser, origin, "no-preference");
     await reactivity(browser, origin, "reduce");
     const page = await browser.newPage({ javaScriptEnabled: false });
+    await page.goto(origin + "/patch");
+    assert.equal(await page.getAttribute("#field", "title"), "0");
+    assert.equal(await page.textContent("#label"), "0");
     await page.goto(origin + "/reactivity");
     assert.equal(await page.locator("article strong").count(), 3);
     assert.equal(await page.getAttribute("#props", "title"), "visible");

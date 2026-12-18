@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Diag;
 use crate::expr::Expr;
-use crate::parse::{AttrValue, Node, Part};
+use crate::parse::{Attr, AttrValue, Node, Part};
 use crate::script::{self, ComponentImport};
 
 #[derive(Clone)]
@@ -47,6 +47,8 @@ pub struct Component {
     /// Names the template reads that are not state or a local binding.
     pub props: BTreeSet<String>,
     bindable: BTreeSet<String>,
+    locals: BTreeMap<String, String>,
+    rest: Option<String>,
     /// Names that really contribute to rendered markup, excluding callbacks.
     data_props: BTreeSet<String>,
     /// Identifiers handlers read that are not state or a local binding.
@@ -172,7 +174,7 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
         }
     };
     let display = display_path(routes_dir, &path);
-    let mut page = match crate::parse::parse(&src) {
+    let mut page = match crate::parse::parse_file(&path, &src) {
         Ok(p) => p,
         Err(d) => return Err(d.render(&display, &src)),
     };
@@ -208,14 +210,29 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
         None => (String::new(), Vec::new(), Vec::new(), BTreeMap::new(), Vec::new()),
     };
     let state_set: BTreeSet<String> = state.iter().chain(aliases.values()).cloned().collect();
-    if let Some(conflict) = aliases.keys().find(|name| declared.names.contains(*name) || state.contains(*name)) {
+    let local_keys: BTreeMap<_, _> = declared.locals.iter()
+        .map(|(key, local)| (local.clone(), key.clone())).collect();
+    if let Some(conflict) = aliases.keys().find(|name| local_keys.contains_key(*name) || state.contains(*name) || declared.rest.as_ref() == Some(*name)) {
         return Err(Diag::new(0,format!("context name `{conflict}` is already declared")).render(&display, &src));
     }
-    let (mut props, handler_names) = free_names(&page.nodes, &state_set);
-    let data_props = props.clone();
-    if let Some(name) = declared.names.intersection(&state_set).next() {
+    if let Some(name) = local_keys.keys().chain(declared.rest.iter()).find(|n| state_set.contains(*n)) {
         return Err(Diag::new(0, format!("prop `{name}` is also state")).render(&display, &src));
     }
+    // Exclude valid rest forwarding sites from implicit prop inference.
+    if let Some(rest) = &declared.rest {
+        forward_rest(&mut page.nodes, rest, None, &mut vec![]).map_err(|d| d.render(&display, &src))?;
+    }
+    let (props, handlers) = free_names(&page.nodes, &state_set);
+    if let Some(rest) = &declared.rest && (props.contains(rest) || handlers.contains(rest)) {
+        return Err(Diag::new(0, format!("use rest props as `{{...{rest}}}` on an element or component")).render(&display, &src));
+    }
+    if let Some(key) = props.iter().chain(&handlers).find(|key| declared.names.contains(*key) && !local_keys.contains_key(*key)) {
+        return Err(Diag::new(0, format!("prop `{key}` is bound locally as `{}`", declared.locals[key])).render(&display, &src));
+    }
+    let public = |local: String| local_keys.get(&local).cloned().unwrap_or(local);
+    let data_props: BTreeSet<_> = props.into_iter().map(public).collect();
+    let handler_names = handlers.into_iter().map(public).collect();
+    let mut props = data_props.clone();
     props.extend(declared.names);
     defaults.extend(declared.defaults);
     // Insert before walking imports so a cycle can see this file.
@@ -236,6 +253,8 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
             props,
             data_props,
             bindable: declared.bindable,
+            locals: declared.locals,
+            rest: declared.rest,
             handler_names,
             protected: state_set,
             default_slot,
@@ -501,6 +520,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     let mut provided: BTreeMap<String, Expr> = BTreeMap::new();
     let mut callbacks = BTreeMap::new();
     let mut spread = None;
+    let mut extras = Vec::new();
     let mut events: Vec<(String, String, usize)> = Vec::new();
     let mut carried_slot: Option<String> = None;
     for a in attrs {
@@ -532,6 +552,10 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             continue;
         }
         if a.name == "..." {
+            if comp.rest.is_some() {
+                diags.push(Diag::new(a.pos, "rest props need statically known keys").help("pass individual fields or spread a literal record"));
+                continue;
+            }
             if let AttrValue::Parts(parts) = &a.value
                 && let [Part::Expr(e @ Expr::Path {..})] = parts.as_slice()
                 && spread.is_none() {
@@ -555,6 +579,19 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             }
             continue;
         }
+        if comp.rest.is_some() && !comp.props.contains(&a.name) && !comp.handler_names.contains(&a.name) {
+            let lower = a.name.to_ascii_lowercase();
+            if matches!(lower.as_str(), "style" | "srcdoc")
+                || !lower.bytes().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_'))
+                || lower.starts_with("on") != matches!(a.value, AttrValue::Handler { .. }) {
+                diags.push(Diag::new(a.pos, format!("cannot forward `{}` through rest props", a.name)));
+            } else if extras.iter().any(|other: &Attr| other.name == a.name) {
+                diags.push(Diag::new(a.pos, format!("prop `{}` is set twice on `<{name}>`", a.name)));
+            } else {
+                extras.push(a.clone());
+            }
+            continue;
+        }
         if let AttrValue::Handler { js, pos: at } = &a.value {
             if comp.handler_names.contains(&a.name) && !comp.data_props.contains(&a.name) {
                 if callbacks.insert(a.name.clone(), js.clone()).is_some() || provided.contains_key(&a.name) {
@@ -567,7 +604,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             }
             continue;
         }
-        if comp.protected.contains(&a.name) {
+        if comp.protected.contains(&a.name) && !comp.locals.contains_key(&a.name) {
             diags.push(Diag::new(pos, format!("`{}` is `$state` in `{}`, not a prop", a.name, comp.display)));
             continue;
         }
@@ -618,8 +655,17 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             diags.push(Diag::new(attrs.iter().find(|a| a.name == *name_attr).map_or(pos, |a| a.pos), format!("`<{name}>` has no prop `{name_attr}`")).help("a prop is a name the component's template reads"));
         }
     }
+    // Resolve public keys before substitution so swaps such as { a: b, b: a }
+    // never overwrite one another. Only local names enter the component body.
+    let local = |key: String| comp.locals.get(&key).cloned().unwrap_or(key);
+    let provided = provided.into_iter().map(|(k, v)| (local(k), v)).collect();
+    let callbacks = callbacks.into_iter().map(|(k, v)| (local(k), v)).collect();
     let mut nodes = comp.nodes.clone();
     if let Err(d) = subst_nodes(&mut nodes, &provided, &callbacks, &comp.protected, &mut Vec::new()) {
+        diags.push(d);
+    }
+    if let Some(rest) = &comp.rest
+        && let Err(d) = forward_rest(&mut nodes, rest, Some(&extras), &mut vec![]) {
         diags.push(d);
     }
     if comp.default_slot || !comp.named_slots.is_empty() {
@@ -789,7 +835,7 @@ fn rename_expr(expr: &mut Expr, map: &BTreeMap<String, String>, bound: &[String]
         Expr::Cond(test, yes, no) => {
             for e in [test, yes, no] { rename_expr(e, map, bound); }
         }
-        Expr::Optional(inner) | Expr::Not(inner) => rename_expr(inner, map, bound),
+        Expr::Math(_, inner) | Expr::Optional(inner) | Expr::Not(inner) => rename_expr(inner, map, bound),
         Expr::List(xs) => xs.iter_mut().for_each(|e| rename_expr(e, map, bound)),
         Expr::Obj(fs) => fs.iter_mut().for_each(|(_, e)| rename_expr(e, map, bound)),
         Expr::Bin(_, a, b) => {
@@ -914,7 +960,7 @@ pub(crate) fn subst_expr(expr: &mut Expr, props: &BTreeMap<String, Expr>, protec
             for e in [test, yes, no] { subst_expr(e, props, protected, bound)?; }
             Ok(())
         }
-        Expr::Optional(inner) | Expr::Not(inner) => subst_expr(inner, props, protected, bound),
+        Expr::Math(_, inner) | Expr::Optional(inner) | Expr::Not(inner) => subst_expr(inner, props, protected, bound),
         Expr::List(xs) => {
             for e in xs {
                 subst_expr(e, props, protected, bound)?;
@@ -1002,6 +1048,7 @@ pub(crate) fn expr_source(e: &Expr) -> String {
             Expr::Path { root, segs, .. } => std::iter::once(root.clone()).chain(segs.iter().cloned()).collect::<Vec<_>>().join("?."),
             _ => expr_source(inner),
         },
+        Expr::Math(op, x) => format!("globalThis.Math.{}({})", op.name(), expr_source(x)),
         Expr::Not(inner) => format!("!({})", expr_source(inner)),
         Expr::Bin(op, a, b) => {
             let op = match op {
@@ -1259,4 +1306,216 @@ fn stamp_slot(nodes: &mut [Node], name: &str) -> bool {
         }
     }
     false
+}
+
+/// Mark rest sites before prop inference, then fill them after substitution.
+/// The marker distinguishes a rest binding from a caller's same-named state.
+fn forward_rest(
+    nodes: &mut [Node],
+    rest: &str,
+    extras: Option<&[Attr]>,
+    bound: &mut Vec<String>,
+) -> Result<(), Diag> {
+    const REST: &str = "\0perk-rest";
+    for node in nodes {
+        let component = matches!(node, Node::Use { .. });
+        match node {
+            Node::Element(crate::parse::Element {
+                attrs, children, ..
+            })
+            | Node::Use {
+                attrs, children, ..
+            } => {
+                let marked = |a: &Attr| a.name == REST;
+                if extras.is_none() {
+                    for a in attrs.iter_mut() {
+                        if a.name == "..."
+                            && let AttrValue::Parts(parts) = &a.value
+                            && let [Part::Expr(Expr::Path { root, segs, .. })] = parts.as_slice()
+                            && root == rest
+                            && segs.is_empty()
+                        {
+                            if bound.iter().any(|n| n == rest) {
+                                return Err(Diag::new(
+                                    a.pos,
+                                    format!("local `{rest}` shadows the rest binding"),
+                                ));
+                            }
+                            a.name = REST.into();
+                            a.value = AttrValue::Bare;
+                        }
+                    }
+                } else if let Some(extras) = extras
+                    && attrs.iter().any(marked)
+                {
+                    attrs.retain(|a| !marked(a));
+                    for extra in extras {
+                        if attrs.iter().any(|a| {
+                            let key = a.name.strip_prefix("bind:").unwrap_or(&a.name);
+                            if component {
+                                key == extra.name
+                            } else {
+                                key.eq_ignore_ascii_case(&extra.name)
+                            }
+                        }) {
+                            continue;
+                        }
+                        if !component
+                            && extra.name.eq_ignore_ascii_case("type")
+                            && attrs.iter().any(|a| a.name.starts_with("bind:"))
+                        {
+                            return Err(Diag::new(
+                                extra.pos,
+                                "set the input type directly on a bound input",
+                            ));
+                        }
+                        if bound.is_empty() {
+                            attrs.push(extra.clone());
+                            continue;
+                        }
+                        let mut names = BTreeSet::new();
+                        let mut handlers = BTreeSet::new();
+                        walk_attrs(
+                            std::slice::from_ref(extra),
+                            &BTreeSet::new(),
+                            &[],
+                            &mut names,
+                            &mut handlers,
+                        );
+                        if let Some(name) = bound
+                            .iter()
+                            .find(|n| names.contains(*n) || handlers.contains(*n))
+                        {
+                            return Err(Diag::new(
+                                extra.pos,
+                                format!("local `{name}` shadows a forwarded prop"),
+                            ));
+                        }
+                        attrs.push(extra.clone());
+                    }
+                }
+                forward_rest(children, rest, extras, bound)?;
+            }
+            Node::If { branches, els, .. } => {
+                for (_, body) in branches {
+                    forward_rest(body, rest, extras, bound)?;
+                }
+                if let Some(body) = els {
+                    forward_rest(body, rest, extras, bound)?;
+                }
+            }
+            Node::Each {
+                body, item, index, ..
+            } => {
+                let count = bound.len();
+                bound.push(item.clone());
+                bound.extend(index.iter().cloned());
+                forward_rest(body, rest, extras, bound)?;
+                bound.truncate(count);
+            }
+            Node::Source { body, bind, .. } => {
+                bound.push(bind.clone());
+                forward_rest(body, rest, extras, bound)?;
+                bound.pop();
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod rest_tests {
+    use crate::tests::compile_tree;
+
+    #[test]
+    fn aliases_defaults_and_nested_rest_are_static() {
+        let tree = compile_tree("rest-static", &[
+            ("lib/Card.perk", r#"<script lang="ts">
+                import Item from "./Item.perk";
+                let { label: text = "fallback", ...rest }: { label?: string, id: string } = $props();
+            </script><Item {...rest} caption={text} />"#),
+            ("lib/Item.perk", r#"<script>let { caption: title, ...attrs } = $props();</script>
+                <p title="fixed" {...attrs}>{title}</p>"#),
+            ("index.perk", r#"<script>import Card from "$lib/Card.perk";</script>
+                <Card title="ignored" {...{ id: "first" }} />
+                <Card id="second" label="hello" data-item="marker"/>"#),
+        ]).unwrap();
+        assert!(tree.js.is_empty());
+        for text in ["fixed", "first", "second", "hello", "fallback", "marker"] {
+            assert!(tree.rust.contains(text), "{text}");
+        }
+        assert!(!tree.rust.contains("ignored"));
+    }
+
+    #[test]
+    fn bindable_alias_and_explicit_event_survive_rest() {
+        let tree = compile_tree("rest-binding", &[
+            ("lib/Edit.perk", r#"<script>let { current: text = $bindable(), ...rest } = $props();</script>
+                <div><input {...rest} bind:value={text} /></div>"#),
+            ("index.perk", r#"<script>import Edit from "$lib/Edit.perk"; let draft = $state("first");</script>
+                <Edit bind:current={draft} value="ignored" onclick={() => draft = "clicked"} />"#),
+        ]).unwrap();
+        assert!(tree.js.contains("$s.draft = this.value"));
+        assert!(tree.js.contains("$s.draft = \"clicked\""));
+        assert!(!tree.rust.contains("ignored"));
+        assert!(!tree.rust.contains("clicked"));
+    }
+
+    #[test]
+    fn path_projection_uses_external_name_and_handler_uses_alias() {
+        let tree = compile_tree("alias-source", &[
+            ("lib/Pick.perk", r#"<script>let { title: label, onpick: select } = $props();</script>
+                <button onclick={select}>{label}</button>"#),
+            ("index.perk", r#"<script>import Pick from "$lib/Pick.perk"; import { results } from "$sources"; let selected = $state("");</script>
+              <DataSource source={results} load="server" let:data>
+                {#each data.items as row}<Pick {...row} onpick={() => selected = row.id} />{/each}
+              </DataSource>"#),
+        ]).unwrap();
+        assert!(tree.rust.contains("v_row.title"));
+        assert!(!tree.rust.contains("v_row.label"));
+        assert!(tree.js.contains("$s.selected = row.id"));
+    }
+
+    #[test]
+    fn unsafe_or_unresolved_rest_and_ambiguous_aliases_are_diagnosed() {
+        for (props, body, values, message) in [
+            ("a: x, b: x", "", "", "duplicate local"),
+            ("a: x, a: y", "", "", "duplicate prop"),
+            ("...rest", "{rest.title}", "", "use rest props"),
+            (
+                "...rest",
+                "<div {...rest}/>",
+                "{...data}",
+                "statically known",
+            ),
+            (
+                "...rest",
+                "<div {...rest}/>",
+                "ONCLICK=\"bad\"",
+                "cannot forward",
+            ),
+            (
+                "...rest",
+                "<iframe {...rest}/>",
+                "srcdoc=\"bad\"",
+                "cannot forward",
+            ),
+            (
+                "...rest",
+                "{#each items as row}<p {...rest}/>{/each}",
+                "items={rows} title={row}",
+                "shadows",
+            ),
+        ] {
+            let card = format!("<script>let {{ {props} }} = $props();</script>{body}");
+            let page =
+                format!(r#"<script>import Card from "$lib/Card.perk";</script><Card {values}/>"#);
+            let err = compile_tree(
+                "rest-reject",
+                &[("lib/Card.perk", &card), ("index.perk", &page)],
+            )
+            .unwrap_err();
+            assert!(err.contains(message), "{err}");
+        }
+    }
 }

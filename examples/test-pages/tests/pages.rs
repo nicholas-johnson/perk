@@ -9,7 +9,7 @@ use common::*;
 async fn every_route_renders() {
     let app = test_pages::app(false);
     let paths: Vec<&str> = app.routes().iter().map(|r| r.path).collect();
-    assert_eq!(paths.len(), 38, "{paths:?}");
+    assert_eq!(paths.len(), 40, "{paths:?}");
     let router = app.into_router().await.unwrap();
     for path in paths {
         let url = located(path);
@@ -27,9 +27,9 @@ async fn reactive_row_comments_expose_only_the_read_fields() {
     let rows: Vec<_> = html.split("<!--").filter(|s| s.starts_with('{')).map(|s| {
         serde_json::from_str::<serde_json::Value>(s.split_once("-->").unwrap().0).unwrap()
     }).collect();
-    assert_eq!(rows.len(), 6);
-    for (index, pair) in rows.chunks_exact(2).enumerate() {
-        for row in pair {
+    assert_eq!(rows.len(), 12);
+    for (index, group) in rows.chunks_exact(4).enumerate() {
+        for row in group {
             assert_eq!(row["i"], index);
             assert_eq!(row["item"].as_object().unwrap().len(), 1);
             assert!(row["item"]["name"].is_string());

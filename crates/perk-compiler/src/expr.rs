@@ -2,7 +2,7 @@
 //!
 //! Every expression here has defined behaviour in both targets: field reads,
 //! arithmetic, ternaries, optional paths, nullish fallback, `!`, `&&`, `||`, strict equality and relational
-//! comparison, two-argument Math.min/max, and array membership. Other calls are rejected with a diagnostic that points the author at a
+//! comparison, portable Math helpers, and array membership. Other calls are rejected with a diagnostic that points the author at a
 //! derived field on the resolver. Event handlers are not parsed here; they are
 //! arbitrary JavaScript and only ever run in the browser.
 
@@ -21,9 +21,25 @@ pub enum Expr {
     /// A literal object. Used as initial `$state`.
     Obj(Vec<(String, Expr)>),
     Not(Box<Expr>),
+    Math(MathFn, Box<Expr>),
     Optional(Box<Expr>),
     Cond(Box<Expr>, Box<Expr>, Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MathFn { Abs, Floor, Ceil, Round, Trunc }
+
+impl MathFn {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Abs => "abs",
+            Self::Floor => "floor",
+            Self::Ceil => "ceil",
+            Self::Round => "round",
+            Self::Trunc => "trunc",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,7 +68,7 @@ impl Expr {
     pub fn paths(&self, out: &mut Vec<(String, Option<String>)>) {
         match self {
             Expr::Path { root, segs, .. } => out.push((root.clone(), segs.first().cloned())),
-            Expr::Optional(e) | Expr::Not(e) => e.paths(out),
+            Expr::Math(_, e) | Expr::Optional(e) | Expr::Not(e) => e.paths(out),
             Expr::Cond(test, yes, no) => {
                 test.paths(out);
                 yes.paths(out);
@@ -178,8 +194,12 @@ pub fn parse(src: &str, base: usize) -> Result<Expr, Diag> {
 }
 
 pub(crate) fn arguments(src: &str, base: usize) -> Result<Vec<(String, Expr)>, Diag> {
+    record(src, base, false)
+}
+
+pub(crate) fn record(src: &str, base: usize, element: bool) -> Result<Vec<(String, Expr)>, Diag> {
     let mut p = Parser { toks: tokenize(src, base)?, i: 0, end: base + src.len() };
-    match p.argument(0)? {
+    match p.argument(0, element)? {
         Expr::Obj(fields) if p.i == p.toks.len() => Ok(fields),
         _ => Err(Diag::new(p.pos(), "expected an argument object")),
     }
@@ -188,14 +208,14 @@ pub(crate) fn arguments(src: &str, base: usize) -> Result<Vec<(String, Expr)>, D
 impl Parser {
     // Containers are accepted only in an argument, leaving ordinary template
     // expressions and their diagnostics unchanged.
-    fn argument(&mut self, depth: usize) -> Result<Expr, Diag> {
+    fn argument(&mut self, depth: usize, element: bool) -> Result<Expr, Diag> {
         if depth > 32 {
             return Err(Diag::new(self.pos(), "argument nesting exceeds 32 levels"));
         }
         if self.eat("[") {
             let mut items = Vec::new();
             while !self.eat("]") {
-                items.push(self.argument(depth + 1)?);
+                items.push(self.argument(depth + 1, false)?);
                 if self.eat("]") { break; }
                 if !self.eat(",") {
                     return Err(Diag::new(self.pos(), "expected a comma or closing bracket"));
@@ -206,18 +226,25 @@ impl Parser {
         if self.eat("{") {
             let mut fields = Vec::new();
             while !self.eat("}") {
-                let Some(Tok::Ident(name, pos)) = self.toks.get(self.i).cloned() else {
-                    return Err(Diag::new(self.pos(), "expected an argument name"));
+                let (name, pos, quoted) = match self.toks.get(self.i).cloned() {
+                    Some(Tok::Ident(name, pos)) => (name, pos, false),
+                    Some(Tok::Str(name)) if element => (name, self.pos(), true),
+                    _ => return Err(Diag::new(self.pos(), "expected an argument name")),
                 };
                 self.i += 1;
-                if !crate::parse::is_ident(&name) || name.starts_with("__") {
+                let data_attr = quoted && (name.starts_with("aria-") || name.starts_with("data-"))
+                    && !name.starts_with("data-perk") && name.len() > 5
+                    && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+                if (!data_attr && !crate::parse::is_ident(&name)) || name.starts_with("__") {
                     return Err(Diag::new(pos, format!("`{name}` is not an argument name")));
                 }
                 if fields.iter().any(|(n, _)| n == &name) {
                     return Err(Diag::new(pos, format!("argument `{name}` is given twice")));
                 }
                 let value = if self.eat(":") {
-                    self.argument(depth + 1)?
+                    self.argument(depth + 1, false)?
+                } else if quoted {
+                    return Err(Diag::new(pos, "a quoted spread key needs a value"));
                 } else {
                     Expr::Path { root: name.clone(), segs: vec![], pos }
                 };
@@ -386,10 +413,21 @@ impl Parser {
                         }
                     }
                     if matches!(self.toks.get(self.i), Some(Tok::Punct("(", _))) {
-                        // Treat the small allow-list as binary operators, so scope,
+                        // Treat the small allow-list as operators, so scope,
                         // substitution and field projection visit the operands only.
                         if !optional && segs.len() == 1 {
                             let method = segs[0].as_str();
+                            if name == "Math" {
+                                use MathFn::*;
+                                if let Some(op) = [Abs, Floor, Ceil, Round, Trunc].into_iter().find(|op| op.name() == method) {
+                                    self.i += 1;
+                                    let arity = || Diag::new(p, format!("Math.{method} expects one argument"));
+                                    if self.eat(")") { return Err(arity()); }
+                                    let arg = self.conditional()?;
+                                    if !self.eat(")") { return Err(arity()); }
+                                    return Ok(Expr::Math(op, Box::new(arg)));
+                                }
+                            }
                             if name == "Math" && matches!(method, "min" | "max") {
                                 self.i += 1;
                                 let a = self.conditional()?;

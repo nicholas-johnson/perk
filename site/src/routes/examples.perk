@@ -1,0 +1,32 @@
+<script>
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+<title>Examples</title>
+<Seo title="Examples · Perk" description="Try interactive Perk examples, deploy a static site or explore Rust source for forms, streaming and native screens." path="/examples/" />
+<body class="page-index" />
+<Header active="examples" />
+<main id="main" class="index">
+  <div class="index-hero"><p class="eyebrow">Examples</p><h1>Start with a working page</h1><p class="lead">Edit a single file in the playground or explore a complete app on GitHub.</p></div>
+  <section class="index-section"><h2>Run in your browser</h2>
+    <div class="cards tutorials">
+      <a class="card" href="/playground/?sample=counter"><span class="num">01</span><h3>Page counter</h3><p>Change the click handler and watch state update the page.</p></a>
+      <a class="card" href="/playground/?sample=greeting"><span class="num">02</span><h3>Live greeting</h3><p>Bind a text field to a heading as you type.</p></a>
+      <a class="card" href="/playground/?sample=reader"><span class="num">03</span><h3>Reading mode</h3><p>Toggle the type size using a class directive and scoped CSS.</p></a>
+      <a class="card" href="/playground/?sample=static"><span class="num">04</span><h3>Static article</h3><p>Inspect the Rust output and see why this page ships no JavaScript.</p></a>
+    </div>
+  </section>
+  <section class="index-section"><h2>Complete projects on GitHub</h2>
+    <div class="cards tutorials">
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/hello"><h3>Hello</h3><p>Build the same greeting and counter for web and mobile.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/todos"><h3>To-do list</h3><p>Handle form posts and filter tasks without page JavaScript.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/account-demo"><h3>Account settings</h3><p>Sign in, edit a profile and load recent activity on demand.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/streaming"><h3>Activity feed</h3><p>Compare streamed, buffered and client-loaded responses.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/navigation"><h3>Reading room</h3><p>Keep shared layout state across route changes.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls"><h3>Native controls</h3><p>Explore typed screens for SwiftUI and Jetpack Compose.</p></a>
+    </div>
+  </section>
+  <section class="index-section"><h2>Publish the Hello example</h2><p>Render builds the static site from the repository. Review the settings in your Render account and confirm deployment.</p>
+    <a class="btn primary" href="https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk">Deploy to Render →</a>
+  </section>
+</main>

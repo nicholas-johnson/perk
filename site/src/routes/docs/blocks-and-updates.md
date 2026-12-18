@@ -16,7 +16,7 @@ A node becomes a block if **its own expressions** read `$state`, or if it loads 
 | Node | Becomes a block when | What re-renders |
 | --- | --- | --- |
 | `{expr}` | The expression reads state | Just that text |
-| An element | One of its bound or mixed attributes reads state | The whole element, including its children |
+| An element | One of its bound or mixed attributes reads state | Eligible attributes update directly. Other elements use reconciliation |
 | `{#if}` … `{/if}` | Any condition in the chain reads state | The whole `{#if}`/`{:else}` chain |
 | `<DataSource load="client">` | Always | Its contents, when the data arrives |
 | `{#each}` | The list is `$state` | The loop. A `(key)` keeps the focused control. |
@@ -68,8 +68,8 @@ Blocks that the browser creates later (for example, the nested `{count}` after `
 1. A handler assigns to state, for example `$s.count = 1`.
 2. The runtime records which state keys changed and schedules one update in a microtask. Further assignments before then join the same update.
 3. It finds every live block whose dependencies include a changed key, in document order.
-4. The runtime parses the new block HTML in a template and compares it with the live DOM. It updates text, attributes and bound control properties in place, moves keyed rows and replaces incompatible nodes.
-5. When a parent and a child both depend on the changed key, the parent produces the nested output in the same pass.
+4. In Perk 0.10, the compiler can generate a direct update for text and simple attributes. The runtime changes the text node or sets or removes the attribute. The element and its child blocks stay mounted.
+5. For structural changes, the runtime parses the new block HTML in a template, compares it with the live DOM, moves keyed rows and replaces incompatible nodes. When a parent rebuilds a child, the old child is skipped in the same update.
 
 Event handlers inside a re-rendered block keep working without being re-attached, because events are delegated from `document` (see [State and events](/docs/state-and-events/)).
 

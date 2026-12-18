@@ -169,3 +169,164 @@ fn nested_component_diagnostics_follow_unsaved_imports() {
     assert_eq!(issues[0].file, parent);
     assert_eq!(&text[issues[0].start..issues[0].end], "clone");
 }
+
+#[test]
+fn nullability_tracks_guards_per_path_and_local_scope() {
+    let (root, path, mut buffers) = fixture("");
+    buffers.insert(
+        root.join("src/sources.rs"),
+        r#"
+        pub struct Feed { items: Vec<Row>, featured: Option<Row> }
+        pub struct Row { name: Option<String> }
+        pub async fn feed() -> Result<Feed, Error> { todo!() }
+    "#
+        .into(),
+    );
+    let check = |body: &str| {
+        let src = format!(
+            r#"<script>import {{ feed as list }} from "$sources";</script>
+<DataSource source={{list}} load="server" let:data>{body}</DataSource>"#
+        );
+        let issues = TemplateChecker::new(&root, &buffers).check(&path, &src);
+        issues
+            .iter()
+            .map(|d| src[d.start..d.end].to_owned())
+            .collect::<Vec<_>>()
+    };
+    for valid in [
+        "{data.featured?.name?.length ?? 0}",
+        "{#if data.featured && data.featured.name}{data.featured.name.length}{/if}",
+        "{#if !data.featured}Missing{:else}{data.featured.name?.length}{/if}",
+        "{#each data.items as row}{row.name !== null ? row.name.length : 0}{/each}",
+        "{#each data.items as row}{row.name && row.name.length}{/each}",
+    ] {
+        assert!(check(valid).is_empty(), "{valid}");
+    }
+    assert_eq!(check("{data.featured?.name.length}"), ["name"]);
+    assert_eq!(
+        check("{#each data.items as row}{row.name.length}{/each}"),
+        ["name"]
+    );
+    assert_eq!(
+        check("{#if data.featured}{data.featured.name.length}{/if}"),
+        ["name"]
+    );
+    assert_eq!(
+        check(
+            "{#each data.items as row}{#if row.name}{#each data.items as row}{row.name.length}{/each}{/if}{/each}"
+        ),
+        ["name"]
+    );
+}
+
+#[test]
+fn unsaved_prop_annotations_override_disk_and_do_not_coerce_values() {
+    let text = r#"<script lang="ts">import Card from '$lib/Card.perk'; let count: number = $state(1);</script>
+        <Card title={count} />"#;
+    let (root, path, mut files) = fixture(text);
+    for ty in ["string", "number"] {
+        let component = format!(
+            r#"<script lang="ts">type Props = {{ title: {ty} }};
+            let {{ title }}: Props = $props();</script><p>{{title}}</p>"#
+        );
+        files.insert(root.join("src/lib/Card.perk"), component);
+        let issues = diagnostics(&root, &path, &files);
+        assert_eq!(issues.len(), usize::from(ty == "string"), "{issues:?}");
+    }
+}
+
+#[test]
+fn editor_checks_preserve_web_and_native_artifacts() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("perk-tools-artifacts-{}", std::process::id()));
+    let routes = root.join("src/routes");
+    fs::create_dir_all(&routes).unwrap();
+    let web = routes.join("index.perk");
+    let native = routes.join("index.native.perk");
+    fs::write(&web,r#"<script lang="ts">import { profile } from "$sources"; let show: boolean = $state(true);</script>
+<DataSource source={profile} load="server" let:data>{#if show}<p>{data.name}</p>{/if}</DataSource>"#).unwrap();
+    fs::write(&native,r#"<script>import { profile } from "$sources";</script>
+<Screen><DataSource source={profile} load="server" let:data><Text>{data.mobile}</Text></DataSource></Screen>"#).unwrap();
+    let config = crate::Config {
+        routes_dir: routes,
+        crate_dir: root.clone(),
+        out_dir: root.join("out"),
+        state_type: "crate::AppState".into(),
+        sources_module: "crate::sources".into(),
+        dev: false,
+        tailwind: None,
+        css_scope: true,
+        static_output: false,
+        render_markdown: None,
+    };
+    let snapshot = || {
+        crate::compile_quiet(&config).unwrap();
+        let mut result = BTreeMap::new();
+        for file in ["perk_generated.rs", crate::NATIVE_SCREENS] {
+            result.insert(
+                file.to_owned(),
+                fs::read(config.out_dir.join(file)).unwrap(),
+            );
+        }
+        for file in fs::read_dir(config.out_dir.join("perk_assets"))
+            .unwrap()
+            .flatten()
+        {
+            result.insert(
+                file.file_name().into_string().unwrap(),
+                fs::read(file.path()).unwrap(),
+            );
+        }
+        result
+    };
+    let before = snapshot();
+    fs::write(root.join("src/sources.rs"),"struct Profile { name: String, mobile: String, secret: String } pub async fn profile() -> Profile { todo!() }").unwrap();
+    let files = Buffers::new();
+    for file in [&web, &native] {
+        let issues = diagnostics(&root, file, &files);
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+    let _ = virtual_ts::project(&root, &files).unwrap();
+    let after = snapshot();
+    assert_eq!(after, before);
+    assert!(
+        after
+            .values()
+            .all(|bytes| !String::from_utf8_lossy(bytes).contains("secret"))
+    );
+    let native_document = String::from_utf8_lossy(&after[crate::NATIVE_SCREENS]);
+    assert!(native_document.contains("mobile"));
+    assert!(after.keys().any(|file| file.ends_with(".js")));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn optional_props_with_literal_defaults_are_defined_inside_components() {
+    let (root, _, files) = fixture("");
+    let path = root.join("src/lib/Card.perk");
+    let src = r#"<script lang="ts">let { title = "guest" }: { title?: string } = $props();</script><p>{title.length}</p>"#;
+    let checker = TemplateChecker::new(&root, &files);
+    assert!(checker.check(&path, src).is_empty());
+    assert_eq!(
+        checker.check(&path, &src.replace(" = \"guest\"", "")).len(),
+        1
+    );
+}
+
+#[test]
+fn web_widget_spelling_uses_unsaved_component_and_native_spelling_stays_builtin() {
+    let src = r#"<script>import Button from "$lib/Button.perk";</script><Button caption="Go"/>"#;
+    let (root, path, mut files) = fixture(src);
+    let button = root.join("src/lib/Button.perk");
+    let native = root.join("src/routes/index.native.perk");
+    files.insert(button.clone(), "<button>{caption}</button>".into());
+    files.insert(native.clone(), "<Screen><Button caption='Go'>Go</Button></Screen>".into());
+    let at = src.find("caption").unwrap();
+    assert!(diagnostics(&root, &path, &files).is_empty());
+    assert!(diagnostics(&root, &native, &files).iter().any(|d| d.message.contains("caption")));
+    assert!(complete(&root, &path, &files, at).iter().any(|c| c.label == "caption"));
+    assert_eq!(definition(&root, &path, &files, at).unwrap().file, button);
+    let edits = rename(&root, &path, &files, at, "heading").unwrap();
+    assert_eq!(edits.len(), 2);
+    assert!(edits.iter().all(|e| e.location.file != native));
+}

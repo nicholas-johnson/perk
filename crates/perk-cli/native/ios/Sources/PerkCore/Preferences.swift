@@ -50,8 +50,8 @@ struct PreferenceKey: Hashable {
     }
 
     static func account(_ client: Client) -> String {
-        guard let token = client.tokens.token, !token.isEmpty else { return "guest" }
-        return digest(token)
+        let account = client.tokens.token.flatMap { $0.isEmpty ? nil : digest($0) } ?? "guest"
+        return client.linkHost.map { digest(account + ":" + $0) } ?? account
     }
 
     var storage: String {
@@ -125,6 +125,11 @@ final class Preferences {
         records[key]?.manualOnly = nil
         save(key)
         schedule(key, delay: .zero)
+    }
+
+    // Retryable writes remain on disk under their original host until it reopens.
+    var hasPendingOnce: Bool {
+        records.contains { !$0.key.retryable && $0.value.pending != nil }
     }
 
     func flush() {

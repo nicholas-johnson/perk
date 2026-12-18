@@ -1,0 +1,20 @@
+<script>
+  let status = $state("No image selected");
+  let show = $state(false);
+</script>
+<Screen title="Media">
+  <Scroll>
+    <Stack>
+      <Text>Use a test image. The example server discards the upload.</Text>
+      <PhotoPicker label="Send an image" name="photo" action="/photo" onstatus={(s) => status = s} />
+      <Camera label="Take and send a photo" name="photo" action="/photo" onstatus={(s) => status = s} />
+      <Text>{status}</Text>
+      <Toggle label="Show playback controls" bind:value={show} />
+      {#if show}
+        <Text>Replace these example URLs with your own HTTPS media to play them.</Text>
+        <Video label="Example video" src="https://media.example.invalid/clip.mp4" />
+        <Audio label="Example recording" src="https://media.example.invalid/voice.m4a" />
+      {/if}
+    </Stack>
+  </Scroll>
+</Screen>

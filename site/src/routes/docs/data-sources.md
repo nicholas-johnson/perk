@@ -211,14 +211,15 @@ Perk adds a second boundary: only fields a template reads are ever serialized. I
 A page chooses how to load each source:
 
 - `load="server"` calls the resolver while rendering the HTML. See [Server loading](/docs/server-loading/).
-- `load="stream"` sends a late section in the original HTML response in Perk 0.9. See [Ordered HTML streaming](/docs/server-loading/#ordered-html-streaming).
+- `load="stream"` sends late sections in document order. See [ordered HTML streaming](/docs/server-loading/#ordered-html-streaming).
+- `load="parallel"` sends independent sections as their results arrive. See [parallel streaming](/docs/server-loading/#parallel-streaming).
 - `load="client"` renders a loading placeholder, and the browser fetches the data from the page's `__data.json`, which calls the same resolver with the same session and args. See [Client loading](/docs/client-loading/).
 
 You write the resolver once. The authorization check, the upstream call and the shape of the view are identical on both paths. This is why the acceptance test can show that Alice and Bob each see only their own data through both the HTML and the endpoint.
 
 ## Typed remote operations
 
-Perk 0.9 generates Rust types and browser functions from `src/operations.toml`. Use a source for initial HTML. Use an operation for a later query or command with a specific public result.
+Perk 0.10 generates Rust types and browser functions from `src/operations.toml`. Use a source for initial HTML. Use an operation for a later query or command with a specific public result.
 
 ```toml
 [query.viewer]
@@ -314,9 +315,9 @@ Each `ActivityItem` also has an `account_id`. No template reads it, so it is not
 
 ## Structured arguments
 
-In Perk 0.9, `args={{ filter: { page, tags: ["books", "maps"] }, per: 25 }}` passes a nested JSON value alongside a normal scalar. Annotate the Rust field with `#[serde(deserialize_with = "perk::structured")]` and derive `Deserialize` on the filter type. Client-side state changes send the updated value in the query string. Validate incoming values and keep sensitive data out of URLs.
+In Perk 0.10, `args={{ filter: { page, tags: ["books", "maps"] }, per: 25 }}` passes a nested JSON value alongside a normal scalar. Annotate the Rust field with `#[serde(deserialize_with = "perk::structured")]` and derive `Deserialize` on the filter type. Client-side state changes send the updated value in the query string. Validate incoming values and keep sensitive data out of URLs.
 
-## Limitations in v0.9
+## Limitations in v0.10
 
 - Structured arguments are JSON-encoded in the URL. Keep values small and omit secrets.
 - A page declares one set of `args` per source. Client sources can [reload with fresh values](/docs/client-loading/#dependency-keys).

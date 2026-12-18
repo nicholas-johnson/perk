@@ -35,7 +35,7 @@
       status = "Saved.";
     } catch (error) {
       days = previous;
-      status = error.status === 400 ? error.message : "Save unconfirmed. Refresh to check.";
+      status = error instanceof Error && "status" in error && error.status === 400 ? error.message : "Save unconfirmed. Refresh to check.";
     } finally {
       busy = false;
     }

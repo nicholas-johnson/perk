@@ -67,6 +67,12 @@
           "default": "perk",
           "description": "Path to a CLI with perk lsp. Reload the window after changing this setting."
         },
+        "perk.languageServer.typescript": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Run the project-installed TypeScript compiler for typed view diagnostics in trusted workspaces. Requires Node and TypeScript. Reload the window after changing this setting."
+        },
         "perk.languageServer.enabled": {
           "type": "boolean",
           "default": true,

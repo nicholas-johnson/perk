@@ -16,6 +16,7 @@ use crate::script;
 
 mod extension;
 pub use extension::{NativeContract, NativeType};
+mod controls;
 mod input;
 mod preference;
 mod webview;
@@ -35,10 +36,6 @@ impl Client {
         }
     }
 }
-
-/// Widgets a native screen may use. These names are reserved: the parser
-/// treats them as elements, not as components, on every client.
-pub const WIDGETS: &[&str] = &["Button", "FilePicker", "Image", "List", "NativeView", "Preference", "Row", "Screen", "Scroll", "Stack", "Text", "TextField", "WebView"];
 
 pub fn is_widget(name: &str) -> bool {
     WIDGETS.contains(&name)
@@ -156,13 +153,18 @@ fn split_ident(s: &str) -> Option<(String, &str)> {
 /// Use the normal value attribute and edit action on both platforms. The
 /// assignment checker subsequently verifies that the target is writable state.
 pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos: usize) -> Result<(), Diag> {
-    let Some(index) = attrs.iter().position(|a| a.name == "bind:value") else { return Ok(()) };
-    if attrs.iter().enumerate().any(|(i, a)| i != index && matches!(a.name.as_str(), "bind:value" | "value" | "oninput")) {
-        return Err(Diag::new(pos, format!("`bind:value` already sets `value` and `oninput` on `<{tag}>`")));
+    if !matches!(tag,"TextField" | "Preference") && controls::input_type(tag).is_none() {
+        return Ok(());
+    }
+    let property = if controls::presentation(tag) { "open" } else { "value" };
+    let binding = if property == "open" { "bind:open" } else { "bind:value" };
+    let Some(index) = attrs.iter().position(|a| a.name == binding) else { return Ok(()) };
+    if attrs.iter().enumerate().any(|(i, a)| i != index && (a.name == binding || a.name == property || a.name == "oninput")) {
+        return Err(Diag::new(pos, format!("`{binding}` already sets `{property}` and `oninput` on `<{tag}>`")));
     }
     let attr = &mut attrs[index];
     if matches!(attr.value, AttrValue::Bare) {
-        attr.value = AttrValue::Parts(vec![Part::Expr(Expr::Path { root: "value".into(), segs: vec![], pos })]);
+        attr.value = AttrValue::Parts(vec![Part::Expr(Expr::Path { root: property.into(), segs: vec![], pos })]);
     }
     let target = match &attr.value {
         AttrValue::Parts(parts) => match parts.as_slice() {
@@ -170,38 +172,13 @@ pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos:
             _ => None,
         },
         _ => None,
-    }.ok_or_else(|| Diag::new(pos, format!("bind a {tag} to a single `$state` variable")).help("write `bind:value={draft}`"))?;
-    attr.name = "value".into();
+    }.ok_or_else(|| Diag::new(pos, format!("bind a {tag} to a single `$state` variable")).help(format!("write `{binding}={{draft}}`")))?;
+    attr.name = property.into();
     attrs.push(crate::parse::Attr {
         pos,
         name: "oninput".into(),
         value: AttrValue::Handler { js: format!("(__perkInput) => {target} = __perkInput"), pos },
     });
-    Ok(())
-}
-
-/// Widget names are reserved on the web too. A page cannot use them as HTML
-/// or as a component.
-pub fn reject_web_widgets(nodes: &[Node]) -> Result<(), Diag> {
-    for n in nodes {
-        match n {
-            Node::Element(e) if is_widget(&e.tag) => {
-                return Err(Diag::new(e.pos, format!("`<{}>` is a native widget, so a web page cannot use it", e.tag)).help("these names are reserved for `.native.perk` screens. Give a web component a different name"));
-            }
-            Node::Element(e) => reject_web_widgets(&e.children)?,
-            Node::Use { children, .. } => reject_web_widgets(children)?,
-            Node::If { branches, els, .. } => {
-                for (_, body) in branches {
-                    reject_web_widgets(body)?;
-                }
-                if let Some(body) = els {
-                    reject_web_widgets(body)?;
-                }
-            }
-            Node::Each { body, .. } | Node::Source { body, .. } => reject_web_widgets(body)?,
-            Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
-        }
-    }
     Ok(())
 }
 
@@ -221,7 +198,7 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
     if let Some(style) = &page.style {
         check_style(style, page.style_at.unwrap_or(0))?;
     }
-    if let Some((src, base)) = &page.script {
+    let state = if let Some((src, base)) = &page.script {
         let parsed = script::parse(src, *base)?;
         if let Some((_, Expr::Path { pos, .. })) = parsed.state.iter().find(|(_, v)| matches!(v, Expr::Path { .. })) {
             return Err(Diag::new(*pos, "a phone screen loads its data after launch").help("use a DataSource in the native screen and initialise local state with a literal"));
@@ -231,9 +208,9 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
             let at = src.find(rest).map_or(*base, |i| base + i);
             return Err(Diag::new(at, "a native view's script can only import sources and components and declare `$state`").help("event handlers are assignments such as `onclick={() => sort = \"title\"}`. Other logic belongs in a Rust resolver or action"));
         }
-    }
-    let state = state_names(page)?;
-    let mut known: Vec<String> = params.iter().chain(state.iter()).cloned().collect();
+        parsed.state
+    } else { Vec::new() };
+    let mut known: Vec<String> = params.iter().chain(state.iter().map(|(name, _)| name)).cloned().collect();
     walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut Default::default(), None)
 }
 
@@ -257,21 +234,68 @@ struct Widget {
     content: Content,
 }
 
-const SPECS: &[Widget] = &[
-    Widget { name: "Button", attrs: &["action", "class", "disabled", "fields", "href", "label", "more"], events: &["onclick"], content: Content::Any },
-    Widget { name: "FilePicker", attrs: &["accept", "action", "class", "fields", "label", "maxBytes", "name"], events: &["onstatus"], content: Content::None },
-    Widget { name: "Image", attrs: &["alt", "class", "src"], events: &[], content: Content::None },
-    Widget { name: "List", attrs: &["class"], events: &[], content: Content::Any },
-    Widget { name: "NativeView", attrs: &["name", "props", "events"], events: &[], content: Content::None },
-    Widget { name: "Preference", attrs: &["action", "key", "retry", "retryable", "scope", "value"], events: &["oninput", "onsaved", "onstatus"], content: Content::None },
-    Widget { name: "Row", attrs: &["adaptive", "class", "href"], events: &[], content: Content::Any },
-    Widget { name: "Screen", attrs: &["class", "title"], events: &[], content: Content::Any },
-    Widget { name: "Scroll", attrs: &["class"], events: &[], content: Content::Any },
-    Widget { name: "Stack", attrs: &["class"], events: &[], content: Content::Any },
-    Widget { name: "Text", attrs: &["class"], events: &[], content: Content::Text },
-    Widget { name: "WebView", attrs: &["id", "policy", "src", "asset", "class", "external", "send", "receive", "guard", "exchange", "grant"], events: &["onstatus"], content: Content::None },
-    Widget { name: "TextField", attrs: &["class", "kind", "label", "multiline", "placeholder", "rows", "value"], events: &["oninput"], content: Content::None },
-];
+// Keep parser recognition, editor completions and validation in one catalogue.
+macro_rules! widgets {
+    ($($name:literal => $attrs:expr, $events:expr, $content:ident;)*) => {
+        pub const WIDGETS: &[&str] = &[$($name),*];
+        const SPECS: &[Widget] = &[$(Widget {
+            name: $name, attrs: &$attrs, events: &$events, content: Content::$content,
+        }),*];
+    };
+}
+
+widgets! {
+    "Alert" => ["class", "open", "title", "message"], ["oninput", "onconfirm"], None;
+    "Audio" => ["class", "src", "label"], [], None;
+    "Avatar" => ["class", "src", "alt"], [], None;
+    "Badge" => ["class"], [], Text;
+    "Button" => ["action", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
+    "Camera" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
+    "Carousel" => ["class"], [], Any;
+    "Checkbox" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
+    "Confirm" => ["class", "open", "title", "message"], ["oninput", "onconfirm", "oncancel"], None;
+    "DatePicker" => ["class", "label", "value", "disabled", "readonly"], ["oninput"], None;
+    "Dialog" => ["class", "open", "title"], ["oninput"], Any;
+    "Disclosure" => ["class", "open", "label"], ["oninput"], Any;
+    "Divider" => ["class"], [], None;
+    "FilePicker" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
+    "Grid" => ["class", "columns"], [], Any;
+    "Icon" => ["class", "name", "label"], [], None;
+    "Image" => ["alt", "class", "src"], [], None;
+    "List" => ["class"], [], Any;
+    "Menu" => ["class", "label"], [], Any;
+    "NativeView" => ["name", "props", "events"], [], None;
+    "Overlay" => ["class"], [], Any;
+    "Pager" => ["class"], [], Any;
+    "PhotoPicker" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
+    "Picker" => ["class", "label", "value", "disabled", "readonly", "options"], ["oninput"], None;
+    "Preference" => ["action", "key", "retry", "retryable", "scope", "value"], ["oninput", "onsaved", "onstatus"], None;
+    "Progress" => ["class", "label", "value"], [], None;
+    "RadioGroup" => ["class", "label", "value", "disabled", "readonly", "options"], ["oninput"], None;
+    "Row" => ["adaptive", "class", "href"], [], Any;
+    "Screen" => ["class", "title"], [], Any;
+    "Scroll" => ["class", "horizontal"], [], Any;
+    "SearchField" => ["class", "label", "value", "disabled", "readonly", "placeholder"], ["oninput", "onsubmit"], None;
+    "Section" => ["class", "title"], [], Any;
+    "SegmentedControl" => ["class", "label", "value", "disabled", "readonly", "options"], ["oninput"], None;
+    "Sheet" => ["class", "open", "title"], ["oninput"], Any;
+    "Slider" => ["class", "label", "value", "disabled", "readonly", "min", "max", "step"], ["oninput"], None;
+    "Snackbar" => ["class", "open", "message"], ["oninput"], None;
+    "Spacer" => ["class"], [], None;
+    "Spinner" => ["class", "label"], [], None;
+    "Stack" => ["class"], [], Any;
+    "Stepper" => ["class", "label", "value", "disabled", "readonly", "min", "max", "step"], ["oninput"], None;
+    "SwipeAction" => ["class", "label"], ["onclick"], Any;
+    "Text" => ["class"], [], Text;
+    "TextField" => ["class", "kind", "label", "multiline", "placeholder", "rows", "value", "disabled", "readonly"], ["oninput", "onsubmit"], None;
+    "TimePicker" => ["class", "label", "value", "disabled", "readonly"], ["oninput"], None;
+    "Toast" => ["class", "open", "message"], ["oninput"], None;
+    "Toggle" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
+    "Toolbar" => ["class"], [], Any;
+    "ToolbarItem" => ["class"], [], Any;
+    "Video" => ["class", "src", "label"], [], None;
+    "WebView" => ["id", "policy", "src", "asset", "class", "external", "send", "receive", "guard", "exchange", "grant"], ["onstatus"], None;
+}
 
 /// Keyboards and entry modes a `<TextField kind>` can ask for.
 pub const FIELD_KINDS: &[&str] = &["text", "email", "number", "password", "url"];
@@ -321,9 +345,9 @@ fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
 /// Checks one widget against its closed attribute set.
 ///
 /// `inside` names the widgets around it, outermost first.
-fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
+fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
     let Some(w) = spec(&e.tag) else {
-        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("native screens use Screen, Stack, Row, Text, Image, List, Button, FilePicker, TextField, Scroll, NativeView, WebView and Preference"));
+        return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("use a native widget such as Screen, Stack, Text, Button or Picker, or import a .native.perk component"));
     };
     let tag = w.name;
     if tag == "Screen"
@@ -331,7 +355,11 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
     {
         return Err(Diag::new(e.pos, format!("`<Screen>` is the whole screen, so it cannot go inside `<{outer}>`")).help("a view has one `<Screen>`, around everything else"));
     }
-    if inside.contains(&"Button") && NOT_IN_BUTTON.contains(&tag) {
+    if inside.contains(&"Button")
+        && (NOT_IN_BUTTON.contains(&tag)
+            || (!w.events.is_empty() && tag != "Preference")
+            || matches!(tag, "Menu" | "Audio" | "Video" | "Pager" | "Carousel"))
+    {
         return Err(Diag::new(e.pos, format!("`<{tag}>` cannot go inside a `<Button>`")).help("a press has one target. Put them side by side in a `<Row>`"));
     }
     match w.content {
@@ -342,13 +370,14 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
                 "NativeView" => r#"<NativeView name="Dial" />"#,
                 "WebView" => r#"<WebView id="panel" policy="local" asset="index.html" />"#,
                 "Image" => r#"<Image src="/logo.png" alt="Perk" />"#,
-                _ => r#"<TextField value={name} oninput={(text) => name = text} />"#,
+                "TextField" => r#"<TextField value={name} oninput={(text) => name = text} />"#,
+                _ => return Err(Diag::new(e.pos, format!("`<{tag}>` takes no content")).help(takes(w))),
             };
             return Err(Diag::new(e.pos, format!("`<{tag}>` takes no content")).help(format!("write `{example}`")));
         }
         Content::Text => {
             if let Some(child) = first_widget(&e.children) {
-                return Err(Diag::new(child.pos, format!("`<Text>` holds text, not `<{}>`", child.tag)).help("close the `<Text>` first, or put both in a `<Row>`"));
+                return Err(Diag::new(child.pos, format!("`<{tag}>` holds text, not `<{}>`", child.tag)).help("close the `<Text>` first, or put both in a `<Row>`"));
             }
         }
         _ => {}
@@ -373,10 +402,10 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
                 return Err(Diag::new(*pos, format!("`<{tag}>` has no `{name}` event")).help(help));
             }
             let assign = check_assign(js, *pos, state, known)?;
-            if tag == "Button" && name == "onclick"
+            if !matches!(tag, "NativeView" | "WebView") && matches!(name, "onclick" | "onlongpress" | "onconfirm" | "oncancel" | "onsubmit")
                 && let Some(param) = &assign.param
             {
-                return Err(Diag::new(*pos, format!("`onclick` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. `oninput` passes the text in a field"));
+                return Err(Diag::new(*pos, format!("`{name}` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. `oninput` passes the text in a field"));
             }
             continue;
         }
@@ -405,6 +434,7 @@ fn check_widget(e: &crate::parse::Element, state: &[String], known: &[String], i
         }
         _ => {}
     }
+    controls::check(e, state, inside)?;
     Ok(w)
 }
 
@@ -420,9 +450,10 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
         "adaptive" if tag == "Row" => return Err(Diag::new(pos, "write `<Row adaptive>`")),
         "multiline" if tag == "TextField" => {}
         "retryable" if tag == "Preference" => {}
-        "disabled" => {
+        "horizontal" if tag == "Scroll" && matches!(value, AttrValue::Bare) => {}
+        "disabled" | "readonly" => {
             if !matches!(value, AttrValue::Bare) && !one_expr(value) {
-                return Err(Diag::new(pos, "`disabled` is written bare or as one expression").help("write `disabled` or `disabled={count === 0}`"));
+                return Err(Diag::new(pos, format!("`{name}` is written bare or as one expression")).help("write `disabled` or `disabled={count === 0}`"));
             }
         }
         "class" => match value {
@@ -453,14 +484,7 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
     Ok(())
 }
 
-fn state_names(page: &PageFile) -> Result<Vec<String>, Diag> {
-    let Some((src, base)) = &page.script else {
-        return Ok(Vec::new());
-    };
-    Ok(script::parse(src, *base)?.state.into_iter().map(|(n, _)| n).collect())
-}
-
-fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut Vec<&'static str>, views: &mut webview::Views, pager: Option<&str>) -> Result<(), Diag> {
+fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, inside: &mut Vec<&'static str>, views: &mut webview::Views, pager: Option<&str>) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
@@ -525,13 +549,13 @@ fn walk(nodes: &[Node], state: &[String], known: &mut Vec<String>, inside: &mut 
     Ok(())
 }
 
-fn check_assign(js: &str, pos: usize, state: &[String], known: &[String]) -> Result<Assign, Diag> {
+fn check_assign(js: &str, pos: usize, state: &[(String, Expr)], known: &[String]) -> Result<Assign, Diag> {
     let assign = parse_handler(js, pos)?;
-    if !state.iter().any(|n| n == &assign.name) {
+    if !state.iter().any(|(n, _)| n == &assign.name) {
         return Err(Diag::new(pos, format!("`{}` is not `$state`", assign.name)).help("a native handler can only assign a `$state` variable declared in this view"));
     }
     if let Some(param) = &assign.param
-        && state.iter().any(|n| n == param)
+        && state.iter().any(|(n, _)| n == param)
     {
         return Err(Diag::new(pos, format!("`({param})` has the same name as `$state` `{param}`")).help("give the handler's value another name, such as `(text) => name = text`"));
     }
@@ -548,7 +572,7 @@ fn check_assign(js: &str, pos: usize, state: &[String], known: &[String]) -> Res
 fn expr_pos(e: &Expr) -> usize {
     match e {
         Expr::Path { pos, .. } => *pos,
-        Expr::Not(inner) | Expr::Optional(inner) | Expr::Cond(inner, _, _) => expr_pos(inner),
+        Expr::Math(_, inner) | Expr::Not(inner) | Expr::Optional(inner) | Expr::Cond(inner, _, _) => expr_pos(inner),
         Expr::Bin(_, a, _) => expr_pos(a),
         _ => 0,
     }
@@ -970,7 +994,8 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                     AttrValue::Handler { js, pos } => {
                         let assign = parse_handler(js, *pos)?;
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
-                        let ty = contract.as_ref().and_then(|c| c.events.get(event)).copied();
+                        let ty = contract.as_ref().and_then(|c| c.events.get(event)).copied()
+                            .or_else(|| if event == "input" { controls::input_type(&e.tag) } else { None });
                         on.push(format!("{}:{}", jstr(event), handler_json(&assign, ty)));
                     }
                     AttrValue::Object { entries } => {
@@ -1060,6 +1085,7 @@ pub fn expr_json(e: &Expr) -> String {
             let fields = fs.iter().map(|(k, v)| format!("{{\"key\":{},\"value\":{}}}", jstr(k), expr_json(v))).collect::<Vec<_>>().join(",");
             format!("{{\"obj\":[{fields}]}}")
         }
+        Expr::Math(op, inner) => format!("{{\"op\":{},\"left\":{}}}", jstr(op.name()), expr_json(inner)),
         Expr::Not(inner) => format!("{{\"not\":{}}}", expr_json(inner)),
         Expr::Optional(inner) => match inner.as_ref() {
             Expr::Path { root, segs, .. } => path_json(root, segs, true),

@@ -43,6 +43,15 @@ object Evaluate {
                 "??" -> return if (a === Val.Null || a === Val.Undefined) rhs() else a
                 "&&" -> return if (a.truthy) rhs() else a
                 "||" -> return if (a.truthy) a else rhs()
+                "abs" -> return Val.Num(kotlin.math.abs(a.number))
+                "floor" -> return Val.Num(kotlin.math.floor(a.number))
+                "ceil" -> return Val.Num(kotlin.math.ceil(a.number))
+                "trunc" -> return Val.Num(kotlin.math.truncate(a.number))
+                "round" -> {
+                    val x = a.number
+                    // JS rounds ties toward positive infinity. Keep the sign of zero.
+                    return Val.Num(if (kotlin.math.abs(x % 1.0) == 0.5) kotlin.math.ceil(x) else kotlin.math.round(x))
+                }
                 "min" -> return Val.Num(kotlin.math.min(a.number, rhs().number))
                 "max" -> return Val.Num(kotlin.math.max(a.number, rhs().number))
                 "includes" -> {

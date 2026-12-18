@@ -104,6 +104,18 @@ fn expression_cases() -> Vec<(&'static str, Value)> {
     for (expr, state) in [
         ("Math.max(1, Math.min(n, obj.stock))", json!({"n": 12, "obj": {"stock": 7}})),
         ("Math.max(1, Math.min(n, obj.stock))", json!({"n": -2, "obj": {"stock": 7}})),
+        ("Math.abs(n)", json!({"n": -3.25})),
+        ("Math.floor(n)", json!({"n": -1.25})),
+        ("Math.ceil(n)", json!({"n": 1.25})),
+        ("Math.trunc('-3.75')", json!({})),
+        ("Math.round(Math.abs(n))", json!({"n": -2.5})),
+        ("Math.round(n)", json!({"n": -2.5})),
+        ("Math.round(n)", json!({"n": 0.49999999999999994})),
+        ("Math.round(n)", json!({"n": ninf})),
+        ("Math.trunc(n)", json!({"n": nan})),
+        ("1 / Math.round(n)", json!({"n": -0.5})),
+        ("1 / Math.ceil(n)", json!({"n": -0.25})),
+        ("1 / Math.trunc(n)", json!({"n": -0.25})),
         ("Math.min('5', true)", json!({})),
         ("Math.max(null, -9)", json!({})),
         ("Math.min(n, 5)", json!({"n": nan})),
@@ -413,7 +425,7 @@ fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) 
 #[test]
 fn screens() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("screens");
-    let files: Vec<(String, String)> = ["extension", "upload", "preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
+    let files: Vec<(String, String)> = ["controls", "extension", "upload", "preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
         .iter()
         .map(|name| {
             let rel = format!("{name}.native.perk");
@@ -445,6 +457,12 @@ fn screens() {
     let picks = json!({ "items": [{ "id": "a", "text": "Ada" }, { "id": "b", "text": "Bea 😀" }] });
 
     let cases = vec![
+        run("controls", document(&compiled, "/controls"), &[], vec![
+            Step::Event(&[0, 0], "input", Some("true")),
+            Step::Event(&[0, 1], "input", Some("3")),
+            Step::Event(&[0, 2], "input", Some("Express, tracked")),
+            Step::Event(&[0, 3], "input", Some("false")),
+        ]),
         run("extension", document(&compiled, "/extension"), &[], vec![
             Step::Event(&[0, 0, 0], "change", Some("0.5")),
             Step::Event(&[0, 0, 0], "toggle", Some("true")),

@@ -1,0 +1,11 @@
+<script>
+  import Screen from "$lib/Screen.perk";
+  import Button from "$lib/Button.perk";
+  import Picker from "$lib/Picker.perk";
+  let pickup = $state(true);
+</script>
+<title>Order settings</title>
+<Screen title="Order settings">
+  <Button caption="Switch method" onclick={() => pickup = !pickup} />
+  <Picker choice={pickup ? "Pickup" : "Post"} />
+</Screen>

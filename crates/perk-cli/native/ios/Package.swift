@@ -22,7 +22,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "PerkCore", path: "Sources/PerkCore", swiftSettings: [.define("PERK_WEB")]),
-        .target(name: "PerkUI", dependencies: ["PerkCore"], path: "Sources/PerkUI", swiftSettings: [.define("PERK_WEB")]),
+        .target(name: "PerkUI", dependencies: ["PerkCore"], path: "Sources/PerkUI", swiftSettings: [.define("PERK_WEB"), .define("PERK_PHOTO"), .define("PERK_PLAYBACK"), .define("PERK_CAMERA")]),
         .testTarget(name: "PerkCoreTests", dependencies: ["PerkCore"], path: "Tests/PerkCoreTests"),
         .testTarget(name: "PerkUITests", dependencies: ["PerkUI", "PerkCore"]),
     ]

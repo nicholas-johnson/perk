@@ -1,0 +1,79 @@
+<script>
+  import Card from "$lib/Card.native.perk";
+  import SettingsRow from "$lib/SettingsRow.native.perk";
+  import EmptyState from "$lib/EmptyState.native.perk";
+  import ProfileBadge from "$lib/ProfileBadge.native.perk";
+  let query = $state("");
+  let alerts = $state(true);
+  let compact = $state(false);
+  let delivery = $state("Pickup");
+  let options = $state(["Pickup", "Post"]);
+  let quantity = $state(2);
+  let day = $state("2028-02-29");
+  let time = $state("14:30");
+  let details = $state(false);
+  let sheet = $state(false);
+  let dialog = $state(false);
+  let alert = $state(false);
+  let confirm = $state(false);
+  let toast = $state(false);
+  let snack = $state(false);
+</script>
+<Screen title="Order settings">
+  <Toolbar>
+    <ToolbarItem><Button onclick={() => sheet = true}>Summary</Button></ToolbarItem>
+    <ToolbarItem>
+      <Menu label="More">
+        <Button onclick={() => dialog = true}>Details</Button>
+        <Button onclick={() => confirm = true}>Reset</Button>
+      </Menu>
+    </ToolbarItem>
+  </Toolbar>
+  <Scroll>
+    <Stack>
+      <SearchField label="Find an order" placeholder="Reference" bind:value={query} onsubmit={() => alert = true} />
+      {#if query}<EmptyState message="No matching order" />{/if}
+      <ProfileBadge name="Guest" src="/avatar.png" />
+      <Card title="Notifications">
+        <SettingsRow title="Updates"><Toggle label="Send alerts" bind:value={alerts} /></SettingsRow>
+        <Checkbox label="Compact summary" bind:value={compact} />
+      </Card>
+      <Divider />
+      <Section title="Delivery">
+        <SegmentedControl label="Method" options={options} bind:value={delivery} />
+        <Disclosure label="More options" bind:open={details}>
+          <RadioGroup label="Method" options={options} bind:value={delivery} />
+          <Picker label="Method" options={options} bind:value={delivery} />
+        </Disclosure>
+        <DatePicker label="Day" bind:value={day} />
+        <TimePicker label="Time" bind:value={time} />
+      </Section>
+      <Stepper label="Quantity" min={1} max={10} bind:value={quantity} />
+      <Slider label="Quantity" min={1} max={10} step={1} bind:value={quantity} />
+      <Progress label="Capacity" value={quantity / 10} />
+      <Grid columns={2}>
+        <Button onclick={() => toast = true} onlongpress={() => dialog = true}>Preview</Button>
+        <Button onclick={() => snack = true}>Save locally</Button>
+      </Grid>
+      <SwipeAction label="Reset quantity" onclick={() => quantity = 1}>
+        <Text>Quantity {quantity}</Text>
+      </SwipeAction>
+      <Button onclick={() => quantity = 1}>Reset quantity</Button>
+      <Scroll horizontal><Row><Badge>{delivery}</Badge><Badge>{day}</Badge><Badge>{time}</Badge></Row></Scroll>
+      <Overlay><Spinner label="Loading example" /></Overlay>
+      <Pager><Text>Order</Text><Text>Delivery</Text></Pager>
+      <Carousel><Text>Pickup</Text><Text>Post</Text></Carousel>
+    </Stack>
+  </Scroll>
+  <Sheet title="Summary" bind:open={sheet}><Text>{quantity} items by {delivery}</Text></Sheet>
+  <Dialog title="Details" bind:open={dialog}><Text>{day} at {time}</Text></Dialog>
+  <Confirm title="Reset quantity?" message="Return to one item" bind:open={confirm} onconfirm={() => quantity = 1} />
+  <Alert title="Search" message="No matching order" bind:open={alert} />
+  <Toast message="Preview ready" bind:open={toast} />
+  <Snackbar message="Updated for this visit" bind:open={snack} />
+</Screen>
+<style>
+  Stack { gap: 14; padding: 12; }
+  Row { gap: 8; }
+  Scroll { grow: 1; }
+</style>

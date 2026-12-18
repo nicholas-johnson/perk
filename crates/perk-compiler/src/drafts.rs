@@ -125,7 +125,7 @@ impl Gen<'_> {
                 }
                 format!("structuredClone(__initial[{}]{path} ?? null)", js_str(root))
             } else {
-                self.js_val(expr, &vec![]).unwrap()
+                self.js_val(expr, &vec![], "c").unwrap()
             };
             init.push(format!("{}: {value}", js_str(name)));
         }

@@ -25,9 +25,9 @@ Use it inside a loop where each row has a title and an ID.
 
 The spread supplies the rendered field `title`. The callback is browser code. Only the row fields that its handler reads need to cross the boundary for that handler. A named callback such as `onpick={choose}` also works. Pass props to browser functions from inline handlers, since script functions are shared by component instances.
 
-Use one top-level declaration with simple names and constant defaults, such as `let { title, count = 0 } = $props()`. Destructuring aliases and rest parameters are unsupported. TypeScript annotations are erased at build time. The compiler checks required names and unknown keys. A TypeScript checker is still needed for value types. Existing inferred props and ordinary event forwarding remain available.
+Use one top-level declaration with simple names and constant defaults, such as `let { title, count = 0 } = $props()`. The [Perk 0.10 compiler](p13-svelte-syntax.md) also accepts `let { title: heading, ...rest } = $props()`. Use `heading` locally and forward the remaining known keys with `{...rest}` on an element or component. TypeScript annotations are erased at build time. The compiler checks required names and unknown keys. A TypeScript checker is still needed for value types. Existing inferred props and ordinary event forwarding remain available.
 
-## Closed spreads
+## Attribute and prop spreads
 
 HTML accepts literal objects and named constant records declared before the spread. A spread record is dedicated to the template.
 
@@ -41,7 +41,7 @@ HTML accepts literal objects and named constant records declared before the spre
 
 Use `{...(busy ? waiting : ready)}` to choose between records or object literals with the same known keys. Rust renders the initial branch and the browser tracks reactive conditions. See [P7](p7-syntax-and-reactivity.md).
 
-Keys must be identifiers. Write event and style attributes explicitly. Components also accept one field path spread, such as `{...row}`. Its field names come from the component's rendered props. Explicit values override that path spread. Use `{title}` as shorthand for `title={title}`.
+P13 allows different keys in HTML branches and accepts quoted `aria-*` and `data-*` names outside Perk’s reserved namespace. HTML can also spread a local state object for [selected attributes](p13-svelte-syntax.md#attribute-precedence-and-removal). Component spreads retain a known prop contract. Write event and style attributes explicitly. Components also accept one field path spread, such as `{...row}`. Its field names come from the component's rendered props. Explicit values override that path spread. Use `{title}` as shorthand for `title={title}`.
 
 ## Local snippets
 

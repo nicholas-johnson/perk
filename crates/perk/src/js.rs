@@ -322,6 +322,12 @@ pub fn extreme(a: &Val, b: &Val, max: bool) -> Val<'static> {
     Val::Num(if a.total_cmp(&b).is_gt() == max { a } else { b })
 }
 
+/// JS Math.round breaks ties toward positive infinity. Truncating a
+/// negative tie preserves the sign of zero without adding 0.5 to the input.
+pub fn round(n: f64) -> f64 {
+    if n.fract() == -0.5 { n.trunc() } else { n.round() }
+}
+
 /// Array.includes compares scalars with SameValueZero.
 pub fn includes(list: &Val, needle: &Val) -> Val<'static> {
     Val::Bool(matches!(list, Val::List(xs) if xs.iter().any(|item|
@@ -443,6 +449,31 @@ pub fn attr(out: &mut String, name: &str, v: &Val) {
             out.push_str("=\"");
             escape_into(out, &v.to_text());
             out.push('"');
+        }
+    }
+}
+
+/// Dynamic attributes may only affect presentation. Keep this list in
+/// sync with the browser loop emitted by perk-compiler's js_element.
+pub fn spread_attrs(out: &mut String, record: &Val, taken: &[&str]) {
+    let Val::Obj(fields) = record else { return };
+    for (i, (name, value)) in fields.iter().enumerate() {
+        // A JS object literal keeps the last value for a duplicate key.
+        if fields[i + 1..].iter().any(|(other, _)| other == name) {
+            continue;
+        }
+        let name = name.as_ref();
+        let allowed = matches!(name,
+            "title" | "role" | "placeholder" | "hidden" | "disabled" | "required"
+            | "readonly" | "inert" | "tabindex" | "alt")
+            || ((name.starts_with("aria-") || name.starts_with("data-"))
+                && !name.starts_with("data-perk")
+                && name.len() > 5
+                && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'));
+        if allowed && !taken.contains(&name)
+            && matches!(value, Val::Bool(_) | Val::Num(_) | Val::Str(_))
+        {
+            attr(out, name, value);
         }
     }
 }
@@ -575,6 +606,18 @@ mod tests {
         attr(&mut out, "aria-pressed", &Val::Bool(false));
         attr(&mut out, "aria-pressed", &Val::Null);
         assert_eq!(out, " disabled aria-pressed=\"true\" aria-pressed=\"false\"");
+    }
+
+    #[test]
+    fn state_spread_allows_only_presentation_attributes() {
+        let mut html = String::new();
+        let record = from_projection(&serde_json::json!({
+            "title": "overridden", "aria-label": "<x>", "disabled": true,
+            "onclick": "bad", "style": "bad", "data-perk-on": "bad", "href": "bad",
+            "data- onfocus": "bad", "placeholder": {"nested": "bad"}, "tabindex": null
+        }));
+        spread_attrs(&mut html, &record, &["title"]);
+        assert_eq!(html, r#" aria-label="&lt;x&gt;" disabled"#);
     }
 
     #[test]

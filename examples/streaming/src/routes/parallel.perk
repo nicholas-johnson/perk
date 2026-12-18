@@ -14,7 +14,7 @@
   </DataSource>
   <DataSource source={quick} load="parallel" let:data>
     <template slot="failure">Unavailable.</template>
-    <p id="quick">{#each data.items as item}{item}{/each}</p>
+    <p id="quick" tabindex="-1">{#each data.items as item}{item}{/each}</p>
   </DataSource>
   <DataSource source={failed} load="parallel" let:data>
     <template slot="failure"><p id="fallback">Activity unavailable.</p></template>

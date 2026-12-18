@@ -23,7 +23,7 @@ Inside a checkout of the repository you can also run it without installing, as `
 
 | Command | What it does |
 |---|---|
-| `perk new <path>` | Creates an app with a static page, a counter, a page that loads server data, a layout, a component and tests. `--static` writes a static site instead. |
+| `perk new [path]` | Creates an app, a static site, a blog or a dashboard. |
 | `perk add <kind> <name>` | Adds a page, layout or component to an app. |
 | `perk dev` | Runs the app, and on every save rebuilds it, restarts it and updates open pages. |
 | `perk check` | Compiles every page, layout and component and reports errors, without running Cargo. |
@@ -40,11 +40,31 @@ Inside a checkout of the repository you can also run it without installing, as `
 
 ### perk new
 
-Perk 0.9 adds `perk new journal --template blog` for a static blog and `perk new team --template dashboard` for a Rust-backed project list with a demo session. Anyone can enter the demo account. Replace that action before serving private data.
+Run `perk new` in a terminal to choose a project directory, starter, hosting mode and Tailwind CSS. Press Enter to accept a default. If you supply the path or a flag, Perk skips the corresponding question.
+
+```text
+$ perk new
+Project directory [my-app] journal
+  1. App         A starter project with example pages
+  2. Blog        A static site with a sample post
+  3. Dashboard   A Rust server with a demo sign-in
+Which starter? [1] 2
+Enable Tailwind CSS (requires the Tailwind CLI)? [y/N] y
+```
+
+The blog is always static. The dashboard needs a Rust server, so only the app starter asks about static hosting. If you enable Tailwind, run `npm install` in the project directory before `perk dev`.
+
+To skip the questions, pass `--yes` (`-y`). Perk also skips them when `CI` is set or when standard input or standard error is redirected. Supply a path in these cases, or use `--interactive` to ask the questions anyway.
 
 ```bash
-perk new my-app
+perk new my-app --yes
+perk new journal --template blog --tailwind --yes
+perk new team --template dashboard --yes
 ```
+
+Anyone can enter the dashboard's demo account. Replace the demo sign-in action before serving private data.
+
+The default app has these files.
 
 ```text
 my-app/
@@ -67,13 +87,16 @@ my-app/
 
 | Option | Meaning |
 |---|---|
+| `-y`, `--yes` | Skip questions and accept defaults for unspecified options. |
+| `--interactive` | Ask questions even in CI or with redirected input. |
+| `--template <name>` | Choose `app` (default), `blog` or `dashboard`. |
 | `--name <name>` | The package name. Defaults to the last part of the path. |
 | `--static` | Writes `[build] output = "static"`, a `public/` directory with a favicon, and `.github/workflows/pages.yml`. The home page and an about page replace the counter and the per-request page. Set `[build] base` before deploying to a subdirectory. See [A static site](/docs/prerendering/#a-static-site). |
 | `--tailwind` | Turns on [Tailwind](/docs/styling/) with `[build] tailwind = true` in `perk.toml`, uses utility classes in the layout, and adds a `package.json` for the Tailwind CLI. Run `npm install` before the first build. |
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.9.x writes `perk = "0.9"` and `perk-compiler = "0.9"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.10.x writes `perk = "0.10"` and `perk-compiler = "0.10"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -119,13 +142,28 @@ The app must bind with `perk::dev::listener(addr)`. Apps made by `perk new` do; 
 perk check
 ```
 
-Runs the page compiler directly on `src/routes` and `src/lib`, with the app's `perk.toml`, and prints the same diagnostics as a build. It finishes in milliseconds because it does not compile Rust. Use `cargo check` for that. Without `-p` it checks every app in the workspace. It exits with status 1 if any page fails.
+Runs the page compiler directly on `src/routes` and `src/lib`, with the app's `perk.toml`, and reports compiler and template diagnostics. It does not compile Rust. Use `cargo check` for that. Without `-p` it checks every app in the workspace. It exits with status 1 if any page fails.
+
+In Perk 0.10, Rust checks nullable field access and common scalar component props by default. For a nullable string, use `{profile.nickname?.length ?? 0}` or guard the access with `{#if profile.nickname}`. Passing a number to a string prop also fails the check.
+
+For stricter checks of web scripts marked `lang="ts"`, template expressions and component calls, run these commands in the app directory.
+
+```bash
+npm install --save-dev typescript@5.9.3
+perk check --typescript --json
+```
+
+This opt-in check uses Node on the developer machine or in CI. It uses strict compiler settings and the fields projected for each view. It does not load project TypeScript plugins or custom compiler options. The default check and deployed server need no Node runtime.
 
 ### perk lsp
 
 Configure your language client to run `perk lsp --stdio` for `.perk` files. The [VS Code and Cursor extension](https://github.com/nicholas-johnson/perk/tree/main/editors/vscode) starts the server automatically in a trusted workspace.
 
-Try completion inside an imported component tag or on a projected field. Use go-to-definition on an imported resolver to jump to its Rust function. The editor checks unsaved documents independently. For workspace-wide checks, run `perk check --json`. It prints a JSON array with file paths, zero-based UTF-8 byte offsets (`start` inclusive and `end` exclusive), one-based lines and columns, severity, message and optional help. Errors fail the check. Accessibility warnings about labels, image alternatives and keyboard controls are advisory.
+Try completion inside an imported component tag or on a projected field. Use go-to-definition on an imported resolver to jump to its Rust function. The editor uses unsaved documents. In Perk 0.10, use Find References and Rename Symbol on a component prop to update its callers. Renaming `title` to `heading` changes `<Card {title} />` to `<Card heading={title} />`. You can also expand attribute shorthand from the code actions menu.
+
+For the optional TypeScript checks, launch `perk lsp --stdio --typescript` or enable `perk.languageServer.typescript` in VS Code user settings and reload the window.
+
+For workspace-wide checks, run `perk check --json`. It prints a JSON array with file paths, zero-based UTF-8 byte offsets (`start` inclusive and `end` exclusive), one-based lines and columns, severity, message and optional help. Errors fail the check. Accessibility warnings about labels, image alternatives and keyboard controls are advisory.
 
 ### perk types
 
@@ -139,7 +177,7 @@ Run this in the app directory after changing routes or templates. Use `-p <packa
 
 When a contract exists, the default output includes an `Operations` interface. The `--operations` option emits a declaration for the [typed remote operations](/docs/data-sources/#typed-remote-operations) module.
 
-For a route pattern `R` from `perk routes`, use `Params<R>` for URL parameters, `Handoff<R>` for the inline JSON or `null`, and `ClientSources<R>` for client-loaded sources. Field paths follow the compiler's projections. Perk 0.9 infers common primitives, nullable fields and lists from saved resolver signatures and structs in `src/sources.rs` or `src/sources/mod.rs`. Narrow unknown values before use.
+For a route pattern `R` from `perk routes`, use `Params<R>` for URL parameters, `Handoff<R>` for the inline JSON or `null`, and `ClientSources<R>` for client-loaded sources. Field paths follow the compiler's projections. Perk 0.10 infers common primitives, nullable fields and lists from saved resolver signatures and structs in `src/sources.rs` or `src/sources/mod.rs`. It also follows local modules, imports, re-exports and aliases. Narrow unknown values before use, particularly for custom serializers.
 
 The account demo can use these declarations in a TypeScript module beside `perk.d.ts`.
 

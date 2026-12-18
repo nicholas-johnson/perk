@@ -137,16 +137,18 @@ async fn backend_contract(b: &dyn SessionBackend) {
     b.rotate(None, &fresh, &data(None), long).await.unwrap();
     assert!(b.get(&fresh, long).await.unwrap().is_some());
 
-    // idle expiry, and a read restarts the clock
-    let idle = Duration::from_millis(400);
+    // Each wait must be shorter than the timeout, but together they must
+    // exceed it. Leave room for the file backend to sync on busy CI disks.
+    let idle = Duration::from_secs(2);
+    let interval = Duration::from_millis(1100);
     let (kept, gone) = (random_token(), random_token());
-    b.put(&kept, &data(Some("carol")), idle).await.unwrap();
     b.put(&gone, &data(Some("dave")), idle).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    b.put(&kept, &data(Some("carol")), idle).await.unwrap();
+    tokio::time::sleep(interval).await;
     assert!(b.get(&kept, idle).await.unwrap().is_some());
-    tokio::time::sleep(Duration::from_millis(250)).await;
-    assert!(b.get(&kept, idle).await.unwrap().is_some(), "used 250ms ago");
-    assert_eq!(b.get(&gone, idle).await.unwrap(), None, "unused for 500ms");
+    tokio::time::sleep(interval).await;
+    assert!(b.get(&kept, idle).await.unwrap().is_some(), "read renewed the session");
+    assert_eq!(b.get(&gone, idle).await.unwrap(), None, "idle session expired");
 
     for id in [&signed_in, &fresh, &kept] {
         b.delete(id).await.unwrap();

@@ -1,3 +1,4 @@
+.DS_Store
 target/
 dist/
 site/dist*/
@@ -15,3 +16,4 @@ sessions.tmp
 crates/perk-cli/native/android/build/
 crates/perk-cli/native/android/*/build/
 local.properties
+/site/public/playground.wasm

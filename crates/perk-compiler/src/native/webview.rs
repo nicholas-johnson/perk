@@ -22,7 +22,7 @@ fn identifier(s: &str) -> bool {
 
 // Limit the authority to a common subset of native URL parsers. In
 // particular avoid userinfo, Unicode conversion and shorthand IP syntax.
-fn https(s: &str, origin: bool) -> bool {
+pub(super) fn https(s: &str, origin: bool) -> bool {
     let Some(rest) = s.strip_prefix("https://") else {
         return false;
     };

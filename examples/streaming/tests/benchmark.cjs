@@ -107,6 +107,48 @@ async function visit(browser, base, path, scripts) {
   return { heading, list, quick, requests: responses.length, ...bytes };
 }
 
+// Hold only the mover script until all fragments are visible. This exercises
+// late custom-element upgrades without relying on network timing.
+async function delivery(browser, base, mode) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  await page.route("**/_perk/assets/parallel.*.js", async route => {
+    await ready;
+    if (mode === "blocked") await route.abort();
+    else await route.continue();
+  });
+  page.setDefaultTimeout(8000);
+  try {
+    await page.goto(base + "/parallel", {waitUntil: "domcontentloaded"});
+
+    assert.equal(await page.locator("template[data-perk-slot]").count(), 3);
+    assert.equal(await page.locator("body > [data-perk-chunk]").count(), 3);
+    const quick = page.locator("#quick");
+    assert.ok(await quick.isVisible());
+    assert.equal(await page.locator("body > [data-perk-chunk]").first().textContent().then(t => t.trim()), "Ready");
+    if (mode === "focus") await quick.focus();
+    release();
+    await page.waitForLoadState("load");
+    if (mode === "blocked") {
+      assert.equal(await page.locator("body > [data-perk-chunk]").count(), 3);
+    } else {
+      assert.equal(await page.locator("template[data-perk-slot], perk-arrived").count(), 0);
+      assert.equal(await page.locator("main #activity, main #fallback").count(), 2);
+      if (mode === "focus") assert.equal(await page.evaluate(() => document.activeElement.id), "quick");
+      else assert.equal(await page.locator("main #activity + #quick + #fallback").count(), 1);
+    }
+    for (const id of ["quick", "activity", "fallback"]) {
+      assert.equal(await page.locator("#" + id).count(), 1);
+      assert.ok(await page.locator("#" + id).isVisible());
+    }
+    assert.deepEqual(errors, []);
+    console.log("Parallel delivery passed", mode);
+  } finally { release(); await page.close(); }
+}
+
 async function main() {
   const dir = mkdtempSync(join(tmpdir(), "perk-stream-"));
   const server = spawn("target/debug/streaming-demo", ["serve", "127.0.0.1:0"], { env: { PATH: "" } });
@@ -124,6 +166,11 @@ async function main() {
     });
     const delayed = "http://127.0.0.1:" + await listen(buffer);
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    for (const mode of ["late", "blocked", "focus"]) await delivery(browser, proxy.url, mode);
+    const bufferedParallel = await visit(browser, delayed, "/parallel", true);
+    assert.equal(bufferedParallel.requests, 2);
+    assert.ok(bufferedParallel.quick >= 450, "buffer must hold fast content until the slow resolver finishes");
+    console.log("Buffered parallel", JSON.stringify(bufferedParallel));
     const runs = Number(process.env.RUNS || 3);
     for (const scripts of [true, false]) {
       for (const path of ["/buffered", "/client", "/streaming", "/failure", "/parallel", "/held"]) {

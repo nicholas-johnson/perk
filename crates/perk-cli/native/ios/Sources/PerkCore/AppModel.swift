@@ -40,10 +40,16 @@ public final class AppModel {
     @ObservationIgnored lazy var preferences = Preferences(client)
     public func flushPreferences() { preferences.flush() }
 
-    public init(config: AppConfig, manifest: Manifest, tokens: TokenStore, transport: Transport = URLSessionTransport()) {
+    @ObservationIgnored private let hostDefaults: UserDefaults
+    private var hostKey: String { "perk.linkHost." + PreferenceKey.digest(client.server) }
+
+    public init(config: AppConfig, manifest: Manifest, tokens: TokenStore, transport: Transport = URLSessionTransport(), hostDefaults: UserDefaults = .standard) {
+        self.hostDefaults = hostDefaults
         self.config = config
         self.manifest = manifest
         client = Client(config: config, tokens: tokens, transport: transport)
+        if config.platform.hosts.count > 1, let saved = hostDefaults.string(forKey: hostKey),
+           config.platform.hosts.contains(saved) { client.linkHost = saved }
         stack = [session(for: config.platform.tabs.first?.path ?? "/")]
         stack[0].start()
     }
@@ -79,10 +85,46 @@ public final class AppModel {
         guard let path = config.platform.path(for: raw), let current = stack.last,
               path != config.platform.start, path != config.platform.finish else { return }
         switch Routes.target(manifest.routes, current: current.path, href: path) {
-        case .screen: open(path, from: current)
+        case .screen:
+            if config.platform.hosts.count > 1, let host = URLComponents(string: raw)?.host, host != client.linkHost {
+                switchHost(host, destination: path, from: current)
+            } else {
+                open(path, from: current)
+            }
         case .web: browse(raw)
         default: break
         }
+    }
+
+    private func switchHost(_ host: String, destination: String? = nil, from current: ScreenSession) {
+        guard config.platform.hosts.count > 1, config.platform.hosts.contains(host),
+              stack.last === current else { return }
+        let proceed = { [weak self, weak current] in
+            guard let self, let current, self.stack.last === current else { return }
+            self.preferences.flush()
+            guard !self.preferences.hasPendingOnce, !self.stacks.values.joined().contains(where: { $0.posting }) else {
+                self.alert = "A save is in progress. Try switching sites again shortly."
+                return
+            }
+            for old in self.stacks.values.joined() { old.closePrivateContent() }
+            self.signingIn = nil
+            self.intended = nil
+            self.client.linkHost = host
+            self.hostDefaults.set(host, forKey: self.hostKey)
+            self.preferences.identityChanged()
+            self.selected = 0
+            let root = self.config.platform.tabs.first?.path ?? "/"
+            self.stacks = [0: [self.session(for: root)]]
+            if let destination, destination != root {
+                self.openNow(destination, from: self.stack[0])
+            } else {
+                self.stack[0].start()
+            }
+        }
+        #if PERK_WEB
+        if let check = current.beforeLeaving { check(proceed); return }
+        #endif
+        proceed()
     }
 
     private func signIn(from current: ScreenSession) {
@@ -132,6 +174,10 @@ public final class AppModel {
     /// Follows an `href` pressed on `session`. A path with a screen is
     /// pushed. Anything else goes to the browser.
     public func open(_ href: String, from session: ScreenSession) {
+        if href.hasPrefix("perk:host/") {
+            switchHost(String(href.dropFirst("perk:host/".count)), from: session)
+            return
+        }
         if href == config.platform.start { signIn(from: session); return }
         if href == "perk:notifications" {
             if config.platform.push != nil { requestNotifications?() }

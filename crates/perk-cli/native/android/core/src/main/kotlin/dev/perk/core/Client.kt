@@ -106,6 +106,8 @@ class Client(
 ) {
     /** `https://example.com`, with no trailing slash. */
     val server: String = server.trimEnd('/')
+    // Routing hint only. The transport origin always remains the configured server.
+    internal var linkHost: String? = null
 
     /**
      * A path on the server as a full URL. A URL that is already full is
@@ -129,6 +131,7 @@ class Client(
 
     private fun headers(): MutableMap<String, String> {
         val h = linkedMapOf("Perk-Client" to "native", "Perk-App-Version" to version, "Accept" to "application/json")
+        linkHost?.let { h["Perk-Link-Host"] = it }
         installation?.let { h["Perk-Installation"] = it.toString() }
         val token = tokens.token
         if (!token.isNullOrEmpty()) h["Authorization"] = "Bearer $token"
@@ -143,7 +146,7 @@ class Client(
         } catch (e: Exception) {
             return Answer.Failed(Failure.Message("The server could not be reached. Check your connection and try again."))
         }
-        if (request.headers["Authorization"] != headers()["Authorization"]) {
+        if (request.headers["Perk-Link-Host"] != linkHost || request.headers["Authorization"] != headers()["Authorization"]) {
             return Answer.Failed(Failure.Message("The session changed."))
         }
         val body = try {
@@ -276,7 +279,7 @@ class Client(
             line("--$boundary--")
             out.toByteArray()
         }
-        if (headers()["Authorization"] != h["Authorization"]) return Answer.Failed(Failure.Message("The session changed."))
+        if (h["Perk-Link-Host"] != linkHost || headers()["Authorization"] != h["Authorization"]) return Answer.Failed(Failure.Message("The session changed."))
         return submit(HttpRequest("POST", server + action, h, body))
     }
 

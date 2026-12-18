@@ -11,8 +11,19 @@ async fn main() {
         .nth(2)
         .unwrap_or_else(|| config.server.addr.clone());
     let listener = perk::dev::listener(&addr).await.expect("bind");
-    let app = perk::App::new(generated::manifest(), AppState).configure(&config);
+    println!("native controls on http://{}", listener.local_addr().unwrap());
+    let app = perk::App::new(generated::manifest(), AppState)
+        .action("/photo", receive_photo)
+        .configure(&config);
     axum::serve(listener, app.into_router().await.expect("routes"))
         .await
         .expect("serve");
+}
+
+// Exercise the upload transport without retaining personal data.
+async fn receive_photo(_: perk::RequestContext<AppState>, form: perk::Form) -> Result<perk::Redirect, perk::Error> {
+    if form.file("photo").is_none_or(|f| f.bytes.is_empty()) {
+        return Err(perk::Error::BadRequest("Choose an image".into()));
+    }
+    Ok(perk::Redirect::to("/media"))
 }

@@ -3,22 +3,45 @@
   import Seo from "$lib/Seo.perk";
 </script>
 
-<title>Compared</title>
-<Seo title="Compared · Perk" description="One core, nine servers. Throughput and memory for a cached page and a 100-row catalog, measured 13 December 2026." path="/benchmark/" />
+<title>Benchmarks</title>
+<Seo title="Benchmarks · Perk" description="Throughput, latency and peak memory for Perk, SvelteKit and Next.js rendering an interactive 100-row catalog on 17 December 2026." path="/benchmark/" />
 <body class="landing" />
 <Header active="benchmark" />
 <main id="main">
 <section class="bench-hero"><div class="grid-bg"></div><div class="hero-inner bench-hero-inner">
 <div>
-  <p class="eyebrow">13 December 2026 · one core</p>
-  <h1>Compared, with the method beside the figures.</h1>
-  <p class="sub">Perk 0.4.0, Axum 0.8.9, Actix Web 4.23, Go 1.22, Node 22, Fastify 5.12, Express 5.3, SvelteKit 3.5.2 and Next.js 16.5.1. Release builds. The server pinned to a single core, the client on the other three. HTTP/1.1, keep-alive, nothing compressed. The first seven are one run. Next.js and SvelteKit are a second run on the same machine.</p>
+  <p class="eyebrow">17 December 2026 · Apple M1 Pro</p>
+  <h1>Rendering an interactive catalog.</h1>
+  <p class="sub">Perk, SvelteKit and Next.js each build 100 products from scratch on every request. Each row has an ID, a name that needs HTML escaping, a price and three tags. The page also includes a clickable counter.</p>
+  <a href="#archive">Earlier nine-server comparison ↓</a>
 </div>
-<div class="bench-figures" aria-label="Headline figures">
-  <div><b>121k</b><span>requests per second</span><small>Cached HTML, served from memory</small></div>
-  <div><b class="accent">5.4 MB</b><span>resident memory</span><small>While rendering a 100-row page</small></div>
+<div class="bench-figures" aria-label="Perk catalog results">
+  <div><b>11,872</b><span>Perk requests per second</span><small>32 concurrent connections</small></div>
+  <div><b class="accent">8.6 MiB</b><span>Peak resident memory</span><small>Median of three Perk runs</small></div>
 </div>
 </div></section>
+
+<section class="band reveal" id="catalog">
+<div class="band-head"><p class="eyebrow">Server results</p><h2>Throughput, latency and memory</h2><p>Each column shows the median of three runs. Latency includes queueing and reading the full response. HTML size excludes separate scripts and stylesheets.</p></div>
+<div class="table-wrap"><table class="bench-table">
+<thead><tr><th>Server</th><th>Requests/s</th><th>p50</th><th>p99</th><th>Peak RSS</th><th>HTML</th></tr></thead>
+<tbody>
+<tr class="is-perk"><td>Perk</td><td>11,872</td><td>2.50 ms</td><td>6.11 ms</td><td>8.6 MiB</td><td>38,698 B</td></tr>
+<tr><td>SvelteKit</td><td>844</td><td>25.35 ms</td><td>269.15 ms</td><td>356.8 MiB</td><td>43,998 B</td></tr>
+<tr><td>Next.js</td><td>117</td><td>226.00 ms</td><td>971.23 ms</td><td>389.9 MiB</td><td>86,679 B</td></tr>
+</tbody>
+</table></div>
+<div class="method">
+<p>Throughput varied across these short runs. Perk ranged from 11,282 to 13,194 requests per second, SvelteKit from 497 to 1,162 and Next.js from 110 to 120.</p>
+<p>We built the Perk development checkout after 0.9.0 in release mode with rustc 1.100.0 and one Tokio worker. SvelteKit 3.4.1 (Svelte 5.60.0, Node adapter 6.0.6) and Next.js 16.5.0 (React 19.3.1) ran production builds on Node 24.14.1. The servers and four client threads shared one Mac without CPU pinning.</p>
+<p>Each round started fresh servers in rotating order. The client kept 32 HTTP/1.1 connections open to <code>/list</code> on localhost, with one request in flight per connection and no compression. After two seconds of warm-up, we measured five seconds of traffic and sampled server process tree memory every 100 ms. All measured requests succeeded.</p>
+<p><a href="/catalog-2026-12-17.csv">Download all nine runs (CSV)</a>. For browser timings and JavaScript sizes, see the <a href="/docs/performance/">performance guide</a>.</p>
+</div>
+</section>
+
+<section class="band reveal" id="archive">
+<div class="band-head"><p class="eyebrow">13 December 2026 · Archive</p><h2>Nine servers on one core</h2><p>This earlier test used a simpler catalog on a Linux Xeon. The hardware and page both changed, so the two tests cannot show how much Perk changed between versions.</p><p>Perk 0.4.0, Axum 0.8.9, Actix Web 4.23, Go 1.22, Node 22, Fastify 5.12, Express 5.3, SvelteKit 3.5.2 and Next.js 16.5.1. Release builds. The server pinned to a single core, the client on the other three. HTTP/1.1, keep-alive, nothing compressed. The first seven are one run. Next.js and SvelteKit are a second run on the same machine.</p></div>
+</section>
 
 <section class="band reveal" id="memory">
 <div class="band-head"><p class="eyebrow">Memory</p><h2>The same catalog, a fraction of the RAM.</h2><p>Peak resident set while 32 connections asked for the catalog. Sampled every 50 ms. Idle, before that load, Perk was 4.7 MB and Axum was 3.6 MB.</p></div>

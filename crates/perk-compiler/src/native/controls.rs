@@ -1,0 +1,358 @@
+//! Built-in control contracts. Only check values known to the compiler.
+//! Resolver fields, current rows and computed expressions remain dynamic.
+use super::{AttrValue, Diag, Expr, NativeType, Part, input, static_value};
+use crate::parse::Element;
+
+pub(super) fn presentation(tag: &str) -> bool {
+    matches!(
+        tag,
+        "Alert" | "Confirm" | "Sheet" | "Dialog" | "Toast" | "Snackbar" | "Disclosure"
+    )
+}
+
+pub(super) fn input_type(tag: &str) -> Option<NativeType> {
+    match tag {
+        "Toggle" | "Checkbox" => Some(NativeType::Boolean),
+        "Slider" | "Stepper" => Some(NativeType::Number),
+        "SearchField" | "Picker" | "RadioGroup" | "SegmentedControl" | "DatePicker"
+        | "TimePicker" => Some(NativeType::String),
+        _ if presentation(tag) => Some(NativeType::Boolean),
+        _ => None,
+    }
+}
+
+fn known(value: &AttrValue, state: &[(String, Expr)]) -> Option<Expr> {
+    match value {
+        AttrValue::Static(s) => Some(Expr::Str(super::decode_entities(s))),
+        AttrValue::Bare => Some(Expr::Bool(true)),
+        AttrValue::Parts(parts) => match parts.as_slice() {
+            [Part::Expr(Expr::Path { root, segs, .. })] if segs.is_empty() => state
+                .iter()
+                .find(|(n, _)| n == root)
+                .map(|(_, v)| v.clone()),
+            [Part::Expr(e @ (Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) | Expr::Null))] => {
+                Some(e.clone())
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn valid_date(s: &str) -> bool {
+    let mut fields = s.split('-');
+    let (Some(y), Some(m), Some(d), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return false;
+    };
+    if y.len() != 4
+        || m.len() != 2
+        || d.len() != 2
+        || !s.bytes().all(|c| c.is_ascii_digit() || c == b'-')
+    {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (y.parse::<u32>(), m.parse::<u32>(), d.parse::<u32>())
+    else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return false,
+    };
+    year > 0 && (1..=days).contains(&day)
+}
+
+fn valid_time(s: &str) -> bool {
+    s.split_once(':').is_some_and(|(h, m)| {
+        [h, m]
+            .iter()
+            .all(|s| s.len() == 2 && s.bytes().all(|c| c.is_ascii_digit()))
+            && h < "24"
+            && m < "60"
+    })
+}
+
+pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> Result<(), Diag> {
+    let tag = e.tag.as_str();
+    let get = |key: &str| e.attrs.iter().find(|a| a.name == key).map(|a| &a.value);
+    let has = |key: &str| get(key).is_some();
+    let error = |reason: &str| Diag::new(e.pos, format!("invalid `<{tag}>`: {reason}"));
+    let require = |key: &str| {
+        get(key)
+            .filter(|a| {
+                static_value(a).is_none_or(|s| !super::decode_entities(&s).trim().is_empty())
+            })
+            .ok_or_else(|| error(&format!("provide `{key}`")))
+    };
+    let number = |key: &str| -> Result<Option<f64>, Diag> {
+        let attr = require(key)?;
+        let Some(v) = known(attr, state) else {
+            return Ok(None);
+        };
+        match v {
+            Expr::Num(n) if n.is_finite() => Ok(Some(n)),
+            Expr::Str(s)
+                if matches!(attr, AttrValue::Static(_))
+                    && s.parse::<f64>().is_ok_and(f64::is_finite) =>
+            {
+                Ok(s.parse().ok())
+            }
+            _ => Err(error(&format!("`{key}` must be a number"))),
+        }
+    };
+    for flag in ["horizontal", "readonly", "disabled"] {
+        if tag == "Button" { continue; }
+        if let Some(attr) = get(flag)
+            && let Some(value) = known(attr, state)
+            && !matches!(value, Expr::Bool(_))
+        {
+            return Err(error(&format!("`{flag}` needs a boolean value")));
+        }
+    }
+    if let Some(ty) = input_type(tag) {
+        let property = if presentation(tag) { "open" } else { "value" };
+        let attr = require(property)?;
+        if let Some(v) = known(attr, state) {
+            match (&v, ty) {
+                (Expr::Bool(_), NativeType::Boolean) | (Expr::Num(_), NativeType::Number) => {}
+                (Expr::Str(s), NativeType::String) => match tag {
+                    "TimePicker" if !valid_time(s) => return Err(error("use HH:mm local time")),
+                    "DatePicker" if !valid_date(s) => {
+                        return Err(error("use a valid YYYY-MM-DD date"));
+                    }
+                    _ => {}
+                },
+                _ => return Err(error(&format!("`{property}` needs a {} value", ty.tag()))),
+            }
+        }
+        if !presentation(tag) || tag == "Disclosure" {
+            require("label")?;
+        }
+        if !has("oninput") && !has("action") && !has("readonly") && !has("disabled") {
+            return Err(error(&format!(
+                "use `bind:{property}` or provide `oninput`"
+            )));
+        }
+    }
+    match tag {
+        "Toggle" | "Checkbox" => {
+            if has("fields") && !has("action") {
+                return Err(error("fields require action"));
+            }
+            if let Some(action) = get("action") {
+                if !input::local_action(action) {
+                    return Err(error("action must be a literal path on this server"));
+                }
+                if has("oninput") {
+                    return Err(error("choose action or oninput, not both"));
+                }
+            }
+        }
+        "Picker" | "SegmentedControl" | "RadioGroup" => {
+            let attr = require("options")?;
+            if let Some(v) = known(attr, state) {
+                let mut seen = std::collections::BTreeSet::new();
+                if !matches!(&v,Expr::List(items) if !items.is_empty() && items.iter().all(|item| matches!(item,Expr::Str(s) if !s.trim().is_empty() && seen.insert(s))))
+                {
+                    return Err(error("options must be a nonempty list of distinct strings"));
+                }
+                if let Some(Expr::Str(value)) = known(require("value")?, state)
+                    && !seen.contains(&value)
+                {
+                    return Err(error("value must be one of the options"));
+                }
+            }
+        }
+        "Stepper" | "Slider" => {
+            let min = number("min")?;
+            let max = number("max")?;
+            let step = if has("step") {
+                number("step")?
+            } else {
+                Some(1.)
+            };
+            if step.is_some_and(|n| n <= 0.) {
+                return Err(error("step must be positive"));
+            }
+            if let (Some(lo), Some(hi)) = (min, max) {
+                if lo >= hi {
+                    return Err(error("min must be less than max"));
+                }
+                if number("value")?.is_some_and(|n| n < lo || n > hi) {
+                    return Err(error("value is outside the bounds"));
+                }
+            }
+        }
+        "Progress" => {
+            if number("value")?.is_some_and(|n| !(0.0..=1.0).contains(&n)) {
+                return Err(error("value must be between zero and one"));
+            }
+        }
+        "Grid" => {
+            if number("columns")?.is_some_and(|n| n.fract() != 0. || !(1.0..=64.0).contains(&n)) {
+                return Err(error("columns must be an integer from 1 to 64"));
+            }
+        }
+        "Alert" | "Confirm" => {
+            require("title")?;
+            require("message")?;
+        }
+        "Toast" | "Snackbar" => {
+            require("message")?;
+        }
+        "ToolbarItem" if inside.last() != Some(&"Toolbar") => {
+            return Err(error("place ToolbarItem inside Toolbar"));
+        }
+        "Menu" => {
+            require("label")?;
+        }
+        "SwipeAction" => {
+            require("label")?;
+            require("onclick")?;
+        }
+        "Icon" => {
+            require("name")?;
+            require("label")?;
+        }
+        "Avatar" => {
+            require("src")?;
+            require("alt")?;
+        }
+        "Audio" | "Video" => {
+            require("label")?;
+            let Some(url) = static_value(require("src")?) else {
+                return Err(error("src needs a literal HTTPS URL"));
+            };
+            if !super::webview::https(&super::decode_entities(&url), false) {
+                return Err(error("src needs a literal HTTPS URL"));
+            }
+        }
+        "Camera" | "PhotoPicker" => {
+            input::check(e)?;
+            if has("accept") && get("accept").and_then(static_value).as_deref() != Some("image/*") {
+                return Err(error("only image/* is supported"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::compile_tree;
+
+    #[test]
+    fn controls_emit_typed_edits_and_preserve_action_fields() {
+        let page = r#"<script>
+        let checked = $state(false);
+        let count = $state(2);
+        let method = $state("post");
+        let choices = $state(["post", "pickup"]);
+        let day = $state("2028-02-29");
+        let time = $state("15:45");
+        let query = $state("");
+        let shown = $state(true);
+        </script>
+        <Screen>
+          <Checkbox label="Toggle" action="/edit" fields={{id: count}} value={checked} />
+          <Toggle label="On" bind:value={checked} />
+          <Picker label="Delivery" options={choices} bind:value={method} />
+          <SegmentedControl label="Method" options={choices} bind:value={method} />
+          <RadioGroup label="Send by" options={choices} bind:value={method} />
+          <Stepper label="Count" min={1} max={12} bind:value={count} />
+          <Slider label="Quantity" min="1" max="12" step="1" bind:value={count} />
+          <DatePicker label="Date" bind:value={day} />
+          <TimePicker label="Time" bind:value={time} />
+          <Toolbar><ToolbarItem><SearchField label="Find" bind:value={query} onsubmit={() => shown = true} /></ToolbarItem></Toolbar>
+          <Sheet bind:open={shown}><Badge>New</Badge></Sheet>
+          <Confirm title="Send" message="Send now?" bind:open={shown} onconfirm={() => checked = true} />
+          <PhotoPicker name="photo" label="Choose" action="/upload" />
+          <Camera name="photo" label="Take" action="/upload" />
+        </Screen>"#;
+        let tree = compile_tree("controls-typed", &[("index.native.perk", page)]).unwrap();
+        assert!(tree.js.is_empty());
+        let screen = tree.screens;
+        for (kind, n) in [("boolean", 3), ("number", 2), ("string", 6)] {
+            assert_eq!(
+                screen.matches(&format!(r#""inputType":"{kind}""#)).count(),
+                n,
+                "{screen}"
+            );
+        }
+        assert!(
+            screen.contains(r#""fields":[{"name":"id","value":{"path":["count"]}}]"#),
+            "{screen}"
+        );
+        assert!(screen.contains(r#""open":{"path":["shown"]}"#));
+    }
+
+    #[test]
+    fn invalid_contracts_do_not_reach_the_platform() {
+        for (widget, reason) in [
+            (r#"Toggle label="On" bind:value={text}"#, "boolean"),
+            (
+                r#"Stepper label="Number" min="2" max="2" bind:value={n}"#,
+                "less than",
+            ),
+            (
+                r#"Slider label="Range" min="0" max="4" step={0} bind:value={n}"#,
+                "positive",
+            ),
+            (r#"Progress value={2}"#, "zero and one"),
+            (
+                r#"Picker label="Option" options={options} bind:value={text}"#,
+                "distinct strings",
+            ),
+            (
+                r#"Checkbox label="Check" bind:value={open} action="/test""#,
+                "choose action",
+            ),
+            (
+                r#"Checkbox label="Check" value={open} action="//foreign""#,
+                "path on this server",
+            ),
+            (
+                r#"Sheet bind:open={open} oninput={(v) => open = v}"#,
+                "already sets",
+            ),
+            (
+                r#"Alert title="Info" message="Hi" bind:open={text}"#,
+                "boolean",
+            ),
+            (r#"DatePicker label="Date" bind:value={day}"#, "YYYY-MM-DD"),
+            (r#"TimePicker label="Time" bind:value={time}"#, "HH:mm"),
+            (r#"Grid columns={0}"#, "integer"),
+            ("ToolbarItem", "inside Toolbar"),
+            (
+                r#"Camera label="Photo" name="photo" action="/upload" accept="*/*""#,
+                "image/*",
+            ),
+            (r#"Video label="Demo" src="file:///tmp/demo""#, "HTTPS"),
+            (
+                r#"SwipeAction label="Delete" onclick={(v) => text = v}"#,
+                "passes no value",
+            ),
+        ] {
+            let page = format!(
+                r#"<script>
+            let n = $state(2);
+            let text = $state("A");
+            let open = $state(false);
+            let options = $state(["A", "A"]);
+            let day = $state("2027-02-29");
+            let time = $state("24:00");
+            </script><Screen><{widget} /></Screen>"#
+            );
+            let err =
+                compile_tree("controls-invalid", &[("index.native.perk", &page)]).unwrap_err();
+            assert!(err.contains(reason), "{widget}: {err}");
+        }
+    }
+}

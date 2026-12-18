@@ -9,8 +9,7 @@ use std::{
 };
 use url::Url;
 
-pub const USAGE: &str =
-    "usage: perk lsp [--stdio]\n\nStart the Perk language server over standard input and output.\n";
+pub const USAGE: &str = "usage: perk lsp [--stdio] [--typescript]\n\nStart the Perk language server over standard input and output.\n";
 
 fn root(file: &Path) -> PathBuf {
     file.ancestors()
@@ -58,6 +57,7 @@ fn path(params: &Value) -> Option<PathBuf> {
 
 #[derive(Default)]
 struct Server {
+    typescript: bool,
     buffers: Buffers,
     documents: BTreeMap<PathBuf, (String, i64)>,
 }
@@ -99,13 +99,26 @@ impl Server {
         // Revalidate importing pages on component edits, including closing an
         // unsaved component. Each open view owns its diagnostic lifetime.
         let project = root(&file);
+        // Only the explicit --typescript mode loads a project-installed compiler.
+        let typed = self
+            .typescript
+            .then(|| crate::typecheck::check_buffers(&project, &self.buffers));
+        let checker = tooling::TemplateChecker::new(&project, &self.buffers);
         for (open, (uri, version)) in &self.documents {
             if root(open) != project {
                 continue;
             }
             let src = &self.buffers[open];
             let mut diagnostics = vec![];
-            for issue in tooling::diagnostics(&project, open, &self.buffers) {
+            let mut issues = checker.diagnostics(open);
+            match &typed {
+                Some(Ok(extra)) => issues.extend(extra.iter().filter(|i| i.file == *open).cloned()),
+                Some(Err(message)) => diagnostics.push(
+                    json!({"source":"perk","severity":1,"range":range(src,0,0),"message":message}),
+                ),
+                None => {}
+            }
+            for issue in issues {
                 if issue.file != *open {
                     continue;
                 }
@@ -125,6 +138,86 @@ impl Server {
             )?;
         }
         Ok(())
+    }
+    fn location(&self, loc: &tooling::Location) -> Option<(String, Value)> {
+        let uri = match self.documents.get(&loc.file) {
+            Some((uri, _)) => uri.clone(),
+            None => Url::from_file_path(&loc.file).ok()?.to_string(),
+        };
+        let disk;
+        let src = if let Some(src) = self.buffers.get(&loc.file) {
+            src
+        } else {
+            disk = std::fs::read_to_string(&loc.file).ok()?;
+            &disk
+        };
+        Some((uri, range(src, loc.start, loc.end)))
+    }
+
+    fn workspace_edit(&self, edits: Vec<tooling::Edit>) -> Result<Value, String> {
+        let mut changes = BTreeMap::<String, Vec<Value>>::new();
+        for edit in edits {
+            let (uri, range) = self
+                .location(&edit.location)
+                .ok_or("Cannot read a target document")?;
+            changes
+                .entry(uri)
+                .or_default()
+                .push(json!({"range":range,"newText":edit.text}));
+        }
+        Ok(json!({"changes":changes}))
+    }
+
+    fn refactor(&self, method: &str, p: &Value) -> Result<Value, String> {
+        let file = path(p).ok_or("Missing file URI")?;
+        let src = self.buffers.get(&file).ok_or("Document is not open")?;
+        let pos = if method == "textDocument/codeAction" {
+            &p["range"]["start"]
+        } else {
+            &p["position"]
+        };
+        let at = offset(src, pos).ok_or("Invalid position")?;
+        let root = root(&file);
+        Ok(match method {
+            "textDocument/references" => Value::Array(
+                tooling::references(
+                    &root,
+                    &file,
+                    &self.buffers,
+                    at,
+                    p["context"]["includeDeclaration"].as_bool() == Some(true),
+                )
+                .iter()
+                .filter_map(|loc| self.location(loc))
+                .map(|(uri, range)| json!({"uri":uri,"range":range}))
+                .collect(),
+            ),
+            "textDocument/prepareRename" => {
+                tooling::prepare_rename(&root, &file, &self.buffers, at)
+                    .map_or(Value::Null, |loc| range(src, loc.start, loc.end))
+            }
+            "textDocument/rename" => self.workspace_edit(tooling::rename(
+                &root,
+                &file,
+                &self.buffers,
+                at,
+                p["newName"].as_str().ok_or("Missing new name")?,
+            )?)?,
+            _ => {
+                if p["context"]["only"].as_array().is_some_and(|kinds| {
+                    !kinds
+                        .iter()
+                        .any(|k| matches!(k.as_str(), Some("refactor" | "refactor.rewrite")))
+                }) {
+                    return Ok(json!([]));
+                }
+                if let Some(edit) = tooling::expand_shorthand(&root, &file, &self.buffers, at) {
+                    json!([{"title":"Expand attribute shorthand","kind":"refactor.rewrite","edit":self.workspace_edit(vec![edit])?}])
+                } else {
+                    json!([])
+                }
+            }
+        })
     }
     fn request(&self, method: &str, p: &Value) -> Option<Value> {
         let file = path(p)?;
@@ -156,9 +249,12 @@ fn publish(connection: &Connection, params: Value) -> Result<(), String> {
         .send(Notification::new("textDocument/publishDiagnostics".into(), params).into())
         .map_err(|e| e.to_string())
 }
-fn serve(connection: Connection) -> Result<(), String> {
-    connection.initialize(json!({"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1,"save":true},"completionProvider":{"triggerCharacters":[".","<",":"]},"definitionProvider":true})).map_err(|e|e.to_string())?;
-    let mut server = Server::default();
+fn serve(connection: Connection, typescript: bool) -> Result<(), String> {
+    connection.initialize(json!({"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1,"save":true},"completionProvider":{"triggerCharacters":[".","<",":"]},"definitionProvider":true,"referencesProvider":true,"renameProvider":{"prepareProvider":true},"codeActionProvider":{"codeActionKinds":["refactor.rewrite"]}})).map_err(|e|e.to_string())?;
+    let mut server = Server {
+        typescript,
+        ..Default::default()
+    };
     for msg in &connection.receiver {
         match msg {
             Message::Notification(n) if n.method == "exit" => break,
@@ -171,6 +267,13 @@ fn serve(connection: Connection) -> Result<(), String> {
                     "textDocument/completion" | "textDocument/definition" => {
                         Response::new_ok(r.id, server.request(&r.method, &r.params))
                     }
+                    "textDocument/references"
+                    | "textDocument/prepareRename"
+                    | "textDocument/rename"
+                    | "textDocument/codeAction" => match server.refactor(&r.method, &r.params) {
+                        Ok(result) => Response::new_ok(r.id, result),
+                        Err(message) => Response::new_err(r.id, -32602, message),
+                    },
                     _ => Response::new_err(r.id, -32601, "Unknown request".into()),
                 };
                 connection
@@ -184,14 +287,16 @@ fn serve(connection: Connection) -> Result<(), String> {
     Ok(())
 }
 pub fn main(args: Vec<String>) -> Result<(), CliError> {
+    let mut typescript = false;
     for arg in args {
         match arg.as_str() {
             "--stdio" => {}
+            "--typescript" => typescript = true,
             "-h" | "--help" => return Err(CliError::Help),
             _ => return Err(CliError::Usage(format!("unknown option `{arg}`"))),
         }
     }
     let (connection, threads) = Connection::stdio();
-    serve(connection)?;
+    serve(connection, typescript)?;
     threads.join().map_err(|e| CliError::Failed(e.to_string()))
 }

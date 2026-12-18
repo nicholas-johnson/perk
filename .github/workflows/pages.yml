@@ -33,18 +33,21 @@ jobs:
         run: cargo test --workspace
       - name: Check browser budgets and serve without Node
         run: |
-          cargo build --locked -p test-pages -p hello -p account-demo -p navigation-demo -p streaming-demo -p perk-cli
+          cargo build --locked -p native-controls -p test-pages -p hello -p account-demo -p navigation-demo -p streaming-demo -p perk-cli
           python3 .github/scripts/browser-budget.py target/debug
       - name: Check operation types and browser behaviour
         run: |
           npm install --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund playwright-core@1.66.0 typescript@5.9.3
           export NODE_PATH="$RUNNER_TEMP/node_modules" CHROME_BIN="$(command -v google-chrome)"
+          cargo test --locked -p perk-cli typecheck::tests
+          target/debug/perk check --typescript -p hello
           target/debug/perk types --operations -p account-demo > "$RUNNER_TEMP/operations.d.ts"
           "$RUNNER_TEMP/node_modules/.bin/tsc" --noEmit --strict --target es2022 "$RUNNER_TEMP/operations.d.ts" examples/account-demo/tests/operations.ts
           target/debug/perk types -p account-demo > "$RUNNER_TEMP/perk.d.ts"
           cp examples/account-demo/tests/projections.ts "$RUNNER_TEMP/projections.ts"
           "$RUNNER_TEMP/node_modules/.bin/tsc" --noEmit --strict --target es2022 "$RUNNER_TEMP/projections.ts"
           node examples/test-pages/tests/editor.cjs
+          node examples/native-controls/tests/catalogue.cjs
           node examples/account-demo/tests/profile.cjs
           node examples/navigation/tests/navigation.cjs
           HTTPD=off RUNS=1 node examples/streaming/tests/benchmark.cjs
@@ -59,8 +62,13 @@ jobs:
           (cd crates/perk-test/runner && node smoke.cjs ../../../target/debug/perk)
           (cd crates/perk-test/runner && node managed.cjs ../../../target/debug/perk)
           (cd crates/perk-test/runner && node integration.cjs ../../../target/debug/perk)
-      - name: Build the site
-        run: cargo run --release -p site -- build site/dist
+      - name: Build the site and test the playground
+        run: |
+          rustup target add wasm32-unknown-unknown
+          sh site/build-playground.sh
+          cargo run --release -p site -- build site/dist
+          export NODE_PATH="$RUNNER_TEMP/node_modules" CHROME_BIN="$(command -v google-chrome)"
+          node site/tests/playground.cjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist

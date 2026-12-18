@@ -7,7 +7,12 @@ use std::{
     path::{Path, PathBuf},
 };
 mod accessibility;
+mod check;
+pub use check::TemplateChecker;
+pub mod virtual_ts;
 mod symbols;
+mod refactor;
+pub use refactor::{Edit, references, prepare_rename, rename, expand_shorthand};
 pub use symbols::{Completion, Location, complete, definition};
 
 pub type Buffers = BTreeMap<PathBuf, String>;
@@ -89,7 +94,7 @@ pub fn capture<T>(f: impl FnOnce() -> T) -> (T, Vec<Diagnostic>) {
 
 /// Accessibility diagnostics for one authored view, before expansion.
 pub fn warnings(path: &Path, src: &str) -> Vec<Diagnostic> {
-    parse::parse(src)
+    parse::parse_file(path, src)
         .map(|page| accessibility::check(path, src, &page.nodes))
         .unwrap_or_default()
 }
@@ -152,6 +157,15 @@ fn analyze(root: &Path, path: &Path, buffers: &Buffers) -> BTreeMap<String, code
 /// Check the active document and its layouts and component dependencies.
 /// A parser failure on an unrelated route cannot disable the open editor.
 pub fn diagnostics(root: &Path, path: &Path, buffers: &Buffers) -> Vec<Diagnostic> {
+    TemplateChecker::new(root, buffers).diagnostics(path)
+}
+
+fn document_diagnostics(
+    root: &Path,
+    path: &Path,
+    buffers: &Buffers,
+    checker: &TemplateChecker<'_>,
+) -> Vec<Diagnostic> {
     let Ok(src) = read(Some(buffers), path) else {
         return vec![];
     };
@@ -205,6 +219,7 @@ pub fn diagnostics(root: &Path, path: &Path, buffers: &Buffers) -> Vec<Diagnosti
     for issue in &mut issues {
         issue.file = root.join(&issue.file)
     }
+    issues.extend(checker.check(path, &src));
     issues.extend(warnings(path, &src));
     issues
 }

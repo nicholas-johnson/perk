@@ -1,0 +1,49 @@
+<script>
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+<title>Playground</title>
+<Seo title="Playground · Perk" description="Edit a Perk component, try the interactive preview and inspect the generated Rust and JavaScript in your browser." path="/playground/" />
+<head><script type="module" src="/playground.js"></script></head>
+<body class="page-index" />
+<Header active="playground" />
+<main id="main" class="lab">
+  <p class="eyebrow">Perk playground</p>
+  <h1>Try Perk in your browser</h1>
+  <p>Edit the source to update the preview. Switch to Rust or JavaScript to see what Perk generates.</p>
+  <div class="tools">
+    <select id="sample" aria-label="Example"><option value="counter">Counter</option><option value="greeting">Live greeting</option><option value="reader">Reading mode</option><option value="static">Static article</option></select>
+    <button id="reset">Reset</button><button id="save">Download .perk</button>
+    <a href="/examples/">More examples →</a>
+  </div>
+  <div class="workbench">
+    <section><div class="bar"><label for="source">index.perk</label><span id="status" role="status">Loading compiler…</span></div>
+      <textarea id="source" spellcheck="false" autocapitalize="off" maxlength="50000" aria-label="Perk source"></textarea>
+    </section>
+    <section><div class="bar"><button data-view="preview" aria-pressed="true">Preview</button><button data-view="rust" aria-pressed="false">Rust</button><button data-view="js" aria-pressed="false">JavaScript</button><button data-view="css" aria-pressed="false">CSS</button></div>
+      <iframe title="Perk preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+      <pre hidden tabindex="0" id="output"></pre>
+    </section>
+  </div>
+  <p>The Perk compiler runs locally in WebAssembly. The preview uses the browser renderer. For Rust execution, server data and multi-file projects, <a href="/docs/getting-started/">run Perk locally</a>.</p>
+</main>
+<style>
+.lab { width:min(1260px,94%); margin: 3rem auto 5rem }
+.lab h1 { font-size:clamp(2rem,4vw,3rem); letter-spacing:-.045em; line-height:1.12; margin:.5rem 0 }
+.lab p:not(.eyebrow) { color:var(--muted); margin:1rem 0 }
+.lab a {color:var(--rust)}
+.workbench {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.workbench section {min-width:0;overflow:hidden;border:1px solid var(--line-2);border-radius:14px;background:var(--code-bg)}
+.tools,.bar {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tools {margin:1.6rem 0 1rem}
+.tools a {margin-left:auto}
+.bar {min-height:54px;padding:7px 12px;background:var(--panel);font:600 14px var(--mono)}
+#status {margin-left:auto;color:var(--teal);font-size:12px}
+button,select {background:var(--panel);color:var(--text);border:1px solid var(--line-2);border-radius:8px;padding:8px 10px;font:600 14px var(--font);cursor:pointer}
+.bar button {border-color:transparent}
+button:hover,button[aria-pressed="true"] {background:var(--rust-soft);color:var(--rust)}
+textarea,iframe,pre {display:block;width:100%;height:clamp(420px,54vh,720px);border:0;margin:0;background:white}
+textarea,pre {resize:none;padding:18px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code-bg);color:var(--code-text);font:14px/1.65 var(--mono);tab-size:2}
+[hidden] {display:none}
+@media(max-width:760px){.workbench{grid-template-columns:1fr}textarea,pre,iframe{height:340px}.bar{padding:6px;gap:1px}.bar button{padding:7px}.tools a{margin:5px 0}}
+</style>

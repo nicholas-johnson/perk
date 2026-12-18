@@ -4,59 +4,61 @@
   import Seo from "$lib/Seo.perk";
 </script>
 
-<Seo title="Perk" description="Perk compiles a page into a native Rust renderer and just enough browser JavaScript. Visitors read real HTML before a single script runs." path="/" />
+<Seo title="Perk – Rust web framework for Svelte-style components" description="Build server-rendered pages with Svelte-style components. Perk compiles templates to native Rust and ships JavaScript for interactive elements." path="/" />
 <body class="landing" />
 <Header active="" />
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div class="hero-intro">
-  <a class="badge" href="/docs/perk-0-9/"><b>v0.9</b> What’s new →</a>
+  <a class="badge" href="/docs/perk-0-10/"><b>v0.10</b> What’s new →</a>
   <h1>Svelte-style pages.<br><span class="r">Rendered in Rust.</span></h1>
   <p class="sub">Serve HTML with just enough JavaScript. Add SwiftUI and Jetpack Compose screens on the same routes.</p>
 </div>
 <section class="hero-bench" id="compared" aria-labelledby="hero-bench-title">
   <div class="hero-bench-head">
     <h2 id="hero-bench-title">100-row catalog</h2>
-    <span>1 core · 32 connections</span>
+    <span>M1 Pro · 32 connections</span>
   </div>
   <figure class="hero-bench-chart">
     <figcaption>Pages per second <span>Higher is better ↑</span></figcaption>
-    <dl style="--max: 29945">
-      <div class="hero-bench-perk" style="--value: 29945"><dt>Perk</dt><dd>29,945</dd></div>
-      <div style="--value: 2459"><dt>SvelteKit</dt><dd>2,459</dd></div>
-      <div style="--value: 272"><dt>Next.js</dt><dd>272</dd></div>
+    <dl style="--max: 11872">
+      <div class="hero-bench-perk" style="--value: 11872"><dt>Perk</dt><dd>11,872</dd></div>
+      <div style="--value: 844"><dt>SvelteKit</dt><dd>844</dd></div>
+      <div style="--value: 117"><dt>Next.js</dt><dd>117</dd></div>
     </dl>
   </figure>
   <figure class="hero-bench-chart memory">
-    <figcaption>Peak memory <span>Lower is better ↓</span></figcaption>
-    <dl style="--max: 270.4">
-      <div class="hero-bench-perk" style="--value: 5.4"><dt>Perk</dt><dd>5.4 MB</dd></div>
-      <div style="--value: 204.5"><dt>SvelteKit</dt><dd>204.5 MB</dd></div>
-      <div style="--value: 270.4"><dt>Next.js</dt><dd>270.4 MB</dd></div>
+    <figcaption>Peak RSS <span>Lower is better ↓</span></figcaption>
+    <dl style="--max: 389.9">
+      <div class="hero-bench-perk" style="--value: 8.6"><dt>Perk</dt><dd>8.6 MiB</dd></div>
+      <div style="--value: 356.8"><dt>SvelteKit</dt><dd>356.8 MiB</dd></div>
+      <div style="--value: 389.9"><dt>Next.js</dt><dd>389.9 MiB</dd></div>
     </dl>
   </figure>
   <div class="hero-bench-foot">
-    <p>Rendered on every request · 13 Dec 2026<br>Perk 0.4.0 · SvelteKit 3.5.2 · Next.js 16.5.1</p>
+    <p>Three-run medians · 17 Dec 2026<br>Perk dev (after 0.9) · SvelteKit 3.4.1 · Next.js 16.5.0</p>
     <a href="/benchmark/">Benchmark →</a>
     <a href="/docs/performance/">Performance →</a>
   </div>
 </section>
 <div class="hero-actions">
-  <div class="cta"><a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
-  <div class="install"><span>$</span> cargo install perk-cli --version "0.9"</div>
+  <div class="cta"><a class="btn primary" href="/playground/">Try Perk <span aria-hidden="true">→</span></a><a class="btn" href="#tour"><span aria-hidden="true">▶</span> Watch the tour</a></div>
+  <div class="install"><span>$</span> cargo install perk-cli --version "0.10"</div>
 </div>
 </div></section>
 
 <section class="band split" id="tour" aria-labelledby="tour-title">
   <div>
-    <p class="eyebrow">Video tour · 1 min 43 sec</p>
-    <h2 id="tour-title">See what Perk builds</h2>
-    <p>Follow a counter from a <code>.perk</code> file to the HTML Rust renders and the JavaScript behind each click. Then see how a native view maps to SwiftUI and Jetpack Compose.</p>
-    <a href="/tutorials/">Take the tutorials →</a>
+    <p class="eyebrow">Video tour · 45 sec</p>
+    <h2 id="tour-title">How fast is Perk?</h2>
+    <p>See how Perk serves an article without JavaScript. The video covers the 13 December comparison of Perk 0.4.0 and SvelteKit on a simpler catalog.</p>
+    <p><small>AI narration by Marin</small></p>
+    <a href="/benchmark/#archive">Explore the benchmark →</a>
+    <p><a href="/perk-tour.mp4">Watch the original web and native tour</a> · <a href="/perk-tour.vtt">Captions</a></p>
   </div>
-  <video controls playsinline preload="none" width="1600" height="900" poster="/perk-tour.jpg" src="/perk-tour.mp4" aria-labelledby="tour-title">
-    <track kind="captions" src="/perk-tour.vtt" srclang="en" label="English">
-    <a href="/perk-tour.mp4">Download the Perk tour (MP4)</a>
+  <video controls playsinline preload="none" width="1600" height="900" poster="/perk-explainer.jpg" src="/perk-explainer.mp4" aria-labelledby="tour-title">
+    <track kind="captions" src="/perk-explainer.vtt" srclang="en" label="English">
+    <a href="/perk-explainer.mp4">Download the Perk explainer (MP4)</a>
   </video>
 </section>
 
@@ -69,11 +71,11 @@
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.9</p><h2 id="release-title">Test a page, keep its state, extend a native screen</h2><p>Run browser tests against your Rust app and bring platform SDKs into SwiftUI and Compose.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.10</p><h2 id="release-title">Catch errors in the editor and update pages in place</h2><p>Check a template as you type, stream independent sections and try 37 new controls for iOS and Android.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/testing/#running-page-tests"><span class="num">Perk Test</span><h3>Test a user journey</h3><p>Describe clicks and assertions in YAML. Run them in Chromium and see which parts of the page they cover.</p></a>
-  <a class="card" href="/docs/pages-and-routes/#persistent-layouts-and-history"><span class="num">Navigation</span><h3>Keep a layout alive</h3><p>Keep a search field in place across visits. Restore focus and scroll when readers go back.</p></a>
-  <a class="card" href="/docs/native-screens/#app-provided-native-views"><span class="num">NativeView</span><h3>Use a platform SDK</h3><p>Connect a SwiftUI view or Compose function to screen state with typed properties and events.</p></a>
+  <a class="card" href="/docs/cli/#perk-check"><span class="num">Templates</span><h3>Find unsafe reads</h3><p>Catch nullable fields and mismatched props with perk check. Opt into TypeScript for stricter checks.</p></a>
+  <a class="card" href="/docs/server-loading/#parallel-streaming"><span class="num">Streaming</span><h3>Show fast results first</h3><p>Send the page shell immediately. Let a quick summary appear while a slower list is still loading.</p></a>
+  <a class="card" href="/docs/native-screens/#mobile-controls"><span class="num">Native screens</span><h3>Build an order form</h3><p>Adjust a quantity with a stepper, pick a delivery method and review the order in a sheet.</p></a>
 </div>
 </section>
 

@@ -1,6 +1,6 @@
 [package]
 name = "perk-compiler"
-description = "Compiles Perk page files into a native Rust renderer and browser JavaScript"
+description = "Compiler for the Perk web framework. Turns Svelte-style components into Rust render functions and browser JavaScript."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -11,8 +11,8 @@ keywords = ["web", "framework", "compiler", "ssr", "frontend"]
 categories = ["web-programming", "compilers"]
 
 [dependencies]
-perk-config = { path = "../perk-config", version = "0.9.0" }
-perk-markdown = { path = "../perk-markdown", version = "0.9.0" }
+perk-config = { path = "../perk-config", version = "0.10.0" }
+perk-markdown = { path = "../perk-markdown", version = "0.10.0" }
 flate2 = "1"
 oxc_allocator = "0.95"
 oxc_ast = "0.95"
@@ -29,3 +29,6 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 regex = "1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "avif"] }
 sha2 = "0.10"
+
+[features]
+playground = []

@@ -28,7 +28,7 @@ class NavigationTest {
          "tabs":[{"label":"First","path":"/"},{"label":"Second","path":"/other"}],"push_action":"/device"}
     """))
 
-    private fun TestScope.launchApp(settings: AppConfig = config): AppModel {
+    private fun TestScope.launchApp(settings: AppConfig = config, store: PreferenceStore = MemoryPreferences()): AppModel {
         val cases = read("screens.json")["cases"]!!.array!!
         val routes = listOf("/", "/other", "/detail", "/login", "/protected").map { route ->
             val name = if (route == "/protected") "todos" else "counter"
@@ -37,7 +37,7 @@ class NavigationTest {
         }
         val manifest = Manifest(Json.Obj(mapOf("v" to Json.Num(1.0), "screens" to Json.Arr(routes))))
         val dispatcher = StandardTestDispatcher(testScheduler)
-        return AppModel(settings, manifest, MemoryTokenStore(), server, dispatcher, dispatcher).also { runCurrent() }
+        return AppModel(settings, manifest, MemoryTokenStore(), server, dispatcher, dispatcher, store).also { runCurrent() }
     }
 
     private val AppModel.front get() = view.value.stack.last()
@@ -199,6 +199,41 @@ class NavigationTest {
         assertEquals("event=token&token=test%2Babc&platform=android", server.requests.first().body!!.decodeToString())
         assertNull(app.client.tokens.token)
         assertEquals("/", app.front.path)
+        app.close()
+    }
+
+    @Test fun multipleLinkHostsGuardNavigationAndPersistSite() = runTest {
+        val store = MemoryPreferences()
+        val settings = AppConfig.of(Json.parse("""
+            {"server":"https://app.example","link_hosts":["a.example","link.example"],
+             "tabs":[{"label":"First","path":"/"},{"label":"Second","path":"/other"}]}
+        """))
+        server.answer = { 200 to """{"s":{"todos":[]}}""" }
+        val app = launchApp(settings, store)
+        app.selectTab(1)
+        val previous = app.retainedIds()
+        app.open("perk:host/evil.example", app.front)
+        assertNull(app.client.linkHost)
+        var proceed: (() -> Unit)? = null
+        app.front.confirmLeave = { proceed = it }
+        assertTrue(app.deliver("https://a.example/protected?i=2#word"))
+        assertNull(app.client.linkHost)
+        assertEquals(1, app.view.value.tab)
+        assertNotNull(proceed).invoke()
+        advanceUntilIdle()
+        assertEquals(0, app.view.value.tab)
+        assertTrue(previous.none { it in app.retainedIds() })
+        assertEquals(listOf(Field("i","2"), Field("fragment","word")), app.front.query)
+        assertEquals("a.example", server.requests.last().headers["Perk-Link-Host"])
+        assertTrue(server.requests.last().url.startsWith("https://app.example/"))
+        app.open("perk:host/link.example", app.front)
+        assertEquals("/", app.front.path)
+        assertEquals("link.example", launchApp(settings, store).client.linkHost)
+        val single = launchApp(config, store)
+        single.deliver("https://link.example/protected")
+        advanceUntilIdle()
+        assertNull(server.requests.last().headers["Perk-Link-Host"])
+        single.close()
         app.close()
     }
 }

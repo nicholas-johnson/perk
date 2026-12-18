@@ -27,7 +27,7 @@ pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A rendered page plus the timings the renderer measured.
 pub struct Page {
-    /// Ordered response body when streaming. Buffered pages set this to None.
+    /// Ordered or parallel response body when streaming. Buffered pages set this to None.
     pub stream: Option<crate::HtmlStream>,
     pub html: String,
     /// Wall time spent waiting on resolvers (mostly upstream latency).
@@ -1354,7 +1354,11 @@ fn html_response<S>(page: Page, ctx: &RequestContext<S>) -> Response<Body> {
     // A deferred read might use the session after headers have gone out.
     res = cache_headers(res, page.stream.is_some() || ctx.is_personalised());
     let body = match page.stream {
-        Some(stream) => Body::from_stream(stream),
+        Some(stream) => {
+            // Proxies that understand this hint can forward the shell immediately.
+            res = res.header("x-accel-buffering", "no");
+            Body::from_stream(stream)
+        }
         None => Body::from(page.html),
     };
     apply_cookies(res, ctx.take_set_cookies()).body(body).unwrap()

@@ -1,18 +1,23 @@
 //! `perk new`: writes a small working application.
 
 use std::fs;
+use std::io::{self, IsTerminal};
 use std::path::{Component, Path, PathBuf};
 
 use crate::{CliError, value};
 
 pub const USAGE: &str = "\
-usage: perk new <path> [--name <name>] [--template blog|dashboard] [--static] [--tailwind] [--perk-path <dir> | --git <url>]
+usage: perk new [path] [--name <name>] [--template app|blog|dashboard] [--static] [--tailwind]
+                [--yes | --interactive] [--perk-path <dir> | --git <url>]
 
-Creates a Perk application at <path>: a prerendered home page, a counter
-with browser state, a page that loads server data, a layout, a component and
-tests. Inside a Cargo workspace it is added to the workspace's members.
+In a terminal, Perk asks for the project directory and any starter, hosting
+and Tailwind choices you haven't supplied. Press Enter for the defaults.
+Without prompts, supply a path. Inside a Cargo workspace, Perk adds the
+new application to the workspace's members.
 
-  --template      blog (static) or dashboard (demo session and Rust resolver)
+  -y, --yes       skip questions and use defaults for unspecified options
+  --interactive   ask questions even with redirected input or in CI
+  --template      app (default), blog (static) or dashboard (demo session)
   --name          the package name (default: the last part of <path>)
   --static        a static site: output = \"static\", public/, and a Pages workflow
   --tailwind      turn on Tailwind CSS (needs the Tailwind CLI; see the README)
@@ -53,13 +58,13 @@ const PACKAGE_JSON: &str = "{\n  \"private\": true,\n  \"devDependencies\": {\n 
 enum Dep {
     Path(PathBuf),
     Git(String),
-    /// The crates.io release matching this command, such as `"0.9"`.
+    /// The crates.io release matching this command, such as `"0.10"`.
     Registry,
 }
 
 /// The version requirement new apps put on the crates.io releases: the
-/// command's own major and minor version, so `perk new` from 0.9.x writes
-/// `"0.9"` and the app gets the compatible patch releases.
+/// command's own major and minor version, so `perk new` from 0.10.x writes
+/// `"0.10"` and the app gets the compatible patch releases.
 fn registry_requirement() -> String {
     let mut parts = env!("CARGO_PKG_VERSION").split('.');
     let major = parts.next().unwrap_or("0");
@@ -70,26 +75,31 @@ fn registry_requirement() -> String {
 #[derive(Clone, Copy, PartialEq)]
 enum Template { App, Blog, Dashboard }
 
+#[derive(Default)]
 struct Options {
-    template: Template,
-    path: PathBuf,
+    template: Option<Template>,
+    path: Option<PathBuf>,
     name: Option<String>,
     tailwind: bool,
     static_site: bool,
     dep: Option<Dep>,
+    yes: bool,
+    interactive: bool,
 }
 
 fn parse(args: Vec<String>) -> Result<Options, CliError> {
     let mut args = args.into_iter();
-    let mut path = None;
-    let mut opts = Options { template: Template::App, path: PathBuf::new(), name: None, tailwind: false, static_site: false, dep: None };
+    let mut opts = Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--template" => opts.template = match value(&mut args, "--template")?.as_str() {
+            "-y" | "--yes" => opts.yes = true,
+            "--interactive" => opts.interactive = true,
+            "--template" => opts.template = Some(match value(&mut args, "--template")?.as_str() {
+                "app" => Template::App,
                 "blog" => Template::Blog,
                 "dashboard" => Template::Dashboard,
-                _ => return Err(CliError::Usage("choose --template blog or --template dashboard".into())),
-            },
+                _ => return Err(CliError::Usage("choose --template app, blog or dashboard".into())),
+            }),
             "--name" => opts.name = Some(value(&mut args, "--name")?),
             "--static" => opts.static_site = true,
             "--tailwind" => opts.tailwind = true,
@@ -97,30 +107,127 @@ fn parse(args: Vec<String>) -> Result<Options, CliError> {
             "--git" => opts.dep = Some(Dep::Git(value(&mut args, "--git")?)),
             "-h" | "--help" => return Err(CliError::Help),
             other if other.starts_with('-') => return Err(CliError::Usage(format!("unknown option `{other}`"))),
-            _ if path.is_some() => return Err(CliError::Usage(format!("unexpected argument `{arg}`"))),
-            _ => path = Some(PathBuf::from(arg)),
+            _ if opts.path.is_some() => return Err(CliError::Usage(format!("unexpected argument `{arg}`"))),
+            _ => opts.path = Some(PathBuf::from(arg)),
         }
     }
-    if opts.template == Template::Blog { opts.static_site = true; }
-    if opts.template == Template::Dashboard && opts.static_site {
+    if opts.yes && opts.interactive {
+        return Err(CliError::Usage("choose either --yes or --interactive".into()));
+    }
+    if opts.template == Some(Template::Dashboard) && opts.static_site {
         return Err(CliError::Usage("the dashboard requires a running Rust server".into()));
     }
-    opts.path = path.ok_or_else(|| CliError::Usage("missing <path>".into()))?;
     Ok(opts)
+}
+
+fn prompt(question: &str) -> Result<String, String> {
+    eprint!("{question} ");
+    let mut answer = String::new();
+    if io::stdin().read_line(&mut answer).map_err(|e| format!("reading answer: {e}"))? == 0 {
+        return Err("Setup cancelled. No files were written.".into());
+    }
+    Ok(answer.trim().to_owned())
+}
+
+fn confirm(question: &str) -> Result<bool, String> {
+    let question = format!("{question} [y/N]");
+    loop {
+        match prompt(&question)?.to_ascii_lowercase().as_str() {
+            "y" | "yes" => return Ok(true),
+            "" | "n" | "no" => return Ok(false),
+            _ => eprintln!("Please enter yes or no."),
+        }
+    }
+}
+
+fn choose_template(static_site: bool) -> Result<Template, String> {
+    eprintln!("  1. App         A starter project with example pages");
+    eprintln!("  2. Blog        A static site with a sample post");
+    if !static_site {
+        eprintln!("  3. Dashboard   A Rust server with a demo sign-in");
+    }
+    loop {
+        match prompt("Which starter? [1]")?.to_ascii_lowercase().as_str() {
+            "" | "1" | "app" => return Ok(Template::App),
+            "2" | "blog" => return Ok(Template::Blog),
+            "3" | "dashboard" if !static_site => return Ok(Template::Dashboard),
+            _ => eprintln!("Enter the number or name of a listed starter."),
+        }
+    }
+}
+
+fn check_directory(path: &Path) -> Result<(), String> {
+    if path.exists() && fs::read_dir(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .next().is_some()
+    {
+        return Err(format!("{} already exists and is not empty", path.display()));
+    }
+    Ok(())
+}
+
+fn project_directory(path: Option<PathBuf>, interactive: bool) -> Result<PathBuf, CliError> {
+    if let Some(path) = path {
+        check_directory(&path)?;
+        return Ok(path);
+    }
+    if !interactive {
+        return Err(CliError::Usage("missing <path>".into()));
+    }
+    loop {
+        let answer = prompt("Project directory [my-app]")?;
+        let path = PathBuf::from(if answer.is_empty() { "my-app" } else { &answer });
+        match check_directory(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) => eprintln!("{e}"),
+        }
+    }
+}
+
+fn package_name(path: &Path, name: Option<String>, interactive: bool) -> Result<String, String> {
+    if let Some(name) = name {
+        check_name(&name)?;
+        return Ok(name);
+    }
+    let mut name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+    while let Err(e) = check_name(&name) {
+        if !interactive {
+            return Err(format!("{e} Pass `--name` to set the package name."));
+        }
+        if !name.is_empty() {
+            eprintln!("{e}");
+        }
+        name = prompt("Cargo package name?")?;
+    }
+    Ok(name)
 }
 
 pub fn main(args: Vec<String>) -> Result<(), CliError> {
     let opts = parse(args)?;
-    let name = match &opts.name {
-        Some(n) => n.clone(),
-        None => opts.path.file_name().and_then(|n| n.to_str()).ok_or_else(|| "can't take a package name from that path; pass `--name`".to_owned())?.to_owned(),
+    let interactive = opts.interactive || (!opts.yes
+        && io::stdin().is_terminal()
+        && io::stderr().is_terminal()
+        && std::env::var_os("CI").is_none());
+    let path = project_directory(opts.path, interactive)?;
+    let name = package_name(&path, opts.name, interactive)?;
+    let template = match opts.template {
+        Some(template) => template,
+        None if interactive => choose_template(opts.static_site)?,
+        None => Template::App,
     };
-    check_name(&name)?;
-    if opts.path.exists() && fs::read_dir(&opts.path).map_err(|e| e.to_string())?.next().is_some() {
-        return Err(CliError::Failed(format!("{} already exists and is not empty", opts.path.display())));
+    let static_site = match template {
+        Template::Blog => true,
+        Template::Dashboard => false,
+        Template::App => opts.static_site || (interactive && confirm("Prerender all pages for static hosting?")?),
+    };
+    let tailwind = opts.tailwind || (interactive && confirm("Enable Tailwind CSS (requires the Tailwind CLI)?")?);
+
+    // The destination may have changed while the user answered the questions.
+    if interactive {
+        check_directory(&path)?;
     }
-    fs::create_dir_all(&opts.path).map_err(|e| format!("creating {}: {e}", opts.path.display()))?;
-    let dir = opts.path.canonicalize().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&path).map_err(|e| format!("creating {}: {e}", path.display()))?;
+    let dir = path.canonicalize().map_err(|e| e.to_string())?;
 
     let workspace = enclosing_workspace(&dir);
     let dep = match opts.dep {
@@ -149,7 +256,7 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
             (req.clone(), req)
         }
     };
-    let files = app_files(&name, &perk_dep, &compiler_dep, opts.tailwind, opts.static_site, opts.template);
+    let files = app_files(&name, &perk_dep, &compiler_dep, tailwind, static_site, template);
     for (rel, body) in &files {
         let path = dir.join(rel);
         if let Some(parent) = path.parent() {
@@ -168,13 +275,18 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
         }
     }
 
-    eprintln!("\x1b[32m     Created\x1b[0m Perk app `{name}` in {}", opts.path.display());
+    eprintln!("\x1b[32m     Created\x1b[0m Perk app `{name}` in {}", path.display());
     for n in notes {
         eprintln!("        note: {n}");
     }
     eprintln!("\nNext:\n");
-    eprintln!("    cd {}", opts.path.display());
-    if opts.tailwind {
+    let destination = path.to_string_lossy();
+    if destination.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_./".contains(&c)) {
+        eprintln!("    cd {destination}");
+    } else {
+        eprintln!("    cd '{}'", destination.replace('\'', "'\\''"));
+    }
+    if tailwind {
         eprintln!("    npm install        # the Tailwind CLI the build uses");
     }
     if workspace.is_some() {
@@ -182,7 +294,7 @@ pub fn main(args: Vec<String>) -> Result<(), CliError> {
     } else {
         eprintln!("    perk dev");
     }
-    if opts.static_site {
+    if static_site {
         eprintln!("    perk build         # write dist/, which .github/workflows/pages.yml publishes");
         eprintln!("\nFor a project site, set `base = \"/{name}\"` under `[build]` in perk.toml.");
         eprintln!("`base = \"\"` writes relative URLs, so the same dist/ works at any path.");
@@ -212,6 +324,7 @@ fn app_files(name: &str, perk_dep: &str, compiler_dep: &str, tailwind: bool, sta
             .replace("{{perk_dep}}", perk_dep)
             .replace("{{compiler_dep}}", compiler_dep)
             .replace("{{tailwind}}", if tailwind { "true" } else { "false" })
+            .replace("{{tailwind_setup}}", if tailwind { "      - run: npm install\n" } else { "" })
             .replace("{{output}}", if static_site { "static" } else { "server" })
             .replace("{{nav}}", &nav)
             .replace("{{head}}", head)
@@ -276,12 +389,12 @@ fn check_name(name: &str) -> Result<(), String> {
     let first_ok = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
     let rest_ok = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !first_ok || !rest_ok {
-        return Err(format!("`{name}` isn't a valid package name: use letters, digits, `-` and `_`, starting with a letter; pass `--name`"));
+        return Err(format!("`{name}` isn't a valid package name. Start with a letter and use letters, digits, `-` and `_`."));
     }
     let crate_name = name.replace('-', "_");
     if matches!(crate_name.as_str(), "perk" | "perk_compiler" | "test" | "core" | "std" | "alloc" | "proc_macro" | "self" | "super" | "crate")
     {
-        return Err(format!("`{name}` would clash with an existing crate; pass `--name`"));
+        return Err(format!("`{name}` would clash with an existing crate."));
     }
     Ok(())
 }
@@ -412,8 +525,7 @@ mod tests {
             ("dashboard", Template::Dashboard, false, "src/routes/dashboard.perk"),
         ] {
             let opts = parse(vec![name.into(), "--template".into(), name.into()]).ok().unwrap();
-            assert!(opts.template == template);
-            assert_eq!(opts.static_site, is_static);
+            assert!(opts.template == Some(template));
             for tailwind in [false,true] {
                 let files = app_files("starter", "x", "y", tailwind, is_static, template);
                 assert!(files.iter().any(|(path,_)| *path == route));

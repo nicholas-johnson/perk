@@ -164,6 +164,11 @@ pub fn eval(expr: &Value, scope: &Scope) -> Val {
             "??" => return if matches!(a, Val::Undefined | Val::Null) { rhs() } else { a },
             "&&" => return if a.truthy() { rhs() } else { a },
             "||" => return if a.truthy() { a } else { rhs() },
+            "abs" => return Val::Num(a.to_number().abs()),
+            "ceil" => return Val::Num(a.to_number().ceil()),
+            "floor" => return Val::Num(a.to_number().floor()),
+            "trunc" => return Val::Num(a.to_number().trunc()),
+            "round" => return Val::Num(js::round(a.to_number())),
             "min" | "max" => return js::extreme(&a, &rhs(), op == "max"),
             "includes" => return js::includes(&a, &rhs()),
             "+" => return js::add(&a, &rhs()),
@@ -501,6 +506,9 @@ impl Resolver<'_> {
                 Some(Value::String(s))
             } else {
                 match self.eval(value, bindings) {
+                    Val::List(values) if name == "options" && values.iter().all(|v| matches!(v, Val::Str(_))) => {
+                        Some(Value::Array(values.iter().map(to_tagged).collect()))
+                    }
                     v if widget == "NativeView" && name.starts_with("value-") => match v {
                         Val::Num(n) if n.is_finite() => Some(json!(n)),
                         Val::Bool(b) => Some(Value::Bool(b)),

@@ -1,0 +1,31 @@
+package dev.perk.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class ControlTest {
+    @Test
+    fun choiceLabelsKeepCommasAndWhitespace() {
+        val doc = Json.parse("""{"v":1,"tree":[
+          {"widget":"Picker","attrs":{"options":{"list":[{"lit":"Tea, black"},{"lit":"  Tea"}]}}}
+        ]}""")
+        val picker = Screen(doc, emptyMap()).resolve(emptyList()).tree.single() as ResolvedNode.Widget
+        assertEquals(listOf("Tea, black", "  Tea"), picker.attrs["options"]?.array?.map { it.string })
+    }
+
+    @Test
+    fun invalidBooleanDoesNotBecomeTruthyText() {
+        val doc = Json.parse("""{"v":1,"state":{"flag":{"bool":false}},"tree":[
+          {"widget":"Checkbox","on":{"input":{"inputType":"boolean","param":"v","set":"flag","op":"=","expr":{"path":["v"]}}}}
+        ]}""")
+        val screen = Screen(doc, emptyMap())
+        val resolved = screen.resolve(emptyList())
+        val box = resolved.tree.single() as ResolvedNode.Widget
+        assertFalse(screen.dispatch(resolved, box.id, "input", "invalid"))
+        assertEquals(Val.Bool(false), screen.state["flag"])
+        assertTrue(screen.dispatch(resolved, box.id, "input", "true"))
+        assertEquals(Val.Bool(true), screen.state["flag"])
+    }
+}

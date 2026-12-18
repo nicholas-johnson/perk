@@ -3,7 +3,7 @@
   let quantity: number | undefined = $state(1);
   let label: string = $state("Widgets");
   let checked: boolean = $state(false);
-  let rows = $state([]);
+  let rows: { amount: number }[] = $state([]);
   let unitPrice = $derived(checked ? 10 : 12);
   let total = $derived((quantity ?? 0) * unitPrice);
   function reset(): void {

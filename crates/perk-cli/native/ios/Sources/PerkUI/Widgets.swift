@@ -83,8 +83,20 @@ struct WidgetView: View {
         case "FilePicker": PickerWidget(w: w)
         case "Text": TextWidget(w: w)
         case "Button": ButtonWidget(w: w)
-        case "TextField": FieldWidget(w: w)
+        case "TextField", "SearchField": FieldWidget(w: w)
         case "Image": ImageWidget(w: w)
+        #if PERK_PLAYBACK
+        case "Video", "Audio": PlaybackWidget(w: w)
+        #endif
+        #if PERK_PHOTO
+        case "Camera", "PhotoPicker": PhotoWidget(w: w)
+        #endif
+        case "Toggle", "Checkbox", "Picker", "SegmentedControl", "RadioGroup",
+             "Slider", "Stepper", "DatePicker", "TimePicker": InputWidget(w: w)
+        case "Alert", "Confirm", "Dialog", "Sheet", "Toast", "Snackbar": PresentationWidget(w: w)
+        case "Progress", "Spinner", "Menu", "Icon", "Avatar", "Badge", "SwipeAction",
+             "Section", "Disclosure", "Pager", "Carousel", "Toolbar", "ToolbarItem", "Overlay",
+             "Spacer", "Divider", "Grid": SupportWidget(w: w)
         case "Row": RowWidget(w: w)
         case "NativeView": NativeHost(w: w).id(w.id)
         case "List": ListWidget(w: w)
@@ -204,6 +216,8 @@ struct ButtonWidget: View {
                 .frame(width: width, height: height)
                 .frame(maxWidth: wide ? .infinity : nil)
         }
+        .modifier(LongPressAction(w: w))
+        .modifier(RestoreFocus(id: w.id))
         .modifier(ButtonLook(background: style.word("background"), color: style.color, radius: style.number("radius")))
         .disabled(w.has("disabled") || (posts && session.posting))
         .labelIfSet(w.attr("label"))
@@ -222,7 +236,10 @@ struct ButtonWidget: View {
         }
     }
 
+    @Environment(ControlFocus.self) private var focus
+
     private func press() {
+        focus.last = w.id
         if w.handles("click") {
             session.send(id: w.id, event: "click")
         } else if let href = w.attr("href") {
@@ -275,7 +292,11 @@ struct FieldWidget: View {
     var body: some View {
         let value = w.attr("value") ?? ""
         field
+            .modifier(RestoreFocus(id: w.id))
             .textFieldStyle(.roundedBorder)
+            .disabled(w.has("disabled") || w.has("readonly"))
+            .submitLabel(w.widget == "SearchField" ? .search : .return)
+            .onSubmit { session.send(id: w.id, event: "submit") }
             .labelIfSet(w.attr("label") ?? w.attr("placeholder"))
             .modifier(Styled(style: Style(w)))
             .onAppear { text = value }
@@ -293,7 +314,18 @@ struct FieldWidget: View {
     @ViewBuilder
     private var field: some View {
         let placeholder = w.attr("placeholder") ?? ""
-        if w.has("multiline") {
+        if w.widget == "SearchField" {
+            HStack {
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                TextField(placeholder, text: $text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !text.isEmpty {
+                    Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                        .labelStyle(.iconOnly)
+                }
+            }
+        } else if w.has("multiline") {
             TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(min(20, max(2, Int(w.attr("rows") ?? "") ?? 4)), reservesSpace: true)
         } else {
@@ -389,16 +421,17 @@ struct ScrollWidget: View {
     var body: some View {
         let style = Style(w)
         let align = style.word("align") ?? "stretch"
-        ScrollView {
-            Flex(vertical: true, gap: style.gap, align: align, justify: "start", fillWidth: true) {
+        let vertical = !w.has("horizontal")
+        ScrollView(vertical ? .vertical : .horizontal) {
+            Flex(vertical: vertical, gap: style.gap, align: align, justify: "start", fillWidth: vertical) {
                 Nodes(nodes: w.children)
-                    .environment(\.flexParent, FlexParent(vertical: true, stretch: align == "stretch"))
+                    .environment(\.flexParent, FlexParent(vertical: vertical, stretch: align == "stretch"))
             }
             .padding(style.padding)
         }
         .scrollDismissesKeyboard(.interactively)
         // Padding sits inside the scrolling area, and `align` places the children.
-        .modifier(Styled(style: style.without("padding", "align"), growsByDefault: true))
+        .modifier(Styled(style: style.without("padding", "align"), growsByDefault: vertical))
     }
 }
 

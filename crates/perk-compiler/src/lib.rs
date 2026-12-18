@@ -392,8 +392,10 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     }
     let mut declarations = typescript::PRELUDE.to_owned();
     let types = resolvers::Resolvers::load(&cfg.crate_dir);
-    if cargo_directives && !types.path.as_os_str().is_empty() {
-        println!("cargo:rerun-if-changed={}", types.path.display());
+    if cargo_directives {
+        for input in &types.inputs {
+            println!("cargo:rerun-if-changed={}", input.display());
+        }
     }
     let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut not_found = "None".to_owned();
@@ -847,3 +849,6 @@ impl Build {
 mod tests;
 #[cfg(test)]
 mod script_tests;
+
+#[cfg(all(feature = "playground", target_arch = "wasm32"))]
+mod playground;

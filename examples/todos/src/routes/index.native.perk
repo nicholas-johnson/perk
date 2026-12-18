@@ -15,7 +15,7 @@
       <List>
         {#each data.items as item (item.id)}
           <Row class="task">
-            <Button class="mark" action="/toggle" fields={{ id: item.id }} label={item.toggleLabel}>{#if item.done}✓{:else}○{/if}</Button>
+            <Checkbox value={item.done} action="/toggle" fields={{ id: item.id }} label={item.toggleLabel} />
             {#if item.done}
               <Text class="done">{item.text}</Text>
             {:else}

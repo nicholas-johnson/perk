@@ -67,7 +67,10 @@ internal class Preferences(
     private val scope: CoroutineScope,
 ) {
     private val entries = mutableMapOf<String, Entry>()
-    private fun identity() = digest(client.server, client.tokens.token.orEmpty())
+    private fun identity() = client.linkHost?.let { digest(client.server, client.tokens.token.orEmpty(), it) }
+        ?: digest(client.server, client.tokens.token.orEmpty())
+    // Retryable writes remain on disk under their original host until it reopens.
+    val hasPendingOnce get() = entries.values.any { it.hasPendingOnce }
     private var owner = identity()
 
     fun reconcileIdentity() {
@@ -110,6 +113,8 @@ internal class Preferences(
         private var timer: Job? = null
         private var request: Job? = null
         private var retries = if (saved?.manualOnly == true) 4 else 0
+
+        val hasPendingOnce get() = !retryable && record.pending != null
 
         fun stop() {
             timer?.cancel()

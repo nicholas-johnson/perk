@@ -33,7 +33,7 @@ A route may omit either file. `perk routes` prints a clients column: `web`, `nat
 
 ## A screen
 
-This is the to-do list from `examples/todos`. It loads one source, keeps one piece of `$state`, and posts to four [actions](/docs/form-actions/).
+This is the development version of the to-do list from `examples/todos`. It loads one source, keeps one piece of `$state`, and posts to four [actions](/docs/form-actions/).
 
 ```perk partial title=src/routes/index.native.perk
 <script>
@@ -50,7 +50,7 @@ This is the to-do list from `examples/todos`. It loads one source, keeps one pie
     <List>
       {#each data.items as item (item.id)}
         <Row class="task">
-          <Button class="mark" action="/toggle" fields={{ id: item.id }} label={item.toggleLabel}>{#if item.done}✓{:else}○{/if}</Button>
+          <Checkbox value={item.done} action="/toggle" fields={{ id: item.id }} label={item.toggleLabel} />
           <Text class="open">{item.text}</Text>
           <Button class="mark" action="/delete" fields={{ id: item.id }} label={item.deleteLabel}>×</Button>
         </Row>
@@ -75,7 +75,7 @@ This is the to-do list from `examples/todos`. It loads one source, keeps one pie
 
 ## Widgets
 
-The compiler checks each widget and its attributes. The names are reserved on the web too: a web component cannot be called `Screen`.
+The compiler checks each widget and its attributes. In Perk 0.10, widget names are built in only in `.native.perk` files. Web pages, layouts and components can import components named `Screen`, `Button` or any other widget name. `DataSource` is available on both targets.
 
 | Widget | Attributes | What it is |
 | --- | --- | --- |
@@ -94,6 +94,57 @@ The compiler checks each widget and its attributes. The names are reserved on th
 | `<FilePicker>` | `label`, `name`, `action` | Pick and upload a file. |
 
 Keep buttons, file pickers, lists, native views, scrolling containers, text fields and embedded documents outside a `<Button>`. A press has one target.
+
+### Mobile controls
+
+Perk 0.10 adds the controls below. To run them on either platform, use the local CLI and open **Explore controls** in [Native Controls](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls). The app includes [a complete screen](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/catalogue.native.perk), [media controls](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/media.native.perk) and [specialised examples](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/views.native.perk).
+
+```sh
+cargo run -p perk-cli -- native run ios -p native-controls
+cargo run -p perk-cli -- native run android -p native-controls
+```
+
+Use `bind:value` for editable values and `bind:open` for presentation. Both connect a writable state variable to the control’s `oninput` event. You can also supply the value and an explicit input handler. For a server-owned checkbox use `value` with `action` and optional `fields`. The server returns the updated state. Bindings keep their types, so changing a stepper gives the app a number.
+
+```perk partial title=order.native.perk
+<script>
+  let quantity = $state(2);
+  let methods = $state(["Pickup", "Post"]);
+  let method = $state("Pickup");
+  let open = $state(false);
+</script>
+<Screen title="Order">
+  <Stepper label="Quantity" min={1} max={10} step={1} bind:value={quantity} />
+  <Picker label="Method" options={methods} bind:value={method} />
+  <Button onclick={() => open = true}>Review</Button>
+  <Sheet title="Summary" bind:open={open}>
+    <Text>{quantity} items by {method}</Text>
+  </Sheet>
+</Screen>
+```
+
+| Controls | Contract |
+| --- | --- |
+| `Toggle`, `Checkbox` | A boolean, a label and either input handling or a server action. |
+| `Picker`, `RadioGroup`, `SegmentedControl` | A string selected from `options`, a nonempty array of distinct strings. |
+| `Stepper`, `Slider` | A number between `min` and `max`. The positive `step` defaults to 1. |
+| `DatePicker`, `TimePicker` | Platform pickers display local values. Bind a date as `YYYY-MM-DD` or a time as `HH:mm`. These values carry no time zone. |
+| `SearchField` | Text with a label, optional placeholder and `onsubmit`. Use `disabled` or `readonly` to prevent editing. |
+| `Progress`, `Spinner` | A fraction from 0 to 1 or an indeterminate wait. Supply a descriptive label. |
+| `Alert`, `Confirm` | A title and message with `bind:open`. Handle acceptance with `onconfirm`. A confirmation also supports `oncancel`. |
+| `Sheet`, `Dialog`, `Disclosure` | Put content inside the tags. Bind `open` to a boolean. Give a disclosure a label. |
+| `Toast`, `Snackbar` | Bind `open` and provide a short `message`. Keep important information available elsewhere after dismissal. |
+| `Menu`, `Toolbar`, `ToolbarItem` | Put buttons inside a labelled menu. Place toolbar items directly inside a toolbar. |
+| `Spacer`, `Divider`, `Grid`, `Overlay` | Flexible space, a separator, a grid with 1–64 columns or layers in source order. |
+| `Icon`, `Avatar`, `Badge` | Supply an icon name and label, an image source and alt text, or badge text between tags. |
+| `Section`, `SwipeAction` | Group children with an optional title. Add a labelled swipe with `onclick`. Provide a visible button for the same action. |
+| `Scroll horizontal`, `Pager`, `Carousel` | Scroll sideways or present a sequence of child views. |
+| `PhotoPicker`, `Camera` | Use the file picker upload contract with `image/*`. Camera access starts on a tap. Android captures a preview-sized image. |
+| `Video`, `Audio` | Provide a label and a literal HTTPS source. Replace the example's placeholder URLs with your own media. |
+
+Use `onlongpress` on a button for a secondary action. Keep an accessible alternative available. The [Reader example](https://github.com/nicholas-johnson/perk/tree/main/examples/reader) binds its pickers and preferences to the same state so the selected settings survive a restart.
+
+The example also includes reusable cards, profile badges, settings rows and empty states. Its `Map`, `Chart`, `Canvas` and `RichText` components wrap app-provided native views. They demonstrate a location, a two-bar comparison, a progress ring and inline emphasis. The map uses MapKit on iOS and a map-app intent on Android.
 
 ## App-provided native views
 

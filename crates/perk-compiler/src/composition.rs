@@ -94,6 +94,9 @@ pub fn render(snippets: &[Snippet], call: &str, pos: usize) -> Result<Vec<Node>,
 #[derive(Default)]
 pub(crate) struct Props {
     pub names: BTreeSet<String>,
+    /// Public property key to the binding visible inside the template.
+    pub locals: BTreeMap<String, String>,
+    pub rest: Option<String>,
     pub bindable: BTreeSet<String>,
     pub defaults: BTreeMap<String, Expr>,
 }
@@ -124,7 +127,7 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
             let bad = || {
                 Diag::new(
                     at,
-                    "declare props once using `let { title, count = 1 } = $props()`",
+                    "declare props once using `let { title: label, count = 1, ...rest } = $props()`",
                 )
             };
             if range.is_some()
@@ -141,11 +144,20 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
             let BindingPatternKind::ObjectPattern(obj) = &var.id.kind else {
                 return Err(bad());
             };
-            if obj.rest.is_some() {
-                return Err(bad());
+            let mut locals = BTreeSet::new();
+            if let Some(rest) = &obj.rest {
+                let BindingPatternKind::BindingIdentifier(id) = &rest.argument.kind else {
+                    return Err(bad());
+                };
+                locals.insert(id.name.to_string());
+                props.rest = Some(id.name.to_string());
             }
             for field in &obj.properties {
-                if !field.shorthand || field.computed {
+                if field.computed {
+                    return Err(bad());
+                }
+                let name = field.key.span().source_text(src).to_owned();
+                if !is_ident(&name) {
                     return Err(bad());
                 }
                 let (id, init) = match &field.value.kind {
@@ -159,7 +171,7 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
                             if !call.arguments.is_empty() || call.optional || decl.kind != VariableDeclarationKind::Let {
                                 return Err(Diag::new(at, "declare a writable prop with let { value = $bindable() } = $props()"));
                             }
-                            props.bindable.insert(id.name.to_string());
+                            props.bindable.insert(name.clone());
                             (id, None)
                         } else {
                             (id, Some(a.right.span()))
@@ -167,7 +179,10 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
                     }
                     _ => return Err(bad()),
                 };
-                let name = id.name.to_string();
+                if !locals.insert(id.name.to_string()) {
+                    return Err(Diag::new(at, "duplicate local prop binding"));
+                }
+                props.locals.insert(name.clone(), id.name.to_string());
                 if !props.names.insert(name.clone()) {
                     return Err(Diag::new(at, "duplicate prop name"));
                 }
@@ -191,7 +206,7 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
     }
     if let Some(u) = crate::script::idents(src)
         .into_iter()
-        .find(|u| u.name == "$props" || props.names.contains(&u.name))
+        .find(|u| u.name == "$props" || props.rest.as_ref() == Some(&u.name) || props.locals.values().any(|n| *n == u.name))
     {
         return Err(Diag::new(
             base + u.start,
@@ -203,7 +218,7 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
 }
 
 /// A script record spread is compiled away only if no browser code needs
-/// its declaration. Dynamic attribute names would otherwise require JS SSR.
+/// its declaration. Local state spreads instead use a runtime allowlist.
 #[derive(Default)]
 pub(crate) struct Records(BTreeMap<String, std::ops::Range<usize>>);
 
@@ -215,14 +230,15 @@ impl Records {
         page: &crate::parse::PageFile,
         source: &str,
         pos: usize,
+        element: bool,
     ) -> Result<Option<Vec<(String, Expr)>>, Diag> {
         use oxc_ast::ast::Expression;
         use oxc_span::{GetSpan, SourceType};
         if source.starts_with('{') {
-            return crate::parse::object(source, pos).map(Some);
+            return expr::record(source, pos, element).map(Some);
         }
         if !source.contains('?') {
-            return self.resolve(page, source);
+            return self.resolve(page, source, element);
         }
         let arena = oxc_allocator::Allocator::default();
         let Ok(parsed) =
@@ -231,23 +247,41 @@ impl Records {
             return Err(Diag::new(pos, "expected a conditional spread"));
         };
         let Expression::ConditionalExpression(choice) = parsed.without_parentheses() else {
-            return self.resolve(page, source);
+            return self.resolve(page, source, element);
         };
         let test = choice.test.span();
         let test = expr::parse(test.source_text(source), pos + test.start as usize)?;
         let bad = || {
             Diag::new(
                 pos,
-                "both spread alternatives need the same statically known keys",
+                if element {
+                    "use a literal object or a const record for each conditional element spread branch"
+                } else {
+                    "both spread alternatives need the same statically known keys"
+                },
             )
         };
         let mut fields = |e: &Expression<'_>| {
             let span = e.without_parentheses().span();
-            self.spread(page, span.source_text(source), pos + span.start as usize)?
+            self.spread(page, span.source_text(source), pos + span.start as usize, element)?
                 .ok_or_else(bad)
         };
         let mut yes = fields(&choice.consequent)?;
         let mut no = fields(&choice.alternate)?;
+        // HTML omits a null attribute both in the initial Rust render and
+        // on later patches. Components still require a stable prop contract.
+        if element {
+            for (key, _) in &no {
+                if !yes.iter().any(|(name, _)| name == key) {
+                    yes.push((key.clone(), Expr::Null));
+                }
+            }
+            for (key, _) in &yes {
+                if !no.iter().any(|(name, _)| name == key) {
+                    no.push((key.clone(), Expr::Null));
+                }
+            }
+        }
         if yes.len() != no.len() {
             return Err(bad());
         }
@@ -266,6 +300,7 @@ impl Records {
         &mut self,
         page: &crate::parse::PageFile,
         name: &str,
+        element: bool,
     ) -> Result<Option<Vec<(String, Expr)>>, Diag> {
         use oxc_ast::ast::{BindingPatternKind, Expression, Statement, VariableDeclarationKind};
         use oxc_span::SourceType;
@@ -294,7 +329,7 @@ impl Records {
                 continue;
             };
             let fields =
-                crate::parse::object(obj.span.source_text(script), base + obj.span.start as usize)?;
+                expr::record(obj.span.source_text(script), base + obj.span.start as usize, element)?;
             self.0.insert(
                 name.into(),
                 decl.span.start as usize..decl.span.end as usize,
@@ -418,6 +453,44 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("pass events"), "{err}");
+    }
+
+    #[test]
+    fn changing_attribute_sets_keep_explicit_values_and_bindings() {
+        let tree = compile_tree("spread-shapes", &[("index.perk", r#"
+            <script>
+                let busy = $state(true);
+                let value = $state("bound");
+                const waiting = {disabled:true, "aria-busy":true, title:'ignored'};
+            </script>
+            <input title="keep" {...(busy ? waiting : {placeholder:'ready'})}
+                {...{value:'ignored'}} bind:value={value} />
+        "#)]).unwrap();
+        for code in [&tree.rust, &tree.js] {
+            assert!(code.contains("aria-busy") && code.contains("placeholder"), "{code}");
+            assert!(!code.contains("ignored"), "{code}");
+        }
+        let static_tree = compile_tree("spread-static", &[("index.perk",
+            r#"<i {...(true ? {hidden:true} : {})}></i>"#)]).unwrap();
+        assert!(static_tree.js.is_empty());
+    }
+
+    #[test]
+    fn dynamic_spreads_use_only_local_objects() {
+        let tree = compile_tree("state-spread", &[("index.perk", r#"
+            <script>let attrs = $state({title:"ok", disabled:true});</script>
+            <button {...attrs} title="keep">Save</button>
+        "#)]).unwrap();
+        assert!(tree.rust.contains("spread_attrs"));
+        assert!(tree.js.contains("Object.entries"));
+        for bad in [
+            r#"<button {...unknown}>Save</button>"#,
+            r#"<button {...{"data-perk-on":'click'}}>Save</button>"#,
+            r#"<button {...(true ? {} : {onclick:'bad'})}>Save</button>"#,
+            r#"<button {...{srcdoc:'bad'}}>Save</button>"#,
+        ] {
+            assert!(compile_tree("bad-spread", &[("index.perk", bad)]).is_err(), "{bad}");
+        }
     }
 
     #[test]

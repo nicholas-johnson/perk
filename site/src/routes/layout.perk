@@ -3,7 +3,7 @@
 </script>
 
 <head>
-  <title template="%s · Perk">Perk</title>
+  <title template="%s · Perk">Perk – Rust web framework for Svelte-style components</title>
   <meta name="theme-color" content="#14110f">
   <meta property="og:image" content="https://perk-rs.com/social.png">
   <meta property="og:image:secure_url" content="https://perk-rs.com/social.png">

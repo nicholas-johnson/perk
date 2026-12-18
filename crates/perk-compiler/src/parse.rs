@@ -162,12 +162,13 @@ enum Stop {
 }
 
 struct Parser<'a> {
+    native: bool,
     src: &'a str,
     i: usize,
     next_id: usize,
     snippets: Vec<crate::composition::Snippet>,
     records: crate::composition::Records,
-    entrances: std::collections::BTreeSet<String>,
+    entrances: std::collections::BTreeSet<crate::component_features::Transition>,
     depth: usize,
     regions: usize,
     /// Inside `<head>`: `<script>` is head content, not the page script.
@@ -178,7 +179,15 @@ struct Parser<'a> {
 }
 
 pub fn parse(src: &str) -> Result<PageFile, Diag> {
-    let mut p = Parser { src, i: 0, next_id: 0, snippets: vec![], entrances: Default::default(), records: Default::default(), depth: 0, regions: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
+    parse_target(src, false)
+}
+
+pub(crate) fn parse_file(path: &std::path::Path, src: &str) -> Result<PageFile, Diag> {
+    parse_target(src, crate::native::is_native_file(path))
+}
+
+fn parse_target(src: &str, native: bool) -> Result<PageFile, Diag> {
+    let mut p = Parser { src, native, i: 0, next_id: 0, snippets: vec![], entrances: Default::default(), records: Default::default(), depth: 0, regions: 0, in_head: false, svg_depth: 0, page: PageFile::default() };
     let (nodes, stop) = p.nodes()?;
     match stop {
         Stop::Eof => {}
@@ -494,7 +503,7 @@ impl<'a> Parser<'a> {
                 if key.is_empty() {
                     return Err(Diag::new(spec_pos, "`{#each}` key is empty").help("write `{#each list as item (item.id)}`"));
                 }
-                (b.trim(), Some(expr::parse(key, spec_pos)?))
+                (b.trim(), Some(expr::parse(key, spec_pos + spec.len() - k.trim_start().len())?))
             }
             _ => (binding, None),
         };
@@ -535,8 +544,10 @@ impl<'a> Parser<'a> {
         let tag = r[..name_len].to_owned();
         self.i += name_len;
 
+        let widget = self.native && crate::native::is_widget(&tag);
         let component = tag == "svelte:component" || tag.starts_with(|c: char| c.is_ascii_uppercase());
         let mut attrs = Vec::new();
+        let mut spread_attrs: Vec<Attr> = Vec::new();
         let self_closing;
         loop {
             self.skip_ws();
@@ -560,18 +571,23 @@ impl<'a> Parser<'a> {
                 if let Some(spread) = short.strip_prefix("...") {
                     let spread = spread.trim();
                     let offset = at + inner.trim_end().len() - spread.len();
-                    let fields = self.records.spread(&self.page, spread, offset)?;
+                    let fields = self.records.spread(&self.page, spread, offset, !component)?;
                     if let Some(fields) = fields {
                         for (name, value) in fields {
                             if name.to_ascii_lowercase().starts_with("on") || name.eq_ignore_ascii_case("style") {
                                 return Err(Diag::new(offset, "pass events and styles explicitly outside a spread"));
                             }
-                            attrs.push(Attr { pos: offset, name, value: AttrValue::Parts(vec![Part::Expr(value)]) });
+                            if name.eq_ignore_ascii_case("srcdoc") {
+                                return Err(Diag::new(offset, "srcdoc cannot be supplied by a spread"));
+                            }
+                            spread_attrs.retain(|a| if component { a.name != name } else { !a.name.eq_ignore_ascii_case(&name) });
+                            spread_attrs.push(Attr { pos: offset, name, value: AttrValue::Parts(vec![Part::Expr(value)]) });
                         }
-                    } else if component && tag != "DataSource" && !crate::native::is_widget(&tag) {
+                    } else if (component && tag != "DataSource" && !widget)
+                        || (!component && !matches!(tag.as_str(), "html" | "head" | "body" | "script" | "style")) {
                         let path = expr::parse(spread, offset)?;
                         if !matches!(path, Expr::Path {..}) {
-                            return Err(Diag::new(offset, "a component spread needs a field path or object literal"));
+                            return Err(Diag::new(offset, "a spread needs a field path or object literal"));
                         }
                         attrs.push(Attr { pos: offset, name: "...".into(), value: AttrValue::Parts(vec![Part::Expr(path)]) });
                     } else {
@@ -591,6 +607,14 @@ impl<'a> Parser<'a> {
                 attrs.push(self.attr(component)?);
             }
         }
+
+        // Resolve before lowering directives so a binding owns its property.
+        // Explicit names take priority in either order, including false/null.
+        spread_attrs.retain(|spread| !attrs.iter().any(|a| {
+            let name = a.name.strip_prefix("bind:").unwrap_or(&a.name);
+            if component { name == spread.name } else { name.eq_ignore_ascii_case(&spread.name) }
+        }));
+        attrs.extend(spread_attrs);
 
         if tag == "script" && self.in_head && !self_closing {
             let close = "</script>";
@@ -693,12 +717,13 @@ impl<'a> Parser<'a> {
         }
         if tag != "DataSource" {
             // Native action widgets accept a form field object.
-            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. }) && !(matches!(tag.as_str(), "Button" | "FilePicker") && a.name == "fields")) {
-                let takers = if crate::native::is_widget(&tag) { "only `<Button fields>`, `<FilePicker fields>` and `<DataSource args>` take one" } else { "only `<DataSource args>` takes one" };
+            if let Some(a) = attrs.iter().find(|a| matches!(a.value, AttrValue::Object { .. }) && !(widget && matches!(tag.as_str(), "Button" | "FilePicker" | "Checkbox" | "Toggle" | "Camera" | "PhotoPicker") && a.name == "fields")
+                && !(!component && a.name.split_once(':').is_some_and(|(d, _)| matches!(d, "in" | "out" | "transition")))) {
+                let takers = if widget { "only native action fields and `<DataSource args>` take one" } else { "only `<DataSource args>` takes one" };
                 return Err(Diag::new(pos, format!("`{}={{{{ … }}}}` is an object, and {takers}", a.name)));
             }
         }
-        if matches!(tag.as_str(), "TextField" | "Preference") {
+        if widget {
             if tag == "Preference" && !attrs.iter().any(|a| a.name == "bind:value") {
                 return Err(Diag::new(pos, "`<Preference>` requires `bind:value` to restore local state"));
             }
@@ -748,9 +773,7 @@ impl<'a> Parser<'a> {
     }
 
     fn component(&mut self, tag: String, attrs: Vec<Attr>, body: Vec<Node>, pos: usize) -> Result<Node, Diag> {
-        if crate::native::is_widget(&tag) {
-            // Reserved names, on every client: a phone screen and a web page
-            // share one parser, and these tags are elements, not components.
+        if self.native && crate::native::is_widget(&tag) {
             let id = self.id();
             return Ok(Node::Element(Element { id, tag, attrs, children: body, void: false, scope: ScopeMark::Open, pos }));
         }

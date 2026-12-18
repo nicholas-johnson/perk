@@ -176,6 +176,241 @@
     {
       "expr": {
         "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "abs"
+      },
+      "scope": {
+        "n": -3.25
+      },
+      "source": "Math.abs(n)",
+      "text": "3.25",
+      "truthy": true,
+      "value": 3.25
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "floor"
+      },
+      "scope": {
+        "n": -1.25
+      },
+      "source": "Math.floor(n)",
+      "text": "-2",
+      "truthy": true,
+      "value": -2
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "ceil"
+      },
+      "scope": {
+        "n": 1.25
+      },
+      "source": "Math.ceil(n)",
+      "text": "2",
+      "truthy": true,
+      "value": 2
+    },
+    {
+      "expr": {
+        "left": {
+          "lit": "-3.75"
+        },
+        "op": "trunc"
+      },
+      "scope": {},
+      "source": "Math.trunc('-3.75')",
+      "text": "-3",
+      "truthy": true,
+      "value": -3
+    },
+    {
+      "expr": {
+        "left": {
+          "left": {
+            "path": [
+              "n"
+            ]
+          },
+          "op": "abs"
+        },
+        "op": "round"
+      },
+      "scope": {
+        "n": -2.5
+      },
+      "source": "Math.round(Math.abs(n))",
+      "text": "3",
+      "truthy": true,
+      "value": 3
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "round"
+      },
+      "scope": {
+        "n": -2.5
+      },
+      "source": "Math.round(n)",
+      "text": "-2",
+      "truthy": true,
+      "value": -2
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "round"
+      },
+      "scope": {
+        "n": 0.49999999999999994
+      },
+      "source": "Math.round(n)",
+      "text": "0",
+      "truthy": false,
+      "value": 0
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "round"
+      },
+      "scope": {
+        "n": {
+          "$num": "-Infinity"
+        }
+      },
+      "source": "Math.round(n)",
+      "text": "-Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "-Infinity"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "path": [
+            "n"
+          ]
+        },
+        "op": "trunc"
+      },
+      "scope": {
+        "n": {
+          "$num": "NaN"
+        }
+      },
+      "source": "Math.trunc(n)",
+      "text": "NaN",
+      "truthy": false,
+      "value": {
+        "$num": "NaN"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "/",
+        "right": {
+          "left": {
+            "path": [
+              "n"
+            ]
+          },
+          "op": "round"
+        }
+      },
+      "scope": {
+        "n": -0.5
+      },
+      "source": "1 / Math.round(n)",
+      "text": "-Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "-Infinity"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "/",
+        "right": {
+          "left": {
+            "path": [
+              "n"
+            ]
+          },
+          "op": "ceil"
+        }
+      },
+      "scope": {
+        "n": -0.25
+      },
+      "source": "1 / Math.ceil(n)",
+      "text": "-Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "-Infinity"
+      }
+    },
+    {
+      "expr": {
+        "left": {
+          "num": 1
+        },
+        "op": "/",
+        "right": {
+          "left": {
+            "path": [
+              "n"
+            ]
+          },
+          "op": "trunc"
+        }
+      },
+      "scope": {
+        "n": -0.25
+      },
+      "source": "1 / Math.trunc(n)",
+      "text": "-Infinity",
+      "truthy": true,
+      "value": {
+        "$num": "-Infinity"
+      }
+    },
+    {
+      "expr": {
+        "left": {
           "lit": "5"
         },
         "op": "min",

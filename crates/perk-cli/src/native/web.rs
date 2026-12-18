@@ -8,6 +8,9 @@ use std::path::Path;
 #[derive(Default)]
 pub(super) struct Web {
     pub enabled: bool,
+    pub camera: bool,
+    pub photo: bool,
+    pub playback: bool,
     assets: BTreeSet<String>,
 }
 
@@ -55,6 +58,14 @@ impl Web {
     fn visit(&mut self, node: &Value) -> Result<(), String> {
         match node {
             Value::Object(map) => {
+                if map.contains_key("attrs") {
+                    match node["widget"].as_str() {
+                        Some("Camera") => { self.camera = true; self.photo = true; }
+                        Some("PhotoPicker") => self.photo = true,
+                        Some("Video" | "Audio") => self.playback = true,
+                        _ => {}
+                    }
+                }
                 if node["widget"] == "WebView" && map.contains_key("attrs") {
                     self.enabled = true;
                     if node["attrs"]["policy"]["lit"] == "local" {

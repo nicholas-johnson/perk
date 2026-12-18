@@ -2,52 +2,40 @@
 
 # Perk
 
-**Incredibly light SSR with flawless DX. The browser sees clean HTML, CSS, and JavaScript. The server sees only Rust.** Docs and tutorials: [perk-rs.com](https://perk-rs.com).
+**Perk is a Rust web framework for server-side rendering (SSR) with Svelte-style components.**
 
-You write a page as a template, a script, and a stylesheet. At build time,
-`perk-compiler` turns it into a native Rust render function plus a small
-browser module for the interactive parts. The server sends HTML that reads
-correctly before any JavaScript runs.
+Write a template, script and stylesheet in a single `.perk` file. Perk compiles
+the template into a native Rust render function and generates JavaScript for
+the interactive parts. Readers get HTML they can use before JavaScript runs.
 
-**[New in 0.9](https://perk-rs.com/docs/perk-0-9/)** · Run browser scenarios with Perk Test, get editor feedback with `perk lsp`, import responsive images and [keep layouts across visits](examples/navigation). Try [typed native views](examples/native-controls) and [colocated Rust endpoints](examples/architecture).
+[**Open the playground**](https://perk-rs.com/playground/) · [Examples gallery](https://perk-rs.com/examples/) · [Compare frameworks](https://perk-rs.com/docs/comparison/) · [Good first issues](https://perk-rs.com/docs/contributing/#good-first-issues)
 
-```
-crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
-crates/perk            request context, sessions, CSRF, router, JS value semantics
-crates/perk-cli        the `perk` command: new, add, dev, check, lsp, types, routes, build, serve, native
-crates/perk-test       Rust API and embedded runner for test, browser and coverage
-crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
-examples/account-demo     the proposal's static article and account page, with phone screens that sign in
-examples/hello            a greeting and a counter, as a page and a phone screen
-examples/todos            a to-do list stored per browser, with no page JavaScript, and as a phone screen
-examples/navigation       route matching, layout resets, navigation and shared component state
-examples/streaming        compare buffered, client-loaded and streamed activity lists
-examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
-site                      generator for perk-rs.com (docs, tutorials, landing page)
-editors/vscode            Perk language client and syntax highlighting for VS Code and Cursor
-```
+[Build your first page](https://perk-rs.com/tutorials/your-first-page/) · [Documentation](https://perk-rs.com/docs/) · [Examples](examples) · [Benchmarks](https://perk-rs.com/benchmark/) · [CLI on crates.io](https://crates.io/crates/perk-cli)
+
+**[New in 0.10](https://perk-rs.com/docs/perk-0-10/)** · Try the [browser playground](https://perk-rs.com/playground/), check nullable fields with `perk check`, rename component props across files and explore [37 new native controls](examples/native-controls). Perk now updates eligible text and attributes directly and supports stable [parallel streaming](examples/streaming).
+
+[Deploy the Hello example to Render](https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk) as a static site. Review the settings in Render before confirming.
 
 ## Start a new app
 
 ```bash
 cargo install perk-cli
-```
-
-```bash
 perk new my-app
+cd my-app
+# If you enabled Tailwind, run npm install first.
+perk dev
 ```
 
-```bash
-cd my-app && perk dev
-```
+In a terminal, `perk new` asks where to create the project, which starter to
+use (app, blog or dashboard), whether to build a static site when the starter
+supports it, and whether to enable Tailwind CSS. Press Enter to accept each
+default, or run `perk new my-app --yes` to skip the questions.
 
-`perk new` writes a working app: a prerendered home page, a counter with
-browser state, a page that loads data from a Rust resolver, a layout, a
-component, and tests. `perk new --static` writes a static site instead:
-`output = "static"`, a `public/` directory, and a GitHub Pages workflow.
-`--tailwind` turns on Tailwind, and inside a Cargo
-workspace the app is added to `members` (inside this repository it depends on
-the crates by path). The other commands:
+The default app includes a prerendered home page, a counter, a page that loads
+data from a Rust resolver, a layout, a component and tests. `--static` creates
+a static site with a `public/` directory and a GitHub Pages workflow.
+`--tailwind` enables Tailwind. Inside a Cargo workspace, Perk adds the app to
+`members`. Inside this repository it also uses the local crates by path.
 
 | Command | What it does |
 |---|---|
@@ -64,6 +52,24 @@ the crates by path). The other commands:
 
 From a checkout, `cargo run -p perk-cli -- <command>` runs it without
 installing. See [CLI](https://perk-rs.com/docs/cli/) for every option.
+
+## Repository guide
+
+```
+crates/perk-compiler   .perk parser, expression checker, Rust + JS codegen, browser runtime
+crates/perk            request context, sessions, CSRF, router, JS value semantics
+crates/perk-cli        the `perk` command: new, add, dev, check, lsp, types, routes, build, serve, native
+crates/perk-test       Rust API and embedded runner for test, browser and coverage
+crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
+examples/account-demo     the proposal's static article and account page, with phone screens that sign in
+examples/hello            a greeting and a counter, as a page and a phone screen
+examples/todos            a to-do list stored per browser, with no page JavaScript, and as a phone screen
+examples/navigation       route matching, layout resets, navigation and shared component state
+examples/streaming        compare buffered, client-loaded and streamed activity lists
+examples/test-pages       small single-feature pages, with server and Rust-vs-browser parity tests
+site                      generator for perk-rs.com (docs, tutorials, landing page)
+editors/vscode            Perk language client and syntax highlighting for VS Code and Cursor
+```
 
 ## Perk Test
 
@@ -106,6 +112,8 @@ and JavaScript appear under the sample, and a sample that stops compiling
 fails the build. Internal links and anchors are checked too.
 
 ```bash
+rustup target add wasm32-unknown-unknown
+sh site/build-playground.sh
 cargo run -p site -- build
 ```
 
@@ -441,7 +449,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.9", features = ["redis"] }
+perk = { version = "0.10", features = ["redis"] }
 ```
 
 ```rust
@@ -546,7 +554,7 @@ Compare `/buffered` and `/client` with the same 500 ms activity resolver.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.9 versions of the CLI, compiler and runtime.
+Use matching 0.10 versions of the CLI, compiler and runtime.
 
 ### Components
 

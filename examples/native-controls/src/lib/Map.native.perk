@@ -1,0 +1,1 @@
+<NativeView name="MapPin" props="latitude:number,longitude:number,label:string" value-latitude={latitude} value-longitude={longitude} value-label={label} />

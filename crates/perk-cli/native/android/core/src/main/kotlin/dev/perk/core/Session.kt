@@ -113,7 +113,7 @@ class ScreenSession internal constructor(
             }
             val widget = node["widget"]?.string
             if (widget == "List") list = true
-            if (widget == "List" || widget == "Scroll" || widget == "WebView") scrolls = true
+            if (widget == "List" || (widget == "Scroll" && node["attrs"]?.get("horizontal") == null) || widget == "WebView") scrolls = true
         }
         hasServerSources = server
         loadsData = sources

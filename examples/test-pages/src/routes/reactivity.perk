@@ -25,7 +25,9 @@
   {#each data.items as item, i}
     <article>
       <input aria-label={item.name} />
-      <button class="select" onclick={() => selected = i}>Select</button>
+      <button class="select" title={selected === i ? item.name : null} aria-pressed={selected === i} onclick={() => selected = i}>
+        Select <output>{selected === i ? item.name : ""}</output>
+      </button>
       {#if selected === i}<span class="chosen">{item.name}</span>{/if}
       {#if open}<strong transition:fade>{i}. {item.name}</strong>{/if}
     </article>

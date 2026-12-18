@@ -1,0 +1,19 @@
+<script>
+  import { activity, quick } from "$sources";
+</script>
+<title>Optional activity</title>
+<main>
+  <h1>Optional activity</h1>
+  {#if view === "all"}
+    <DataSource source={activity} load="parallel" let:data>
+      <template slot="failure">Activity unavailable.</template>
+      <ul>{#each data.items as item}<li>{item}</li>{/each}</ul>
+    </DataSource>
+  {/if}
+  {#if view !== "none"}
+    <DataSource source={quick} load="parallel" let:data>
+      <template slot="failure">Summary unavailable.</template>
+      <p>{#each data.items as item}{item}{/each}</p>
+    </DataSource>
+  {/if}
+</main>

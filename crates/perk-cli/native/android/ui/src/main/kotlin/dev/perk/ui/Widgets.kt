@@ -1,5 +1,10 @@
 package dev.perk.ui
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.onLongClick
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -152,15 +158,17 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
         "Preference" -> Unit
         "Text" -> TextWidget(w)
         "Button" -> ButtonWidget(w)
-        "TextField" -> FieldWidget(w)
-        "FilePicker" -> FilePickerWidget(w)
+        "TextField", "SearchField" -> FieldWidget(w)
+        "FilePicker", "PhotoPicker", "Camera" -> FilePickerWidget(w)
+        "Video", "Audio" -> MediaWidget(w)
         "Image" -> ImageWidget(w)
         "Row" -> RowWidget(w)
         "NativeView" -> NativeHost(w)
         "List" -> ListWidget(w)
         "Scroll" -> ScrollWidget(w)
         "WebView" -> WebWidget(w)
-        else -> Line(w, vertical = true)
+        "Screen", "Stack" -> Line(w, vertical = true)
+        else -> Control(w)
     }
 }
 
@@ -230,7 +238,9 @@ private fun ButtonWidget(w: ResolvedNode.Widget) {
     val style = Style(w)
     val action = w.attr("action")
     val enabled = !(w.has("disabled") || (action != null && LocalPosting.current))
+    val dismiss = LocalDismissMenu.current
     val press: () -> Unit = {
+        dismiss()
         val href = w.attr("href")
         when {
             w.handles("click") -> session.send(w.id, "click")
@@ -246,6 +256,20 @@ private fun ButtonWidget(w: ResolvedNode.Widget) {
     if (width != null) modifier = modifier.width(width.dp)
     if (height != null) modifier = modifier.height(height.dp)
     val label = w.attr("label")
+    if (w.handles("longpress")) {
+        val longPress = { session.send(w.id, "longpress") }
+        val area = modifier.combinedClickable(enabled = enabled, role = Role.Button,
+            onLongClick = longPress, onClick = press)
+        Box(area.then(if (label == null) Modifier else Modifier.clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Button
+            if (enabled) {
+                onClick { press(); true }
+                onLongClick { longPress(); true }
+            } else disabled()
+        }).padding(12.dp)) { Nodes(w.children) }
+        return
+    }
     if (!label.isNullOrEmpty()) {
         // The label is what a screen reader says in place of the button's text.
         modifier = modifier.clearAndSetSemantics {
@@ -362,7 +386,17 @@ private fun FieldWidget(w: ResolvedNode.Widget) {
         singleLine = !multiline,
         minLines = rows,
         maxLines = rows,
-        keyboardOptions = keyboard,
+        enabled = !w.has("disabled"),
+        readOnly = w.has("readonly"),
+        keyboardOptions = when {
+            w.widget == "SearchField" -> keyboard.copy(imeAction = ImeAction.Search)
+            w.handles("submit") -> keyboard.copy(imeAction = ImeAction.Done)
+            else -> keyboard
+        },
+        keyboardActions = KeyboardActions(
+            onSearch = { session.send(w.id, "submit") },
+            onDone = { session.send(w.id, "submit") },
+        ),
         visualTransformation = if (kind == "password") PasswordVisualTransformation() else VisualTransformation.None,
     )
 }
@@ -456,6 +490,13 @@ private fun ListWidget(w: ResolvedNode.Widget) {
 private fun ScrollWidget(w: ResolvedNode.Widget) {
     val style = Style(w)
     val align = style.word("align") ?: "stretch"
+    if (w.has("horizontal")) {
+        androidx.compose.foundation.layout.Row(Modifier.styled(style).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(style.gap)) {
+            CompositionLocalProvider(LocalVertical provides false) { Nodes(w.children) }
+        }
+        return
+    }
     // Padding sits inside the scrolling area, and `align` places the children.
     val modifier = Modifier.styled(style.without("padding", "align"), growsByDefault = true).boundedHeight().verticalScroll(rememberScrollState())
     WithText(style) {
@@ -477,13 +518,15 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     val session = LocalSession.current
     val scope = rememberCoroutineScope()
     val posting = LocalPosting.current
-    val accept = w.attr("accept") ?: "*/*"
+    val accept = if (w.widget == "FilePicker") w.attr("accept") ?: "*/*" else "image/*"
     val limit = w.attr("maxBytes")?.toIntOrNull()?.coerceIn(1, 16 * 1024 * 1024) ?: 1024 * 1024
     val owner = app.client.tokens.token
     val selection = remember(owner, w.id, limit, accept) { UploadState(limit) }
     var status by remember(selection) { mutableStateOf("") }
     var picking by remember(selection) { mutableStateOf(false) }
-    fun current() = app.view.value.stack.lastOrNull() === session && owner == app.client.tokens.token
+    var attached by remember(selection) { mutableStateOf(true) }
+    DisposableEffect(selection) { onDispose { attached = false } }
+    fun current() = attached && app.view.value.stack.lastOrNull() === session && owner == app.client.tokens.token
     fun report() {
         status = selection.status
         if (current()) session.send(w.id, "status", status)
@@ -497,8 +540,8 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
             report()
         }
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (!picking || !current()) return@rememberLauncherForActivityResult
+    fun selected(uri: Uri?) {
+        if (!picking || !current()) return
         if (uri == null) {
             picking = false
             selection.cancel()
@@ -533,12 +576,48 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
             }
         }
     }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::selected)
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::selected)
+    // System camera preview avoids broad storage and camera permissions.
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (!picking || !current()) return@rememberLauncherForActivityResult
+        if (bitmap == null) {
+            selected(null)
+        } else scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    val bytes = java.io.ByteArrayOutputStream()
+                    check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes))
+                    SelectedFile("capture.jpg", "image/jpeg", bytes.toByteArray())
+                }
+                if (current()) {
+                    selection.pick(file)
+                    submit()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                selection.finish(false)
+                report()
+            } finally {
+                picking = false
+            }
+        }
+    }
     val enabled = !posting && !picking && status != "uploading"
     Column(Modifier.styled(Style(w))) {
         Button(enabled = enabled, onClick = {
             picking = true
             try {
-                launcher.launch(arrayOf(accept))
+                when (w.widget) {
+                    "Camera" -> camera.launch(null)
+                    "PhotoPicker" -> photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    else -> launcher.launch(arrayOf(accept))
+                }
+            } catch (_: SecurityException) {
+                picking = false
+                selection.finish(false)
+                report()
             } catch (_: android.content.ActivityNotFoundException) {
                 picking = false
                 selection.finish(false)

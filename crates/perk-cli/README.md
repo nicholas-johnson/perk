@@ -6,16 +6,23 @@ renders pages in Rust and ships just enough JavaScript.
 ```bash
 cargo install perk-cli
 perk new my-app
-cd my-app && perk dev
+cd my-app
+# If you enabled Tailwind, run npm install first.
+perk dev
 ```
 
-`perk new` writes a working app: a prerendered home page, a counter with
-browser state, a page that loads data from a Rust resolver, a layout, a
-component and tests. `--tailwind` turns on Tailwind.
+In a terminal, `perk new` asks for a project directory if you omit it. Pick an
+app, blog or dashboard, choose static hosting where applicable, and decide
+whether to enable Tailwind CSS. Press Enter for the defaults. The default app
+includes a counter, a Rust resolver, a layout, a component and tests.
+
+Flags such as `--template blog` and `--tailwind` answer individual questions.
+Use `perk new my-app --yes` to skip all prompts. In CI or with redirected
+input, Perk skips prompts automatically unless you pass `--interactive`.
 
 | Command | What it does |
 |---|---|
-| `perk new <path>` | Creates an app |
+| `perk new [path]` | Creates an app |
 | `perk add page blog/[slug]` | Adds a page; also `add layout <dir>` and `add component <Name>` |
 | `perk dev` | Runs the app; rebuilds, restarts and updates open pages on save |
 | `perk test --coverage` | Runs browser scenarios and reports coverage |

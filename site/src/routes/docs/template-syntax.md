@@ -59,6 +59,24 @@ Declare a snippet before use in the same scope. Each call expands at compile tim
 
 A spread on HTML takes a literal object with known keys or a dedicated constant record declared earlier in the page script. You can switch between two such records with identical keys, as in `<button {...(busy ? waiting : ready)}>Save</button>`. Rust selects the initial values. The browser updates them when state changes. Write events and styles explicitly. [Components](/docs/pages-and-routes/#components) also accept a field path spread and browser callback props. Use slots to pass markup between files.
 
+### Changing attribute sets
+
+In Perk 0.10, HTML branches can have different keys. In this example the button loses its title when it becomes disabled. The second button reads a local state object whose keys can change.
+
+```perk title=attributes.perk
+<script>
+  let busy = $state(false);
+  let attrs = $state({ title: "Details" });
+</script>
+<button onclick={() => { busy = !busy; attrs = busy ? { disabled: true } : { title: "Details" }; }}>Switch</button>
+<button {...(busy ? {disabled: true} : {title: "Save"})}>Save</button>
+<button {...attrs}>Details</button>
+```
+
+Bindings and explicit attributes win wherever written. Among spreads with known keys, later spreads win. A conditional reserves all keys in either branch. If a key is absent from the current branch it is removed. A single local state object spread fills remaining attributes. Missing keys and null values remove stale attributes.
+
+The state object accepts string, number and boolean values for `title`, `role`, `placeholder`, `hidden`, `disabled`, `required`, `readonly`, `inert`, `tabindex`, `alt` and lowercase `aria-*` and `data-*` names using letters, digits and hyphens. Perk reserves `data-perk*`. Other dynamic keys are ignored. Keep events, styles and URLs explicit. Select individual resolver fields in a literal record to preserve projection boundaries.
+
 ## Elements
 
 Write HTML elements as usual. Tag names starting with a lowercase letter are emitted as written.
@@ -229,7 +247,7 @@ It takes one field of a server-loaded source, or of an `{#each}` item from one. 
 Perk does not sanitise the HTML. Build it in a resolver from text you trust, such as files in your repository, and clean anything a user wrote. With the `markdown` feature, `perk::markdown::render(&text)` turns GitHub-flavoured Markdown into HTML with an `id` on every heading:
 
 ```toml
-perk = { version = "0.9", features = ["markdown"] }
+perk = { version = "0.10", features = ["markdown"] }
 ```
 
 ## The document head

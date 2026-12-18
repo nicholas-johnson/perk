@@ -5,11 +5,13 @@ import SwiftUI
 /// One screen of the navigation stack.
 struct ScreenView: View {
     let session: ScreenSession
+    @State private var focus = ControlFocus()
 
     var body: some View {
         content
             .navigationTitle(session.title ?? "")
             .environment(session)
+            .environment(focus)
             #if PERK_WEB
             .modifier(GuardedBack(session: session))
             #endif

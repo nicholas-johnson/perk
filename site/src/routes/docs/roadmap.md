@@ -1,11 +1,11 @@
 ---
 title: Roadmap
-description: New web and native features in Perk 0.9, implementation milestones and current limits.
+description: New web and native features in Perk 0.10, implementation milestones and current limits.
 section: Project
 order: 702
 ---
 
-**Perk 0.9 ships P6 through P10 and Perk Test.** See the [upgrade guide](/docs/perk-0-9/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**Perk 0.10 adds direct updates, template checks, new component syntax and native controls.** See the [upgrade guide](/docs/perk-0-10/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
 **Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
@@ -109,7 +109,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 
 ## What exists today
 
-| Area | Available in 0.9 |
+| Area | Available in 0.10 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
@@ -128,9 +128,19 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Developer tools | Structured errors and accessibility warnings, language server, projected types, browser tests and coverage |
 
-## After 0.9
+## Perk 0.10 and beyond
 
-Before 1.0, priorities include compatibility policies, upgrade testing and production deployment checks. See the [milestones and acceptance checks](https://github.com/nicholas-johnson/perk/tree/main/roadmap#released-in-perk-09).
+Perk 0.10 ships P11 through P13 and the P14 mobile controls. Physical device checks for P14 remain open. P15 through P17 are planned. These priorities do not specify release dates or version numbers.
+
+| Priority | Milestone | Work |
+| --- | --- | --- |
+| [P11](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p11-performance.md) | Rendering performance | Generate direct text and attribute updates and stabilise parallel streaming. |
+| [P12](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p12-developer-experience.md) | Developer experience | Check TypeScript in templates, infer more Rust types and support rename and refactoring. |
+| [P13](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p13-svelte-syntax.md) | Svelte syntax parity | Expand spreads, props, transitions and portable expressions. |
+| [P14](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p14-mobile-components.md) | Mobile components | Free native widget names for web imports and expand the shared iOS and Android controls. |
+| [P15](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p15-native-maturity.md) | Native maturity | Test physical devices and integrate camera capture, offline downloads and purchases. |
+| [P16](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p16-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
+| [P17](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
 
 ## Not built yet
 
@@ -140,24 +150,25 @@ These are the remaining gaps and limits of the current implementation.
 
 Perk 0.8 supports [native screens](/docs/native-screens/), optional embedded documents, persistent preferences, paginated search, multipart uploads, tabs, verified links and optional push registration. The [phone app tutorial](/tutorials/phone-app/) introduces the core workflow. Remaining work includes the following items.
 
-- **Additional platform integrations.** Purchases and built-in camera capture remain open. Perk 0.9 supports app-defined native widgets.
+- **Mobile components.** P14 lets web components use names such as `Button` and `Screen`. The [native catalogue](/docs/native-screens/#mobile-controls) adds 37 widgets and examples of specialised views. Device accessibility and lifecycle checks remain open.
+- **Platform integrations.** P15 will test the new controls and camera capture on physical devices and exercise purchases in store sandboxes. Perk 0.9 supports app-defined native widgets.
 - **Offline content.** Retryable preference writes can wait for connectivity. Downloading private documents and managing their expiry need application-specific access rules.
 - **Screens over the air.** Screens ship inside the app, so a changed screen is a new release.
 - **Store upload.** `perk native build` stops at the signed file. Uploading it is by hand.
 
 ### Authoring
 
-- **Directives.** [Explicit component bindings](/docs/pages-and-routes/#sharing-component-state) work in 0.8. Arbitrary dynamic spreads remain open.
+- **Directives.** [Explicit component bindings](/docs/pages-and-routes/#sharing-component-state) work in 0.8. P13 adds [changing attribute sets](/docs/template-syntax/#local-snippets-and-spreads), prop aliases, rest forwarding and transition options. Dynamic attribute names are limited to safe presentation keys.
 - **Browser promises.** P7 supports `{#await}` with a pending server fallback. `{@html}` remains restricted to trusted server data.
 
 ### State and updates
 
-- **Rendering cost.** The runtime generates block HTML before patching the live DOM.
+- **Rendering cost.** P11 updates eligible text and attributes directly. Structural changes still use block HTML and reconciliation.
 
 ### Routing and data
 
 - **Structured arguments.** P10 adds nested filters and lists to web sources. The transport still uses query strings, so large inputs belong in commands.
-- **TypeScript inference.** Perk 0.8 emits `unknown` for resolver leaves. P6 infers simple saved Rust types. Full Rust type resolution and inference through arbitrary serializers remain open.
+- **TypeScript inference.** P12 follows resolver fields through local modules, imports and aliases. Full Rust type resolution and inference through arbitrary serializers remain open.
 
 A route can take several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A page can call `reload("source")`, and `App::command` accepts a JSON body.
 
@@ -167,7 +178,7 @@ A route can take several `[param]` segments, a rest segment (`[...path]`, one or
 
 ### Tooling
 
-- Full TypeScript checking inside templates, refactoring and rename support remain open.
+- P12 adds [template checks](/docs/cli/#perk-check), references, rename and attribute shorthand expansion. Custom TypeScript configurations and plugins remain outside the checker.
 
 ## Known limits in what exists
 

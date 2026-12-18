@@ -1,0 +1,4 @@
+<Row adaptive>
+  <Avatar src={src} alt={name} />
+  <Badge>{name}</Badge>
+</Row>

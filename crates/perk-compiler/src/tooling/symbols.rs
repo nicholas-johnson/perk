@@ -110,7 +110,7 @@ fn members(
     }
 }
 
-static SCRIPT: LazyLock<Regex> =
+pub(super) static SCRIPT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<script(\s[^>]*)?>(.*?)(?:</script>|$)").unwrap());
 static BLOCK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)<DataSource\b[^>]*>|</DataSource\s*>|\{#each\s+[^}]*\}|\{/each\}|\{#if\b[^}]*\}|\{/if\}|\{:else[^}]*\}|\{@const\s+[^}]*\}").unwrap()
@@ -241,7 +241,7 @@ fn lookup(root: &Path, path: &Path, buffers: &Buffers, at: usize, def: bool) -> 
     if !def && let Some(paths) = component_paths(&routes, path, buffers, before) {
         return paths;
     }
-    let types = Resolvers::load(root);
+    let types = Resolvers::with_buffers(root, buffers);
     let mut aliases = BTreeMap::new();
     let mut imports = vec![];
     if let Ok(rel) = path.strip_prefix(&routes)
@@ -274,13 +274,13 @@ fn lookup(root: &Path, path: &Path, buffers: &Buffers, at: usize, def: bool) -> 
                         &mut names,
                         &source.local,
                         "Rust resolver",
-                        &types.path,
+                        &field.path,
                         field.offset,
                     );
                     if let Some(target) =
                         names.get_mut(&source.local).and_then(|c| c.target.as_mut())
                     {
-                        target.end = field.offset + source.name.len()
+                        target.end = field.end
                     }
                 }
             }
@@ -291,7 +291,7 @@ fn lookup(root: &Path, path: &Path, buffers: &Buffers, at: usize, def: bool) -> 
                 .is_some_and(|(_, tail)| tail.contains('{') && !tail.contains('}'))
         {
             for (name, field) in &types.functions {
-                add(&mut names, name, "Rust resolver", &types.path, field.offset)
+                add(&mut names, name, "Rust resolver", &field.path, field.offset)
             }
         }
     }
@@ -343,7 +343,7 @@ fn lookup(root: &Path, path: &Path, buffers: &Buffers, at: usize, def: bool) -> 
         .any(|c| c.get(2).unwrap().range().contains(&at))
     {
         locals(path, before, &mut names, &mut aliases);
-        if let Ok(page) = crate::parse::parse(&src) {
+        if let Ok(page) = crate::parse::parse_file(path, &src) {
             super::accessibility::visit(&page.nodes, false, &mut |element, _| {
                 for attr in &element.attrs {
                     if let crate::parse::AttrValue::Handler { js, pos } = &attr.value
@@ -386,7 +386,10 @@ fn lookup(root: &Path, path: &Path, buffers: &Buffers, at: usize, def: bool) -> 
         if def {
             let name = &src[start..end];
             if let Some(field) = ty.and_then(|t| types.field(t, name)) {
-                add(&mut result, name, "Rust field", &types.path, field.offset)
+                add(&mut result, name, "Rust field", &field.path, field.offset);
+                if let Some(target) = result.get_mut(name).and_then(|c| c.target.as_mut()) {
+                    target.end = field.end;
+                }
             }
             return result;
         }

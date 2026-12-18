@@ -207,10 +207,97 @@ pub fn dynamic(
     branch(choice, &attrs, &children, pos, &mut id, &bad)
 }
 
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Transition {
+    fly: bool,
+    duration: u32,
+    delay: u32,
+    x: i32,
+    y: Option<i32>,
+}
+
+impl Transition {
+    fn parse(name: &str, attr: &Attr) -> Result<Self, Diag> {
+        let mut effect = Self {
+            fly: name == "fly",
+            duration: 160,
+            delay: 0,
+            x: 0,
+            y: None,
+        };
+        let entries = match &attr.value {
+            AttrValue::Bare => return Ok(effect),
+            AttrValue::Object { entries } => entries,
+            _ => {
+                return Err(Diag::new(
+                    attr.pos,
+                    "transition options must be a literal object",
+                ));
+            }
+        };
+        for (key, expr) in entries {
+            let invalid = || {
+                Diag::new(attr.pos, format!("invalid `{key}` option for {name}"))
+                .help("use non-negative integer milliseconds for duration and delay, and signed integer pixels for fly x and y")
+            };
+            let n = match expr {
+                Expr::Num(n) => *n,
+                Expr::Bin(crate::expr::Op::Mul, a, b) if matches!(**a, Expr::Num(-1.0)) => {
+                    let Expr::Num(n) = **b else {
+                        return Err(invalid());
+                    };
+                    -n
+                }
+                _ => return Err(invalid()),
+            };
+            if n.fract() != 0. || n.abs() > i32::MAX as f64 {
+                return Err(invalid());
+            }
+            match key.as_str() {
+                "duration" if n >= 0. => effect.duration = n as u32,
+                "delay" if n >= 0. => effect.delay = n as u32,
+                "x" if effect.fly => effect.x = n as i32,
+                "y" if effect.fly => effect.y = Some(n as i32),
+                _ => return Err(invalid()),
+            }
+        }
+        Ok(effect)
+    }
+
+    // A stable key lets CSS deduplicate equal entrances across components.
+    // exit.js decodes the same validated values for the Web Animations API.
+    fn key(&self) -> String {
+        let name = if self.fly { "fly" } else { "fade" };
+        if self.duration == 160 && self.delay == 0 && self.x == 0 && self.y.is_none() {
+            return name.to_owned();
+        }
+        format!(
+            "{name}_{}_{}_{}_{}",
+            self.duration,
+            self.delay,
+            self.x,
+            self.y_css()
+        )
+    }
+
+    fn y_css(&self) -> String {
+        self.y.map_or_else(
+            || {
+                if self.x == 0 {
+                    "0.5rem".into()
+                } else {
+                    "0px".into()
+                }
+            },
+            |y| format!("{y}px"),
+        )
+    }
+}
+
 pub fn entrance(
     attrs: &mut Vec<Attr>,
     pos: usize,
-    used: &mut BTreeSet<String>,
+    used: &mut BTreeSet<Transition>,
 ) -> Result<(), Diag> {
     let (mut enter, mut leave) = (None, None);
     for attr in attrs.iter() {
@@ -221,20 +308,20 @@ pub fn entrance(
             continue;
         }
         if !matches!(name, "fade" | "fly")
-            || !matches!(attr.value, AttrValue::Bare)
             || direction != "out" && enter.is_some()
             || direction != "in" && leave.is_some()
         {
             return Err(Diag::new(
                 pos,
-                "use one bare in:fade or in:fly and out:fade or out:fly, or one transition:fade or transition:fly",
+                "use one in:fade or in:fly and out:fade or out:fly, or one transition:fade or transition:fly",
             ));
         }
+        let transition = Transition::parse(name, attr)?;
         if direction != "out" {
-            enter = Some(name.to_owned());
+            enter = Some(transition.clone());
         }
         if direction != "in" {
-            leave = Some(name.to_owned());
+            leave = Some(transition);
         }
     }
     if enter.is_some() || leave.is_some() {
@@ -248,29 +335,34 @@ pub fn entrance(
             attrs.push(Attr {
                 name: "data-perk-in".into(),
                 pos,
-                value: AttrValue::Static(name),
+                value: AttrValue::Static(name.key()),
             });
         }
         if let Some(name) = leave {
             attrs.push(Attr {
                 name: "data-perk-out".into(),
                 pos,
-                value: AttrValue::Static(name),
+                value: AttrValue::Static(name.key()),
             });
         }
     }
     Ok(())
 }
 
-pub fn styles(style: &mut Option<String>, used: BTreeSet<String>) {
-    for name in used {
-        let movement = if name == "fly" {
-            "transform:translateY(.5rem);"
+pub fn styles(style: &mut Option<String>, used: BTreeSet<Transition>) {
+    for effect in used {
+        let movement = if effect.fly {
+            format!("transform:translate({}px,{});", effect.x, effect.y_css())
         } else {
-            ""
+            String::new()
         };
+        let key = effect.key();
+        let name = key.replace('.', "p");
+        let Transition {
+            duration, delay, ..
+        } = effect;
         style.get_or_insert_default().push_str(&format!(
-            "\n@keyframes perk-in-{name}{{from{{opacity:0;{movement}}}}}\n@media (prefers-reduced-motion:no-preference){{[data-perk-in=\"{name}\"]{{animation:perk-in-{name} 160ms ease-out;}}}}\n"
+            "\n@keyframes perk-in-{name}{{from{{opacity:0;{movement}}}}}\n@media (prefers-reduced-motion:no-preference){{[data-perk-in=\"{key}\"]{{animation:perk-in-{name} {duration}ms ease-out {delay}ms backwards;}}}}\n"
         ));
     }
 }
@@ -349,7 +441,8 @@ mod tests {
         assert_eq!(dynamic.js.len(), equivalent.js.len());
         eprintln!("choice {} bytes", dynamic.js.len());
         let nested = build("<svelte:component this={compact ? Small : compact ? Full : Small}/>");
-        let explicit = build("{#if compact}<Small/>{:else}{#if compact}<Full/>{:else}<Small/>{/if}{/if}");
+        let explicit =
+            build("{#if compact}<Small/>{:else}{#if compact}<Full/>{:else}<Small/>{/if}{/if}");
         assert_eq!(nested.js.len(), explicit.js.len());
     }
 
@@ -362,9 +455,18 @@ mod tests {
             ("<i in:unknown/>", "in:fade"),
             ("<i transition:fade out:fly/>", "out:fly"),
             ("<i out:spin/>", "out:fade"),
-            ("<i {...(true ? {title: 1} : {id: 2})}/>", "same statically known keys"),
-            ("<i {...(true ? {onclick: 1} : {onclick: 2})}/>", "events and styles"),
-            ("<svelte:component this={true ? Editor : false ? Note : unknown}/>", "imported components"),
+            ("<i in:fade={{duration: -2}}/>", "invalid `duration`"),
+            ("<i in:fade={{x: 9}}/>", "invalid `x`"),
+            ("<i out:fly={{delay: speed}}/>", "invalid `delay`"),
+            ("<i out:fly={opts}/>", "literal object"),
+            (
+                "<i {...(true ? {onclick: 1} : {onclick: 2})}/>",
+                "events and styles",
+            ),
+            (
+                "<svelte:component this={true ? Editor : false ? Note : unknown}/>",
+                "imported components",
+            ),
             ("<svelte:component this={Name}/>", "imported components"),
         ] {
             let src = format!(

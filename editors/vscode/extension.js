@@ -9,7 +9,7 @@ async function activate() {
   if (!settings.get("languageServer.enabled", true)) return;
   client = new LanguageClient("perk", "Perk", {
     command: settings.get("languageServer.path", "perk"),
-    args: ["lsp"],
+    args: settings.get("languageServer.typescript", false) && vscode.workspace.isTrusted ? ["lsp", "--typescript"] : ["lsp"],
     transport: TransportKind.stdio
   }, { documentSelector: [{ language: "perk", scheme: "file" }] });
   try {

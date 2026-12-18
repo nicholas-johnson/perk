@@ -248,3 +248,48 @@ extension AppModelTests {
         XCTAssertEqual(response.status, 307)
     }
 }
+
+extension AppModelTests {
+    func testMultipleLinkHostsGuardNavigationAndPersistSite() async throws {
+        let name = "test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeServer()
+        transport.answer { _ in (200, #"{"s":{"todos":[]}}"#) }
+        func make(_ server: String = "https://app.test", _ hosts: [String] = ["a.test","b.test"]) throws -> AppModel {
+            let config = try AppConfig(json: .object([
+                "server": .string(server), "link_hosts": .array(hosts.map(JSON.string)),
+                "tabs": .array([.object(["label": .string("Home"), "path": .string("/")]),
+                                .object(["label": .string("Login"), "path": .string("/login")])])
+            ]))
+            return AppModel(config: config, manifest: try manifest(), tokens: MemoryTokenStore(),
+                            transport: transport, hostDefaults: defaults)
+        }
+        let app = try make()
+        XCTAssertNil(app.client.linkHost)
+        app.select(1)
+        let current = app.stack[0]
+        app.open("perk:host/evil.test", from: current)
+        XCTAssertNil(app.client.linkHost)
+        var proceed: (() -> Void)?
+        current.beforeLeaving = { proceed = $0 }
+        app.deliver("https://a.test/todos?i=2#word")
+        XCTAssertNil(app.client.linkHost)
+        XCTAssertEqual(app.selected, 1)
+        try XCTUnwrap(proceed)()
+        await settle()
+        XCTAssertEqual(app.selected, 0)
+        XCTAssertTrue(app.screens(1).isEmpty)
+        XCTAssertEqual(app.stack.last?.query, [Field("i", "2"), Field("fragment", "word")])
+        XCTAssertEqual(transport.requests.last?.headers["Perk-Link-Host"], "a.test")
+        XCTAssertTrue(transport.requests.last?.url.hasPrefix("https://app.test/") == true)
+        app.open("perk:host/b.test", from: try XCTUnwrap(app.stack.last))
+        XCTAssertEqual(app.stack.map(\.path), ["/"])
+        XCTAssertEqual(try make().client.linkHost, "b.test")
+        XCTAssertNil(try make("https://other.test").client.linkHost)
+        let single = try make("https://app.test", ["b.test"])
+        single.deliver("https://b.test/todos")
+        await settle()
+        XCTAssertNil(transport.requests.last?.headers["Perk-Link-Host"])
+    }
+}

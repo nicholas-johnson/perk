@@ -9,6 +9,7 @@ mod new;
 mod pages;
 mod run;
 mod testing;
+mod typecheck;
 
 use std::process::ExitCode;
 
@@ -16,7 +17,7 @@ const USAGE: &str = "\
 usage: perk <command> [options]
 
 Commands:
-  new <path>        create a new Perk application
+  new [path]        create a Perk application (use --yes to skip questions)
   add <kind> <name> add a page, layout or component to an application
   dev               run the app, rebuilding and reloading pages on save
   check             compile every page and report errors, without building

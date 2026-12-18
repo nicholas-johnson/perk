@@ -7,8 +7,9 @@ use crate::cargo::{self, Workspace};
 use crate::{CliError, value};
 
 pub const CHECK_USAGE: &str = "\
-usage: perk check [--json] [-p <package>]
+usage: perk check [--json] [--typescript] [-p <package>]
 
+  --typescript    check typed templates with Node and a locally installed TypeScript compiler
   --json          emit an array of diagnostics with UTF-8 byte ranges
 
 Compiles every page, layout and component under src/routes and src/lib and
@@ -89,14 +90,15 @@ fn compile_app(ws: &Workspace) -> Result<Vec<RouteSummary>, String> {
     compile_quiet(&cfg)
 }
 
-fn warnings(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<perk_compiler::tooling::Diagnostic>) {
+fn analyze_views(dir: &std::path::Path, checker: &perk_compiler::tooling::TemplateChecker, out: &mut Vec<perk_compiler::tooling::Diagnostic>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_symlink() { continue }
-        if path.is_dir() { warnings(&path, root, out); }
+        if path.is_dir() { analyze_views(&path, checker, out); }
         else if path.extension().is_some_and(|e| e == "perk") && let Ok(src) = std::fs::read_to_string(&path) {
-            out.extend(perk_compiler::tooling::warnings(path.strip_prefix(root).unwrap_or(&path), &src));
+            out.extend(perk_compiler::tooling::warnings(&path, &src));
+            out.extend(checker.check(&path, &src));
         }
     }
 }
@@ -104,32 +106,49 @@ fn warnings(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<perk_co
 pub fn check(mut args: Vec<String>) -> Result<(), CliError> {
     use perk_compiler::tooling::{Diagnostic, capture};
     let json = args.iter().any(|s| s == "--json");
-    args.retain(|s| s != "--json");
+    let typescript = args.iter().any(|s| s == "--typescript");
+    args.retain(|s| s != "--json" && s != "--typescript");
     let package = package_arg(args)?;
     let apps = cargo::apps(package.as_deref())?;
     let mut failed = Vec::new();
     let mut all = Vec::new();
     for ws in &apps {
         let (result, mut issues) = capture(|| compile_app(ws));
+        let mut analysis = Vec::new();
+        let buffers = perk_compiler::tooling::Buffers::new();
+        let checker = perk_compiler::tooling::TemplateChecker::new(ws.dir(), &buffers);
         for dir in ["src/routes", "src/lib"] {
-            warnings(&ws.dir().join(dir), ws.dir(), &mut issues);
+            analyze_views(&ws.dir().join(dir), &checker, &mut analysis);
         }
+        if typescript {
+            match crate::typecheck::check(ws.dir()) {
+                Ok(typed) => analysis.extend(typed),
+                Err(message) => analysis.push(Diagnostic {
+                    file: ws.dir().join("package.json"), start:0, end:0, line:1, column:1,
+                    severity:"error", message, help:None,
+                }),
+            }
+        }
+        let valid = result.is_ok() && !analysis.iter().any(|i| i.severity == "error");
+        if !valid { failed.push(ws.package.clone()); }
         match result {
-            Ok(routes) => if !json { eprintln!("\x1b[32m    ok\x1b[0m {} ({} routes)", ws.package, routes.len()); },
+            Ok(routes) => if !json && valid { eprintln!("\x1b[32m    ok\x1b[0m {} ({} routes)", ws.package, routes.len()); },
             Err(e) => {
                 if !json { eprintln!("{e}"); }
                 if !issues.iter().any(|i| i.severity == "error") {
                     issues.push(Diagnostic {file: "perk.toml".into(), start:0, end:0, line:1, column:1, severity:"error",message:e, help:None});
                 }
-                failed.push(ws.package.clone());
             }
         }
+        if !json {
+            for issue in &analysis {
+                eprintln!("{}: {}:{}:{}: {} {}", issue.severity, issue.file.display(), issue.line, issue.column, issue.message, issue.help.as_deref().unwrap_or(""));
+            }
+        }
+        issues.extend(analysis);
         issues.sort_by(|a,b| (&a.file,a.start).cmp(&(&b.file,b.start)));
         for mut issue in issues {
             issue.file = ws.dir().join(issue.file);
-            if !json && issue.severity == "warning" {
-                eprintln!("warning: {}:{}:{}: {} {}", issue.file.display(),issue.line,issue.column,issue.message,issue.help.as_deref().unwrap_or(""));
-            }
             all.push(issue);
         }
     }

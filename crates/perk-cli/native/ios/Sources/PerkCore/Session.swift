@@ -107,7 +107,7 @@ public final class ScreenSession: Identifiable {
                 if widget == "WebView" { scrolls = true }
                 #endif
                 if widget == "List" { list = true }
-                if widget == "List" || widget == "Scroll" { scrolls = true }
+                if widget == "List" || (widget == "Scroll" && node["attrs"]?["horizontal"] == nil) { scrolls = true }
             }
         }
         hasServerSources = server

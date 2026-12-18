@@ -28,7 +28,9 @@ pub const IOS_CORE: &[(&str, &str)] = embed!("ios/Sources/PerkCore":
 
 /// The SwiftUI views. Written to `Perk/Sources/PerkUI`.
 pub const IOS_UI: &[(&str, &str)] = embed!("ios/Sources/PerkUI":
+    "Controls.swift",
     "Flex.swift",
+    "Media.swift",
     "NativeViews.swift",
     "PerkApp.swift",
     "PlatformUI.swift",
@@ -61,7 +63,9 @@ pub const ANDROID_CORE: &[(&str, &str)] = embed!("android/core/src/main/kotlin/d
 
 /// The Compose views. Written to `dev/perk/ui`.
 pub const ANDROID_UI: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui":
+    "Controls.kt",
     "Flex.kt",
+    "Media.kt",
     "NativeViews.kt",
     "NavigationUI.kt",
     "PerkApp.kt",

@@ -85,6 +85,7 @@ def measure(fetch, path, max_js, max_json, *, navigation=False):
 
 with server("test-pages") as fetch:
     assert b"Counter" in measure(fetch, "/counter", 10070, 0)
+    measure(fetch, "/patch", 7000, 0)
     measure(fetch, "/list-client", 13106, 0)
     measure(fetch, "/receipt", 0, 0)
     measure(fetch, "/editor", 21800, 135)
@@ -111,3 +112,9 @@ with server("streaming-demo") as fetch:
     for path in ["/buffered", "/streaming", "/failure"]:
         assert b"End of activity" in measure(fetch, path, 0, 0)
     measure(fetch, "/client", 8506, 0)
+    parallel = fetch("/parallel")
+    scripts = re.findall(rb'<script async src="(/_perk/assets/parallel[.][a-f0-9]+[.]js)"', parallel)
+    assert len(scripts) == parallel.count(b"<script") == 1
+    helper = fetch(scripts[0].decode())
+    assert 0 < len(helper) <= 512, "Review the parallel streaming helper budget"
+    print(f"/parallel: JS {len(helper)} B, gzip {len(gzip.compress(helper, compresslevel=6))} B")

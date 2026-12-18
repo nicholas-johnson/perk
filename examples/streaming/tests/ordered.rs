@@ -23,6 +23,7 @@ async fn disconnect_drops_the_pending_resolver() {
     let state = app.state();
     let router = app.into_router().await.unwrap();
     let response = get(&router, "/streaming").await;
+    assert_eq!(response.headers()["x-accel-buffering"], "no");
     assert_eq!(response.headers()["cache-control"], "private, no-store");
     let mut body = response.into_body();
     let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
@@ -50,6 +51,7 @@ async fn streamed_html_matches_buffered_and_late_failure_is_inline() {
         get(&router, "/failure")
     );
     assert_eq!(streamed.status(), StatusCode::OK);
+    assert!(!buffered.headers().contains_key("x-accel-buffering"));
     assert_eq!(failure.status(), StatusCode::OK);
     let (html, buffered, failed) = tokio::join!(
         text(streamed.into_body()),
@@ -89,6 +91,7 @@ async fn parallel_shell_precedes_results_and_owns_every_future() {
     let state = app.state();
     let router = app.into_router().await.unwrap();
     let response = get(&router, "/parallel").await;
+    assert_eq!(response.headers()["x-accel-buffering"], "no");
     assert_eq!(response.headers()["cache-control"], "private, no-store");
     let mut body = response.into_body();
     let shell = body.frame().await.unwrap().unwrap().into_data().unwrap();
@@ -104,4 +107,24 @@ async fn parallel_shell_precedes_results_and_owns_every_future() {
     assert!(html.contains("Saved a note") && html.contains("Activity unavailable."));
     assert!(!html.contains("internal details"));
     assert!(html.trim_end().ends_with("</body>\n</html>"));
+}
+
+#[tokio::test]
+async fn only_active_parallel_sections_allocate_slots_or_load_javascript() {
+    let app = streaming_demo::app();
+    let state = app.state();
+    let router = app.into_router().await.unwrap();
+    let none = text(get(&router, "/conditional/none").await.into_body()).await;
+    assert!(none.contains("Optional activity"));
+    assert!(!none.contains("<script") && !none.contains("data-perk-slot"));
+    let quick = text(get(&router, "/conditional/summary").await.into_body()).await;
+    assert_eq!(quick.matches("<script").count(), 1);
+    assert!(quick.contains(r#"data-perk-slot="0""#));
+    assert!(quick.contains(r#"data-perk-chunk="0""#));
+    assert!(quick.contains("Ready") && !quick.contains("data-perk-slot=\"1\""));
+    assert_eq!(state.started.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        get(&router, "/parallel/__data.json").await.status(),
+        StatusCode::NOT_FOUND
+    );
 }

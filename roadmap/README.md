@@ -29,7 +29,19 @@ Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/
 | [P9](p9-native-extensibility.md) | 0.9 | Native extensibility and adaptive layouts | A custom native control keeps state across rotation |
 | [P10](p10-application-architecture.md) | 0.9 | Routing, data and deployment | A shared layout survives a visit and drops private data on sign-out |
 
-Before 1.0, publish a compatibility policy for templates, crates and installed native clients. Test upgrades, document migrations and audit security defaults, performance budgets and production deployments.
+## Towards 1.0
+
+Perk 0.10 ships P11 through P13 and the P14 mobile controls. Physical device checks for P14 remain open. P15 through P17 are planned. These priorities do not specify release dates or version numbers.
+
+| Priority | Milestone | Work |
+| --- | --- | --- |
+| [P11](p11-performance.md) | Rendering performance | Generate direct text and attribute updates and stabilise parallel streaming. |
+| [P12](p12-developer-experience.md) | Developer experience | Check TypeScript in templates, infer more Rust types and support rename and refactoring. |
+| [P13](p13-svelte-syntax.md) | Svelte syntax parity | Expand spreads, props, transitions and portable expressions. |
+| [P14](p14-mobile-components.md) | Mobile components | Free native widget names for web imports and expand the shared iOS and Android controls. |
+| [P15](p15-native-maturity.md) | Native maturity | Test physical devices and integrate camera capture, offline downloads and purchases. |
+| [P16](p16-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
+| [P17](p17-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
 
 ## Parallel work
 

@@ -24,7 +24,7 @@ fn unsaved_buffers_use_compiler_ranges_and_navigate_to_rust() {
         Command::new(binary)
             .arg("new")
             .arg(&dir)
-            .args(["--name", "sample", "--perk-path"])
+            .args(["--yes", "--name", "sample", "--perk-path"])
             .arg(repo)
             .status()
             .unwrap()
@@ -128,6 +128,57 @@ fn unsaved_buffers_use_compiler_ranges_and_navigate_to_rust() {
     );
     send(json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}}));
     assert_eq!(read()["params"]["diagnostics"], json!([]));
+    // The editor contains a component and caller that differ from disk.
+    // An additional unopened caller uses an alias for this component.
+    let card = dir.join("src/lib/Card.perk");
+    let card_uri = Url::from_file_path(&card).unwrap().to_string();
+    let second = dir.join("src/routes/second.perk");
+    let second_uri = Url::from_file_path(&second).unwrap().to_string();
+    fs::write(
+        &second,
+        r#"<script>import Panel from "$lib/Card.perk";</script><Panel label="two" />"#,
+    )
+    .unwrap();
+    let component = "<script>let { label } = $props();</script><p>{label}</p>";
+    let caller = "<script>import Card from '$lib/Card.perk'; let label=$state('a');</script>\n😀<Card {label}/>";
+    for (i, (url, source)) in [(&card_uri, component), (&uri, caller)]
+        .into_iter()
+        .enumerate()
+    {
+        send(
+            json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":url,"version":3,"languageId":"perk","text":source}}}),
+        );
+        for _ in 0..=i {
+            assert_eq!(read()["method"], "textDocument/publishDiagnostics");
+        }
+    }
+    let position = json!({"line":1,"character":10});
+    send(
+        json!({"id":5,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":uri},"position":position}}),
+    );
+    let range = read()["result"].clone();
+    assert_eq!(range["start"], json!({"line":1,"character":9}));
+    send(
+        json!({"id":6,"method":"textDocument/references","params":{"textDocument":{"uri":uri},"position":position,"context":{"includeDeclaration":true}}}),
+    );
+    let refs = read();
+    assert_eq!(refs["result"].as_array().unwrap().len(), 4, "{refs:?}");
+    send(
+        json!({"id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":position,"newName":"heading"}}),
+    );
+    let edits = read()["result"]["changes"].clone();
+    assert_eq!(edits[&uri][0]["newText"], "heading={label}");
+    assert_eq!(edits[&uri][0]["range"]["start"]["character"], 8);
+    assert_eq!(edits[&second_uri][0]["newText"], "heading");
+    assert_eq!(edits[&card_uri].as_array().unwrap().len(), 2);
+    send(
+        json!({"id":8,"method":"textDocument/codeAction","params":{"textDocument":{"uri":uri},"range":range,"context":{"diagnostics":[]}}}),
+    );
+    let action = read();
+    assert_eq!(
+        action["result"][0]["edit"]["changes"][&uri][0]["newText"],
+        "label={label}"
+    );
     send(json!({"id":4,"method":"shutdown","params":null}));
     assert_eq!(read()["id"], 4);
     send(json!({"method":"exit","params":null}));

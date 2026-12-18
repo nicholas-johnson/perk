@@ -1,0 +1,24 @@
+<script>
+  import SyntaxButton from "$lib/SyntaxButton.perk";
+  let draft = $state("Original");
+  let open = $state(true);
+  let amount = $state(-1.5);
+  let attrs = $state({ title: "Initial", disabled: true, role: "button" });
+  function change() {
+    open = !open;
+    amount = open ? -1.5 : 2.75;
+    attrs = open ? { title: "Initial", disabled: true, role: "button" }
+      : { title: "Updated", tabindex: 2, onclick: "bad()", "data-perk-on": "bad" };
+  }
+</script>
+<title>Template syntax</title>
+<SyntaxButton label={open ? "Close" : "Open"} id="toggle" title="Switch" onclick={change} />
+<button id="dynamic" {...attrs}>Dynamic</button>
+<button id="fixed" title="Always" {...attrs}>Explicit title</button>
+<button id="conditional" {...(open ? {disabled: true} : {title: "Ready"})}>Conditional</button>
+<input id="bound" aria-label="Draft" {...(open ? {value: "Ignored"} : {placeholder: "Name"})} bind:value={draft} />
+<output id="mirror">{draft}</output>
+<output id="numbers">{Math.abs(amount)}|{Math.floor(amount)}|{Math.ceil(amount)}|{Math.round(amount)}|{Math.trunc(amount)}</output>
+{#if open}
+  <p id="notice" transition:fly={{duration: 300, delay: 20, x: -12, y: 4}}>Notice</p>
+{/if}

@@ -275,6 +275,14 @@ mod tests {
                 .contains("let on_reading: @MainActor (Double) -> Void")
         );
         assert!(text(&kotlin.join("NativeViews.kt")).contains("val on_reading: (Double) -> Unit"));
+        for name in ["ComparisonBars", "Emphasis", "MapPin", "RingDrawing"] {
+            assert!(swift.join(format!("AppView_{name}.swift")).is_file());
+            assert!(kotlin.join(format!("AppView_{name}.kt")).is_file());
+        }
+        assert!(text(&info).contains("NSCameraUsageDescription"));
+        for flag in ["PERK_CAMERA", "PERK_PLAYBACK", "PERK_PHOTO"] {
+            assert!(text(&ios.join("Perk/Package.swift")).contains(flag));
+        }
         assert!(swift.join("AppView_Accuracy.swift").is_file());
         assert!(kotlin.join("AppView_Accuracy.kt").is_file());
         // A non-local return from Compose's inline key block passes kotlinc
@@ -285,6 +293,7 @@ mod tests {
         p.screens = r#"{"v":1,"screens":[]}"#.into();
         ios::generate(&p, server).unwrap();
         android::generate(&p, server, &sdk).unwrap();
+        assert!(!text(&info).contains("NSCameraUsageDescription"));
         assert!(!swift.join("AppView_Accuracy.swift").exists());
         assert!(!kotlin.join("AppView_Accuracy.kt").exists());
         assert!(!text(&info).contains("NSLocationWhenInUseUsageDescription"));

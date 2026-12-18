@@ -4,6 +4,9 @@
   let size = $state("normal");
   let theme = $state("paper");
   let mode = $state("scroll");
+  let sizes = $state(["normal", "large"]);
+  let themes = $state(["paper", "night"]);
+  let modes = $state(["scroll", "pages"]);
   let sync = $state("");
   let retries = $state(0);
   let status = $state("");
@@ -13,10 +16,10 @@
   <Preference key="theme" bind:value={theme} />
   <Preference key="mode" bind:value={mode} />
 
-  <Row>
-    <Button onclick={() => size = size === "normal" ? "large" : "normal"}>Type size</Button>
-    <Button onclick={() => theme = theme === "paper" ? "night" : "paper"}>Theme</Button>
-    <Button onclick={() => mode = mode === "scroll" ? "pages" : "scroll"}>Page mode</Button>
+  <Row adaptive>
+    <Picker label="Type size" options={sizes} bind:value={size} />
+    <Picker label="Theme" options={themes} bind:value={theme} />
+    <Picker label="Page mode" options={modes} bind:value={mode} />
   </Row>
   <DataSource source={chapter} load="server" let:data>
     {#if data.account}

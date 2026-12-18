@@ -6,8 +6,16 @@ const esc = (v) => (v == null ? "" : String(v)).replace(/[&<>"']/g, (c) => ESC[c
 // HTML boolean attributes. Any other attribute stringifies a boolean, so
 // aria-pressed={on} is aria-pressed="true" rather than a bare name.
 const BOOL = " allowfullscreen async autofocus autoplay checked controls default defer disabled formnovalidate hidden inert ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected ";
-const attr = (name, v) =>
-  v == null ? "" : typeof v === "boolean" && !BOOL.includes(" " + name.toLowerCase() + " ") ? ` ${name}="${v}"` : v === false ? "" : v === true ? " " + name : ` ${name}="${esc(v)}"`;
+function attr(name, v, el) {
+  const boolean = typeof v === "boolean" && BOOL.includes(" " + name.toLowerCase() + " ");
+  if (v == null || (boolean && !v)) {
+    if (el) el.removeAttribute(name);
+    return "";
+  }
+  if (!el) return boolean ? " " + name : ` ${name}="${esc(v)}"`;
+  const value = boolean ? "" : String(v);
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
 // Exported for the parity tests, which render blocks outside a browser.
 export { esc, attr };
 
@@ -67,10 +75,9 @@ export function start($s, page) {
   const P = payload ? JSON.parse(payload.textContent) : { s: {} };
   const instances = new Map(); // id -> { id, key, scope, start, end, kids, handlers }
   const handlers = new Map(); // handler id -> function
-  const changed = new Set();
+  let changed = new Set();
   let seq = 0;
   let owner = null;
-  let queued = false;
   const events = new AbortController(), {signal} = events;
   const loader = page.loading?.(page, instances, refresh, signal, esc);
   // dev:start
@@ -81,6 +88,12 @@ export function start($s, page) {
   const dev = globalThis.__rkDev;
   for (const [q, data] of dev?.carried() ?? []) sources.set(q, { name: new URLSearchParams(q).get("__only"), q, status: "stale", data });
   // dev:end
+
+  function instance(prefix, key, scope) {
+    const inst = { id: prefix + seq++, key, scope, kids: new Set(), handlers: new Set() };
+    instances.set(inst.id, inst);
+    return inst;
+  }
 
   const r = {
     esc,
@@ -93,8 +106,7 @@ export function start($s, page) {
       return `${type}:${id}`;
     },
     block(key, c) {
-      const inst = { id: "i" + seq++, key, scope: c, kids: new Set(), handlers: new Set() };
-      instances.set(inst.id, inst);
+      const inst = instance("i", key, c);
       owner?.kids.add(inst.id);
       return `<!--perk:${inst.id}-->${render(inst)}<!--/perk:${inst.id}-->`;
     },
@@ -137,8 +149,7 @@ export function start($s, page) {
       }
       let inst = instances.get(m[2]);
       if (!inst) {
-        inst = { id: "s" + seq++, key: m[2], scope: page.ssr[m[2]]?.(P, n) ?? {}, kids: new Set(), handlers: new Set() };
-        instances.set(inst.id, inst);
+        inst = instance("s", m[2], page.ssr[m[2]]?.(P, n) ?? {});
         stack.at(-1)?.kids.add(inst.id);
       }
       inst.start = n;
@@ -149,60 +160,64 @@ export function start($s, page) {
   // Match keys only among these siblings. Never reuse comment markers:
   // bind() attached the next generation of scope and handler records to
   // the new markers, while dispose() released the previous generation.
+  const sibling = n => n.nextSibling;
+  const rowKey = n => n.dataset?.perkKey;
+  const resetKey = n => n.dataset?.perkReset;
+
   function closing(n) {
     if (n?.nodeType !== 8 || !n.data.startsWith("perk:")) return null;
     const end = "/" + n.data;
-    while ((n = n.nextSibling)) if (n.nodeType === 8 && n.data === end) return n;
+    while ((n = sibling(n))) if (n.nodeType === 8 && n.data === end) return n;
   }
 
   const remove = page.remove ?? (n => n.remove());
 
   function reconcile(parent, cursor, end, first, limit = null) {
     const rows = new Map();
-    for (let n = cursor; n && n !== end; n = n.nextSibling) {
+    for (let n = cursor; n && n !== end; n = sibling(n)) {
       // A nested list owns a separate key namespace.
       const stop = closing(n);
       if (stop) { n = stop; continue; }
-      const key = n.dataset?.perkKey;
+      const key = rowKey(n);
       if (key != null) rows.set(key, n);
     }
     while (first !== limit) {
       const next = first;
-      first = next.nextSibling;
+      first = sibling(next);
       const stop = closing(next);
       if (stop) {
-        first = stop.nextSibling;
+        first = sibling(stop);
         // An earlier sibling may have disappeared, leaving the old
         // cursor just before the nested block.
         let marker = cursor;
-        while (marker !== end && !closing(marker)) marker = marker.nextSibling;
+        while (marker !== end && !closing(marker)) marker = sibling(marker);
         if (marker !== end) {
           while (cursor !== marker) {
             const stale = cursor;
-            cursor = cursor.nextSibling;
+            cursor = sibling(cursor);
             remove(stale);
           }
           const previous = closing(marker);
-          reconcile(parent, marker.nextSibling, previous, next.nextSibling, stop);
+          reconcile(parent, sibling(marker), previous, sibling(next), stop);
           marker.replaceWith(next);
-          cursor = previous.nextSibling;
+          cursor = sibling(previous);
           previous.replaceWith(stop);
         } else {
           for (let child = next; child !== first; ) {
-            const sibling = child.nextSibling;
+            const after = sibling(child);
             parent.insertBefore(child, cursor);
-            child = sibling;
+            child = after;
           }
         }
         continue;
       }
-      const key = next.dataset?.perkKey;
+      const key = rowKey(next);
       let old = key == null ? cursor : rows.get(key);
       if (key != null) rows.delete(key);
       // Move a later compatible sibling ahead of an obsolete node.
-      else while (old !== end && old.nodeType !== 8 && (old.nodeName !== next.nodeName || old.dataset?.perkKey != null)) old = old.nextSibling;
+      else while (old !== end && old.nodeType !== 8 && (old.nodeName !== next.nodeName || rowKey(old) != null)) old = sibling(old);
       if (old && old !== end && old.nodeName === next.nodeName &&
-          old.dataset?.perkKey === key && old.dataset?.perkReset === next.dataset?.perkReset &&
+          rowKey(old) === key && resetKey(old) === resetKey(next) &&
           old.nodeType !== 8) {
         if (old !== cursor) {
           if (parent.moveBefore) parent.moveBefore(old, cursor);
@@ -214,9 +229,7 @@ export function start($s, page) {
           for (const name of page.life?.attributes(old, next) ?? old.getAttributeNames()) {
             if (!next.hasAttribute(name)) old.removeAttribute(name);
           }
-          for (const a of next.attributes) {
-            if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
-          }
+          for (const a of next.attributes) attr(a.name, a.value, old);
           // Attributes update the defaults of dirty controls. Only bindings
           // own the live value, so ordinary form edits survive source refresh.
           if (next.hasAttribute("data-perk-bound")) {
@@ -225,25 +238,36 @@ export function start($s, page) {
           }
           reconcile(old, old.firstChild, null, next.firstChild);
         }
-        cursor = old.nextSibling;
-      } else if (cursor !== end && cursor?.hasAttribute?.("data-perk-reset") && next.hasAttribute?.("data-perk-reset")) {
-        parent.insertBefore(next, cursor);
-        remove(cursor);
-        cursor = next.nextSibling;
+        cursor = sibling(old);
       } else {
         parent.insertBefore(next, cursor);
+        if (cursor !== end && resetKey(cursor) != null && resetKey(next) != null) {
+          remove(cursor);
+          cursor = sibling(next);
+        }
       }
     }
     while (cursor && cursor !== end) {
       const stale = cursor;
-      cursor = cursor.nextSibling;
+      cursor = sibling(cursor);
       remove(stale);
     }
   }
 
+  // A direct text update needs the same expression as render, without
+  // escaping for HTML. Empty SSR text starts with adjacent comment markers.
+  const raw = { esc: v => v };
   function rerender(inst) {
-    const patch = page.blocks[inst.key].patch;
-    if (patch) return patch(inst.start.nextSibling);
+    const def = page.blocks[inst.key];
+    const node = sibling(inst.start);
+    if (def.patch === "text") {
+      const value = String(def.render(inst.scope, raw) ?? "");
+      if (node === inst.end) {
+        if (value) node.before(value);
+      } else if (node.data !== value) node.data = value;
+      return;
+    }
+    if (def.patch) return def.patch(node, inst.scope, attr);
     dispose(inst);
     // Parse in an inert template. createContextualFragment can execute
     // script tags when moved to the active document.
@@ -255,7 +279,7 @@ export function start($s, page) {
     bind(fragment);
     const focused = document.activeElement;
     const from = focused?.selectionStart, to = focused?.selectionEnd;
-    reconcile(inst.end.parentNode, inst.start.nextSibling, inst.end, fragment.firstChild);
+    reconcile(inst.end.parentNode, node, inst.end, fragment.firstChild);
     // Fallback for browsers without atomic moveBefore.
     if (focused?.isConnected && document.activeElement !== focused) {
       focused.focus({ preventScroll: true });
@@ -272,14 +296,12 @@ export function start($s, page) {
   }
 
   notify = (key) => {
+    if (changed.size) return void changed.add(key);
     changed.add(key);
-    if (queued) return;
-    queued = true;
     queueMicrotask(() => {
-      queued = false;
       if (signal.aborted) return;
-      const keys = new Set(changed);
-      changed.clear();
+      const keys = changed;
+      changed = new Set();
       refresh((i) => page.blocks[i.key].deps.some((d) => keys.has(d)), keys);
     });
   };

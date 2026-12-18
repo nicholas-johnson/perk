@@ -23,7 +23,7 @@
   async function reset() {
     version++;
     await tick();
-    document.querySelector("#fresh").focus();
+    document.querySelector<HTMLElement>("#fresh")?.focus();
   }
 </script>
 

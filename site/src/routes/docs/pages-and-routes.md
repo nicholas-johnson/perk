@@ -150,6 +150,8 @@ What gets merged into the page, once per component file:
 
 A component can declare props with `let { title, count = 0 } = $props()`. A type annotation such as `let { title, onpick }: Props = $props()` is erased at build time. Use the values in markup and inline handlers. For example, `<RowButton {...row} onpick={() => choose(row.id)} />` supplies the rendered fields of the row and a callback that runs in the browser. The compiler expands field names statically. Explicit props override the field path spread.
 
+In Perk 0.10, a component can rename a prop locally and forward the remaining known props. For example, `let { label: text = "Change", ...rest } = $props()` lets a caller supply `label`. Write `<button {...rest}>{text}</button>` to pass through the caller’s other attributes and explicit event handlers. An explicit attribute on the button wins over the forwarded value. Use the rest binding only as a spread. A component with rest props needs known caller keys, so pass selected fields rather than a whole resolver object.
+
 A prop can also be inferred from a name the component's template reads. Pass a static string (`title="Today"`) or one expression (`title={data.title}`). A top-level `let title = "Today"` in the component is the default when the tag omits it. A name with no default is required. There are no bare attributes and no mixed strings. An event attribute on the tag is forwarded to the root element unless the component consumes it as a callback. The first use of a component keeps its `$state` names; each further use on the page gets its own copy. When the parent passes a path (`user={data.author}`), the component can read its fields (`{user.name}`). A string, a literal, or an expression such as `user={a && b}` still has no fields. Object literals (`user={{ name: "Ada" }}`) are not props.
 
 `<slot />` receives the children that have no `slot` attribute. `<slot name="title" />` receives the direct children marked `slot="title"`. A component can have one default slot and any number of distinct names. A layout still has exactly one unnamed `<slot />`. Those children stay in the parent's scope, so they can read the page's state and they cannot read the component's props. A component with no slot cannot have children. Whitespace between the tags is not children. `slot` is not a prop.
@@ -193,6 +195,8 @@ The compiler resolves the imported alternatives and connects each consumer to it
 ```
 
 Bare `in:fade` and `in:fly` use CSS on entry. Use `out:fade` or `out:fly` to animate removal from a reactive region. `transition:fade` and `transition:fly` apply in both directions. Reusing an element skips the animation. Exiting elements become inert while they fade out over 160 ms. Reduced motion skips these animations. Without JavaScript the server renders the initial branch and only CSS entrances can run.
+
+Perk 0.10 also accepts literal options, such as `<p transition:fly={{duration: 300, delay: 20, x: -12, y: 4}}>Saved</p>`. Set `duration` and `delay` in non-negative whole milliseconds for either effect. For `fly`, set signed integer offsets in pixels. Leaving both offsets out preserves the default half-rem vertical movement.
 
 ## Dynamic segments
 

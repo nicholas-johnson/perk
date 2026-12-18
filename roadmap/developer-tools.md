@@ -37,10 +37,14 @@ The last command waits for an LSP client. Configure your editor to launch it for
 
 Use `perk new journal --template blog` for static posts and `perk new team --template dashboard` for a demo session and a protected resolver. Anyone can enter the demo. Replace its sign-in action before introducing private records.
 
+## Perk 0.10
+
+[P12](p12-developer-experience.md) adds template diagnostics, references, cross-file prop rename and an action to expand attribute shorthand. The default checker runs in Rust. Enable [strict TypeScript checks](typescript.md) with `perk check --typescript` and `perk lsp --stdio --typescript` in trusted projects.
+
 ## Scope and checks
 
 - [Compiler tests](../crates/perk-compiler/src/tooling/tests.rs) cover name resolution, original spans, accessibility, private fields and byte-identical Rust and JavaScript during type inference.
 - [Protocol test](../crates/perk-cli/tests/language_server.rs) drives `perk lsp` with an empty PATH and compares its errors to structured CLI output. The [extension test](../editors/vscode/test/language-server.cjs) exercises an actual editor.
 - Editor diagnostics cover the current page, its ancestor layouts and imported components. Use `perk check` for routing conflicts, links and full-project checks, and `cargo check` for Rust errors.
-- The compiler reads ordinary resolver signatures from saved Rust code. Type inference is conservative. Re-exports, macro-generated types, custom serialization and whole objects may require narrowing. See [TypeScript](typescript.md).
+- The compiler reads ordinary resolver signatures from saved Rust code. Type inference is conservative. Complex re-exports, macro-generated types, custom serialization and whole objects may require narrowing. See [TypeScript](typescript.md).
 - Accessibility warnings cover common omissions. Manual keyboard, screen reader and native device testing remains necessary.

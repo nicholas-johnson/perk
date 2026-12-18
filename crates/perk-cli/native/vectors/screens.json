@@ -3,6 +3,715 @@
     {
       "document": {
         "state": {
+          "choices": {
+            "list": [
+              {
+                "lit": "Standard"
+              },
+              {
+                "lit": "Express, tracked"
+              }
+            ]
+          },
+          "delivery": {
+            "lit": "Standard"
+          },
+          "enabled": {
+            "bool": false
+          },
+          "open": {
+            "bool": true
+          },
+          "quantity": {
+            "num": 2
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {
+              "title": {
+                "lit": "Order"
+              }
+            },
+            "children": [
+              {
+                "attrs": {
+                  "label": {
+                    "lit": "Wrap"
+                  },
+                  "value": {
+                    "path": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "inputType": "boolean",
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "enabled"
+                  }
+                },
+                "widget": "Checkbox"
+              },
+              {
+                "attrs": {
+                  "label": {
+                    "lit": "Quantity"
+                  },
+                  "max": {
+                    "num": 10
+                  },
+                  "min": {
+                    "num": 1
+                  },
+                  "step": {
+                    "num": 1
+                  },
+                  "value": {
+                    "path": [
+                      "quantity"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "inputType": "number",
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "quantity"
+                  }
+                },
+                "widget": "Stepper"
+              },
+              {
+                "attrs": {
+                  "label": {
+                    "lit": "Delivery"
+                  },
+                  "options": {
+                    "path": [
+                      "choices"
+                    ]
+                  },
+                  "value": {
+                    "path": [
+                      "delivery"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "inputType": "string",
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "delivery"
+                  }
+                },
+                "widget": "Picker"
+              },
+              {
+                "attrs": {
+                  "open": {
+                    "path": [
+                      "open"
+                    ]
+                  },
+                  "title": {
+                    "lit": "Summary"
+                  }
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "expr": {
+                          "path": [
+                            "quantity"
+                          ]
+                        }
+                      },
+                      {
+                        "text": " "
+                      },
+                      {
+                        "expr": {
+                          "path": [
+                            "delivery"
+                          ]
+                        }
+                      }
+                    ],
+                    "on": {},
+                    "widget": "Text"
+                  }
+                ],
+                "on": {
+                  "input": {
+                    "expr": {
+                      "path": [
+                        "__perkInput"
+                      ]
+                    },
+                    "inputType": "boolean",
+                    "op": "=",
+                    "param": "__perkInput",
+                    "set": "open"
+                  }
+                },
+                "widget": "Sheet"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 1
+      },
+      "name": "controls",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Order"
+                },
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Wrap"
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Checkbox"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Quantity",
+                      "max": "10",
+                      "min": "1",
+                      "step": "1",
+                      "value": "2"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Stepper"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Delivery",
+                      "options": [
+                        "Standard",
+                        "Express, tracked"
+                      ],
+                      "value": "Standard"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Picker"
+                  },
+                  {
+                    "attrs": {
+                      "open": true,
+                      "title": "Summary"
+                    },
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "2 Standard"
+                          }
+                        ],
+                        "id": "0.3.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Text"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Sheet"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "choices": [
+              "Standard",
+              "Express, tracked"
+            ],
+            "delivery": "Standard",
+            "enabled": false,
+            "open": true,
+            "quantity": 2
+          }
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Order"
+                },
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Wrap",
+                      "value": true
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Checkbox"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Quantity",
+                      "max": "10",
+                      "min": "1",
+                      "step": "1",
+                      "value": "2"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Stepper"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Delivery",
+                      "options": [
+                        "Standard",
+                        "Express, tracked"
+                      ],
+                      "value": "Standard"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Picker"
+                  },
+                  {
+                    "attrs": {
+                      "open": true,
+                      "title": "Summary"
+                    },
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "2 Standard"
+                          }
+                        ],
+                        "id": "0.3.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Text"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Sheet"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "choices": [
+              "Standard",
+              "Express, tracked"
+            ],
+            "delivery": "Standard",
+            "enabled": true,
+            "open": true,
+            "quantity": 2
+          },
+          "value": "true"
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.1",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Order"
+                },
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Wrap",
+                      "value": true
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Checkbox"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Quantity",
+                      "max": "10",
+                      "min": "1",
+                      "step": "1",
+                      "value": "3"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Stepper"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Delivery",
+                      "options": [
+                        "Standard",
+                        "Express, tracked"
+                      ],
+                      "value": "Standard"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Picker"
+                  },
+                  {
+                    "attrs": {
+                      "open": true,
+                      "title": "Summary"
+                    },
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "3 Standard"
+                          }
+                        ],
+                        "id": "0.3.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Text"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Sheet"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "choices": [
+              "Standard",
+              "Express, tracked"
+            ],
+            "delivery": "Standard",
+            "enabled": true,
+            "open": true,
+            "quantity": 3
+          },
+          "value": "3"
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.2",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Order"
+                },
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Wrap",
+                      "value": true
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Checkbox"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Quantity",
+                      "max": "10",
+                      "min": "1",
+                      "step": "1",
+                      "value": "3"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Stepper"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Delivery",
+                      "options": [
+                        "Standard",
+                        "Express, tracked"
+                      ],
+                      "value": "Express, tracked"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Picker"
+                  },
+                  {
+                    "attrs": {
+                      "open": true,
+                      "title": "Summary"
+                    },
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "3 Express, tracked"
+                          }
+                        ],
+                        "id": "0.3.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Text"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Sheet"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "choices": [
+              "Standard",
+              "Express, tracked"
+            ],
+            "delivery": "Express, tracked",
+            "enabled": true,
+            "open": true,
+            "quantity": 3
+          },
+          "value": "Express, tracked"
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.3",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Order"
+                },
+                "children": [
+                  {
+                    "attrs": {
+                      "label": "Wrap",
+                      "value": true
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Checkbox"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Quantity",
+                      "max": "10",
+                      "min": "1",
+                      "step": "1",
+                      "value": "3"
+                    },
+                    "children": [],
+                    "id": "0.1",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Stepper"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Delivery",
+                      "options": [
+                        "Standard",
+                        "Express, tracked"
+                      ],
+                      "value": "Express, tracked"
+                    },
+                    "children": [],
+                    "id": "0.2",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Picker"
+                  },
+                  {
+                    "attrs": {
+                      "title": "Summary"
+                    },
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "3 Express, tracked"
+                          }
+                        ],
+                        "id": "0.3.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Text"
+                      }
+                    ],
+                    "id": "0.3",
+                    "on": [
+                      "input"
+                    ],
+                    "style": {},
+                    "widget": "Sheet"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "choices": [
+              "Standard",
+              "Express, tracked"
+            ],
+            "delivery": "Express, tracked",
+            "enabled": true,
+            "open": false,
+            "quantity": 3
+          },
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
           "enabled": {
             "bool": false
           },

@@ -1016,7 +1016,7 @@ fn native_views_reject_what_the_phone_cannot_run() {
         assert!(err.contains(want), "{src}\n{err}");
     }
     let web_widget = compile_tree("web-widget", &[("index.perk", "<Screen>Hi</Screen>\n")]).unwrap_err();
-    assert!(web_widget.contains("native widget"), "{web_widget}");
+    assert!(web_widget.contains("unknown component"), "{web_widget}");
     let web_import = compile_tree("web-import", &[("index.perk", "<script>\nimport Row from \"$lib/Row.native.perk\";\n</script>\n<p>Hi</p>\n"), ("lib/Row.native.perk", "<Row><slot /></Row>\n")]).unwrap_err();
     assert!(web_import.contains("native component"), "{web_import}");
     let native_import = compile_tree("native-import", &[("index.native.perk", "<script>\nimport Header from \"$lib/Header.perk\";\n</script>\n<Header />\n"), ("lib/Header.perk", "<p>Hi</p>\n")]).unwrap_err();
@@ -1211,7 +1211,7 @@ fn native_widgets_take_a_closed_set_of_attributes() {
         ("<Screen><Button action=\"/add\" fields={{ n: missing }}>Hi</Button></Screen>", "`missing` is not defined here"),
         ("<Screen><Button disabled=\"yes\">Hi</Button></Screen>", "`disabled` is written bare or as one expression"),
         ("<Screen><Row href><Text>Hi</Text></Row></Screen>", "`href` on `<Row>` needs a value"),
-        ("<Screen><Stack fields={{ n }}><Text>Hi</Text></Stack></Screen>", "only `<Button fields>`, `<FilePicker fields>` and `<DataSource args>` take one"),
+        ("<Screen><Stack fields={{ n }}><Text>Hi</Text></Stack></Screen>", "only native action fields and `<DataSource args>` take one"),
     ];
     for (i, (body, want)) in cases.iter().enumerate() {
         let src = format!("{state}{body}\n");
@@ -1490,11 +1490,18 @@ fn route_options_come_only_from_literal_exports() {
 fn pure_helpers_accept_only_supported_operands() {
     let page = compile_page("<p>{Math.max(1, Math.min(8, 3))}</p>", &OPTS).unwrap();
     assert!(page.js.is_none());
-    for expr in ["Math.min(1)", "Math.max(1, 2, 3)", "Math.random()", "items.includes(1, 0)", "items.push(2)"] {
+    for op in ["abs", "floor", "ceil", "round", "trunc"] {
+        let static_page = compile_page(&format!("<p>{{Math.{op}(-1.5)}}</p>"), &OPTS).unwrap();
+        assert!(static_page.js.is_none(), "{op}");
+        let src = format!("<script>let n = $state(1.5)</script><button onclick={{() => n++}}>{{Math.{op}(n)}}</button>");
+        let page = compile_page(&src, &OPTS).unwrap();
+        assert!(page.js.unwrap().contains(&format!("globalThis.Math.{op}(")), "{op}");
+    }
+    for expr in ["Math.floor()", "Math.round(1, 2)", "Math.sin(n)", "Math.min(1)", "Math.max(1, 2, 3)", "Math.random()", "items.includes(1, 0)", "items.push(2)"] {
         let src = format!("<script>let items = $state([1])</script>{{{expr}}}");
         assert!(compile_page(&src, &OPTS).is_err(), "{expr}");
     }
-    for expr in ["Math.min(n, data)", "items.includes(data)", "data.items.includes(n)", "data.includes(n)"] {
+    for expr in ["Math.abs(data)", "Math.min(n, data)", "items.includes(data)", "data.items.includes(n)", "data.includes(n)"] {
         for load in ["server", "client"] {
             let src = format!(r#"<script>import {{ cart }} from "$sources"; let n = $state(1); let items = $state([]);</script>
                 <DataSource source={{cart}} load="{load}" let:data>{{{expr}}}</DataSource>"#);
@@ -1536,4 +1543,59 @@ fn ordered_and_parallel_streams_cannot_mix() {
 <DataSource source={a} load="stream"><template slot="failure">Failed</template>A</DataSource>
 <DataSource source={b} load="parallel"><template slot="failure">Failed</template>B</DataSource>"#;
     assert!(compile_page(src, &OPTS).err().unwrap().msg.contains("cannot mix"));
+}
+
+#[test]
+fn patches_only_escaped_text_and_independently_owned_attributes() {
+    let src = r#"<script>let n = $state(0);</script>
+        <button aria-pressed={n > 0} disabled={n === 2} onclick={() => n++}>{n}</button>
+        <input value={n} />
+        <input bind:value={n} title={n} />
+        <p title="prefix {n}">Mixed</p>
+        {#if n}<span>Structural</span>{/if}"#;
+    let js = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.msg)).js.unwrap();
+    assert_eq!(js.matches("patch:").count(), 2, "{js}");
+    assert!(js.contains("patch:\"text\"") && js.contains("r.esc($s.n)"), "{js}");
+    assert!(js.contains("$a(\"disabled\"") && js.contains("$a(\"aria-pressed\""), "{js}");
+    assert!(js.contains("r.attr(\"disabled\""), "{js}");
+}
+
+#[test]
+fn patches_read_each_rows_without_shadowing_render_parameters() {
+    let src = r#"<script>let rows = $state(["A", "B"]); let selected = $state(0);</script>
+        {#each rows as r, c}
+            <button title={selected === c ? r : null} onclick={() => selected = c}>{selected === c ? r : ""}</button>
+        {/each}"#;
+    let js = compile_page(src, &OPTS).unwrap_or_else(|d| panic!("{}", d.msg)).js.unwrap();
+    for line in js.lines().filter(|line| line.contains("patch:")) {
+        assert!(line.contains("c.r") && line.contains("c.c"), "{line}");
+    }
+    assert_eq!(js.matches("patch:").count(), 2, "{js}");
+    let arena = oxc_allocator::Allocator::default();
+    let module = oxc_parser::Parser::new(&arena, &js, oxc_span::SourceType::mjs()).parse();
+    assert!(module.errors.is_empty(), "{:?}\n{js}", module.errors);
+}
+
+#[test]
+fn native_widget_names_are_ordinary_web_imports() {
+    let mut files = Vec::new();
+    let mut script = String::from("<script>let count=$state(1);");
+    let mut body = String::new();
+    for &name in crate::native::WIDGETS {
+        files.push((format!("lib/{name}.perk"), format!("<p>{name} web {{value}}</p>")));
+        script.push_str(&format!("import {name} from '$lib/{name}.perk';"));
+        body.push_str(&format!("<{name} value={{count}}/>"));
+    }
+    files.push(("index.perk".into(), format!("{script}</script><button onclick={{() => count++}}>Next</button>{body}")));
+    files.push(("index.native.perk".into(), r#"<script>let choices=$state(["One","Two"]); let choice=$state("One");</script>
+        <Screen><Picker label="Choose" options={choices} bind:value={choice}/><Button onclick={() => choice = "Two"}>Next</Button></Screen>"#.into()));
+    let files: Vec<_> = files.iter().map(|(path, src)| (path.as_str(), src.as_str())).collect();
+    let tree = compile_tree("paired-widget-names", &files).unwrap();
+    for name in crate::native::WIDGETS {
+        assert!(tree.rust.contains(&format!("{name} web")), "{name}");
+    }
+    assert!(tree.js.contains("count"));
+    for tag in ["Screen","Picker","Button"] {
+        assert!(tree.screens.contains(&format!(r#""widget":"{tag}""#)));
+    }
 }

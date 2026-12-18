@@ -1,0 +1,5 @@
+<Row adaptive>
+  <Text>{title}</Text>
+  <Spacer />
+  <slot />
+</Row>

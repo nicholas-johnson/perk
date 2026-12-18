@@ -65,7 +65,9 @@ The names available include `$state` and `$derived` variables declared in the pa
 
 ### Portable helpers
 
-Perk 0.9 supports two-argument `Math.min` and `Math.max` and one-argument `.includes()` on a local state array. Rust, browser JavaScript, Swift and Kotlin use the same operations. The browser only needs the stock field in this example.
+Perk 0.10 adds single-argument `Math.abs`, `Math.floor`, `Math.ceil`, `Math.round` and `Math.trunc`. The same expressions run in Rust, browser JavaScript, Swift and Kotlin. For example, `{Math.round(-1.5)}` gives `-1` because ties round towards positive infinity. Use `{Math.floor(-1.5)}` for `-2`.
+
+Perk also supports two-argument `Math.min` and `Math.max` and one-argument `.includes()` on a local state array. Rust, browser JavaScript, Swift and Kotlin use the same operations. The browser only needs the stock field in this example.
 
 ```perk title=shipping.perk
 <script>

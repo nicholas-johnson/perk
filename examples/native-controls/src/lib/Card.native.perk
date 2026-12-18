@@ -1,0 +1,8 @@
+<Stack class="card">
+  <Text class="heading">{title}</Text>
+  <slot />
+</Stack>
+<style>
+  Stack.card { padding: 12; gap: 8; }
+  Text.heading { role: heading; }
+</style>

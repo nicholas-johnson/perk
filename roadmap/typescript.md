@@ -59,3 +59,20 @@ Web form success still uses HTTP redirects. Invalid forms render HTML with feedb
 The 0.9 compiler reads top-level async resolver signatures and matching named structs in `src/sources.rs` or `src/sources/mod.rs`. It maps Rust strings, booleans and common numeric fields to TypeScript primitives. `Option<T>` adds `null`. Lists include only the item fields selected by that view. A template read of `displayName` can resolve to `display_name` in Rust.
 
 The generated shapes still allow missing fields. Unknown types and whole-object reads stay `unknown`. Custom Serde attributes can prevent inference. Neither the resolver index nor the editor adds fields to the browser handoff. Use `cargo check` for Rust and a TypeScript checker for code that consumes the generated declarations.
+
+## Template checking in Perk 0.10
+
+[P12](p12-developer-experience.md) adds a Rust check for nullable reads and scalar props to `perk check` and `perk lsp`. Resolver inference follows local Rust modules, imports and aliases. Unsupported serializers remain `unknown`.
+
+For stricter checking, run these commands in the app directory.
+
+```sh
+npm install --save-dev typescript@5.9.3
+perk check --typescript --json
+```
+
+Use `perk lsp --stdio --typescript` for the same checks on unsaved documents. The CLI never installs dependencies. Only enable this option in trusted projects because Node loads the project's TypeScript package.
+
+The checker builds in-memory documents for web scripts marked `lang="ts"`, template expressions, event handlers and component calls. It checks calls to typed components from JavaScript templates too. Resolver declarations describe the current view's projection. Errors map back to the authored script or expression. Generated expressions may highlight a whole expression.
+
+The checker uses strict ES2022 settings, bundler resolution and the app's `$lib` alias. It does not read custom tsconfig options, run plugins or check native screens. Use the project's own TypeScript command for standalone modules. Neither checker changes generated JavaScript or server runtime dependencies.

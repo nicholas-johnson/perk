@@ -141,7 +141,7 @@ pub(crate) fn prepare_files(routes_dir: &Path, css_scope: bool, render_markdown:
             }
             continue;
         }
-        let mut page = match parse::parse(&src) {
+        let mut page = match parse::parse_file(&rel, &src) {
             Ok(p) => p,
             Err(d) => {
                 errors.push_str(&d.render(&format!("src/routes/{display}"), &src));
@@ -366,10 +366,6 @@ pub(crate) fn prepare_files(routes_dir: &Path, css_scope: bool, render_markdown:
             }
             pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, error_page, markdown: None });
         } else {
-            if let Err(d) = native::reject_web_widgets(&page.nodes) {
-                errors.push_str(&render_diag(&spans, &d));
-                continue;
-            }
             pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, error_page, markdown });
         }
     }
@@ -1270,7 +1266,7 @@ fn shift_expr(e: &mut Expr, delta: usize) {
         Expr::Cond(test, yes, no) => {
             for e in [test, yes, no] { shift_expr(e, delta); }
         }
-        Expr::Optional(inner) | Expr::Not(inner) => shift_expr(inner, delta),
+        Expr::Math(_, inner) | Expr::Optional(inner) | Expr::Not(inner) => shift_expr(inner, delta),
         Expr::List(xs) => xs.iter_mut().for_each(|e| shift_expr(e, delta)),
         Expr::Obj(fs) => fs.iter_mut().for_each(|(_, e)| shift_expr(e, delta)),
         Expr::Bin(_, a, b) => {

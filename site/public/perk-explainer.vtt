@@ -1,0 +1,62 @@
+WEBVTT
+
+00:00.200 --> 00:01.900
+Your reader clicked on an article.
+
+00:01.950 --> 00:05.560
+Obviously, they're desperate to download
+a JavaScript framework.
+
+00:05.700 --> 00:07.950
+Or, and this is going to sound wild,
+
+00:07.950 --> 00:09.600
+you could send them the article.
+
+00:09.750 --> 00:10.900
+Meet Perk.
+
+00:10.900 --> 00:13.450
+Write a Svelte-style page,
+and Perk compiles it
+
+00:13.450 --> 00:15.420
+into Rust that serves HTML.
+
+00:15.650 --> 00:18.550
+The demo article ships
+zero bytes of JavaScript.
+
+00:18.670 --> 00:21.950
+Add a button, and Perk generates
+the code to handle the click.
+
+00:22.100 --> 00:23.450
+So how fast is it?
+
+00:23.500 --> 00:25.250
+We gave Perk one CPU core
+
+00:25.250 --> 00:28.320
+and made it render a hundred-row catalog
+on every request.
+
+00:28.450 --> 00:30.650
+Nearly 30,000 pages per second.
+
+00:30.820 --> 00:33.650
+Peak server memory?
+5.4 megabytes.
+
+00:33.900 --> 00:37.300
+SvelteKit peaked at just over
+200 megabytes in the same test.
+
+00:37.400 --> 00:39.450
+One machine, one run.
+
+00:39.550 --> 00:41.950
+Please, ruin a perfectly good marketing pitch
+
+00:41.950 --> 00:43.950
+by benchmarking your own app.

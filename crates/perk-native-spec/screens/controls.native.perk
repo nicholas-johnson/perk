@@ -1,0 +1,15 @@
+<script>
+  let enabled = $state(false);
+  let quantity = $state(2);
+  let choices = $state(["Standard", "Express, tracked"]);
+  let delivery = $state("Standard");
+  let open = $state(true);
+</script>
+<Screen title="Order">
+  <Checkbox label="Wrap" bind:value={enabled} />
+  <Stepper label="Quantity" min={1} max={10} step={1} bind:value={quantity} />
+  <Picker label="Delivery" options={choices} bind:value={delivery} />
+  <Sheet title="Summary" bind:open={open}>
+    <Text>{quantity} {delivery}</Text>
+  </Sheet>
+</Screen>

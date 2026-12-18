@@ -528,6 +528,6 @@ mod tests {
         let src = r#"<script>let values=$state([1]);</script>
         {@const amount = 2}{#each values as amount}<p>{amount}</p>{:else}<p>{amount}</p>{/each}"#;
         let js = compile_page(src, &OPTIONS).unwrap().js.unwrap();
-        assert!(js.contains("r.esc(amount)"), "{js}");
+        assert!(js.contains(".amount)") && js.contains("r.esc(2)"), "{js}");
     }
 }

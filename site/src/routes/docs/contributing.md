@@ -7,11 +7,19 @@ order: 704
 
 Perk is small on purpose, and the whole codebase is readable in an afternoon. This page explains where things live, how to check your change, and how the documentation stays honest.
 
+## Good first issues
+
+Check the [open good first issues on GitHub](https://github.com/nicholas-johnson/perk/labels/good%20first%20issue) and leave a comment before starting. Here are three small contributions that fit in one pull request each.
+
+- **Add a character counter.** Extend the greeting in `examples/hello/src/routes/index.perk` to show the length of the name. Test both empty and populated inputs.
+- **Document a reading preference.** Add a short example to `site/src/routes/docs/state-and-events.md` showing a button that toggles a larger font with a class directive. Run `cargo test -p site` to check the snippet.
+- **Test the social card.** Extend `site/tests/site.rs` to compare the PNG dimensions in `site/public/social.png` with the width and height in the Open Graph tags. Read the PNG header directly to avoid adding a dependency.
+
 ## Repository layout
 
 ```text
 perk/
-├── Cargo.toml                     workspace: edition 2024, version 0.9.0
+├── Cargo.toml                     workspace: edition 2024, version 0.10.0
 ├── README.md
 ├── crates/
 │   ├── perk-compiler/          build-time compiler
@@ -93,9 +101,11 @@ Keep framework APIs reusable across applications. Describe the capability in ter
 
 ## Building the website
 
-The site is a Perk app. Each doc and tutorial is a Markdown file under `site/src/routes/`, wrapped by the `layout.perk` in that folder:
+The site is a Perk app. Each doc and tutorial is a Markdown file under `site/src/routes/`, wrapped by the `layout.perk` in that folder. To include the [playground](/playground/), build its WebAssembly compiler before rendering the site.
 
 ```bash
+rustup target add wasm32-unknown-unknown
+sh site/build-playground.sh
 cargo run -p site -- build site/dist
 ```
 
