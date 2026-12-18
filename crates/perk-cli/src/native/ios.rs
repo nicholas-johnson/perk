@@ -94,6 +94,14 @@ pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, Strin
     let mut ui = files::IOS_UI.to_vec();
     extensions.install(&mut ui);
     let mut flags = Vec::new();
+    if web.downloads {
+        flags.push(r#".define("PERK_DOWNLOAD")"#);
+        ui.extend_from_slice(files::IOS_DOWNLOAD);
+    }
+    if web.store {
+        flags.push(r#".define("PERK_STORE")"#);
+        ui.extend_from_slice(files::IOS_STORE);
+    }
     if web.playback { flags.push(r#".define("PERK_PLAYBACK")"#); }
     if web.photo { flags.push(r#".define("PERK_PHOTO")"#); }
     if web.camera { flags.push(r#".define("PERK_CAMERA")"#); }

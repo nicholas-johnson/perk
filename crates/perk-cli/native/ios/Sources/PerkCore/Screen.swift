@@ -164,6 +164,8 @@ func collapse(_ run: String) -> String {
 /// route parameters it was opened with.
 public struct Screen {
     public let document: JSON
+    var mediumWidth: Double { document["breakpoints"]?["medium"]?.number ?? 600 }
+    var expandedWidth: Double { document["breakpoints"]?["expanded"]?.number ?? 840 }
     public private(set) var state: [String: Val]
     public let params: [String: String]
 
@@ -186,9 +188,14 @@ public struct Screen {
     }
 
     /// The widget tree for the current state and the data loaded so far.
-    public func resolve(_ data: [DataEntry]) -> Resolved {
-        var resolver = Resolver(screen: self, data: data)
-        var bindings: [(String, Val)] = []
+    public func resolve(_ data: [DataEntry], width: Int = 0) -> Resolved {
+        var resolver = Resolver(screen: self, data: data, width: width)
+        let points = Double(width)
+        let viewport = Val.obj([
+            "width": .num(points), "compact": .bool(points < mediumWidth),
+            "medium": .bool(points >= mediumWidth && points < expandedWidth), "expanded": .bool(points >= expandedWidth)
+        ])
+        var bindings: [(String, Val)] = [("viewport", viewport)]
         let tree = resolver.children(document["tree"], &bindings, "")
         resolver.out.tree = tree
         resolver.out.sources.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
@@ -214,6 +221,7 @@ private enum Piece {
 private struct Resolver {
     let screen: Screen
     let data: [DataEntry]
+    let width: Int
     var out = Resolved()
 
     func eval(_ expr: JSON?, _ bindings: [(String, Val)]) -> Val {
@@ -361,6 +369,7 @@ private struct Resolver {
         let rules = screen.document["style"]?.array ?? []
         for withClass in [false, true] {
             for rule in rules where rule["widget"]?.string == widget {
+                if (rule["minWidth"]?.number ?? 0) > Double(width) { continue }
                 let ruleClass = rule["class"]?.string
                 let applies: Bool
                 if withClass {

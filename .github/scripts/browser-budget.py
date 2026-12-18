@@ -107,6 +107,7 @@ with server("navigation-demo") as fetch:
     measure(fetch, "/book/new", 0, 0)
     measure(fetch, "/preview", 7455, 0, navigation=True)
     measure(fetch, "/book/42/", 16121, 0, navigation=True)
+    measure(fetch, "/listen/1", 20523, 0, navigation=True)
     measure(fetch, "/", 20597, 0, navigation=True)
 with server("streaming-demo") as fetch:
     for path in ["/buffered", "/streaming", "/failure"]:

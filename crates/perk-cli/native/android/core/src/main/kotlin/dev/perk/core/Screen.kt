@@ -130,6 +130,8 @@ internal fun collapse(run: String): String {
  * initial value.
  */
 class Screen(val document: Json, val params: Map<String, String>) {
+    val mediumWidth = document["breakpoints"]?.get("medium")?.number?.toInt() ?: 600
+    private val expandedWidth = document["breakpoints"]?.get("expanded")?.number?.toInt() ?: 840
     var state: Map<String, Val>
         private set
 
@@ -148,9 +150,13 @@ class Screen(val document: Json, val params: Map<String, String>) {
     }
 
     /** The widget tree for the current state and the data loaded so far. */
-    fun resolve(data: List<DataEntry>): Resolved {
-        val r = Resolver(this, data)
-        val tree = r.children(document["tree"], ArrayList(), "")
+    fun resolve(data: List<DataEntry>, width: Int = 0): Resolved {
+        val r = Resolver(this, data, width)
+        val viewport = Val.Obj(mapOf(
+            "width" to Val.Num(width.toDouble()), "compact" to Val.Bool(width < mediumWidth),
+            "medium" to Val.Bool(width in mediumWidth until expandedWidth), "expanded" to Val.Bool(width >= expandedWidth)
+        ))
+        val tree = r.children(document["tree"], arrayListOf("viewport" to viewport), "")
         return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers)
     }
 
@@ -186,7 +192,7 @@ private sealed class Piece {
     class Node(val node: ResolvedNode) : Piece()
 }
 
-private class Resolver(val screen: Screen, val data: List<DataEntry>) {
+private class Resolver(val screen: Screen, val data: List<DataEntry>, val width: Int) {
     val sources = ArrayList<SourceRequest>()
     val handlers = HashMap<String, Bound>()
 
@@ -321,6 +327,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>) {
         for (withClass in listOf(false, true)) {
             for (rule in rules) {
                 if (rule["widget"]?.string != widget) continue
+                if ((rule["minWidth"]?.number ?: 0.0) > width) continue
                 val ruleClass = rule["class"]?.string
                 val applies = if (withClass) cls != null && ruleClass == cls else ruleClass == null
                 if (applies) {

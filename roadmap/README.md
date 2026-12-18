@@ -31,7 +31,7 @@ Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/
 
 ## Towards 1.0
 
-Perk 0.10 ships P11 through P13 and the P14 mobile controls. Physical device checks for P14 remain open. P15 through P17 are planned. These priorities do not specify release dates or version numbers.
+Perk 0.11 adds offline text, purchases, responsive native layouts and a macOS debug preview (P15 through P17b). Physical device, tablet and store checks remain open. P19 through P21 add typed request state, route guards and persistent layout subscriptions. P17.1 and P18 are planned. P22 and P23 remain proposals from Fictionite.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -40,8 +40,15 @@ Perk 0.10 ships P11 through P13 and the P14 mobile controls. Physical device che
 | [P13](p13-svelte-syntax.md) | Svelte syntax parity | Expand spreads, props, transitions and portable expressions. |
 | [P14](p14-mobile-components.md) | Mobile components | Free native widget names for web imports and expand the shared iOS and Android controls. |
 | [P15](p15-native-maturity.md) | Native maturity | Test physical devices and integrate camera capture, offline downloads and purchases. |
-| [P16](p16-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
-| [P17](p17-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
+| [P16](p16-responsive-layouts.md) | Responsive native layouts | Adapt grids, styles and list-detail navigation to the window on phones and tablets. |
+| [P17](p17-native-desktop.md) | Native desktop apps | Build existing `.native.perk` screens into SwiftUI apps for macOS, with Windows to follow. |
+| [P17.1](p17-1-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
+| [P18](p18-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
+| [P19](p19-request-scoped-state.md) | Typed request-scoped state | Share typed Axum extensions across request handlers and track personalised reads for caching. |
+| [P20](p20-route-guards.md) | Route guards and route-level middleware | Apply nested guards before loading protected page or layout data for HTML and data requests. |
+| [P21](p21-persistent-layout-lifecycle.md) | Persistent layout lifecycle | Keep layout effects alive across compatible visits and dispose of them on removal or identity change. |
+| [P22](p22-browser-module-lifecycle.md) | Browser module lifecycle | Mount browser modules on demand and clean up across navigation and document restoration. |
+| [P23](p23-asset-processing.md) | Optional asset processing | Discover browser modules and integrate external build tools with rebuilds and fingerprinted assets. |
 
 ## Parallel work
 

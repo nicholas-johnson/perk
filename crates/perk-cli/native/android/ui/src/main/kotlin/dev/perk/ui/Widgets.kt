@@ -156,6 +156,8 @@ internal fun NodeView(node: ResolvedNode) {
 internal fun WidgetView(w: ResolvedNode.Widget) {
     when (w.widget) {
         "Preference" -> Unit
+        "Download" -> DownloadWidget(w)
+        "Purchase", "RestorePurchases" -> PurchaseWidget(w) // PERK_STORE
         "Text" -> TextWidget(w)
         "Button" -> ButtonWidget(w)
         "TextField", "SearchField" -> FieldWidget(w)
@@ -167,7 +169,7 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
         "List" -> ListWidget(w)
         "Scroll" -> ScrollWidget(w)
         "WebView" -> WebWidget(w)
-        "Screen", "Stack" -> Line(w, vertical = true)
+        "Screen", "Stack", "Sidebar", "Detail" -> Line(w, vertical = true)
         else -> Control(w)
     }
 }
@@ -194,7 +196,7 @@ internal fun Line(w: ResolvedNode.Widget, vertical: Boolean, inside: Modifier = 
 @Composable
 private fun RowWidget(w: ResolvedNode.Widget) {
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val vertical = w.stacks(compact = configuration.screenWidthDp < 600, largeText = configuration.fontScale >= 1.5f)
+    val vertical = w.stacks(compact = LocalSession.current.compact(configuration.screenWidthDp), largeText = configuration.fontScale >= 1.5f)
     val href = w.attr("href")
     if (href == null || LocalInList.current) {
         // A linked row of a list is pressed anywhere across the list.
@@ -525,7 +527,20 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     var status by remember(selection) { mutableStateOf("") }
     var picking by remember(selection) { mutableStateOf(false) }
     var attached by remember(selection) { mutableStateOf(true) }
-    DisposableEffect(selection) { onDispose { attached = false } }
+    val context = LocalContext.current
+    var capture by remember(selection) { mutableStateOf<java.io.File?>(null) }
+    var cameraJob by remember(selection) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun clearCapture() {
+        capture?.delete()
+        capture = null
+    }
+    DisposableEffect(selection) {
+        onDispose {
+            attached = false
+            cameraJob?.cancel()
+            clearCapture()
+        }
+    }
     fun current() = attached && app.view.value.stack.lastOrNull() === session && owner == app.client.tokens.token
     fun report() {
         status = selection.status
@@ -535,10 +550,11 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
         report()
         val file = selection.file ?: return
         if (!current()) return
-        app.upload(w, file, session) {
+        val uploading = app.upload(w, file, session) {
             selection.finish(it)
             report()
         }
+        if (w.widget == "Camera") cameraJob = uploading
     }
     fun selected(uri: Uri?) {
         if (!picking || !current()) return
@@ -578,20 +594,25 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::selected)
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::selected)
-    // System camera preview avoids broad storage and camera permissions.
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (!picking || !current()) return@rememberLauncherForActivityResult
-        if (bitmap == null) {
+    // Grant the system camera access to one private output URI. Read encoded
+    // bytes up to the limit instead of decoding an unbounded full-size bitmap.
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val output = capture ?: return@rememberLauncherForActivityResult
+        if (!taken || !current()) {
+            clearCapture()
             selected(null)
-        } else scope.launch {
+        } else cameraJob = scope.launch {
             try {
-                val file = withContext(Dispatchers.IO) {
-                    val bytes = java.io.ByteArrayOutputStream()
-                    check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes))
-                    SelectedFile("capture.jpg", "image/jpeg", bytes.toByteArray())
+                val bytes = withContext(Dispatchers.IO) {
+                    output.inputStream().use { readSelection(it, limit) }
                 }
-                if (current()) {
-                    selection.pick(file)
+                if (!current()) return@launch
+                if (bytes == null) {
+                    selection.tooLarge()
+                    report()
+                } else {
+                    check(bytes.isNotEmpty())
+                    selection.pick(SelectedFile("capture.jpg", "image/jpeg", bytes))
                     submit()
                 }
             } catch (e: CancellationException) {
@@ -600,6 +621,7 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
                 selection.finish(false)
                 report()
             } finally {
+                clearCapture()
                 picking = false
             }
         }
@@ -610,15 +632,21 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
             picking = true
             try {
                 when (w.widget) {
-                    "Camera" -> camera.launch(null)
+                    "Camera" -> {
+                        val dir = java.io.File(context.cacheDir, "perk-camera")
+                        dir.mkdirs()
+                        dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000 }
+                            ?.forEach { it.delete() }
+                        val output = java.io.File.createTempFile("capture-", ".jpg", dir)
+                        capture = output
+                        camera.launch(androidx.core.content.FileProvider.getUriForFile(
+                            context, context.packageName + ".perk.camera", output))
+                    }
                     "PhotoPicker" -> photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     else -> launcher.launch(arrayOf(accept))
                 }
-            } catch (_: SecurityException) {
-                picking = false
-                selection.finish(false)
-                report()
-            } catch (_: android.content.ActivityNotFoundException) {
+            } catch (_: Exception) {
+                clearCapture()
                 picking = false
                 selection.finish(false)
                 report()

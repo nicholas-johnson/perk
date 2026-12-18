@@ -9,7 +9,7 @@ The `perk` crate is what your application and the generated code run against. It
 
 ```toml
 [dependencies]
-perk = "0.10"
+perk = "0.11"
 ```
 
 Everything below is exported from the crate root unless it says `perk::js`.
@@ -21,6 +21,10 @@ Everything below is exported from the crate root unless it says `perk::js`.
 | Method | Signature | What it does |
 |---|---|---|
 | `new` | `fn new(manifest: Manifest<S>, state: S) -> Self` | Creates the app with an empty in-memory session store, `Secure` cookies on, and `/login` as the login path. |
+| `guard` | `fn guard(self, pattern: &str, check: F) -> Self` | Checks access before loading a [matched page or screen](#route-guards-and-middleware). |
+| `route_middleware` | `fn route_middleware(self, pattern: &str, run: F) -> Self` | Runs a pre-load function in the same chain as guards. |
+| `request_extension` | `fn request_extension<T>(self) -> Self` | Registers a private [Axum request extension](#typed-request-extensions). |
+| `public_request_extension` | `fn public_request_extension<T>(self) -> Self` | Registers a value safe for shared caches. |
 | `secure_cookies` | `fn secure_cookies(self, on: bool) -> Self` | Whether the session cookie carries `Secure`. Default `true`. Turn it off only for plain-HTTP local development. |
 | `login_path` | `fn login_path(self, path: impl Into<String>) -> Self` | Where to send a visitor when something returns `Error::Unauthorized`. Default `/login`. |
 | `upload_limit` | `fn upload_limit(self, bytes: usize) -> Self` | Maximum form body, text and files together, in bytes. Default 8 MiB. `[server] upload_limit` sets the same number; this call wins. A `command` body stays at 1 MiB. |
@@ -46,6 +50,42 @@ pub fn app() -> perk::App<AppState> {
         .action("/logout", actions::logout)
 }
 ```
+
+### Route guards and middleware
+
+Register checks on the page pattern. Perk runs them before the layout and page sources for HTML, targeted data refreshes and native data requests. The guard and the loaders share one [request context](#typed-request-extensions).
+
+```rust
+use perk::{Error, Guard, MatchedRoute, RequestContext};
+
+async fn require_owner(
+    ctx: &RequestContext<AppState>,
+    route: &MatchedRoute<'_>,
+) -> Result<Guard, Error> {
+    let viewer = ctx.extension::<Viewer>()?;
+    match viewer.handle.as_deref() {
+        None => Ok(route.redirect_with_next("/auth/login")),
+        Some(handle) if handle == route.param("handle") => Ok(Guard::Allow),
+        Some(_) => Ok(Guard::NotFound),
+    }
+}
+
+let app = app.request_extension::<Viewer>()
+    .guard("/u/[handle]/dashboard/**", require_owner)
+    .guard("/u/[handle]/settings/**", require_owner);
+```
+
+Use the page’s public pattern with its parameter names and matchers, such as `/books/[id=int]`. The compiled spelling `/books/{id=int}` also works. A final `/**` covers the base and descendants at segment boundaries. The pattern selects compiled routes, so a literal `/u/ada` cannot select one value of `/u/[handle]`. Test the decoded value in the guard. Use `/**` for all pages and screens. An unmatched registration or one covering a prerendered page fails before prerendering begins.
+
+Parent checks run first, followed by more specific checks. At the same path, subtree checks run before exact checks. Ties keep registration order. Use `app.route_middleware("/u/**", audit)` for an async function with the same arguments returning `Result<(), Error>`. Returning `Ok(())` continues the chain. An error stops it. This middleware runs before loading and has no response hook.
+
+- `route.pattern` identifies the selected page or screen. `route.path` is the requested page path without the data suffix or trailing slash. `route.input` holds decoded parameters and query pairs.
+- `route.layouts` lists layout files from outermost to innermost after layout resets. `route.data_path()` gives the data endpoint when present. `route.kind` is `RouteKind::Html`, `WebData` or `NativeData`.
+- `Guard::Allow` continues. `Guard::Forbidden` returns 403 and `Guard::NotFound` conceals the page with 404. `Guard::redirect("/login")` returns 303. `route.redirect_with_next("/login")` adds an encoded page destination, keeping repeated query values and dropping reserved `__` options. Validate the return destination again when processing login.
+
+A failed form submission runs the destination page’s checks before redisplaying the form. Actions, commands, raw endpoints, files, downloads and sockets need their own authorisation. Keep resource-level permission checks in application services.
+
+The compiler supplies `layouts` on `Route` and `Screen`. When upgrading a hand-written manifest, add `layouts: &[]` for a view without layouts.
 
 ### What `into_router` serves
 
@@ -75,7 +115,8 @@ Error pages are small HTML documents showing the status code and [`public_messag
 | `login` | `fn login(&self, user_id: impl Into<String>)` | Signs a user in. Destroys the old session and issues a new id, so a planted session id is useless. |
 | `session_id` | `fn session_id(&self) -> Option<String>` | The current session id, after `login` has rotated it. A phone client stores this and sends `Authorization: Bearer`. |
 | `logout` | `fn logout(&self)` | Destroys the session and expires the cookie. |
-| `is_personalised` | `fn is_personalised(&self) -> bool` | True once anything has read the session. Decides the cache headers. |
+| `extension` | `fn extension<T>(&self) -> Result<&T, Error>` | Borrows a registered value from request middleware. |
+| `is_personalised` | `fn is_personalised(&self) -> bool` | True after a session read, installation ID read or private extension lookup. Affects cache headers. |
 
 ```rust
 type Ctx = perk::RequestContext<crate::AppState>;
@@ -86,6 +127,32 @@ pub async fn account(ctx: &Ctx) -> Result<AccountView, Error> {
     Ok(AccountView { display_name: record.display_name })
 }
 ```
+
+### Typed request extensions
+
+If your application already authenticates requests in Axum middleware, register the types that Perk handlers may read. For example, the middleware can look up the viewer and public site once and insert them before calling `next.run(request)`.
+
+```rust
+let router = app
+    .request_extension::<Viewer>()
+    .public_request_extension::<Site>()
+    .into_router().await?
+    .layer(axum::middleware::from_fn(identify));
+```
+
+Inside `identify`, insert the values with `request.extensions_mut().insert(viewer)` and `request.extensions_mut().insert(site)`. Each registered type must implement `Clone + Send + Sync + 'static`. Perk clones each registered value once into the request context. Clones of the context share those values. For large values, insert, register and read the same `Arc<T>` type.
+
+```rust
+pub async fn greeting(ctx: &Ctx) -> Result<String, perk::Error> {
+    let site = ctx.extension::<Site>()?;
+    let viewer = ctx.extension::<Viewer>()?;
+    Ok(format!("Welcome to {}, {}", site.name, viewer.display_name))
+}
+```
+
+Reading a private extension marks HTML and dynamic file responses `private, no-store`, even if the lookup fails. Attaching a viewer alone leaves the page’s cache policy unchanged. Dynamic data responses already use `private, no-store`. Only use public registration when all visitors to a URL can share the result. A private registration takes precedence if both are present.
+
+An unregistered type, a missing middleware value or a lookup during prerendering returns `Error::Internal`. For anonymous visitors, insert an explicit guest value. Middleware remains responsible for validating credentials, including bearer tokens on native requests.
 
 ### User
 
@@ -169,6 +236,8 @@ pub struct Manifest<S> {
 
 pub struct Route<S> {
     pub path: &'static str,
+    /// Layout files relative to the routes directory, outermost first.
+    pub layouts: &'static [&'static str],
     /// Dynamic names in path order. A matched path can contain `{id=int}`.
     pub params: &'static [&'static str],
     pub optional: &'static [&'static str],
@@ -187,6 +256,8 @@ pub struct Route<S> {
 
 pub struct Screen {
     pub path: &'static str,
+    /// Layout files relative to the routes directory, outermost first.
+    pub layouts: &'static [&'static str],
     pub params: &'static [&'static str],
     pub optional: &'static [&'static str],
     /// Widget tree, initial state and style, as JSON. Not HTML.

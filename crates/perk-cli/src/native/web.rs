@@ -9,6 +9,8 @@ use std::path::Path;
 pub(super) struct Web {
     pub enabled: bool,
     pub camera: bool,
+    pub downloads: bool,
+    pub store: bool,
     pub photo: bool,
     pub playback: bool,
     assets: BTreeSet<String>,
@@ -61,6 +63,8 @@ impl Web {
                 if map.contains_key("attrs") {
                     match node["widget"].as_str() {
                         Some("Camera") => { self.camera = true; self.photo = true; }
+                        Some("Download") => self.downloads = true,
+                        Some("Purchase" | "RestorePurchases") => self.store = true,
                         Some("PhotoPicker") => self.photo = true,
                         Some("Video" | "Audio") => self.playback = true,
                         _ => {}

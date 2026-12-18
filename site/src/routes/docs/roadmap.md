@@ -1,11 +1,11 @@
 ---
 title: Roadmap
-description: New web and native features in Perk 0.10, implementation milestones and current limits.
+description: New web and native features in Perk 0.11, implementation milestones and current limits.
 section: Project
 order: 702
 ---
 
-**Perk 0.10 adds direct updates, template checks, new component syntax and native controls.** See the [upgrade guide](/docs/perk-0-10/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**Perk 0.11 adds route guards, persistent layout subscriptions and responsive native screens.** See the [upgrade guide](/docs/perk-0-11/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
 **Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
@@ -109,7 +109,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 
 ## What exists today
 
-| Area | Available in 0.10 |
+| Area | Available in 0.11 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, prop aliases, rest forwarding, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
@@ -128,9 +128,9 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Developer tools | [Template checks](/docs/cli/#perk-check) with optional TypeScript, accessibility warnings, [prop rename and references](/docs/cli/#perk-lsp), projected types, browser tests and coverage |
 
-## Perk 0.10 and beyond
+## Perk 0.11 and beyond
 
-Perk 0.10 ships P11 through P13 and the P14 mobile controls. Physical device checks for P14 remain open. P15 through P17 are planned. These priorities do not specify release dates or version numbers.
+Perk 0.11 adds offline text, purchases, responsive native layouts and a macOS debug preview (P15 through P17b). Physical device, tablet and store checks remain open. P19 through P21 add typed request state, route guards and persistent layout subscriptions. P17.1 and P18 are planned. P22 and P23 remain proposals from Fictionite.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -139,8 +139,15 @@ Perk 0.10 ships P11 through P13 and the P14 mobile controls. Physical device che
 | [P13](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p13-svelte-syntax.md) | Svelte syntax parity | Expand spreads, props, transitions and portable expressions. |
 | [P14](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p14-mobile-components.md) | Mobile components | Free native widget names for web imports and expand the shared iOS and Android controls. |
 | [P15](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p15-native-maturity.md) | Native maturity | Test physical devices and integrate camera capture, offline downloads and purchases. |
-| [P16](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p16-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
-| [P17](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
+| [P16](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p16-responsive-layouts.md) | Responsive native layouts | Adapt grids, styles and list-detail navigation to the window on phones and tablets. |
+| [P17](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-native-desktop.md) | Native desktop apps | Build existing `.native.perk` screens into SwiftUI apps for macOS, with Windows to follow. |
+| [P17.1](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-1-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
+| [P18](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p18-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
+| [P19](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p19-request-scoped-state.md) | Typed request-scoped state | Share typed Axum extensions across request handlers and track personalised reads for caching. |
+| [P20](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p20-route-guards.md) | Route guards and route-level middleware | Apply nested guards before loading protected page or layout data for HTML and data requests. |
+| [P21](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p21-persistent-layout-lifecycle.md) | Persistent layout lifecycle | Keep layout effects alive across compatible visits and dispose of them on removal or identity change. |
+| [P22](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p22-browser-module-lifecycle.md) | Browser module lifecycle | Mount browser modules on demand and clean up across navigation and document restoration. |
+| [P23](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p23-asset-processing.md) | Optional asset processing | Discover browser modules and integrate external build tools with rebuilds and fingerprinted assets. |
 
 ## Not built yet
 
@@ -151,7 +158,8 @@ These are the remaining gaps and limits of the current implementation.
 Perk 0.8 supports [native screens](/docs/native-screens/), optional embedded documents, persistent preferences, paginated search, multipart uploads, tabs, verified links and optional push registration. The [phone app tutorial](/tutorials/phone-app/) introduces the core workflow. Remaining work includes the following items.
 
 - **Mobile components.** P14 lets web components use names such as `Button` and `Screen`. The [native catalogue](/docs/native-screens/#mobile-controls) adds 37 widgets and examples of specialised views. Device accessibility and lifecycle checks remain open.
-- **Platform integrations.** P15 will test the new controls and camera capture on physical devices and exercise purchases in store sandboxes. Perk 0.9 supports app-defined native widgets.
+- **Platform integrations.** P15 adds [offline text and purchases](/docs/native-screens/#offline-text-and-purchases) and improves camera capture. Physical devices and store sandboxes remain on the acceptance list.
+- **Tablet support.** P16 adds [responsive layouts](/docs/native-screens/#responsive-layouts) with window-aware expressions, adaptive grids and split views. Tablet acceptance remains open.
 - **Offline content.** Retryable preference writes can wait for connectivity. Downloading private documents and managing their expiry need application-specific access rules.
 - **Screens over the air.** Screens ship inside the app, so a changed screen is a new release.
 - **Store upload.** `perk native build` stops at the signed file. Uploading it is by hand.

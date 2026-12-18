@@ -120,7 +120,7 @@ class Client(
     }
 
     /** Only an absolute path on the configured origin may carry a bearer token. */
-    private fun localAction(action: String): Boolean {
+    internal fun localAction(action: String): Boolean {
         if (!action.startsWith('/') || action.startsWith("//") || '\\' in action) return false
         val uri = runCatching { java.net.URI(action) }.getOrNull() ?: return false
         if (uri.isAbsolute || uri.rawAuthority != null || uri.rawFragment != null) return false
@@ -129,7 +129,7 @@ class Client(
             path.split('/').none { it == "." || it == ".." }
     }
 
-    private fun headers(): MutableMap<String, String> {
+    internal fun headers(): MutableMap<String, String> {
         val h = linkedMapOf("Perk-Client" to "native", "Perk-App-Version" to version, "Accept" to "application/json")
         linkHost?.let { h["Perk-Link-Host"] = it }
         installation?.let { h["Perk-Installation"] = it.toString() }
@@ -208,6 +208,19 @@ class Client(
             withContext(io) { transport.send(request).status in 200..299 }
         } catch (_: java.io.IOException) {
             false
+        }
+    }
+
+    /** Pin verification to the session that opened the store sheet. */
+    fun purchaseVerifier(action: String): (suspend (ByteArray) -> Boolean)? {
+        if (!server.startsWith("https://") || !localAction(action)) return null
+        val h = headers()
+        if (h["Authorization"] == null) return null
+        h["Content-Type"] = "application/json"
+        return verify@{ body ->
+            if (h["Perk-Link-Host"] != linkHost || h["Authorization"] != headers()["Authorization"]) return@verify false
+            val result = send(HttpRequest("POST", server + action, h, body)) as? Answer.Ok ?: return@verify false
+            result.value["granted"]?.bool == true && result.value["redirect"] == null && result.value["token"] == null
         }
     }
 

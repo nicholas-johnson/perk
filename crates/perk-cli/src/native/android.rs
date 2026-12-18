@@ -68,6 +68,7 @@ pub(super) fn generate(project: &Project, server: &str, sdk: &Path) -> Result<Pa
     let app = root.join("app");
     let web = super::web::Web::prepare(project, &app.join("src/main/assets/web"))?;
     let template = super::web::optional(files::ANDROID_APP_BUILD, web.enabled, "androidx.webkit:");
+    let template = super::web::optional(&template, web.store, "com.android.billingclient:");
     let push = project.config.native.push_action.is_some();
     let template = super::web::optional(&template, push, "firebase-messaging:");
     let build = project.build.to_string();
@@ -77,6 +78,19 @@ pub(super) fn generate(project: &Project, server: &str, sdk: &Path) -> Result<Pa
     let icon = if project.icon.is_some() { "\n        android:icon=\"@mipmap/perk_icon\"" } else { "" };
     let manifest = super::delivery::manifest(project, icon);
     let manifest = manifest.replace("{{extensionPermissions}}", &extensions.permissions);
+    let paths = main.join("res/xml/perk_camera.xml");
+    let manifest = if web.camera {
+        write(&paths, br#"<paths><cache-path name="capture" path="perk-camera/" /></paths>"#)?;
+        manifest.replace("</application>", r#"    <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.perk.camera" android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/perk_camera" />
+        </provider>
+    </application>"#)
+    } else {
+        remove(&paths)?;
+        manifest
+    };
     write(&main.join("AndroidManifest.xml"), manifest.as_bytes())?;
     super::delivery::messaging(project, &main.join("res/values/perk_messaging.xml"))?;
     write(&main.join("assets/perk.json"), project.settings(server).as_bytes())?;
@@ -95,8 +109,13 @@ pub(super) fn generate(project: &Project, server: &str, sdk: &Path) -> Result<Pa
     if web.enabled {
         core.extend_from_slice(files::ANDROID_WEB_CORE);
         ui.extend_from_slice(files::ANDROID_WEB_UI);
-    } else if let Some((_, source)) = ui.iter_mut().find(|(name, _)| *name == "Widgets.kt") {
-        widgets = super::web::optional(source, false, "WebWidget(");
+    }
+    if web.downloads { ui.extend_from_slice(files::ANDROID_DOWNLOAD); }
+    if web.store { ui.extend_from_slice(files::ANDROID_STORE); }
+    if let Some((_, source)) = ui.iter_mut().find(|(name, _)| *name == "Widgets.kt") {
+        let selected = super::web::optional(source, web.enabled, "WebWidget(");
+        let selected = super::web::optional(&selected, web.downloads, "DownloadWidget(");
+        widgets = super::web::optional(&selected, web.store, "PurchaseWidget(");
         *source = &widgets;
     }
     sync(&main.join("kotlin/dev/perk/core"), &core)?;

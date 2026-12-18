@@ -1,6 +1,6 @@
-# P17 · 1.0 stability
+# P18 · 1.0 stability
 
-[Roadmap](README.md) · Planned after [P16](p16-production-readiness.md)
+[Roadmap](README.md) · Planned after [P17](p17-native-desktop.md) and [P17.1](p17-1-production-readiness.md)
 
 Define the compatibility policy for templates, public Rust APIs, generated code, CLI flags, configuration and native protocols. Identify experimental features and publish deprecation and migration procedures before freezing the 1.0 surface.
 

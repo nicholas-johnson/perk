@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) || os(macOS)
 import SwiftUI
 
 /// How much of the leftover space a child takes: the `grow` style.

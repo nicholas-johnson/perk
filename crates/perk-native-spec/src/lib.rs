@@ -329,6 +329,7 @@ enum Piece {
 }
 
 struct Resolver<'a> {
+    width: u32,
     screen: &'a Screen,
     data: &'a [DataEntry],
     out: Resolved,
@@ -355,8 +356,20 @@ impl Screen {
 
     /// The widget tree for the current state and the data loaded so far.
     pub fn resolve(&self, data: &[DataEntry]) -> Resolved {
-        let mut r = Resolver { screen: self, data, out: Resolved::default() };
-        let mut bindings = Vec::new();
+        self.resolve_at(data, 0)
+    }
+
+    /// Resolve at the available width in whole points or dp.
+    pub fn resolve_at(&self, data: &[DataEntry], width: u32) -> Resolved {
+        let mut r = Resolver { screen: self, data, width, out: Resolved::default() };
+        let thresholds = &self.document["breakpoints"];
+        let medium = thresholds["medium"].as_u64().unwrap_or(600);
+        let expanded = thresholds["expanded"].as_u64().unwrap_or(840);
+        let w = u64::from(width);
+        let viewport = from_json(&json!({
+            "width": width, "compact": w < medium, "medium": (medium..expanded).contains(&w), "expanded": w >= expanded
+        }));
+        let mut bindings = vec![("viewport".into(), viewport)];
         let tree = r.children(self.document.get("tree"), &mut bindings, "");
         r.out.tree = tree;
         r.out.sources.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
@@ -530,6 +543,9 @@ impl Resolver<'_> {
         let rules = self.screen.document.get("style").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         for with_class in [false, true] {
             for rule in rules {
+                if rule["minWidth"].as_u64().unwrap_or(0) > u64::from(self.width) {
+                    continue;
+                }
                 let applies = rule["widget"] == widget && if with_class { class.is_some() && rule["class"].as_str() == class.as_deref() } else { rule["class"].is_null() };
                 if applies {
                     for (k, v) in rule.get("decls").and_then(Value::as_object).into_iter().flatten() {

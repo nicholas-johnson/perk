@@ -579,7 +579,7 @@ mod tests {
     }
 
     fn route(path: &'static str, params: &'static [&'static str], prerender: bool) -> Route<()> {
-        Route { path, params, trailing_slash: "never", error_pages: vec![], optional: &[], prerender, render: never, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
+        Route { path, params, trailing_slash: "never", layouts: &[], error_pages: vec![], optional: &[], prerender, render: never, data: None, native_data: None, js_bytes: 0, css_bytes: 0 }
     }
 
     #[tokio::test]

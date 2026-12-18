@@ -110,6 +110,7 @@ public final class AppModel {
             self.signingIn = nil
             self.intended = nil
             self.client.linkHost = host
+            self.client.downloads.identityChanged()
             self.hostDefaults.set(host, forKey: self.hostKey)
             self.preferences.identityChanged()
             self.selected = 0
@@ -362,7 +363,7 @@ public final class AppModel {
 
     /// Deals with a failure that belongs to the whole app. Returns false for
     /// one the screen should show itself.
-    func handle(_ failure: Failure, from session: ScreenSession) -> Bool {
+    public func handle(_ failure: Failure, from session: ScreenSession) -> Bool {
         switch failure {
         case .updateRequired(let message):
             updateRequired = message

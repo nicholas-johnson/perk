@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+<title id="title">A click changes one text node</title>
+<desc id="desc">In the template “Clicked {count} times”, only the count depends on state. Clicking Add one changes 7 to 8. The paragraph and button stay mounted.</desc>
+<defs>
+  <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+<circle cx="2" cy="2" r="1.4" fill="#fff1dc" opacity=".135"/>
+</pattern>
+  <radialGradient id="sea">
+<stop stop-color="#16463f"/>
+<stop offset="1" stop-color="#16463f" stop-opacity="0"/>
+</radialGradient>
+  <radialGradient id="sun">
+<stop stop-color="#482817"/>
+<stop offset="1" stop-color="#482817" stop-opacity="0"/>
+</radialGradient>
+  <linearGradient id="flow">
+<stop stop-color="#ff8b4b"/>
+<stop offset="1" stop-color="#5eeacc"/>
+</linearGradient>
+  <linearGradient id="metal" x1="0" x2=".9" y1="0" y2=".5">
+<stop stop-color="#f5dbc1"/>
+<stop offset=".22" stop-color="#665c50"/>
+<stop offset=".45" stop-color="#dfd9d1"/>
+<stop offset=".74" stop-color="#756e67"/>
+<stop offset="1" stop-color="#c7bcb2"/>
+</linearGradient>
+</defs>
+<rect x="0" y="0" width="1200" height="800" rx="0" fill="#131210" stroke="none" stroke-width="2"/>
+<ellipse cx="1020" cy="392" rx="650" ry="610" fill="url(#sea)"/>
+<ellipse cx="150" cy="608" rx="570" ry="480" fill="url(#sun)"/>
+<rect x="0" y="0" width="1200" height="800" rx="0" fill="url(#grid)" stroke="none" stroke-width="2"/>
+<g transform="translate(50 38) scale(0.82)">
+
+  <defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ff8a3d"/>
+<stop offset="1" stop-color="#c2410c"/>
+</linearGradient>
+</defs>
+  <path d="M32 3.5 56.7 17.75v28.5L32 60.5 7.3 46.25v-28.5Z" fill="url(#g)" stroke="url(#g)" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M32 7.5 53.3 19.8v24.4L32 56.5 10.7 44.2V19.8Z" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.2" stroke-linejoin="round"/>
+  <rect x="18.5" y="16" width="7.5" height="32" rx="2.2" fill="#fff"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#0f766e" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".55" transform="translate(.6 1.2)"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#2dd4bf" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+</g>
+<text x="115" y="78" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" fill="#fff3e4" text-anchor="start" >Perk</text>
+<text x="1142" y="75" font-family="Menlo, Consolas, monospace" font-size="24" font-weight="500" fill="#c7bbb0" text-anchor="end" >BROWSER  /  STATE</text>
+<text x="54" y="164" font-family="Arial, Helvetica, sans-serif" font-size="57" font-weight="700" fill="#fff3e4" text-anchor="start" letter-spacing="-1.5">A click changes one text node</text>
+<rect x="55" y="220" width="1090" height="109" rx="18" fill="#151412" stroke="#716254" stroke-width="2"/>
+<text x="92" y="286" font-family="Menlo, Consolas, monospace" font-size="35" font-weight="500" fill="#fff3e4" text-anchor="start" >&lt;p&gt;Clicked</text>
+<rect x="326" y="241" width="167" height="67" rx="9" fill="#124338" stroke="none" stroke-width="2"/>
+<text x="335" y="286" font-family="Menlo, Consolas, monospace" font-size="35" font-weight="500" fill="#5eeacc" text-anchor="start" >{count}</text>
+<text x="512" y="286" font-family="Menlo, Consolas, monospace" font-size="35" font-weight="500" fill="#fff3e4" text-anchor="start" >times&lt;/p&gt;</text>
+<path d="M785 244V304" fill="none" stroke="#5d5750" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="964" y="285" font-family="Menlo, Consolas, monospace" font-size="30" font-weight="500" fill="#ff8b4b" text-anchor="middle" >count += 1</text>
+<path d="M409 310V343Q409 361 390 361H331Q313 361 313 379V485" fill="none" stroke="#ff8b4b" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 11"/>
+<path d="M409 310V343Q409 361 428 361H895Q913 361 913 379V485" fill="none" stroke="#5eeacc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 11"/>
+<circle cx="409" cy="311" r="6" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<g transform="translate(55 408) scale(1)">
+<rect x="0" y="0" width="490" height="252" rx="20" fill="#0d1717" stroke="#56716a" stroke-width="2"/>
+<path d="M0 62H490" fill="none" stroke="#445b54" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="27" cy="31" r="6.5" fill="#ff8b4b" stroke="none" stroke-width="2"/>
+<circle cx="48" cy="31" r="6.5" fill="#c7bbb0" stroke="none" stroke-width="2"/>
+<circle cx="69" cy="31" r="6.5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<text x="465" y="39" font-family="Menlo, Consolas, monospace" font-size="23" font-weight="500" fill="#c7bbb0" text-anchor="end" >Before</text>
+<text x="145" y="143" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="600" fill="#fff3e4" text-anchor="middle" >Clicked</text>
+<rect x="229" y="91" width="58" height="72" rx="12" fill="#432b1d" stroke="#ff8b4b" stroke-width="2"/>
+<text x="258" y="143" font-family="Arial, Helvetica, sans-serif" font-size="46" font-weight="700" fill="#ff8b4b" text-anchor="middle" >7</text>
+<text x="359" y="143" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="600" fill="#fff3e4" text-anchor="middle" >times</text>
+<rect x="153" y="184" width="184" height="48" rx="12" fill="#5eeacc" stroke="#5eeacc" stroke-width="2"/>
+<text x="245" y="217" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" fill="#131210" text-anchor="middle" >Add one</text>
+<g transform="translate(303 209) scale(0.87)">
+<path d="M0 0L12 57 24 42 40 66 52 58 36 35 56 32Z" fill="#fff3e4" stroke="#131210" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+</g>
+
+</g>
+<g transform="translate(655 408) scale(1)">
+<rect x="0" y="0" width="490" height="252" rx="20" fill="#0d1717" stroke="#56716a" stroke-width="2"/>
+<path d="M0 62H490" fill="none" stroke="#445b54" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="27" cy="31" r="6.5" fill="#ff8b4b" stroke="none" stroke-width="2"/>
+<circle cx="48" cy="31" r="6.5" fill="#c7bbb0" stroke="none" stroke-width="2"/>
+<circle cx="69" cy="31" r="6.5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<text x="465" y="39" font-family="Menlo, Consolas, monospace" font-size="23" font-weight="500" fill="#c7bbb0" text-anchor="end" >After</text>
+<text x="145" y="143" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="600" fill="#fff3e4" text-anchor="middle" >Clicked</text>
+<rect x="229" y="91" width="58" height="72" rx="12" fill="#17463c" stroke="#5eeacc" stroke-width="2"/>
+<text x="258" y="143" font-family="Arial, Helvetica, sans-serif" font-size="46" font-weight="700" fill="#5eeacc" text-anchor="middle" >8</text>
+<text x="359" y="143" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="600" fill="#fff3e4" text-anchor="middle" >times</text>
+<rect x="153" y="184" width="184" height="48" rx="12" fill="#5eeacc" stroke="#5eeacc" stroke-width="2"/>
+<text x="245" y="217" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" fill="#131210" text-anchor="middle" >Add one</text>
+</g>
+<path d="M564 536H633" fill="none" stroke="#5eeacc" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M621 525l12 11-12 11" fill="none" stroke="#5eeacc" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<text x="600" y="755" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="500" fill="#fff3e4" text-anchor="middle" >The surrounding text and button stay in place.</text>
+</svg>

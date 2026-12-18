@@ -33,6 +33,7 @@
 <h1>Reading room</h1>
 <nav>
   <a id="book" href="/book/42/">Book 42</a>
+  <a href="/listen/1">Listen to a chapter</a>
   <a id="preview" href="/preview">Preview</a>
   <a id="catalogue" href="/catalogue">Catalogue</a>
   <a id="fragment" href="#notes">Notes</a>

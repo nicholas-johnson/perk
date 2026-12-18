@@ -138,12 +138,48 @@ internal fun Control(w: Widget) {
         "Overlay" -> Box(m) { Nodes(w.children) }
         "Toolbar" -> Row(m.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(style.gap)) { Nodes(w.children) }
         "ToolbarItem" -> Line(w, false)
+        "SplitView" -> {
+            val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+            if (w.children.size == 2) {
+                val frame = Modifier.styled(style, growsByDefault = true)
+                if (!session.compact(configuration.screenWidthDp) && configuration.fontScale < 1.5f) {
+                    Row(frame.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(style.gap)) {
+                        Box(Modifier.widthIn(max = 800.dp).fillMaxWidth(0.4f), propagateMinConstraints = true) { NodeView(w.children[0]) }
+                        Box(Modifier.weight(1f).fillMaxWidth(), propagateMinConstraints = true) { NodeView(w.children[1]) }
+                    }
+                } else {
+                    Box(frame.fillMaxWidth(), propagateMinConstraints = true) { NodeView(w.children[if (w.has("open")) 1 else 0]) }
+                }
+            }
+        }
         "Grid" -> {
-            val columns = w.attr("columns")?.toIntOrNull()?.coerceIn(1, 64) ?: 2
-            Column(m, verticalArrangement = Arrangement.spacedBy(style.gap)) {
-                for (row in keyed(w.children).chunked(columns)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(style.gap)) {
-                    for (item in row) key(item.key) { Box(Modifier.weight(1f)) { NodeView(item.node) } }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            val large = androidx.compose.ui.platform.LocalConfiguration.current.fontScale >= 1.5f
+            val minimum = w.number("minColumnWidth", 0.0).toFloat()
+            val fixed = w.attr("columns")?.toIntOrNull()?.coerceIn(1, 64) ?: 2
+            // Flex can request intrinsic sizes. Measure directly and preserve
+            // each keyed cell's composition when the column count changes.
+            androidx.compose.ui.layout.Layout(modifier = m, content = {
+                for (item in keyed(w.children)) key(item.key) { Box { NodeView(item.node) } }
+            }) { cells, bounds ->
+                val gap = style.gap.roundToPx()
+                val width = if (bounds.hasBoundedWidth) bounds.maxWidth else
+                    cells.maxOfOrNull { it.maxIntrinsicWidth(bounds.maxHeight) } ?: 0
+                val columns = when {
+                    large || !bounds.hasBoundedWidth -> 1
+                    minimum > 0 -> ((width + gap) / (minimum.coerceAtLeast(1f).dp.roundToPx().coerceAtLeast(1) + gap)).coerceAtLeast(1)
+                    else -> fixed
+                }
+                val cellWidth = ((width - gap * (columns - 1)) / columns).coerceAtLeast(0)
+                val limits = androidx.compose.ui.unit.Constraints(maxWidth = cellWidth)
+                val rows = cells.map { it.measure(limits) }.chunked(columns)
+                val heights = rows.map { row -> row.maxOf { it.height } }
+                val height = heights.sum() + gap * (rows.size - 1).coerceAtLeast(0)
+                layout(width, height.coerceIn(bounds.minHeight, bounds.maxHeight)) {
+                    var y = 0
+                    rows.forEachIndexed { index, row ->
+                        row.forEachIndexed { col, cell -> cell.placeRelative(col * (cellWidth + gap), y) }
+                        y += heights[index] + gap
+                    }
                 }
             }
         }

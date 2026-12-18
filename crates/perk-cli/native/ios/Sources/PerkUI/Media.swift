@@ -48,6 +48,7 @@ struct PhotoWidget: View {
     let w: ResolvedWidget
     @Environment(AppModel.self) private var app
     @Environment(ScreenSession.self) private var session
+    @Environment(\.scenePhase) private var scene
     @State private var presenting = false
     @State private var upload = UploadState()
     @State private var work: Task<Void, Never>?
@@ -87,16 +88,31 @@ struct PhotoWidget: View {
             library(mount)
             #endif
         }
-        .onDisappear {
-            lifetime.dispose()
-            lifetime = NativeMount()
-            work?.cancel()
-            work = nil
-            reading?.cancel()
-            reading = nil
-            presenting = false
-            upload = UploadState()
+        .onDisappear { dispose() }
+        .onChange(of: scene) { _, phase in
+            guard w.widget == "Camera", presenting || work != nil else { return }
+            if phase == .background {
+                dispose()
+                cancel()
+            }
+            #if PERK_CAMERA
+            if phase == .active, presenting, AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
+                dispose()
+                fail()
+            }
+            #endif
         }
+    }
+
+    private func dispose() {
+        lifetime.dispose()
+        lifetime = NativeMount()
+        work?.cancel()
+        work = nil
+        reading?.cancel()
+        reading = nil
+        presenting = false
+        upload = UploadState()
     }
 
     private func present() {
@@ -108,7 +124,7 @@ struct PhotoWidget: View {
                 let allowed = await AVCaptureDevice.requestAccess(for: .video)
                 guard !Task.isCancelled else { return }
                 work = nil
-                if allowed { presenting = true } else { fail() }
+                if allowed && scene != .background { presenting = true } else { fail() }
             }
             #else
             fail()

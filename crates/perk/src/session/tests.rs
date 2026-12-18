@@ -304,12 +304,12 @@ fn cookie_policy_writes_domain_and_lifetime() {
 fn session_values_survive_and_logout_user_drops_every_session() {
     let store = SessionStore::default();
     let app = Arc::new(());
-    let ctx = RequestContext::new(app.clone(), store.clone(), None, None, true, &[], None, crate::SocketHub::default());
+    let ctx = RequestContext::new(app.clone(), store.clone(), None, None, true, &[], None, crate::SocketHub::default(), Default::default());
     ctx.login("ada");
     ctx.insert("profile", "ada-1").unwrap();
     ctx.insert("roles", "admin").unwrap();
     let id = ctx.session_id().unwrap();
-    let again = RequestContext::new(app, store.clone(), Some(&format!("{COOKIE_NAME}={id}")), None, false, &[], None, crate::SocketHub::default());
+    let again = RequestContext::new(app, store.clone(), Some(&format!("{COOKIE_NAME}={id}")), None, false, &[], None, crate::SocketHub::default(), Default::default());
     assert_eq!(again.get("profile").as_deref(), Some("ada-1"));
     assert_eq!(again.get("roles").as_deref(), Some("admin"));
     assert!(again.insert("too-big", "x".repeat(5000)).is_err());
@@ -326,7 +326,7 @@ fn session_values_survive_and_logout_user_drops_every_session() {
 fn named_cookies_are_separate_sessions() {
     let store = SessionStore::default();
     let cookies = [CookiePolicy::new("web_sid").domain(".lvh.me"), CookiePolicy::new("admin_sid")];
-    let ctx = RequestContext::new(Arc::new(()), store, None, None, true, &cookies, Some("romance.lvh.me".into()), crate::SocketHub::default());
+    let ctx = RequestContext::new(Arc::new(()), store, None, None, true, &cookies, Some("romance.lvh.me".into()), crate::SocketHub::default(), Default::default());
     assert_eq!(ctx.host(), Some("romance.lvh.me"));
     ctx.login("ada");
     ctx.login_cookie("admin_sid", "mod").unwrap();
@@ -358,13 +358,13 @@ fn two_instances_share_a_sign_in(a: SessionStore, b: SessionStore) {
     let app = Arc::new(());
 
     // An anonymous visit to instance A gets a CSRF token.
-    let visit = RequestContext::new(app.clone(), a.clone(), None, None, true, &[], None, crate::SocketHub::default());
+    let visit = RequestContext::new(app.clone(), a.clone(), None, None, true, &[], None, crate::SocketHub::default(), Default::default());
     let csrf = visit.csrf_token();
     let anon = cookie_id(&visit.take_set_cookies()[0]);
 
     // The sign-in post lands on instance B, which checks A's token.
     let cookie = format!("{COOKIE_NAME}={anon}");
-    let post = RequestContext::new(app.clone(), b.clone(), Some(&cookie), None, true, &[], None, crate::SocketHub::default());
+    let post = RequestContext::new(app.clone(), b.clone(), Some(&cookie), None, true, &[], None, crate::SocketHub::default(), Default::default());
     assert!(post.check_csrf(Some(&csrf)), "B accepts A's CSRF token");
     assert!(!post.check_csrf(Some(&random_token())));
     post.login("alice");
@@ -376,15 +376,15 @@ fn two_instances_share_a_sign_in(a: SessionStore, b: SessionStore) {
 
     // The next page lands on A again.
     let cookie = format!("{COOKIE_NAME}={signed_in}");
-    let page = RequestContext::new(app.clone(), a.clone(), Some(&cookie), None, true, &[], None, crate::SocketHub::default());
+    let page = RequestContext::new(app.clone(), a.clone(), Some(&cookie), None, true, &[], None, crate::SocketHub::default(), Default::default());
     assert_eq!(page.user().unwrap().id, "alice");
     let old = format!("{COOKIE_NAME}={anon}");
-    let replay = RequestContext::new(app.clone(), a.clone(), Some(&old), None, true, &[], None, crate::SocketHub::default());
+    let replay = RequestContext::new(app.clone(), a.clone(), Some(&old), None, true, &[], None, crate::SocketHub::default(), Default::default());
     assert!(replay.user().is_none(), "the pre-sign-in id is dead everywhere");
 
     // Signing out on A signs out on B.
     page.logout();
-    let after = RequestContext::new(app, b, Some(&cookie), None, true, &[], None, crate::SocketHub::default());
+    let after = RequestContext::new(app, b, Some(&cookie), None, true, &[], None, crate::SocketHub::default(), Default::default());
     assert!(after.user().is_none());
 }
 

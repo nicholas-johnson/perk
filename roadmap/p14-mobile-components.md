@@ -53,7 +53,7 @@ The Perk 0.10 compiler recognises 50 built-in widgets, including 37 additions. R
 
 - **14a** has [paired route tests](../crates/perk-compiler/src/tests.rs), [editor tests](../crates/perk-compiler/src/tooling/tests.rs) and [browser coverage](../examples/native-controls/tests/catalogue.cjs).
 - **14b** uses a [shared screen](../crates/perk-native-spec/screens/controls.native.perk) to test typed input, selection containing a comma and sheet dismissal in all three evaluators.
-- **14c and 14d** have [runnable examples](../examples/native-controls/src/routes) and project generation checks for permissions, optional modules and app-provided views. Android camera capture produces a preview-sized JPEG. The playback example requires application-supplied HTTPS URLs.
+- **14c and 14d** have [runnable examples](../examples/native-controls/src/routes) and project generation checks for permissions, optional modules and app-provided views. Perk 0.10 captures a preview-sized JPEG on Android. [P15](p15-native-maturity.md) adds full-resolution capture. The playback example requires application-supplied HTTPS URLs.
 - **14e** remains open for [device checks](../examples/native-controls/README.md#device-checks), including VoiceOver, TalkBack, keyboard interaction, large text, reduced motion, rotation, backgrounding, camera permission changes, real media playback and restart persistence. Track results alongside [P15](p15-native-maturity.md).
 
 ## Acceptance checks

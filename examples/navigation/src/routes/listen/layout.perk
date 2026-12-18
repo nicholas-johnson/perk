@@ -1,0 +1,51 @@
+<script context="module">
+  export const navigate = true;
+</script>
+<script>
+  onLayoutMount("narrator", ({ root, signal }) => {
+    const button = root.querySelector("button");
+    const status = root.querySelector("output");
+    if (!window.speechSynthesis) {
+      status.textContent = "Speech is unavailable in this browser.";
+      return;
+    }
+    button.disabled = false;
+    let current;
+    function reset() {
+      current = null;
+      button.textContent = "Read aloud";
+      status.textContent = "";
+    }
+    function stop() {
+      if (!current) return;
+      reset();
+      speechSynthesis.cancel();
+    }
+    button.addEventListener("click", () => {
+      if (current) return stop();
+      const voice = new SpeechSynthesisUtterance(document.querySelector("#passage").textContent);
+      current = voice;
+      button.textContent = "Stop";
+      status.textContent = "Reading " + document.querySelector("h1").textContent;
+      voice.onend = voice.onerror = () => {
+        if (current === voice) reset();
+      };
+      speechSynthesis.speak(voice);
+    }, { signal });
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape") stop();
+    }, { signal });
+    return stop;
+  });
+</script>
+<section data-perk-persist="narrator" aria-label="Narration">
+  <button id="narrate" disabled>Read aloud</button>
+  <output id="status"></output>
+</section>
+<slot />
+<nav>
+  <a href="/listen/1">Chapter one</a>
+  <a href="/listen/2">Chapter two</a>
+  <a href="/preview">Leave reader</a>
+</nav>
+<button id="clear-reader" onclick={() => { clearNavigation(); goto("/preview"); }}>Forget reading session</button>

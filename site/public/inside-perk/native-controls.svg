@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="980" viewBox="0 0 1200 980" role="img" aria-labelledby="title desc">
+<title id="title">One screen, two native apps</title>
+<desc id="desc">Illustration of account.native.perk on iOS and Android. A Text widget greets Ada, a Row pairs the name field with Save, and a Button loads recent activity. SwiftUI and Jetpack Compose draw the controls.</desc>
+<defs>
+  <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+<circle cx="2" cy="2" r="1.4" fill="#fff1dc" opacity=".135"/>
+</pattern>
+  <radialGradient id="sea">
+<stop stop-color="#16463f"/>
+<stop offset="1" stop-color="#16463f" stop-opacity="0"/>
+</radialGradient>
+  <radialGradient id="sun">
+<stop stop-color="#482817"/>
+<stop offset="1" stop-color="#482817" stop-opacity="0"/>
+</radialGradient>
+  <linearGradient id="flow">
+<stop stop-color="#ff8b4b"/>
+<stop offset="1" stop-color="#5eeacc"/>
+</linearGradient>
+  <linearGradient id="metal" x1="0" x2=".9" y1="0" y2=".5">
+<stop stop-color="#f5dbc1"/>
+<stop offset=".22" stop-color="#665c50"/>
+<stop offset=".45" stop-color="#dfd9d1"/>
+<stop offset=".74" stop-color="#756e67"/>
+<stop offset="1" stop-color="#c7bcb2"/>
+</linearGradient>
+</defs>
+<rect x="0" y="0" width="1200" height="980" rx="0" fill="#131210" stroke="none" stroke-width="2"/>
+<ellipse cx="1020" cy="480.2" rx="650" ry="610" fill="url(#sea)"/>
+<ellipse cx="150" cy="744.8" rx="570" ry="480" fill="url(#sun)"/>
+<rect x="0" y="0" width="1200" height="980" rx="0" fill="url(#grid)" stroke="none" stroke-width="2"/>
+<g transform="translate(50 38) scale(0.82)">
+
+  <defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ff8a3d"/>
+<stop offset="1" stop-color="#c2410c"/>
+</linearGradient>
+</defs>
+  <path d="M32 3.5 56.7 17.75v28.5L32 60.5 7.3 46.25v-28.5Z" fill="url(#g)" stroke="url(#g)" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M32 7.5 53.3 19.8v24.4L32 56.5 10.7 44.2V19.8Z" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.2" stroke-linejoin="round"/>
+  <rect x="18.5" y="16" width="7.5" height="32" rx="2.2" fill="#fff"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#0f766e" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".55" transform="translate(.6 1.2)"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#2dd4bf" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+</g>
+<text x="115" y="78" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" fill="#fff3e4" text-anchor="start" >Perk</text>
+<text x="1142" y="75" font-family="Menlo, Consolas, monospace" font-size="24" font-weight="500" fill="#c7bbb0" text-anchor="end" >NATIVE  /  ILLUSTRATION</text>
+<text x="54" y="164" font-family="Arial, Helvetica, sans-serif" font-size="57" font-weight="700" fill="#fff3e4" text-anchor="start" letter-spacing="-1.5">One screen, two native apps</text>
+<text x="55" y="224" font-family="Menlo, Consolas, monospace" font-size="30" font-weight="500" fill="#5eeacc" text-anchor="start" >account.native.perk</text>
+<g transform="translate(53 273) scale(1)">
+<rect x="393" y="177" width="5" height="99" rx="2" fill="#8e8783" stroke="none" stroke-width="2"/>
+<rect x="-5" y="129" width="6" height="53" rx="2" fill="#b0a69a" stroke="none" stroke-width="2"/>
+<rect x="-5" y="196" width="6" height="53" rx="2" fill="#b0a69a" stroke="none" stroke-width="2"/>
+<rect x="0" y="0" width="394" height="611" rx="62" fill="url(#metal)" stroke="none" stroke-width="2"/>
+<rect x="4" y="4" width="386" height="603" rx="59" fill="#0e1011" stroke="none" stroke-width="2"/>
+<rect x="14" y="14" width="366" height="583" rx="48" fill="#f3f3f8" stroke="none" stroke-width="2"/>
+<text x="52" y="55" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#171b1d" text-anchor="start" >9:41</text>
+<rect x="138" y="25" width="118" height="37" rx="21" fill="#090a0c" stroke="none" stroke-width="2"/>
+<circle cx="235" cy="43" r="6" fill="#1c212f" stroke="none" stroke-width="2"/>
+<rect x="275" y="49" width="4" height="5" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="281" y="45" width="4" height="9" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="287" y="41" width="4" height="13" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="293" y="37" width="4" height="17" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="307" y="39" width="28" height="15" rx="4" fill="none" stroke="#171b1d" stroke-width="1.8"/>
+<rect x="310" y="42" width="22" height="9" rx="2" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="337" y="43" width="3" height="7" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="135" y="579" width="124" height="5" rx="3" fill="#171b1d" stroke="none" stroke-width="2"/>
+<path d="M58 91l-10 10 10 10" fill="none" stroke="#0763d5" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" />
+<text x="197" y="111" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" fill="#171b1d" text-anchor="middle" >Your account</text>
+<path d="M15 139H379" fill="none" stroke="#d3d3de" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<text x="39" y="204" font-family="Arial, Helvetica, sans-serif" font-size="39" font-weight="700" fill="#171b1d" text-anchor="start" >Hello, Ada</text>
+<rect x="38" y="250" width="215" height="56" rx="12" fill="#ffffff" stroke="#d7d6da" stroke-width="2"/>
+<text x="53" y="286" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="500" fill="#171b1d" text-anchor="start" >Ada Lee</text>
+<rect x="264" y="250" width="91" height="56" rx="13" fill="#dce9ff" stroke="none" stroke-width="2"/>
+<text x="309" y="286" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="600" fill="#0763d5" text-anchor="middle" >Save</text>
+<rect x="38" y="349" width="317" height="59" rx="13" fill="#dce9ff" stroke="none" stroke-width="2"/>
+<text x="197" y="387" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="600" fill="#0763d5" text-anchor="middle" >Show recent activity</text>
+<text x="197" y="472" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="500" fill="#ac2424" text-anchor="middle" >Sign out</text>
+</g>
+<g transform="translate(753 273) scale(1)">
+<rect x="393" y="177" width="5" height="99" rx="2" fill="#8e8783" stroke="none" stroke-width="2"/>
+<rect x="-5" y="129" width="6" height="53" rx="2" fill="#b0a69a" stroke="none" stroke-width="2"/>
+<rect x="-5" y="196" width="6" height="53" rx="2" fill="#b0a69a" stroke="none" stroke-width="2"/>
+<rect x="0" y="0" width="394" height="611" rx="42" fill="url(#metal)" stroke="none" stroke-width="2"/>
+<rect x="4" y="4" width="386" height="603" rx="39" fill="#0e1011" stroke="none" stroke-width="2"/>
+<rect x="14" y="14" width="366" height="583" rx="28" fill="#f3faf6" stroke="none" stroke-width="2"/>
+<text x="52" y="55" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#171b1d" text-anchor="start" >9:41</text>
+<circle cx="197" cy="36" r="10" fill="#111518" stroke="none" stroke-width="2"/>
+<rect x="275" y="49" width="4" height="5" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="281" y="45" width="4" height="9" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="287" y="41" width="4" height="13" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="293" y="37" width="4" height="17" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="307" y="39" width="28" height="15" rx="4" fill="none" stroke="#171b1d" stroke-width="1.8"/>
+<rect x="310" y="42" width="22" height="9" rx="2" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="337" y="43" width="3" height="7" rx="1" fill="#171b1d" stroke="none" stroke-width="2"/>
+<rect x="135" y="579" width="124" height="5" rx="3" fill="#171b1d" stroke="none" stroke-width="2"/>
+<path d="M64 93l-11 11 11 11 M53 104h26" fill="none" stroke="#171b1d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<text x="94" y="113" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="500" fill="#171b1d" text-anchor="start" >Your account</text>
+<text x="39" y="204" font-family="Arial, Helvetica, sans-serif" font-size="36" font-weight="500" fill="#171b1d" text-anchor="start" >Hello, Ada</text>
+<rect x="38" y="245" width="210" height="66" rx="6" fill="none" stroke="#516963" stroke-width="2"/>
+<rect x="48" y="236" width="130" height="15" rx="0" fill="#f3faf6" stroke="none" stroke-width="2"/>
+<text x="52" y="251" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="500" fill="#385550" text-anchor="start" >Display name</text>
+<text x="54" y="288" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="500" fill="#171b1d" text-anchor="start" >Ada Lee</text>
+<rect x="258" y="251" width="97" height="54" rx="30" fill="#c0e8df" stroke="none" stroke-width="2"/>
+<text x="307" y="286" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="600" fill="#024e4b" text-anchor="middle" >Save</text>
+<rect x="38" y="349" width="317" height="59" rx="31" fill="#c0e8df" stroke="none" stroke-width="2"/>
+<text x="197" y="387" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="600" fill="#024e4b" text-anchor="middle" >Show recent activity</text>
+<text x="197" y="472" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="500" fill="#ac2424" text-anchor="middle" >Sign out</text>
+</g>
+<g transform="translate(0 273) scale(1)">
+<path d="M453 187H511M689 187H747" fill="none" stroke="#5eeacc" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="453" cy="187" r="5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<circle cx="747" cy="187" r="5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<text x="600" y="197" font-family="Menlo, Consolas, monospace" font-size="29" font-weight="500" fill="#5eeacc" text-anchor="middle" >&lt;Text&gt;</text>
+<path d="M453 278H511M689 278H747" fill="none" stroke="#5eeacc" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="453" cy="278" r="5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<circle cx="747" cy="278" r="5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<text x="600" y="288" font-family="Menlo, Consolas, monospace" font-size="29" font-weight="500" fill="#5eeacc" text-anchor="middle" >&lt;Row&gt;</text>
+<path d="M453 379H511M689 379H747" fill="none" stroke="#5eeacc" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="453" cy="379" r="5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<circle cx="747" cy="379" r="5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<text x="600" y="389" font-family="Menlo, Consolas, monospace" font-size="29" font-weight="500" fill="#5eeacc" text-anchor="middle" >&lt;Button&gt;</text>
+</g>
+<text x="250" y="945" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="700" fill="#fff3e4" text-anchor="middle" >iOS  ·  SwiftUI</text>
+<text x="950" y="945" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" fill="#fff3e4" text-anchor="middle" >Android  ·  Jetpack Compose</text>
+</svg>

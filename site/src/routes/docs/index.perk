@@ -6,7 +6,7 @@
 <Seo title="Documentation · Perk" description="Everything about Perk: concepts, data sources, actions, sessions, the compiler and the runtime." path="/docs/" />
 <body class="page-index" />
 <main id="main" class="index">
-  <div class="index-hero"><p class="eyebrow">Perk 0.10 documentation</p><h1>Learn how Perk thinks</h1><p class="lead">Write a page that Rust renders as HTML. Add browser interactions where you need them, or pair the route with a native screen for iOS and Android.</p><a href="/docs/perk-0-10/">What’s new in 0.10 and how to upgrade →</a></div>
+  <div class="index-hero"><p class="eyebrow">Perk 0.11 documentation</p><h1>Learn how Perk thinks</h1><p class="lead">Write a page that Rust renders as HTML. Add browser interactions where you need them, or pair the route with a native screen for iOS and Android.</p><a href="/docs/perk-0-11/">What’s new in 0.11 and how to upgrade →</a></div>
   <section class="index-section"><h2 id="start-here">Start here</h2><div class="cards">
     {#each pages as card}{#if card.section === "Start here"}<a class="card" href={card.url}><h3>{card.title}</h3><p>{card.description}</p></a>{/if}{/each}
   </div></section>

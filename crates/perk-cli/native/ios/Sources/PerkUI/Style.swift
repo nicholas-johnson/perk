@@ -1,6 +1,16 @@
-#if canImport(UIKit)
+#if canImport(UIKit) || os(macOS)
 import PerkCore
 import SwiftUI
+
+extension Color {
+    static func screenBackground(grouped: Bool) -> Color {
+        #if os(macOS)
+        Color(nsColor: grouped ? .underPageBackgroundColor : .windowBackgroundColor)
+        #else
+        Color(uiColor: grouped ? .systemGroupedBackground : .systemBackground)
+        #endif
+    }
+}
 
 /// The container a widget sits in, which decides what `grow` and
 /// `align: stretch` mean for it.
@@ -92,7 +102,7 @@ struct Style {
         case "accent": return .accentColor
         case "danger": return .red
         case "success": return .green
-        case "inverse": return Color(uiColor: .systemBackground)
+        case "inverse": return Color.screenBackground(grouped: false)
         default: return nil
         }
     }
@@ -100,8 +110,13 @@ struct Style {
     /// `background`. `none` and no declaration both draw nothing.
     var background: Color? {
         switch word("background") {
+        #if os(macOS)
+        case "surface": return Color(nsColor: .controlBackgroundColor)
+        case "raised": return Color(nsColor: .textBackgroundColor)
+        #else
         case "surface": return Color(uiColor: .secondarySystemBackground)
         case "raised": return Color(uiColor: .tertiarySystemBackground)
+        #endif
         case "accent": return .accentColor
         case "danger": return .red
         case "success": return .green
@@ -129,6 +144,7 @@ struct Styled: ViewModifier {
             .modifier(TextStyle(style: style))
             .padding(style.padding)
             .frame(width: width, height: height, alignment: .topLeading)
+            .frame(maxWidth: style.number("max-width"))
             .frame(maxWidth: wide ? .infinity : nil, maxHeight: tall ? .infinity : nil, alignment: alignment)
             .background {
                 RoundedRectangle(cornerRadius: style.number("radius") ?? 0, style: .continuous).fill(style.background ?? .clear)

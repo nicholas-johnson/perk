@@ -96,7 +96,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.10.x writes `perk = "0.10"` and `perk-compiler = "0.10"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.11.x writes `perk = "0.11"` and `perk-compiler = "0.11"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -223,21 +223,24 @@ These build the app with `--release` and run its own `build [dir]` and `serve [a
 
 ```bash
 perk native doctor           # can this machine build the apps?
+perk native run macos        # a debug app on this Mac
 perk native run ios          # a debug app in the iPhone simulator
 perk native run android      # a debug app in the Android emulator
 perk native build ios        # a signed .ipa for App Store Connect
 perk native build android    # a signed .aab for Google Play
 ```
 
-`perk native` turns the app's `.native.perk` screens into a phone app. There is no Xcode or Gradle project to keep: each run writes one under `target/perk-native/<package>/`, from templates built into the command, holding the screens and the settings from [`[native]` in `perk.toml`](/docs/configuration/#native). The [phone app tutorial](/tutorials/phone-app/) walks through all of it.
+`perk native` turns the app's `.native.perk` screens into a native app. There is no Xcode or Gradle project to keep: each run writes one under `target/perk-native/<package>/`, from templates built into the command, holding the screens and the settings from [`[native]` in `perk.toml`](/docs/configuration/#native). The [phone app tutorial](/tutorials/phone-app/) walks through all of it.
 
-`doctor` checks for what the two builds need and says how to get what is missing: Xcode 15 or newer and an iPhone simulator on iOS 17 or newer, which need a Mac, and a JDK (17 or newer), the Android SDK and a device or emulator. Android Studio brings all of the Android side. It exits with status 1 when neither platform can be built.
+On macOS 14 or newer, install Xcode 15 or newer or the matching Command Line Tools. From the Perk repository, run `cargo run -p perk-cli -- native run macos -p hello`. Perk builds a SwiftUI app under `target/perk-native/hello/macos/hello.app`, signs it for local use and opens a window. The macOS preview supports debug runs only. Mobile integrations such as camera capture, purchases, embedded web content and custom native views are unavailable.
 
-`run` builds a debug app, starts a simulator or emulator when none is open, installs the app and opens it. Then it runs `perk dev`, unless the server is already listening, and the app redraws when you save a screen. A debug app talks to `[server] addr` on this machine. On Android that also works on a phone plugged in over USB.
+`doctor` checks the Mac tools and mobile requirements, including Xcode 15 or newer and an iPhone simulator on iOS 17 or newer, which need a Mac, and a JDK (17 or newer), the Android SDK and a device or emulator. Android Studio brings all of the Android side. It exits with status 1 when no platform can be built.
+
+`run` opens a debug app on the Mac or installs and launches it on a mobile device, starting a simulator or emulator if needed. Then it runs `perk dev`, unless the server is already listening, and the app redraws when you save a screen. A debug app talks to `[server] addr` on this machine. On Android that also works on a phone plugged in over USB.
 
 | Option | Meaning |
 |---|---|
-| `--device <name>` | The simulator, emulator or connected phone to use, such as `"iPhone 16"`. The default is one that is already open, or else the newest. |
+| `--device <name>` | Mobile only. The simulator, emulator or connected phone to use, such as `"iPhone 16"`. The default is one that is already open, or else the newest. |
 | `--no-dev` | Do not start `perk dev` when the server is not running. |
 | `--offline` | Pass `--offline` to Cargo. |
 

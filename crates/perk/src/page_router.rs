@@ -1,7 +1,7 @@
 //! Dispatch an HTML page and its data endpoint from the same URL pattern.
 use super::*;
 use crate::site::{match_route, normalize, select};
-use axum::http::Uri;
+use axum::http::request::Parts;
 
 pub(super) struct PageRouter<S> {
     pub shared: Arc<Shared<S>>,
@@ -24,7 +24,7 @@ impl<S: Send + Sync + 'static> PageRouter<S> {
         &self,
         path: &str,
         query: Vec<(String, String)>,
-        headers: &HeaderMap,
+        parts: &Parts,
     ) -> Response<Body> {
         let shared = &self.shared;
         let web = self
@@ -35,10 +35,11 @@ impl<S: Send + Sync + 'static> PageRouter<S> {
         let native = select(
             self.screens
                 .iter()
-                .map(|screen| (screen.path, screen.optional, screen.path)),
+                .map(|screen| (screen.path, screen.optional, screen)),
             path,
         )
-        .map(|(pattern, params)| {
+        .map(|(screen, params)| {
+            let pattern = screen.path;
             let handler = self
                 .native
                 .iter()
@@ -51,7 +52,7 @@ impl<S: Send + Sync + 'static> PageRouter<S> {
                         .find(|r| r.path == pattern)
                         .and_then(|r| r.native_data)
                 });
-            (handler, params)
+            (handler, params, screen)
         });
         let mut input = RouteInput {
             params: vec![],
@@ -75,25 +76,60 @@ impl<S: Send + Sync + 'static> PageRouter<S> {
         if data.is_none() && native_data.is_none() {
             return shared.error(&Error::NotFound, None).await;
         }
-        input.params = match (client, native) {
-            (Client::Native, Some((_, params))) => params,
-            _ => web.map(|(_, p)| p).unwrap_or_default(),
+        let handler = match client {
+            Client::Web => data,
+            Client::Native => native_data,
         };
-        serve_data(
-            shared,
+        let Some(handler) = handler else {
+            let message = match client {
+                Client::Web => "this route has no web view",
+                Client::Native => "this route has no native view",
+            };
+            return json_error(&Error::BadRequest(message.into()));
+        };
+        if client == Client::Web
+            && prerendered
+            && input.only().is_none()
+            && let Some(json) = self.page_data.get(&data_path(path))
+        {
+            return static_json(json.clone());
+        }
+        if parts
+            .headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v == "cross-site")
+        {
+            return json_error(&Error::Forbidden);
+        }
+        let (pattern, layouts, params) = match (client, native, web) {
+            (Client::Native, Some((_, params, screen)), _) => (screen.path, screen.layouts, params),
+            (_, _, Some((route, params))) => (route.path, route.layouts, params),
+            _ => return json_error(&Error::NotFound),
+        };
+        input.params = params;
+        let ctx = shared.context(&parts.headers, shared.extensions.capture(&parts.extensions));
+        let kind = if client == Client::Native {
+            RouteKind::NativeData
+        } else {
+            RouteKind::WebData
+        };
+        let matched = MatchedRoute {
+            pattern,
+            layouts,
             path,
-            prerendered,
-            data,
-            native_data,
-            &self.page_data,
-            &input,
-            headers,
-        )
-        .await
+            input: &input,
+            kind,
+            has_data: true,
+        };
+        if let Some(response) = shared.check_guards(&ctx, matched).await {
+            return response;
+        }
+        data_endpoint(&ctx, handler, &input).await
     }
 
-    pub(super) async fn visit(&self, uri: &Uri, headers: &HeaderMap) -> Response<Body> {
+    pub(super) async fn visit(&self, parts: &Parts) -> Response<Body> {
         let shared = &self.shared;
+        let uri = &parts.uri;
         let raw = uri.path();
         if raw.starts_with("//") || raw.contains('\\') {
             return shared.error(&Error::NotFound, None).await;
@@ -102,7 +138,7 @@ impl<S: Send + Sync + 'static> PageRouter<S> {
         let query = query_pairs(uri.query().unwrap_or(""));
         if let Some(base) = raw.strip_suffix("/__data.json") {
             return self
-                .data(if base.is_empty() { "/" } else { base }, query, headers)
+                .data(if base.is_empty() { "/" } else { base }, query, parts)
                 .await;
         }
         // A data URL with a trailing slash is canonicalised before matching
@@ -143,8 +179,14 @@ impl<S: Send + Sync + 'static> PageRouter<S> {
         {
             return static_html(html.clone());
         }
-        let ctx = shared.context(headers);
+        let ctx = shared.context(&parts.headers, shared.extensions.capture(&parts.extensions));
         let mut input = RouteInput { params, query };
+        if let Some(response) = shared
+            .check_guards(&ctx, MatchedRoute::html(route, path, &input))
+            .await
+        {
+            return response;
+        }
         match (route.render)(&ctx, &input).await {
             Ok(page) => html_response(page, &ctx),
             Err(Error::Unauthorized) => redirect(

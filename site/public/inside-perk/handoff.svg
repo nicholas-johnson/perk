@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+<title id="title">What reaches the browser?</title>
+<desc id="desc">The Rust account view contains a display name and email. Perk sends the name in the greeting and the editor data. The unused email stays on the server.</desc>
+<defs>
+  <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+<circle cx="2" cy="2" r="1.4" fill="#fff1dc" opacity=".135"/>
+</pattern>
+  <radialGradient id="sea">
+<stop stop-color="#16463f"/>
+<stop offset="1" stop-color="#16463f" stop-opacity="0"/>
+</radialGradient>
+  <radialGradient id="sun">
+<stop stop-color="#482817"/>
+<stop offset="1" stop-color="#482817" stop-opacity="0"/>
+</radialGradient>
+  <linearGradient id="flow">
+<stop stop-color="#ff8b4b"/>
+<stop offset="1" stop-color="#5eeacc"/>
+</linearGradient>
+  <linearGradient id="metal" x1="0" x2=".9" y1="0" y2=".5">
+<stop stop-color="#f5dbc1"/>
+<stop offset=".22" stop-color="#665c50"/>
+<stop offset=".45" stop-color="#dfd9d1"/>
+<stop offset=".74" stop-color="#756e67"/>
+<stop offset="1" stop-color="#c7bcb2"/>
+</linearGradient>
+</defs>
+<rect x="0" y="0" width="1200" height="800" rx="0" fill="#131210" stroke="none" stroke-width="2"/>
+<ellipse cx="1020" cy="392" rx="650" ry="610" fill="url(#sea)"/>
+<ellipse cx="150" cy="608" rx="570" ry="480" fill="url(#sun)"/>
+<rect x="0" y="0" width="1200" height="800" rx="0" fill="url(#grid)" stroke="none" stroke-width="2"/>
+<g transform="translate(50 38) scale(0.82)">
+
+  <defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ff8a3d"/>
+<stop offset="1" stop-color="#c2410c"/>
+</linearGradient>
+</defs>
+  <path d="M32 3.5 56.7 17.75v28.5L32 60.5 7.3 46.25v-28.5Z" fill="url(#g)" stroke="url(#g)" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M32 7.5 53.3 19.8v24.4L32 56.5 10.7 44.2V19.8Z" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.2" stroke-linejoin="round"/>
+  <rect x="18.5" y="16" width="7.5" height="32" rx="2.2" fill="#fff"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#0f766e" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".55" transform="translate(.6 1.2)"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#2dd4bf" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+</g>
+<text x="115" y="78" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" fill="#fff3e4" text-anchor="start" >Perk</text>
+<text x="1142" y="75" font-family="Menlo, Consolas, monospace" font-size="24" font-weight="500" fill="#c7bbb0" text-anchor="end" >SERVER  /  BROWSER</text>
+<text x="54" y="164" font-family="Arial, Helvetica, sans-serif" font-size="57" font-weight="700" fill="#fff3e4" text-anchor="start" letter-spacing="-1.5">What reaches the browser?</text>
+<g transform="translate(52 247) scale(1)">
+<rect x="0" y="0" width="450" height="345" rx="21" fill="#231b16" stroke="#936446" stroke-width="2"/>
+<text x="29" y="48" font-family="Menlo, Consolas, monospace" font-size="25" font-weight="500" fill="#ff8b4b" text-anchor="start" >Rust</text>
+<text x="419" y="49" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" fill="#fff3e4" text-anchor="end" >AccountView</text>
+<path d="M0 75H450" fill="none" stroke="#714e38" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="22" y="101" width="405" height="93" rx="13" fill="#43291b" stroke="none" stroke-width="2"/>
+<text x="42" y="159" font-family="Menlo, Consolas, monospace" font-size="31" font-weight="500" fill="#ff8b4b" text-anchor="start" >display_name</text>
+<text x="400" y="160" font-family="Arial, Helvetica, sans-serif" font-size="33" font-weight="700" fill="#fff3e4" text-anchor="end" >Ada</text>
+<rect x="22" y="213" width="405" height="93" rx="13" fill="#302922" stroke="none" stroke-width="2"/>
+<text x="42" y="271" font-family="Menlo, Consolas, monospace" font-size="31" font-weight="500" fill="#c7bbb0" text-anchor="start" >email</text>
+<g transform="translate(372 241) scale(1)">
+<path d="M5 15V9a9 9 0 0 1 18 0v6" fill="none" stroke="#c7bbb0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="0" y="14" width="28" height="23" rx="5" fill="#c7bbb0" stroke="none" stroke-width="2"/>
+<circle cx="14" cy="24" r="3" fill="#131210" stroke="none" stroke-width="2"/>
+<path d="M14 25v5" fill="none" stroke="#131210" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+</g>
+
+</g>
+<g transform="translate(706 226) scale(1)">
+<rect x="0" y="0" width="440" height="428" rx="20" fill="#0d1717" stroke="#56716a" stroke-width="2"/>
+<path d="M0 62H440" fill="none" stroke="#445b54" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="27" cy="31" r="6.5" fill="#ff8b4b" stroke="none" stroke-width="2"/>
+<circle cx="48" cy="31" r="6.5" fill="#c7bbb0" stroke="none" stroke-width="2"/>
+<circle cx="69" cy="31" r="6.5" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<text x="415" y="39" font-family="Menlo, Consolas, monospace" font-size="23" font-weight="500" fill="#c7bbb0" text-anchor="end" >/account</text>
+<text x="29" y="120" font-family="Menlo, Consolas, monospace" font-size="24" font-weight="500" fill="#5eeacc" text-anchor="start" >Initial HTML</text>
+<text x="28" y="181" font-family="Arial, Helvetica, sans-serif" font-size="49" font-weight="700" fill="#fff3e4" text-anchor="start" >Hello, Ada</text>
+<path d="M29 218H411" fill="none" stroke="#3a524c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 11"/>
+<text x="29" y="272" font-family="Menlo, Consolas, monospace" font-size="24" font-weight="500" fill="#5eeacc" text-anchor="start" >Data for the editor</text>
+<rect x="25" y="300" width="390" height="90" rx="13" fill="#183531" stroke="none" stroke-width="2"/>
+<text x="43" y="354" font-family="Menlo, Consolas, monospace" font-size="27" font-weight="500" fill="#5eeacc" text-anchor="start" >displayName</text>
+<text x="390" y="356" font-family="Arial, Helvetica, sans-serif" font-size="31" font-weight="700" fill="#fff3e4" text-anchor="end" >Ada</text>
+</g>
+<path d="M479 394H558C619 394 588 332 652 332H695" fill="none" stroke="url(#flow)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M479 394H558C619 394 588 571 652 571H720" fill="none" stroke="url(#flow)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M683 321l12 11-12 11" fill="none" stroke="#5eeacc" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M708 560l12 11-12 11" fill="none" stroke="#5eeacc" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="479" cy="394" r="8" fill="#131210" stroke="#ff8b4b" stroke-width="4"/>
+<circle cx="558" cy="394" r="7" fill="#fff3e4" stroke="none" stroke-width="2"/>
+<path d="M479 506H559" fill="none" stroke="#8e8379" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 11"/>
+<path d="M559 490V522" fill="none" stroke="#c7bbb0" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M75 554V620Q75 636 91 636H110" fill="none" stroke="#8e8379" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="127" y="646" font-family="Arial, Helvetica, sans-serif" font-size="29" font-weight="500" fill="#c7bbb0" text-anchor="start" >Email stays on the server.</text>
+<path d="M55 697H1145" fill="none" stroke="#665e52" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="55" y="756" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="700" fill="#fff3e4" text-anchor="start" >Open the editor</text>
+<path d="M333 746H418" fill="none" stroke="#5eeacc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M406 735l12 11-12 11" fill="none" stroke="#5eeacc" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<text x="450" y="756" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="600" fill="#5eeacc" text-anchor="start" >Reuse the name without another request.</text>
+</svg>

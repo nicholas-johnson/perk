@@ -1,0 +1,56 @@
+<script>
+  let books = $state(["The Secret Garden", "Treasure Island", "Persuasion", "Little Women"]);
+  let selected = $state("");
+  let note = $state("");
+</script>
+
+<Screen title="Reading list">
+  <SplitView open={selected !== ""} oninput={() => selected = ""}>
+    <Sidebar>
+      <Scroll>
+        <Stack>
+          <Text class="heading">Books</Text>
+          {#each books as book}
+            <Button onclick={() => selected = book}>{book}</Button>
+          {/each}
+        </Stack>
+      </Scroll>
+    </Sidebar>
+    <Detail>
+      <Scroll>
+        <Stack>
+          {#if selected}
+            <Text class="heading">{selected}</Text>
+          {:else}
+            <Text>Choose a book to see its title here.</Text>
+          {/if}
+          <TextField label="Reading list note" bind:value={note} />
+          {#if viewport.expanded}
+            <Text>Choose another title without leaving your note.</Text>
+          {/if}
+          <Text class="heading">More to read</Text>
+          <Grid minColumnWidth={160}>
+            {#each books as book}
+              <Button onclick={() => selected = book}>{book}</Button>
+            {/each}
+          </Grid>
+        </Stack>
+      </Scroll>
+    </Detail>
+  </SplitView>
+</Screen>
+
+<style>
+  Screen { padding: 16; max-width: 1200; }
+  Stack { gap: 16; }
+  Grid { gap: 12; }
+  SplitView { gap: 20; }
+  Text.heading { role: heading; }
+  @medium {
+    Screen { padding: 24; }
+  }
+  @expanded {
+    Screen { padding: 32; }
+    SplitView { gap: 32; }
+  }
+</style>

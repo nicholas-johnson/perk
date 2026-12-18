@@ -303,6 +303,99 @@ async function outletCheck(browser, origin) {
   console.log("Persistent shell and replaced outlet passed");
 }
 
+async function narration(browser, origin) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  // Keep speech in progress without depending on the host's installed voices.
+  await page.addInitScript(() => {
+    const events = window.readerEvents = [];
+    const add = window.addEventListener, remove = window.removeEventListener;
+    window.addEventListener = function(type, fn, options) {
+      if (type === "keydown") {
+        if (options?.signal) {
+          events.push("mount");
+          options.signal.addEventListener("abort", () => events.push("abort"));
+        } else events.push("page");
+      }
+      return add.call(this, type, fn, options);
+    };
+    window.removeEventListener = function(type, fn, options) {
+      if (type === "keydown") events.push("leave");
+      return remove.call(this, type, fn, options);
+    };
+    Object.defineProperty(window, "speechSynthesis", { value: {
+      speak(voice) { events.push("play"); window.speaking = voice.text; },
+      cancel() { events.push("cancel"); window.speaking = null; },
+    } });
+  });
+  let identity = "first", shell = "Narration";
+  await page.route(url => url.pathname.startsWith("/listen/"), async route => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replace("</head>", '<meta name="perk-identity" content="' + identity + '"></head>')
+      .replace('aria-label="Narration"', 'aria-label="' + shell + '"');
+    await route.fulfill({ response, body });
+  });
+  const events = () => page.evaluate(() => window.readerEvents.splice(0));
+  async function arrived(path) {
+    await page.waitForURL(origin + path);
+    const title = path === "/preview" ? "Print preview" : "Chapter " + path.split("/").pop();
+    await page.waitForFunction(expected => document.querySelector("[data-perk-announcer]")?.textContent === expected, title);
+  }
+  await page.goto(origin + "/listen/1");
+  await page.click("#narrate");
+  const player = await page.locator("#narrate").elementHandle();
+  assert.deepEqual(await events(), ["mount", "page", "play"]);
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await page.keyboard.press("ArrowRight");
+  await arrived("/listen/2");
+  assert.equal(await player.evaluate(node => node === document.querySelector("#narrate")), true);
+  assert.match(await page.evaluate(() => window.speaking), /harbour bell/);
+  assert.deepEqual(await events(), ["leave", "page"]);
+  await page.goBack();
+  await arrived("/listen/1");
+  assert.deepEqual(await events(), ["leave", "page"]);
+  identity = "second";
+  await page.click('a[href="/listen/2"]');
+  await arrived("/listen/2");
+  assert.equal(await player.evaluate(node => node.isConnected), false);
+  assert.equal(await page.evaluate(() => window.speaking), null);
+  assert.equal(await page.textContent("#narrate"), "Read aloud");
+  assert.deepEqual(await events(), ["leave", "abort", "cancel", "mount", "page"]);
+  await page.click("#narrate");
+  assert.match(await page.evaluate(() => window.speaking), /pier/);
+  shell = "New controls";
+  await page.click('a[href="/listen/1"]');
+  await arrived("/listen/1");
+  assert.deepEqual(await events(), ["play", "leave", "abort", "cancel", "mount", "page"]);
+  await page.click("#narrate");
+  await page.click('a[href="/preview"]');
+  await arrived("/preview");
+  assert.deepEqual(await events(), ["play", "leave", "abort", "cancel"]);
+  await page.goBack();
+  await arrived("/listen/1");
+  await page.click("#narrate");
+  await page.click("#clear-reader");
+  await arrived("/preview");
+  assert.deepEqual(await events(), ["mount", "page", "play", "abort", "cancel", "leave"]);
+  await page.goBack();
+  await arrived("/listen/1");
+  await page.click("#narrate");
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide"));
+    dispatchEvent(new PageTransitionEvent("pagehide"));
+  });
+  assert.deepEqual(await events(), ["mount", "page", "play", "abort", "cancel", "leave"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Narration, layout subscriptions, identity changes and cleanup passed");
+}
+
 async function main() {
   const server = spawn("target/debug/navigation-demo", ["serve", "127.0.0.1:0"], { env: { PATH: "" } });
   let browser;
@@ -314,6 +407,7 @@ async function main() {
     await notes(browser, origin);
     await historyChecks(browser, origin);
     await outletCheck(browser, origin);
+    await narration(browser, origin);
   } finally {
     server.kill();
     await browser?.close();

@@ -6,6 +6,9 @@
 //! and the JavaScript value semantics the server renderer evaluates with.
 
 mod app;
+pub use app::guards::{Guard, MatchedRoute, RouteKind};
+mod mobile;
+pub use mobile::{PurchaseEvidence, PurchaseOperation, Store};
 mod context;
 mod socket;
 mod data;

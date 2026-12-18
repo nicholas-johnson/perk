@@ -246,6 +246,7 @@ mod tests {
                 &[],
                 None,
                 Default::default(),
+                Default::default(),
             )
         };
         assert_eq!(

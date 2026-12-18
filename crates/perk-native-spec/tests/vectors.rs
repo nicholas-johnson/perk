@@ -38,12 +38,19 @@ fn check(name: &str, value: &Value) {
 
 /// Compiles screen files and returns `screens.json`.
 fn compile(label: &str, files: &[(String, String)]) -> Value {
+    compile_with_config(label, files, "")
+}
+
+fn compile_with_config(label: &str, files: &[(String, String)], config: &str) -> Value {
     let dir = std::env::temp_dir().join(format!("perk-native-spec-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for (rel, src) in files {
         let path = dir.join("routes").join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, src).unwrap();
+    }
+    if !config.is_empty() {
+        std::fs::write(dir.join("perk.toml"), config).unwrap();
     }
     let cfg = perk_compiler::Config {
         routes_dir: dir.join("routes"),
@@ -420,6 +427,46 @@ fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) 
         out.push(record);
     }
     json!({ "name": name, "document": document, "params": params, "steps": out })
+}
+
+#[test]
+fn responsive_screen() {
+    let source = r#"<script>let shown = $state(false);</script>
+    <Screen title={viewport.compact ? "narrow" : viewport.medium ? "middle" : "wide"}>
+      <SplitView bind:open={shown}>
+        <Sidebar><Button onclick={() => shown = true}>Open</Button></Sidebar>
+        <Detail>
+          {#if viewport.expanded}<Text>Wide</Text>{/if}
+          <Grid minColumnWidth={180} />
+        </Detail>
+      </SplitView>
+    </Screen>
+    <style>
+      Screen { gap: 8; max-width: 1200; }
+      @medium { Screen { gap: 16; } }
+      @expanded { Screen { gap: 24; } }
+    </style>"#;
+    let files = [("index.native.perk".into(), source.into())];
+    let compiled = compile("responsive", &files);
+    check_responsive(document(&compiled, "/"), 600, 840, "responsive.json");
+    let custom = compile_with_config("responsive-custom", &files, "[native.breakpoints]\nmedium = 640\nexpanded = 1024");
+    check_responsive(document(&custom, "/"), 640, 1024, "responsive-custom.json");
+}
+
+fn check_responsive(doc: &Value, medium: u32, expanded: u32, file: &str) {
+    let mut screen = Screen::open(doc, &BTreeMap::new()).unwrap();
+    let initial = screen.resolve_at(&[], 390);
+    assert!(screen.dispatch(&initial, "0.0.0.0", "click", None));
+    for (width, gap, count) in [(medium - 1, 8, 1), (medium, 16, 1), (expanded - 1, 16, 1), (expanded, 24, 2), (390, 8, 1)] {
+        let resolved = screen.resolve_at(&[], width);
+        let root = &resolved.tree[0];
+        assert_eq!(root["style"]["gap"], gap);
+        assert_eq!(root["attrs"]["title"], match gap { 8 => "narrow", 16 => "middle", _ => "wide" });
+        let split = &root["children"][0];
+        assert_eq!(split["attrs"]["open"], true);
+        assert_eq!(split["children"][1]["children"].as_array().unwrap().len(), count);
+    }
+    check(file, doc);
 }
 
 #[test]

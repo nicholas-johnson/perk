@@ -1,6 +1,6 @@
-# P16 · Production readiness
+# P17.1 · Production readiness
 
-[Roadmap](README.md) · Planned after [P15](p15-native-maturity.md)
+[Roadmap](README.md) · Planned after [P17](p17-native-desktop.md)
 
 Audit security defaults, accessibility and performance on the [supported deployment paths](platform.md). Add a demo with a real HTTP client and a local test service that can reproduce slow responses and failures.
 

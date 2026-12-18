@@ -233,6 +233,41 @@ mod tests {
     }
 
     #[test]
+    fn mobile_capabilities_follow_installed_screens_and_are_removed_on_regeneration() {
+        let mut p = Project::sample("mobile-optional", Mode::Run);
+        p.crate_dir = p.dir.join("source");
+        for widget in ["Camera", "Download", "Purchase", "RestorePurchases", "Text"] {
+            let store = matches!(widget, "Purchase" | "RestorePurchases");
+            let download = widget == "Download";
+            let camera = widget == "Camera";
+            p.screens = json!({"screens":[{"document":{"tree":[
+                {"widget":"Screen", "children":[{"widget":widget,"attrs":{}}]}
+            ]}}]}).to_string();
+            let ios = ios::generate(&p, "https://example.test").unwrap();
+            let android = android::generate(&p, "https://example.test", Path::new("/sdk")).unwrap().join("app");
+            let swift = ios.join("Perk/Sources/PerkUI");
+            let kotlin = android.join("src/main/kotlin/dev/perk/ui");
+            let text = |file| std::fs::read_to_string(file).unwrap();
+            let settings = text(ios.join("Perk/Package.swift"));
+            let deps = text(android.join("build.gradle.kts"));
+            let manifest = text(android.join("src/main/AndroidManifest.xml"));
+            let dispatch = text(kotlin.join("Widgets.kt"));
+            assert_eq!(manifest.contains("androidx.core.content.FileProvider"), camera);
+            assert_eq!(android.join("src/main/res/xml/perk_camera.xml").exists(), camera);
+            assert_eq!(settings.contains("PERK_STORE"), store);
+            assert_eq!(settings.contains("PERK_DOWNLOAD"), download);
+            assert_eq!(swift.join("DownloadWidget.swift").exists(), download);
+            assert_eq!(swift.join("Purchases.swift").exists(), store);
+            assert_eq!(deps.contains("com.android.billingclient:"), store);
+            assert_eq!(kotlin.join("Purchases.kt").exists(), store);
+            assert_eq!(kotlin.join("DownloadWidget.kt").exists(), download);
+            assert_eq!(dispatch.contains("PurchaseWidget("), store);
+            assert_eq!(dispatch.contains("DownloadWidget("), download);
+        }
+        std::fs::remove_dir_all(p.dir).unwrap();
+    }
+
+    #[test]
     fn generated_projects_register_only_referenced_native_views() {
         let mut p = Project::sample("native-view", Mode::Run);
         p.id = "dev.perk.controls".into();

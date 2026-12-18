@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -139,6 +141,7 @@ internal fun Modifier.styled(style: Style, growsByDefault: Boolean = false, insi
     // A list takes the room that is left in a column without being asked.
     val grow = if (style.grow > 0f) style.grow else if (growsByDefault && LocalVertical.current && height == null && style.values["grow"] == null) 1f else 0f
     var m = this.layoutId(FlexChild(grow, width != null, height != null))
+    style.number("max-width")?.let { m = m.wrapContentWidth().widthIn(max = it.dp) }
     if (width != null) m = m.width(width.dp)
     if (height != null) m = m.height(height.dp)
     val background = style.background()

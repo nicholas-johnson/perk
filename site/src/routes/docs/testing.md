@@ -287,7 +287,7 @@ The compiler's [`compile_page`](/docs/compiler-api/#compile-page) compiles one p
 
 ```toml
 [dev-dependencies]
-perk-compiler = "0.10"
+perk-compiler = "0.11"
 ```
 
 Then assert on the output, as the compiler's own tests in `crates/perk-compiler/src/tests.rs` do:

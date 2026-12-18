@@ -248,6 +248,20 @@ pub enum StoreKind {
     Redis,
 }
 
+/// Window thresholds in whole points (iOS) or dp (Android).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NativeBreakpoints {
+    pub medium: u16,
+    pub expanded: u16,
+}
+
+impl Default for NativeBreakpoints {
+    fn default() -> Self {
+        Self { medium: 600, expanded: 840 }
+    }
+}
+
 /// `[native]`: the phone app that `perk native` builds for iOS and Android.
 /// The running server reads `min_version` and `name`.
 ///
@@ -256,6 +270,7 @@ pub enum StoreKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct NativeConfig {
+    pub breakpoints: NativeBreakpoints,
     /// The name under the app's icon. Default: the crate's name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -315,6 +330,7 @@ pub struct NativeConfig {
 impl Default for NativeConfig {
     fn default() -> Self {
         Self {
+            breakpoints: NativeBreakpoints::default(),
             name: None,
             id: None,
             version: "1.0.0".into(),
@@ -340,6 +356,12 @@ impl Default for NativeConfig {
 impl NativeConfig {
     /// What is wrong with a key, as `(key, message)`.
     fn problem(&self) -> Option<(&'static str, String)> {
+        if self.breakpoints.medium == 0 {
+            return Some(("medium", "[native.breakpoints] medium must be positive".into()));
+        }
+        if self.breakpoints.expanded <= self.breakpoints.medium {
+            return Some(("expanded", "[native.breakpoints] expanded must be greater than medium".into()));
+        }
         if let Some(name) = &self.name
             && (name.trim().is_empty() || name.chars().any(char::is_control))
         {
@@ -851,6 +873,18 @@ mod tests {
         let e = Config::default().apply_env(env(&[("PERK_SERVER_UPLOAD_LIMIT", "lots")])).unwrap_err();
         assert_eq!(e.origin, "environment variable PERK_SERVER_UPLOAD_LIMIT");
         assert!(e.message.contains("whole number"), "{e}");
+    }
+
+    #[test]
+    fn native_breakpoints_are_ordered_and_default_independently() {
+        assert_eq!(parse("").unwrap().native.breakpoints, NativeBreakpoints { medium: 600, expanded: 840 });
+        for (settings, medium, expanded) in [("medium = 640", 640, 840), ("expanded = 1024", 600, 1024)] {
+            let config = parse(&format!("[native.breakpoints]\n{settings}")).unwrap();
+            assert_eq!(config.native.breakpoints, NativeBreakpoints { medium, expanded });
+        }
+        for invalid in ["medium = 0", "medium = 840", "expanded = 599", "medium = -1", "expanded = 900.5", "large = 950"] {
+            assert!(parse(&format!("[native.breakpoints]\n{invalid}")).is_err(), "{invalid}");
+        }
     }
 
     #[test]

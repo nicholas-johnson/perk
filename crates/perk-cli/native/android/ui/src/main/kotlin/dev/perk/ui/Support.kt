@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
  */
 internal class KeystoreTokenStore(context: Context) : TokenStore {
     private val prefs = context.getSharedPreferences("perk", Context.MODE_PRIVATE)
-    private var cached: String? = null
+    @Volatile private var cached: String? = null
     private var loaded = false
 
     private fun key(): SecretKey {

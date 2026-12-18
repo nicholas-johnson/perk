@@ -191,6 +191,31 @@ class VectorTest {
     }
 
     @Test
+    fun responsiveScreen() {
+        checkResponsive("responsive.json", 600, 840)
+        checkResponsive("responsive-custom.json", 640, 1024)
+    }
+
+    private fun checkResponsive(file: String, medium: Int, expanded: Int) {
+        val screen = Screen(load(file), emptyMap())
+        assertTrue(screen.dispatch(screen.resolve(emptyList(), 390), "0.0.0.0", "click"))
+        for ((width, gap, count) in listOf(
+            Triple(medium - 1, 8, 1), Triple(medium, 16, 1),
+            Triple(expanded - 1, 16, 1), Triple(expanded, 24, 2), Triple(390, 8, 1)
+        )) {
+            val root = screen.resolve(emptyList(), width).tree.first() as ResolvedNode.Widget
+            val split = root.children.first() as ResolvedNode.Widget
+            val detail = split.children.last() as ResolvedNode.Widget
+            assertEquals(gap.toDouble(), root.style["gap"]?.number)
+            assertEquals(if (gap == 8) "narrow" else if (gap == 16) "middle" else "wide", root.attr("title"))
+            assertTrue(split.has("open"))
+            assertEquals(count, detail.children.size)
+        }
+        assertTrue(screen.dispatch(screen.resolve(emptyList(), 390), "0.0", "input", "false"))
+        assertEquals(Val.Bool(false), screen.state["shown"])
+    }
+
+    @Test
     fun screens() {
         val cases = load("screens.json")["cases"]!!.array!!
         assertTrue(cases.size >= 6)

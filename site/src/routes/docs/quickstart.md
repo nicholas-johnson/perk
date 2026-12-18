@@ -7,13 +7,28 @@ order: 100
 
 You'll need [Rust and Cargo](https://rustup.rs/) and a browser. The default starter works without Node.js or npm. To try Perk without installing anything, open the [playground](/playground/).
 
-## Create and run the app
+## Scaffold a new app
 
-Run these commands in the directory where you want to create `my-app`. The `--yes` flag accepts the starter defaults.
+Open a terminal in the directory where you want to create `my-app`. Install the Perk CLI and start the setup wizard.
 
 ```bash
-cargo install perk-cli --version "0.10"
+cargo install perk-cli
+perk new my-app
+```
+
+Choose a starter (**app**, **blog**, or **dashboard**) and whether to enable Tailwind CSS. The app starter also asks whether to generate a static site. The blog is always static, and the dashboard needs a Rust server.
+
+Press **Enter** at each prompt to follow this guide with the default app. To skip the wizard, use this command instead of `perk new my-app`.
+
+```bash
 perk new my-app --yes
+```
+
+## Start the development server
+
+Enter the project directory and start Perk. If you enabled Tailwind CSS, run `npm install` after `cd my-app` and before `perk dev`.
+
+```bash
 cd my-app
 perk dev
 ```

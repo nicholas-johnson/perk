@@ -1,0 +1,21 @@
+<script>
+  let status = $state("idle");
+  let fraction = $state(0);
+</script>
+<Screen title="Offline guide">
+  <Scroll>
+    <Stack>
+      <Text>Choose a demo account, then download its guide. Switching accounts starts a new session.</Text>
+      <Row adaptive>
+        <Button action="/demo/first">Use first account</Button>
+        <Button action="/demo/second">Use second account</Button>
+      </Row>
+      <Download label="Field guide" src="/private/guide" maxBytes="4194304"
+        onstatus={(s) => status = s} onprogress={(n) => fraction = n} />
+      <Progress label="Download progress" value={fraction} />
+      <Text>{status}</Text>
+      <Button action="/demo/out">Sign out</Button>
+    </Stack>
+  </Scroll>
+</Screen>
+<style>Stack { padding: 16; gap: 12; }</style>

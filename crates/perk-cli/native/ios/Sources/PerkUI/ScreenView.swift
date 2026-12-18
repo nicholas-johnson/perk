@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) || os(macOS)
 import PerkCore
 import SwiftUI
 
@@ -6,15 +6,59 @@ import SwiftUI
 struct ScreenView: View {
     let session: ScreenSession
     @State private var focus = ControlFocus()
+    @Environment(\.dynamicTypeSize) private var size
 
+    private var backPlacement: ToolbarItemPlacement {
+        #if os(macOS)
+        .navigation
+        #else
+        .topBarLeading
+        #endif
+    }
+
+    private var openDetail: ResolvedWidget? {
+        guard session.compact || size.isAccessibilitySize,
+              case .widget(let root) = session.resolved.tree.first else { return nil }
+        for case .widget(let child) in root.children where child.widget == "SplitView" && child.has("open") {
+            return child
+        }
+        return nil
+    }
+
+    @ViewBuilder
     var body: some View {
+        if let detail = openDetail {
+            screen
+                #if canImport(UIKit)
+                .navigationBarBackButtonHidden(true)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: backPlacement) {
+                        Button("Back", systemImage: "chevron.backward") {
+                            session.send(id: detail.id, event: "input", value: "false")
+                        }
+                    }
+                }
+        } else {
+            screen
+                #if PERK_WEB
+                .modifier(GuardedBack(session: session))
+                #endif
+        }
+    }
+
+    private var screen: some View {
         content
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.onChange(of: Int(proxy.size.width), initial: true) { _, width in
+                        session.resize(width)
+                    }
+                }
+            }
             .navigationTitle(session.title ?? "")
             .environment(session)
             .environment(focus)
-            #if PERK_WEB
-            .modifier(GuardedBack(session: session))
-            #endif
     }
 
     @ViewBuilder
@@ -64,6 +108,8 @@ struct ScreenBody: View {
         }
         .modifier(TextStyle(style: style))
         .padding(style.padding)
+        .frame(maxWidth: style.number("max-width"))
+        .frame(maxWidth: .infinity)
 
         Group {
             if session.scrollsItself {
@@ -77,7 +123,7 @@ struct ScreenBody: View {
                     .scrollDismissesKeyboard(.interactively)
             }
         }
-        .background((style.background ?? Color(uiColor: session.holdsList ? .systemGroupedBackground : .systemBackground)).ignoresSafeArea())
+        .background((style.background ?? Color.screenBackground(grouped: session.holdsList)).ignoresSafeArea())
     }
 
     /// The `<Screen>` at the top of the tree, when it is the only thing there.

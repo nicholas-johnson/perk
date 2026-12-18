@@ -293,6 +293,30 @@ Perk keeps the same header node and its browser state when both responses have m
 
 For personalised layouts, render a non-secret `<meta name="perk-identity" content="…">` in the head of **every** participating response. Use a different opaque label for each signed-in session. Missing labels share one anonymous identity. A change clears every region, history snapshot and shallow value before the destination activates. Call `clearNavigation()` after sign-out and immediately visit the signed-out page. This clears in-memory data and prevents the old DOM from being reused. Rust still owns session invalidation and access checks.
 
+**Persistent subscriptions.** Use `onLayoutMount(key, setup)` in a shared layout to keep a player, connection or event listener alive between pages. For example, a player can keep reading the current chapter while the reader opens another.
+
+```svelte
+<script context="module">
+  export const navigate = true;
+</script>
+<script>
+  onLayoutMount("player", ({ root, signal, cache }) => {
+    const player = createPlayer(root);
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape") player.stop();
+    }, { signal });
+    cache.set("player", player);
+    return () => player.dispose();
+  });
+</script>
+<section data-perk-persist="player" aria-label="Narration"></section>
+<slot />
+```
+
+Provide your own `createPlayer` or see the [speech synthesis example](https://github.com/nicholas-johnson/perk/blob/main/examples/navigation/src/routes/listen/layout.perk). The first registration for a mounted key runs synchronously. Later visits reuse that setup while the shell and identity match. `root` is the retained element and `cache` is the same Map returned by `layoutCache(key)`. A missing key throws. Keep page-specific effects in `onMount` or `$effect` and look up changing outlet content when needed.
+
+Return a synchronous cleanup function if needed. Perk aborts `signal` before calling cleanup once when the region disappears, its shell or identity changes, or you call `clearNavigation()`. Use the signal for fetches and listeners. A final `pagehide` also disposes the mount. A document suspended in the browser’s back-forward cache keeps its mount.
+
 A page can record a small, structured-cloneable value for each history entry.
 
 ```svelte

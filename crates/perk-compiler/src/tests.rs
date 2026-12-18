@@ -1429,6 +1429,13 @@ fn navigation_api_is_scoped_and_opt_in() {
     let region = r#"<script context="module">export const navigate = true;</script><header data-perk-persist="brand"></header>"#;
     let js = compile_page(region, &OPTS).unwrap().js.unwrap();
     assert!(js.contains("__HISTORY__") && !js.contains("__RUNTIME__"));
+    assert!(!js.contains("__LAYOUT__"));
+    let mounted = format!(r#"{region}<script>onLayoutMount("brand", ({{ signal }}) => console.log(signal));</script>"#);
+    let js = compile_page(&mounted, &OPTS).unwrap().js.unwrap();
+    assert!(js.contains("__LAYOUT__") && js.contains("__HISTORY__") && !js.contains("__LIFECYCLE__"), "{js}");
+    crate::javascript::validate(&js, 0, false).unwrap();
+    let local = format!(r#"{region}<script>function onLayoutMount() {{}} onLayoutMount();</script>"#);
+    assert!(!compile_page(&local, &OPTS).unwrap().js.unwrap().contains("__LAYOUT__"));
     let plain_region = compile_page("<header data-perk-persist='brand'></header>", &OPTS).unwrap();
     assert!(plain_region.js.is_none());
 
@@ -1450,6 +1457,8 @@ fn grouped_routes_apply_resets_and_boundary_chains() {
     ]).unwrap_or_else(|e| panic!("{e}"));
     let module = |name: &str| tree.rust.split("pub mod page_").find(|chunk| chunk.starts_with(name)).unwrap();
     let normal = module("_dashboard__books__id_int_ ");
+    assert!(tree.rust.lines().any(|l| l.contains("/books/{id=int}") && l.contains(r#"layouts: &["layout.perk", "(dashboard)/layout.perk", "(dashboard)/books/layout.perk"]"#)));
+    assert!(tree.rust.lines().any(|l| l.contains("/books/print") && l.contains("layouts: &[]")));
     assert!(normal.contains("Shelf") && normal.contains("Desk") && normal.contains("Outer"));
     let reset = module("_dashboard__books_print_ ");
     assert!(!reset.contains("Shelf") && !reset.contains("Desk") && !reset.contains("Outer"));

@@ -53,6 +53,7 @@ class AppModel(
         if (hosts.size > 1) client.linkHost = preferences.read(hostKey)?.value?.takeIf { it in hosts }
     }
 
+    internal val downloads = installationDirectory?.let { Downloads(java.io.File(it, "perk-downloads"), client) }
     internal val saves = Preferences(client, preferences, scope)
 
     fun flushPreferences() = saves.flush()
@@ -113,6 +114,7 @@ class AppModel(
         saves.reconcileIdentity()
         if (identity == client.tokens.token) return false
         val revoke = identity != null
+        identity?.let { downloads?.revoke(it) }
         identity = client.tokens.token
         parked.clear()
         if (revoke) {
@@ -309,13 +311,13 @@ class AppModel(
         }
     }
 
-    internal fun upload(w: ResolvedNode.Widget, file: SelectedFile, from: ScreenSession, done: (Boolean) -> Unit) {
+    internal fun upload(w: ResolvedNode.Widget, file: SelectedFile, from: ScreenSession, done: (Boolean) -> Unit): kotlinx.coroutines.Job? {
         val action = w.attr("action")
         val name = w.attr("name")
-        if (action == null || name == null || from.posting || stack.lastOrNull() !== from) return done(false)
+        if (action == null || name == null || from.posting || stack.lastOrNull() !== from) { done(false); return null }
         val fields = w.fields.orEmpty().mapNotNull { arg -> arg.text?.let { Field(arg.name, it) } }
         from.posting = true
-        scope.launch {
+        return scope.launch {
             val answer = try {
                 client.upload(action, fields, name, file)
             } finally {

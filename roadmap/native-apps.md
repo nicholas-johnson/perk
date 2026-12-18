@@ -43,12 +43,14 @@ For each new portable construct, define the expected value or action in [perk-na
 1. **Adaptive layouts.** `<Row adaptive>` follows compact widths and accessibility text settings. Generated iOS projects target iPhone and iPad, with portrait and landscape support.
 2. **Native extensions.** `<NativeView>` generates typed bindings to app-provided SwiftUI and Compose controls. The [location example](../examples/native-controls) demonstrates permission handling and cleanup.
 
-See [native delivery](native-delivery.md) for tabs, verified links, sign-in and optional notifications. Preferences support replay of explicitly retryable writes. Store purchases, durable content downloads and submission automation remain separate decisions. Keep screen changes in app releases.
+See [native delivery](native-delivery.md) for tabs, verified links, sign-in and optional notifications. Preferences support replay of explicitly retryable writes. P15 adds purchases and private offline text downloads. Applications own verification, retention and submission. Keep screen changes in app releases.
 
 ## Planned mobile components
 
-[P14](p14-mobile-components.md) lets web imports use native widget names and expands the shared controls for iOS and Android. [P15](p15-native-maturity.md) will exercise those controls and platform integrations on physical phones and tablets.
+[P14](p14-mobile-components.md) lets web imports use native widget names and expands the shared controls for iOS and Android. [P15](p15-native-maturity.md) tracks physical phone, tablet and sandbox acceptance.
 
 ## Compatibility checks
 
 Version incompatible screen document changes. Test an older installed client against a newer server, including the minimum-version response. Verify that a phone-only route generates no implicit browser assets. Track resources deliberately bundled for an embedded view separately. Check that each view receives only its own fields. See [native screens](../site/src/routes/docs/native-screens.md) for current behaviour.
+
+[P16](p16-responsive-layouts.md) adds window-aware expressions, responsive style rules, adaptive grids and split views for phones and tablets.

@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1200 840" role="img" aria-labelledby="title desc">
+<title id="title">One test runs on three platforms</title>
+<desc id="desc">The Hello YAML test clicks the plus button. Its accessible name is Increase on the web and One more on both phones. All three clients must show “That’s one.”</desc>
+<defs>
+  <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+<circle cx="2" cy="2" r="1.4" fill="#fff1dc" opacity=".135"/>
+</pattern>
+  <radialGradient id="sea">
+<stop stop-color="#16463f"/>
+<stop offset="1" stop-color="#16463f" stop-opacity="0"/>
+</radialGradient>
+  <radialGradient id="sun">
+<stop stop-color="#482817"/>
+<stop offset="1" stop-color="#482817" stop-opacity="0"/>
+</radialGradient>
+  <linearGradient id="flow">
+<stop stop-color="#ff8b4b"/>
+<stop offset="1" stop-color="#5eeacc"/>
+</linearGradient>
+  <linearGradient id="metal" x1="0" x2=".9" y1="0" y2=".5">
+<stop stop-color="#f5dbc1"/>
+<stop offset=".22" stop-color="#665c50"/>
+<stop offset=".45" stop-color="#dfd9d1"/>
+<stop offset=".74" stop-color="#756e67"/>
+<stop offset="1" stop-color="#c7bcb2"/>
+</linearGradient>
+</defs>
+<rect x="0" y="0" width="1200" height="840" rx="0" fill="#131210" stroke="none" stroke-width="2"/>
+<ellipse cx="1020" cy="411.59999999999997" rx="650" ry="610" fill="url(#sea)"/>
+<ellipse cx="150" cy="638.4" rx="570" ry="480" fill="url(#sun)"/>
+<rect x="0" y="0" width="1200" height="840" rx="0" fill="url(#grid)" stroke="none" stroke-width="2"/>
+<g transform="translate(50 38) scale(0.82)">
+
+  <defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ff8a3d"/>
+<stop offset="1" stop-color="#c2410c"/>
+</linearGradient>
+</defs>
+  <path d="M32 3.5 56.7 17.75v28.5L32 60.5 7.3 46.25v-28.5Z" fill="url(#g)" stroke="url(#g)" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M32 7.5 53.3 19.8v24.4L32 56.5 10.7 44.2V19.8Z" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.2" stroke-linejoin="round"/>
+  <rect x="18.5" y="16" width="7.5" height="32" rx="2.2" fill="#fff"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#0f766e" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".55" transform="translate(.6 1.2)"/>
+  <path d="M46 18.5 31.5 32 46 45.5" fill="none" stroke="#2dd4bf" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+</g>
+<text x="115" y="78" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" fill="#fff3e4" text-anchor="start" >Perk</text>
+<text x="1142" y="75" font-family="Menlo, Consolas, monospace" font-size="24" font-weight="500" fill="#c7bbb0" text-anchor="end" >TESTS  /  ACCESSIBLE NAMES</text>
+<text x="54" y="164" font-family="Arial, Helvetica, sans-serif" font-size="57" font-weight="700" fill="#fff3e4" text-anchor="start" letter-spacing="-1.5">One test runs on three platforms</text>
+<rect x="53" y="219" width="1094" height="80" rx="16" fill="#2b211a" stroke="#825640" stroke-width="2"/>
+<text x="81" y="270" font-family="Menlo, Consolas, monospace" font-size="26" font-weight="500" fill="#ff8b4b" text-anchor="start" >YAML</text>
+<path d="M188 239V278" fill="none" stroke="#996345" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="225" y="271" font-family="Menlo, Consolas, monospace" font-size="31" font-weight="500" fill="#fff3e4" text-anchor="start" >- click: { button: Increase }</text>
+<path d="M600 299V332M600 317H228Q213 317 213 332M600 317H972Q987 317 987 332" fill="none" stroke="#ff8b4b" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="600" cy="317" r="7" fill="#ff8b4b" stroke="none" stroke-width="2"/>
+<g transform="translate(213 459) scale(1)">
+<rect x="-67" y="-45" width="134" height="86" rx="9" fill="#0f1818" stroke="#5eeacc" stroke-width="4"/>
+<path d="M-67 -22H67M-18 53H18M0 41V53" fill="none" stroke="#5eeacc" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="-54" cy="-33" r="3" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<circle cx="-44" cy="-33" r="3" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<circle cx="-34" cy="-33" r="3" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<g transform="translate(0 9) scale(1)">
+<circle cx="0" cy="0" r="22" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<path d="M-10 0H10M0 -10V10" fill="none" stroke="#131210" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+</g>
+<text x="0" y="-88" font-family="Arial, Helvetica, sans-serif" font-size="33" font-weight="700" fill="#fff3e4" text-anchor="middle" >Web</text>
+<text x="0" y="106" font-family="Menlo, Consolas, monospace" font-size="30" font-weight="500" fill="#5eeacc" text-anchor="middle" >“Increase”</text>
+</g>
+<g transform="translate(600 459) scale(1)">
+<rect x="-34" y="-58" width="68" height="116" rx="15" fill="#0f1818" stroke="#5eeacc" stroke-width="4"/>
+<rect x="-13" y="-50" width="26" height="7" rx="4" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<rect x="-12" y="46" width="24" height="3" rx="1" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<g transform="translate(0 0) scale(1)">
+<circle cx="0" cy="0" r="22" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<path d="M-10 0H10M0 -10V10" fill="none" stroke="#131210" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+</g>
+<text x="0" y="-88" font-family="Arial, Helvetica, sans-serif" font-size="33" font-weight="700" fill="#fff3e4" text-anchor="middle" >iOS</text>
+<text x="0" y="106" font-family="Menlo, Consolas, monospace" font-size="30" font-weight="500" fill="#5eeacc" text-anchor="middle" >“One more”</text>
+</g>
+<g transform="translate(987 459) scale(1)">
+<rect x="-34" y="-58" width="68" height="116" rx="9" fill="#0f1818" stroke="#5eeacc" stroke-width="4"/>
+<circle cx="0" cy="-47" r="3" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<rect x="-12" y="46" width="24" height="3" rx="1" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<g transform="translate(0 0) scale(1)">
+<circle cx="0" cy="0" r="22" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<path d="M-10 0H10M0 -10V10" fill="none" stroke="#131210" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+</g>
+<text x="0" y="-88" font-family="Arial, Helvetica, sans-serif" font-size="33" font-weight="700" fill="#fff3e4" text-anchor="middle" >Android</text>
+<text x="0" y="106" font-family="Menlo, Consolas, monospace" font-size="30" font-weight="500" fill="#5eeacc" text-anchor="middle" >“One more”</text>
+</g>
+<path d="M213 591V603Q213 622 232 622H968Q987 622 987 603V591M600 591V651" fill="none" stroke="#5eeacc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M591 643L600 652 609 643" fill="none" stroke="#5eeacc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="215" y="673" width="770" height="115" rx="23" fill="#0e2c27" stroke="#5eeacc" stroke-width="2"/>
+<circle cx="278" cy="730" r="31" fill="#5eeacc" stroke="none" stroke-width="2"/>
+<g transform="translate(263 719) scale(1)">
+<path d="M0 12l10 10 21-23" fill="none" stroke="#131210" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" />
+</g>
+<text x="337" y="741" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="500" fill="#c7bbb0" text-anchor="start" >Expected text</text>
+<text x="594" y="746" font-family="Arial, Helvetica, sans-serif" font-size="46" font-weight="700" fill="#fff3e4" text-anchor="start" >“That's one.”</text>
+</svg>

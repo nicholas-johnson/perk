@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::Diag;
+use perk_config::NativeBreakpoints;
 use crate::expr::{self, Expr, Op};
 use crate::parse::{AttrValue, Node, PageFile, Part};
 use crate::script;
@@ -211,6 +212,10 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
         parsed.state
     } else { Vec::new() };
     let mut known: Vec<String> = params.iter().chain(state.iter().map(|(name, _)| name)).cloned().collect();
+    if known.iter().any(|name| name == "viewport") {
+        return Err(Diag::new(0, "native screens reserve `viewport` for the window size"));
+    }
+    known.push("viewport".into());
     walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut Default::default(), None)
 }
 
@@ -258,8 +263,9 @@ widgets! {
     "Dialog" => ["class", "open", "title"], ["oninput"], Any;
     "Disclosure" => ["class", "open", "label"], ["oninput"], Any;
     "Divider" => ["class"], [], None;
+    "Download" => ["class", "label", "src", "maxBytes"], ["onprogress", "onstatus"], None;
     "FilePicker" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
-    "Grid" => ["class", "columns"], [], Any;
+    "Grid" => ["class", "columns", "minColumnWidth"], [], Any;
     "Icon" => ["class", "name", "label"], [], None;
     "Image" => ["alt", "class", "src"], [], None;
     "List" => ["class"], [], Any;
@@ -271,6 +277,8 @@ widgets! {
     "Picker" => ["class", "label", "value", "disabled", "readonly", "options"], ["oninput"], None;
     "Preference" => ["action", "key", "retry", "retryable", "scope", "value"], ["oninput", "onsaved", "onstatus"], None;
     "Progress" => ["class", "label", "value"], [], None;
+    "Purchase" => ["class", "label", "product", "action"], ["onstatus"], None;
+    "RestorePurchases" => ["class", "label", "product", "action"], ["onstatus"], None;
     "RadioGroup" => ["class", "label", "value", "disabled", "readonly", "options"], ["oninput"], None;
     "Row" => ["adaptive", "class", "href"], [], Any;
     "Screen" => ["class", "title"], [], Any;
@@ -278,6 +286,9 @@ widgets! {
     "SearchField" => ["class", "label", "value", "disabled", "readonly", "placeholder"], ["oninput", "onsubmit"], None;
     "Section" => ["class", "title"], [], Any;
     "SegmentedControl" => ["class", "label", "value", "disabled", "readonly", "options"], ["oninput"], None;
+    "Sidebar" => ["class"], [], Any;
+    "Detail" => ["class"], [], Any;
+    "SplitView" => ["class", "open"], ["oninput"], Any;
     "Sheet" => ["class", "open", "title"], ["oninput"], Any;
     "Slider" => ["class", "label", "value", "disabled", "readonly", "min", "max", "step"], ["oninput"], None;
     "Snackbar" => ["class", "open", "message"], ["oninput"], None;
@@ -350,6 +361,16 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
         return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("use a native widget such as Screen, Stack, Text, Button or Picker, or import a .native.perk component"));
     };
     let tag = w.name;
+    if matches!(tag, "Sidebar" | "Detail") && inside.last() != Some(&"SplitView") {
+        return Err(Diag::new(e.pos, format!("<{tag}> belongs inside <SplitView>")));
+    }
+    if tag == "SplitView" {
+        let panes: Vec<_> = e.children.iter().filter(|n| !matches!(n, Node::Text(t) if t.trim().is_empty())).collect();
+        if inside.last() != Some(&"Screen") || !matches!(panes.as_slice(),
+            [Node::Element(left), Node::Element(right)] if left.tag == "Sidebar" && right.tag == "Detail") {
+            return Err(Diag::new(e.pos, "place <SplitView> directly in <Screen> with <Sidebar> followed by <Detail>"));
+        }
+    }
     if tag == "Screen"
         && let Some(outer) = inside.last()
     {
@@ -592,6 +613,7 @@ pub enum StyleValue {
 /// `Text.title { role: title; }`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StyleRule {
+    pub min_width: u16,
     pub widget: &'static str,
     pub class: Option<String>,
     /// In written order. A property written twice keeps its last value.
@@ -610,9 +632,9 @@ const STYLE_WORDS: &[(&str, &[&str])] = &[
 ];
 
 /// Properties whose value is one number.
-const STYLE_SIZES: &[&str] = &["gap", "grow", "radius", "width", "height"];
+const STYLE_SIZES: &[&str] = &["gap", "grow", "radius", "width", "max-width", "height"];
 
-const STYLE_HELP: &str = "native styles take `padding`, `gap`, `align`, `justify`, `grow`, `width`, `height`, `role`, `color`, `background`, `weight`, `decoration` and `radius`";
+const STYLE_HELP: &str = "native styles take `padding`, `gap`, `align`, `justify`, `grow`, `width`, `max-width`, `height`, `role`, `color`, `background`, `weight`, `decoration` and `radius`";
 
 /// Native `<style>`: one widget, or a widget plus a class. Not CSS.
 pub fn check_style(css: &str, base: usize) -> Result<(), Diag> {
@@ -621,8 +643,13 @@ pub fn check_style(css: &str, base: usize) -> Result<(), Diag> {
 
 /// Parses a native `<style>` body. `base` is its byte offset in the file.
 pub fn parse_style(css: &str, base: usize) -> Result<Vec<StyleRule>, Diag> {
+    parse_style_at(css, base, NativeBreakpoints::default())
+}
+
+fn parse_style_at(css: &str, base: usize, breakpoints: NativeBreakpoints) -> Result<Vec<StyleRule>, Diag> {
     let css = blank_comments(css).map_err(|at| Diag::new(base + at, "unclosed comment in a native style").help("native styles have no selectors to comment out; delete the `/*`"))?;
     let mut rules = Vec::new();
+    let mut min_width = 0;
     let mut rest = css.as_str();
     let mut at = 0usize;
     while !rest.is_empty() {
@@ -632,10 +659,23 @@ pub fn parse_style(css: &str, base: usize) -> Result<Vec<StyleRule>, Diag> {
         if rest.is_empty() {
             break;
         }
+        if min_width != 0 && rest.starts_with('}') {
+            min_width = 0;
+            rest = &rest[1..];
+            at += 1;
+            continue;
+        }
         let Some(brace) = rest.find('{') else {
             return Err(style_diag(base + at));
         };
-        let Some((widget, class)) = widget_selector(rest[..brace].trim()) else {
+        let selector = rest[..brace].trim();
+        if min_width == 0 && matches!(selector, "@medium" | "@expanded") {
+            min_width = if selector == "@medium" { breakpoints.medium } else { breakpoints.expanded };
+            rest = &rest[brace + 1..];
+            at += brace + 1;
+            continue;
+        }
+        let Some((widget, class)) = widget_selector(selector) else {
             return Err(style_diag(base + at));
         };
         let body_at = at + brace + 1;
@@ -644,9 +684,12 @@ pub fn parse_style(css: &str, base: usize) -> Result<Vec<StyleRule>, Diag> {
             return Err(Diag::new(base + body_at, "unclosed `{` in a native style"));
         };
         let decls = parse_decls(&rest[..end], base + body_at)?;
-        rules.push(StyleRule { widget, class, decls });
+        rules.push(StyleRule { min_width, widget, class, decls });
         rest = &rest[end + 1..];
         at = body_at + end + 1;
+    }
+    if min_width != 0 {
+        return Err(Diag::new(base + at, "unclosed native width block"));
     }
     Ok(rules)
 }
@@ -835,18 +878,23 @@ fn static_value(v: &AttrValue) -> Option<String> {
 pub const DOCUMENT_VERSION: u32 = 1;
 
 /// The widget tree, initial state and style, as one JSON document.
-pub fn document(nodes: &[Node], state: &[(String, Expr)], style: Option<&str>) -> Result<String, Diag> {
+pub fn document(nodes: &[Node], state: &[(String, Expr)], style: Option<&str>, breakpoints: NativeBreakpoints) -> Result<String, Diag> {
     let mut fields = Vec::new();
     for (name, expr) in state {
         fields.push(format!("{}:{}", jstr(name), expr_json(expr)));
     }
     let rules = match style {
-        Some(css) => parse_style(css, 0)?,
+        Some(css) => parse_style_at(css, 0, breakpoints)?,
         None => Vec::new(),
     };
     let rules: Vec<String> = rules.iter().map(style_json).collect();
     let tree = nodes_json(nodes, true)?;
-    Ok(format!("{{\"v\":{DOCUMENT_VERSION},\"state\":{{{}}},\"style\":[{}],\"tree\":{tree}}}", fields.join(","), rules.join(",")))
+    let thresholds = if breakpoints == NativeBreakpoints::default() {
+        String::new()
+    } else {
+        format!("\"breakpoints\":{{\"medium\":{},\"expanded\":{}}},", breakpoints.medium, breakpoints.expanded)
+    };
+    Ok(format!("{{\"v\":{DOCUMENT_VERSION},{thresholds}\"state\":{{{}}},\"style\":[{}],\"tree\":{tree}}}", fields.join(","), rules.join(",")))
 }
 
 fn style_json(rule: &StyleRule) -> String {
@@ -863,7 +911,8 @@ fn style_json(rule: &StyleRule) -> String {
             format!("{}:{value}", jstr(name))
         })
         .collect();
-    format!("{{\"widget\":{},\"class\":{class},\"decls\":{{{}}}}}", jstr(rule.widget), decls.join(","))
+    let condition = if rule.min_width == 0 { String::new() } else { format!("\"minWidth\":{},", rule.min_width) };
+    format!("{{{condition}\"widget\":{},\"class\":{class},\"decls\":{{{}}}}}", jstr(rule.widget), decls.join(","))
 }
 
 /// The whitespace a template collapses: what an author types to lay a file
@@ -995,7 +1044,11 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                         let assign = parse_handler(js, *pos)?;
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
                         let ty = contract.as_ref().and_then(|c| c.events.get(event)).copied()
-                            .or_else(|| if event == "input" { controls::input_type(&e.tag) } else { None });
+                            .or_else(|| match (e.tag.as_str(), event) {
+                                ("Download", "progress") => Some(NativeType::Number),
+                                (_, "input") => controls::input_type(&e.tag),
+                                _ => None,
+                            });
                         on.push(format!("{}:{}", jstr(event), handler_json(&assign, ty)));
                     }
                     AttrValue::Object { entries } => {
@@ -1194,12 +1247,14 @@ mod tests {
     fn style_accepts_a_widget_and_rejects_css() {
         check_style("Screen { padding: 16; }\nText.title { role: title; }\n", 0).unwrap();
         let rules = parse_style("/* note */ Row { gap: 8; padding: 4 8; }\nText.done { decoration: strikethrough; }\n", 0).unwrap();
-        assert_eq!(rules[0], StyleRule { widget: "Row", class: None, decls: vec![("gap", StyleValue::Num(8.0)), ("padding", StyleValue::Edges([4.0, 8.0, 4.0, 8.0]))] });
-        assert_eq!(rules[1], StyleRule { widget: "Text", class: Some("done".into()), decls: vec![("decoration", StyleValue::Word("strikethrough"))] });
+        assert_eq!(rules[0], StyleRule { min_width: 0, widget: "Row", class: None, decls: vec![("gap", StyleValue::Num(8.0)), ("padding", StyleValue::Edges([4.0, 8.0, 4.0, 8.0]))] });
+        assert_eq!(rules[1], StyleRule { min_width: 0, widget: "Text", class: Some("done".into()), decls: vec![("decoration", StyleValue::Word("strikethrough"))] });
         // A comment does not move the position a later diagnostic reports.
         assert_eq!(parse_style("/* note */ Row { gap: x; }", 0).unwrap_err().pos, 17);
         let err = check_style("h1 { color: red; }\n", 0).unwrap_err();
         assert!(err.msg.contains("widget"), "{}", err.msg);
+        assert!(check_style("@medium { Screen { gap: 12; }", 0).is_err());
+        assert!(check_style("@expanded { @medium { Text { gap: 8; } } }", 0).is_err());
         assert!(check_style("Text Row { gap: 8; }\n", 0).is_err());
         assert!(check_style("Text { padding: 16 }\n", 0).is_err());
     }

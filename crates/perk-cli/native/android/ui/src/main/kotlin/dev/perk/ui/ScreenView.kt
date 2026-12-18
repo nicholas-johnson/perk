@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -46,15 +48,25 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ScreenView(session: ScreenSession, canGoBack: Boolean, onBack: () -> Unit) {
     val view by session.view.collectAsState()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val width = configuration.screenWidthDp
+    val root = view.resolved.tree.singleOrNull() as? ResolvedNode.Widget
+    val detail = if (session.compact(width) || configuration.fontScale >= 1.5f) {
+        root?.children?.filterIsInstance<ResolvedNode.Widget>()?.firstOrNull { it.widget == "SplitView" && it.has("open") }
+    } else null
+    val back = if (detail == null) onBack else ({ session.send(detail.id, "input", "false") })
+    androidx.activity.compose.BackHandler(enabled = detail != null, onBack = back)
+    val showBack = canGoBack || detail != null
+    androidx.compose.runtime.LaunchedEffect(session, width) { session.resize(width) }
     val title = view.title
     Scaffold(
         topBar = {
-            if (title != null || canGoBack) {
+            if (title != null || showBack) {
                 TopAppBar(
                     title = { Text(title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
-                        if (canGoBack) {
-                            IconButton(onClick = onBack) { Icon(BackArrow, contentDescription = "Back") }
+                        if (showBack) {
+                            IconButton(onClick = back) { Icon(BackArrow, contentDescription = "Back") }
                         }
                     },
                 )
@@ -106,7 +118,10 @@ private fun ScreenBody(session: ScreenSession, view: ScreenSession.View) {
     val align = style.word("align") ?: "stretch"
     val column: @Composable (Modifier) -> Unit = { modifier ->
         WithText(style) {
-            Flex(vertical = true, gap = style.gap, align = align, justify = style.word("justify") ?: "start", modifier = modifier.padding(style.padding)) {
+            val frame = style.number("max-width")?.let {
+                modifier.wrapContentWidth().widthIn(max = it.dp).fillMaxWidth()
+            } ?: modifier
+            Flex(vertical = true, gap = style.gap, align = align, justify = style.word("justify") ?: "start", modifier = frame.padding(style.padding)) {
                 CompositionLocalProvider(LocalVertical provides true) {
                     Nodes(screen?.children ?: tree)
                 }

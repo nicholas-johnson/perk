@@ -562,7 +562,7 @@ pub struct NativeOutput {
     pub document: String,
 }
 
-pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]) -> Result<NativeOutput, Diag> {
+pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String], breakpoints: perk_config::NativeBreakpoints) -> Result<NativeOutput, Diag> {
     crate::native::check_view(page, params)?;
     let script = match &page.script {
         Some((src, pos)) => script::parse(src, *pos)?,
@@ -609,6 +609,8 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
     for name in params {
         scope.push((name.clone(), Binding::Param));
     }
+    // A runtime object with the same field access as a local item.
+    scope.push(("viewport".into(), Binding::Loop));
     // Sources, arguments and names are checked here. Nothing is rendered: a
     // phone screen is not an HTML document, and the phone holds all of its
     // data, so the web's rules about what the browser can see do not apply.
@@ -616,7 +618,7 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
 
     let mut data_shapes = BTreeMap::new();
     reads(&nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
-    let document = crate::native::document(&nodes, &script.state, page.style.as_deref())?;
+    let document = crate::native::document(&nodes, &script.state, page.style.as_deref(), breakpoints)?;
     let rust = g.native_module(&script.state, &document, &data_shapes)?;
     Ok(NativeOutput { rust, has_data: !g.uses.is_empty(), document })
 }
@@ -2542,7 +2544,7 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
         let hooks = ["$effect", "onMount", "onDestroy", "tick"];
         let mut used = BTreeSet::new();
         let mut navigation = BTreeSet::new();
-        let history_api = ["pushState", "replaceState", "snapshot", "layoutCache", "clearNavigation"];
+        let history_api = ["pushState", "replaceState", "snapshot", "layoutCache", "onLayoutMount", "clearNavigation"];
         let api = ["goto", "beforeNavigate", "afterNavigate", "preloadData", "page", "navigating"];
         for body in std::iter::once(user_js).chain(self.handlers.values().map(String::as_str)) {
             for id in script::idents(body) {
@@ -2561,6 +2563,11 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
         if history {
             out.push_str(HISTORY);
         }
+        let layout_mount = navigation.remove("onLayoutMount");
+        if layout_mount {
+            out.push_str("import { layoutMount as __perkLayoutMount } from \"./__LAYOUT__\";\n");
+            navigation.insert("layout: __perkLayout".into());
+        }
         if lifecycle {
             out.push_str("import { lifecycle as __perkLifecycle } from \"./__LIFECYCLE__\";\nconst __life = __perkLifecycle();\n");
             if !used.is_empty() {
@@ -2577,6 +2584,9 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
                 (true, false) => "startNav(__life);\n",
                 (false, false) => "startNav();\n",
             });
+        }
+        if layout_mount {
+            out.push_str("const onLayoutMount = __perkLayoutMount(__perkLayout);\n");
         }
         self.initial_js(&mut out, self.uses_reload);
         if !user_js.trim().is_empty() {

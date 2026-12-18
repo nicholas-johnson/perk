@@ -1,0 +1,18 @@
+<script>
+  onMount(() => {
+    const turn = event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key === "ArrowRight") goto("/listen/2");
+      if (event.key === "ArrowLeft") goto("/listen/1");
+    };
+    window.addEventListener("keydown", turn);
+    return () => window.removeEventListener("keydown", turn);
+  });
+</script>
+<head><title>Chapter {chapter}</title></head>
+<h1>Chapter {chapter}</h1>
+{#if chapter === "1"}
+  <p id="passage">The harbour bell rang twice. Ada put down her book and watched a tiny sail appear between the islands.</p>
+{:else}
+  <p id="passage">The boat drew alongside the pier. In the bow sat a very wet dog, guarding a bundle of letters.</p>
+{/if}

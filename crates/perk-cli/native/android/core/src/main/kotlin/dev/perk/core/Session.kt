@@ -359,13 +359,22 @@ class ScreenSession internal constructor(
         return changed
     }
 
+    private var windowWidth = 0
+    fun compact(width: Int): Boolean = width < (screen?.mediumWidth ?: 600)
+
+    fun resize(width: Int) {
+        if (width <= 0 || width == windowWidth) return
+        windowWidth = width
+        rebuild()
+    }
+
     private fun rebuild() {
         val s = screen
         if (s == null) {
             state.value = state.value.copy(resolved = Resolved.EMPTY)
             return
         }
-        var next = s.resolve(entries)
+        var next = s.resolve(entries, windowWidth)
         // A server source's answer belongs to the arguments its
         // `<DataSource>` has when it is first reached. One source can sit
         // inside another, so this repeats until nothing new is reached.
@@ -376,9 +385,9 @@ class ScreenSession internal constructor(
                 val value = arrived.remove(request.name) ?: continue
                 keep(DataEntry(request.name, request.args, Loaded.Value(Val.of(value))))
             }
-            next = s.resolve(entries)
+            next = s.resolve(entries, windowWidth)
         }
-        if (preferences(s, next)) next = s.resolve(entries)
+        if (preferences(s, next)) next = s.resolve(entries, windowWidth)
         state.value = state.value.copy(resolved = next, pageError = null)
         if (phase != Phase.Ready) return
         cancelExcept(next.sources.map(::key).toSet())

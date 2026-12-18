@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) || os(macOS)
 import PerkCore
 import Security
 import SwiftUI
@@ -112,7 +112,9 @@ struct PerkRoot: View {
         }
         .onAppear {
             app.openURL = { url in openURL(url) }
+            #if canImport(UIKit)
             PlatformUI.shared.install(app)
+            #endif
         }
         .onChange(of: scenePhase) { before, now in
             // Back from the background: what the screen shows may be stale.

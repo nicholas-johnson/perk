@@ -14,6 +14,24 @@ async fn main() {
     println!("native controls on http://{}", listener.local_addr().unwrap());
     let app = perk::App::new(generated::manifest(), AppState)
         .action("/photo", receive_photo)
+        // Public demonstration identities only. Never attach real records.
+        .action("/demo/first", |ctx, _| async move {
+            ctx.login("first");
+            Ok(perk::Redirect::to("/offline"))
+        })
+        .action("/demo/second", |ctx, _| async move {
+            ctx.login("second");
+            Ok(perk::Redirect::to("/offline"))
+        })
+        .action("/demo/out", |ctx, _| async move {
+            ctx.logout();
+            Ok(perk::Redirect::to("/offline"))
+        })
+        .download("/private/guide", |ctx| async move {
+            let owner = ctx.require_user()?;
+            let line = format!("Field guide for the {} demo account. Look for tracks by the river.\n", owner.id);
+            Ok(line.repeat(32_768))
+        })
         .configure(&config);
     axum::serve(listener, app.into_router().await.expect("routes"))
         .await

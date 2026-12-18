@@ -42,6 +42,8 @@ pub struct PreparedPage {
     /// Web pages stay the HTML route. Native screens share the path and are
     /// not served as documents.
     pub client: Client,
+    /// Selected layout sources after applying group resets, outermost first.
+    pub layouts: Vec<String>,
     /// One stylesheet per layout that has CSS, outermost first: the
     /// layout's own `<style>` plus those of the components it imports.
     /// `(name, css)`; every page under the layout links the same file.
@@ -358,15 +360,16 @@ pub(crate) fn prepare_files(routes_dir: &Path, css_scope: bool, render_markdown:
             Ok(result) => result,
             Err(msg) => { errors.push_str(&msg); continue; }
         };
+        let layouts = layouts.iter().map(|l| l.rel.to_string_lossy().replace('\\', "/")).collect();
         let not_found = f.route_rel == Path::new("404.perk");
         if f.client == Client::Native {
             if let Err(d) = native::check_view(&page, &names) {
                 errors.push_str(&render_diag(&spans, &d));
                 continue;
             }
-            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, error_page, markdown: None });
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layouts, layout_css, not_found, error_page, markdown: None });
         } else {
-            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layout_css, not_found, error_page, markdown });
+            pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layouts, layout_css, not_found, error_page, markdown });
         }
     }
     if buffers.is_none() && errors.is_empty() {

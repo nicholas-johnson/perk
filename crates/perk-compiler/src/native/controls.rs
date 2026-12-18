@@ -6,7 +6,7 @@ use crate::parse::Element;
 pub(super) fn presentation(tag: &str) -> bool {
     matches!(
         tag,
-        "Alert" | "Confirm" | "Sheet" | "Dialog" | "Toast" | "Snackbar" | "Disclosure"
+        "Alert" | "Confirm" | "Sheet" | "Dialog" | "Toast" | "Snackbar" | "Disclosure" | "SplitView"
     )
 }
 
@@ -195,7 +195,14 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
             }
         }
         "Grid" => {
-            if number("columns")?.is_some_and(|n| n.fract() != 0. || !(1.0..=64.0).contains(&n)) {
+            if has("minColumnWidth") {
+                if has("columns") {
+                    return Err(error("choose columns or minColumnWidth"));
+                }
+                if number("minColumnWidth")?.is_some_and(|n| n <= 0.0) {
+                    return Err(error("minColumnWidth must be positive"));
+                }
+            } else if number("columns")?.is_some_and(|n| n.fract() != 0. || !(1.0..=64.0).contains(&n)) {
                 return Err(error("columns must be an integer from 1 to 64"));
             }
         }
@@ -223,6 +230,27 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
         "Avatar" => {
             require("src")?;
             require("alt")?;
+        }
+        "Download" | "Purchase" | "RestorePurchases" => {
+            require("label")?;
+            let key = if tag == "Download" { "src" } else { "action" };
+            let path = require(key)?;
+            if !input::local_action(path)
+                || static_value(path).is_none_or(|s| super::decode_entities(&s).contains('%'))
+            {
+                return Err(error(&format!("{key} needs a literal path on this server without query, fragment or escapes")));
+            }
+            if tag == "Download" {
+                if has("maxBytes") && !get("maxBytes").and_then(static_value)
+                    .and_then(|s| s.parse::<u32>().ok()).is_some_and(|n| (1..=268435456).contains(&n))
+                {
+                    return Err(error("use a literal maxBytes between 1 and 268435456"));
+                }
+            } else if !static_value(require("product")?).is_some_and(|id| {
+                (1..=255).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            }) {
+                return Err(error("use a literal product identifier containing letters, digits, dots, underscores or hyphens"));
+            }
         }
         "Audio" | "Video" => {
             require("label")?;
@@ -329,6 +357,10 @@ mod tests {
             (r#"DatePicker label="Date" bind:value={day}"#, "YYYY-MM-DD"),
             (r#"TimePicker label="Time" bind:value={time}"#, "HH:mm"),
             (r#"Grid columns={0}"#, "integer"),
+            (r#"Grid minColumnWidth={0}"#, "positive"),
+            (r#"Grid columns={2} minColumnWidth={120}"#, "choose"),
+            ("Sidebar", "belongs inside"),
+            ("SplitView", "followed by"),
             ("ToolbarItem", "inside Toolbar"),
             (
                 r#"Camera label="Photo" name="photo" action="/upload" accept="*/*""#,
@@ -353,6 +385,36 @@ mod tests {
             let err =
                 compile_tree("controls-invalid", &[("index.native.perk", &page)]).unwrap_err();
             assert!(err.contains(reason), "{widget}: {err}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use crate::tests::compile_tree;
+
+    #[test]
+    fn download_and_store_are_native_only_and_validate_destinations() {
+        let src = r#"<script>let status=$state(""); let progress=$state(0);</script>
+            <Screen>
+              <Download label="Read" src="/read" maxBytes="5000" onprogress={(n) => progress = n} />
+              <Purchase label="Buy" product="guide.full" action="/grant" onstatus={(s) => status = s}/>
+              <RestorePurchases label="Restore" product="guide.full" action="/grant" />
+            </Screen>"#;
+        let built = compile_tree("native-delivery", &[("index.native.perk",src)]).unwrap();
+        assert!(built.js.is_empty());
+        assert!(built.screens.contains(r#""inputType":"number""#));
+        for (n, invalid) in [
+            src.replace("/read","//example.org/read"),
+            src.replace("/read","/a/../b"),
+            src.replace("/read","/%2e%2e/read"),
+            src.replace("5000","0"),
+            src.replace("guide.full",""),
+            src.replace("guide.full","bad product"),
+            src.replace("/grant","https://example.org/buy"),
+            src.replace("src=\"/read\"","src={status}"),
+        ].into_iter().enumerate() {
+            assert!(compile_tree(&format!("bad-delivery-{n}"), &[("index.native.perk",&invalid)]).is_err(),"{invalid}");
         }
     }
 }

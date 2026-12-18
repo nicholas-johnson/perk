@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) || os(macOS)
 import PerkCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -81,6 +81,12 @@ struct WidgetView: View {
         switch w.widget {
         case "Preference": EmptyView()
         case "FilePicker": PickerWidget(w: w)
+        #if PERK_DOWNLOAD
+        case "Download": DownloadWidget(w: w).id(w.id)
+        #endif
+        #if PERK_STORE
+        case "Purchase", "RestorePurchases": PurchaseWidget(w: w)
+        #endif
         case "Text": TextWidget(w: w)
         case "Button": ButtonWidget(w: w)
         case "TextField", "SearchField": FieldWidget(w: w)
@@ -97,6 +103,7 @@ struct WidgetView: View {
         case "Progress", "Spinner", "Menu", "Icon", "Avatar", "Badge", "SwipeAction",
              "Section", "Disclosure", "Pager", "Carousel", "Toolbar", "ToolbarItem", "Overlay",
              "Spacer", "Divider", "Grid": SupportWidget(w: w)
+        case "SplitView": SplitWidget(w: w)
         case "Row": RowWidget(w: w)
         case "NativeView": NativeHost(w: w).id(w.id)
         case "List": ListWidget(w: w)
@@ -141,10 +148,15 @@ struct Line: View {
 }
 
 struct RowWidget: View {
+    #if canImport(UIKit)
     @Environment(\.horizontalSizeClass) private var width
+    private var compact: Bool { session.compactRow(sizeClassCompact: width == .compact) }
+    #else
+    private var compact: Bool { session.compact }
+    #endif
     @Environment(\.dynamicTypeSize) private var size
     private var vertical: Bool {
-        w.stacks(compact: width == .compact, largeText: size.isAccessibilitySize)
+        w.stacks(compact: compact, largeText: size.isAccessibilitySize)
     }
 
     let w: ResolvedWidget
@@ -318,7 +330,9 @@ struct FieldWidget: View {
             HStack {
                 Image(systemName: "magnifyingglass").accessibilityHidden(true)
                 TextField(placeholder, text: $text)
+                    #if canImport(UIKit)
                     .textInputAutocapitalization(.never)
+                    #endif
                     .autocorrectionDisabled()
                 if !text.isEmpty {
                     Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
@@ -339,6 +353,7 @@ struct FieldWidget: View {
         case "password":
             SecureField(placeholder, text: $text)
                 .textContentType(.password)
+        #if canImport(UIKit)
         case "email":
             TextField(placeholder, text: $text)
                 .keyboardType(.emailAddress)
@@ -354,6 +369,7 @@ struct FieldWidget: View {
                 .textContentType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+        #endif
         default:
             TextField(placeholder, text: $text)
         }

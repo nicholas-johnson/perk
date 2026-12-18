@@ -6,7 +6,9 @@
 <Screen title="Location accuracy">
   <Scroll>
     <Stack>
+      <Button href="/library">Responsive library</Button>
       <Button href="/catalogue">Explore controls</Button>
+      <Button href="/offline">Offline guide</Button>
       <Button href="/views">Specialised views</Button>
       <Button href="/media">Media</Button>
       <Text>Check how precise a single reading is. Coordinates stay on your device.</Text>

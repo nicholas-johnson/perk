@@ -5,9 +5,14 @@ const marker = "[data-perk-persist]", outlet = "[data-perk-outlet]";
 const identity = doc => doc.head.querySelector('meta[name="perk-identity"]')?.content ?? "";
 let owner = identity(document), cleared = false;
 
+function dispose(layout) {
+  layout.dispose?.();
+  layout.cache.clear();
+}
+
 function clear() {
   entries.clear();
-  for (const layout of layouts.values()) layout.cache.clear();
+  for (const layout of layouts.values()) dispose(layout);
   layouts.clear();
   cleared = true;
 }
@@ -47,7 +52,7 @@ function activate(doc) {
       if (slot) previous.replaceWith(slot);
       region.node.replaceWith(old.node);
       incoming.set(key, old);
-    } else old.cache.clear();
+    } else dispose(old);
   }
   layouts.clear();
   for (const [key, region] of incoming) if (region) layouts.set(key, region);
@@ -83,6 +88,11 @@ export const extensions = {
     if (shallow || scope.snapshot) return item.focus;
   },
   api(scope, alive, change, changed) {
+    function layout(key) {
+      const region = alive() && layouts.get(key);
+      if (!region) throw new Error("Missing persistent layout: " + key);
+      return region;
+    }
     function write(href, value, replace) {
       if (!alive() || cleared) return;
       const url = new URL(href || location.href, location.href);
@@ -104,10 +114,8 @@ export const extensions = {
       pushState: (href, value) => write(href, value, false),
       replaceState: (href, value) => write(href, value, true),
       snapshot(callbacks) { scope.snapshot = callbacks; },
-      layoutCache(key) {
-        if (!alive() || !layouts.has(key)) throw new Error("Missing persistent layout: " + key);
-        return layouts.get(key).cache;
-      },
+      layout,
+      layoutCache: key => layout(key).cache,
       clearNavigation() {
         if (alive()) {
           clear();

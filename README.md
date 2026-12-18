@@ -12,7 +12,7 @@ the interactive parts. Readers get HTML they can use before JavaScript runs.
 
 [Build your first page](https://perk-rs.com/tutorials/your-first-page/) · [Documentation](https://perk-rs.com/docs/) · [Examples](examples) · [Benchmarks](https://perk-rs.com/benchmark/) · [CLI on crates.io](https://crates.io/crates/perk-cli)
 
-**[New in 0.10](https://perk-rs.com/docs/perk-0-10/)** · Try the [browser playground](https://perk-rs.com/playground/), check nullable fields with `perk check`, rename component props across files and explore [37 new native controls](examples/native-controls). Perk now updates eligible text and attributes directly and supports stable [parallel streaming](examples/streaming).
+**[New in 0.11](https://perk-rs.com/docs/perk-0-11/)** · Check access with route guards, keep a player running across pages and adapt [native screens](examples/native-controls) to different window sizes. Try the macOS debug preview or the [browser playground](https://perk-rs.com/playground/).
 
 [Deploy the Hello example to Render](https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk) as a static site. Review the settings in Render before confirming.
 
@@ -48,6 +48,7 @@ a static site with a `public/` directory and a GitHub Pages workflow.
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
 | `perk serve [addr]` | Release build, then the app's own `serve` |
+| `perk native run macos` | Opens a local SwiftUI debug app on macOS 14 or newer |
 | `perk native run ios` | Builds the `.native.perk` screens into an iOS or Android app and opens it; `native build` makes the file a store takes |
 
 From a checkout, `cargo run -p perk-cli -- <command>` runs it without
@@ -450,7 +451,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.10", features = ["redis"] }
+perk = { version = "0.11", features = ["redis"] }
 ```
 
 ```rust
@@ -558,7 +559,7 @@ appear in document order even with JavaScript disabled.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.10 versions of the CLI, compiler and runtime.
+Use matching 0.11 versions of the CLI, compiler and runtime.
 
 ### Components
 

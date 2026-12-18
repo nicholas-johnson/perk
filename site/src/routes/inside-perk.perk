@@ -1,0 +1,73 @@
+<script>
+  import Header from "$lib/Header.perk";
+  import Seo from "$lib/Seo.perk";
+</script>
+
+<title>Inside Perk</title>
+<Seo title="Inside Perk" description="See how Perk renders an account on the web, iOS and Android with a shared Rust backend, and how an AI agent can test the editor." path="/inside-perk/" />
+<Header active="" />
+<main id="main">
+  <article>
+    <h1>Inside Perk</h1>
+    <img src="/inside-perk/cover.svg" width="1200" height="500" alt="Inside Perk. One Rust backend. Web, iOS and Android.">
+    <p class="lead">Ada opens her account in a browser, changes her name on an iPhone and checks her activity on Android. All three clients need to agree on who Ada is and what she can change. Each platform has its own way of drawing the screen.</p>
+    <p>Perk is a Rust framework for building web, iOS and Android apps. In the <a href="https://github.com/nicholas-johnson/perk/tree/main/examples/account-demo">account example</a>, two files describe the views for the same route. One Rust backend supplies the data and enforces the access rules.</p>
+    <a class="figure" href="/inside-perk/build.svg"><img src="/inside-perk/build.svg" width="1200" height="880" alt="Perk builds a Rust server renderer, a Rust data endpoint, an HTML and CSS website, a SwiftUI iOS app and a Jetpack Compose Android app from web and native templates and a Rust resolver."></a>
+    <p><strong>On the server,</strong> Rust acts as the backend for frontend (BFF). You write the account resolver in <code>sources.rs</code>. Perk reads the fields each template uses and generates the code that connects the views to that resolver.</p>
+    <p><strong>On iOS and Android,</strong> Perk compiles <code>account.native.perk</code> into a screen definition that each platform renders with its own controls. SwiftUI draws the iPhone interface. Jetpack Compose draws the Android interface. Neither needs a browser to display the native controls.</p>
+    <p><strong>On the web,</strong> Perk compiles <code>account.perk</code> into Rust that renders the initial HTML and JavaScript that handles interactions. The web page can call the account resolver directly on the server. The mobile apps reach that same Rust function over HTTP.</p>
+    <a class="figure" href="/inside-perk/compiler.svg"><img src="/inside-perk/compiler.svg" width="1200" height="720" alt="A shared Rust backend serves three platforms. The web uses account.perk. SwiftUI on iOS and Jetpack Compose on Android share account.native.perk."></a>
+
+    <h2>What Perk borrows from Svelte</h2>
+    <p>Open <code>account.perk</code> and you’ll find a script, an HTML-like template and scoped CSS. Svelte inspired the component syntax, including <code>$state</code> and conditional blocks. SvelteKit inspired the way files become routes and layouts wrap pages.</p>
+    <p>For the web, the compiler looks for parts of the template that can change after the page loads. A greeting, an edit button and an activity feed each give it different work to do.</p>
+    <p>Rust renders the initial HTML. Generated JavaScript attaches handlers to the controls that are already there. When state changes, the browser updates the affected parts. For a counter, that can mean changing a single text node while leaving the surrounding paragraph alone.</p>
+    <a class="figure" href="/inside-perk/text-update.svg"><img src="/inside-perk/text-update.svg" width="1200" height="800" alt="Only the number in “Clicked 7 times” depends on count. Clicking Add one changes 7 to 8 and leaves the surrounding text and button in place."></a>
+    <p>Take the last interaction off a static article and Perk can ship it with zero page JavaScript. An interactive page can run without a JavaScript engine on the server or a WebAssembly runtime in the browser.</p>
+    <p>On the web, Rust and JavaScript must agree on what a template expression means. Perk limits the expressions you can use during initial rendering, so a custom JavaScript formatter may need to become a field computed in Rust. The project’s <a href="https://github.com/nicholas-johnson/perk/blob/main/examples/test-pages/tests/parity.rs">parity tests</a> compare the HTML Rust and JavaScript produce.</p>
+
+    <h2>One page, three decisions</h2>
+    <a class="figure" href="/inside-perk/account.svg"><img src="/inside-perk/account.svg" width="1200" height="630" alt="Ada’s greeting arrives in HTML. Edit profile reveals a local form. Show activity fetches the feed on demand."></a>
+    <p><strong>Read the greeting.</strong> With <code>load="server"</code>, Rust calls a resolver, a function that checks the session and retrieves the account. “Hello, Ada” is in the first response. You can read it before JavaScript runs.</p>
+    <p><strong>Open the editor.</strong> Clicking Edit profile changes a local boolean. The compiler knows that the form needs Ada’s display name, so the server includes it in the data sent to the browser. The editor opens with the name filled in and no second account request. Saving the form posts to a Rust action.</p>
+    <p><strong>Show recent activity.</strong> The feed uses <code>load="client"</code> inside a conditional block. Opening it triggers a request to the same site. Rust checks the session and returns the activity for that user. Upstream credentials stay on the server.</p>
+
+    <h2>Where did the email address go?</h2>
+    <p>The <a href="https://github.com/nicholas-johnson/perk/blob/main/examples/account-demo/src/sources.rs">account resolver</a> returns two fields, a display name and an email address. The greeting uses the name immediately. The editor needs it later. Neither reads the email.</p>
+    <a class="figure" href="/inside-perk/handoff.svg"><img src="/inside-perk/handoff.svg" width="1200" height="800" alt="Rust uses Ada’s display name in the HTML and includes it in the editor data. The unused email field stays on the server."></a>
+    <p>Look at the HTML source and you’ll find Ada’s name in two places. One copy appears in the heading. The other sits in a small block of JSON called the <a href="https://perk-rs.com/docs/handoff-payload/">handoff payload</a>. That’s where the editor gets its starting value.</p>
+
+    <h2>How an AI agent can check its work</h2>
+    <p>Suppose you ask a coding agent to add a Cancel button. You want a specific promise from the editor. If Ada types a different name, cancels and reopens the form, it should still say “Ada.”</p>
+    <p>The agent can find the route from its filename, read the state and event handlers together, then run <code>perk check --json</code> for structured diagnostics. A clean compiler report still leaves the most interesting question open. What happens when Ada clicks?</p>
+    <a class="figure" href="/inside-perk/agent.svg"><img src="/inside-perk/agent.svg" width="1200" height="610" alt="An agent uses Perk Test to find Edit profile, click it, verify that Save appears and save the recording as YAML."></a>
+    <p><code>perk test mcp</code> connects a compatible agent to a real browser through the Model Context Protocol. With a test account signed in and recording started, the agent can locate controls by accessible name, open the form and check that Save appears.</p>
+    <p>Now it can type a temporary name, cancel, reopen the editor and verify the original value. It can save those steps as a YAML regression test. A teammate can read the scenario and run it again without the agent.</p>
+    <p>There’s a useful distinction here. <code>perk coverage --uncovered --json</code> can tell you whether a test missed the Cancel handler. Only the assertion about Ada’s name tells you whether Cancel did its job.</p>
+
+    <h2>How the account screen works on a phone</h2>
+    <p>The mobile design saves Ada a tap. In <a href="https://github.com/nicholas-johnson/perk/blob/main/examples/account-demo/src/routes/account.native.perk">account.native.perk</a>, the name field and Save button sit side by side from the start. The illustration shows Ada typing “Ada Lee” before she saves it.</p>
+    <a class="figure" href="/inside-perk/native-controls.svg"><img src="/inside-perk/native-controls.svg" width="1200" height="980" alt="Illustrated iOS and Android account screens. The same Text, Row and Button widgets become a greeting, an editable name beside Save, and a button to show recent activity."></a>
+    <p>Both apps send the new name to the same Rust action as the web form. Change the validation rule there and all three clients use it.</p>
+
+    <h2>How one test finds three buttons</h2>
+    <p>When the behavior is the same across platforms, Perk Test can run one YAML scenario in a browser, on an iOS simulator and on an Android emulator. Take the <a href="https://github.com/nicholas-johnson/perk/blob/main/examples/hello/tests/shared/greeting.test.yaml">Hello example’s counter test</a>. All three buttons show a plus sign, but the web button’s accessible name is “Increase” and both phone buttons use “One more.”</p>
+    <a class="figure" href="/inside-perk/shared-test.svg"><img src="/inside-perk/shared-test.svg" width="1200" height="840" alt="The YAML test selects Increase on the web and One more on iOS and Android. All three must display “That's one.” after the first press."></a>
+    <p>The test maps those names once in <code>tests/shared</code>. The steps stay the same across all three platforms. The first press should display “That’s one.” Pressing Reset should bring back the original prompt.</p>
+    <p>To build the mobile side, follow the <a href="https://perk-rs.com/tutorials/phone-app/">phone app tutorial</a>. Start with one screen and see how the same definition translates into SwiftUI and Jetpack Compose controls.</p>
+    <p>To see the compiler’s decisions for yourself, open the <a href="/playground/">Perk playground</a>. Compare a static page with a counter, then look at the generated Rust and JavaScript. Find the line that changes the number. Look at how much of the page it leaves alone.</p>
+  </article>
+</main>
+
+<style>
+  article { max-width: 1000px; margin: 0 auto; padding: clamp(24px, 5vw, 72px) 18px 88px; }
+  h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  img { display: block; width: 100%; height: auto; border-radius: 14px; }
+  .figure { display: block; margin: 2.2rem auto; max-width: 860px; cursor: zoom-in; }
+  p, h2 { max-width: 700px; margin: 1.3rem auto; }
+  p { font-size: clamp(17px, 2vw, 19px); line-height: 1.74; }
+  .lead { font-size: clamp(21px, 3vw, 26px); line-height: 1.48; margin-top: 2.5rem; letter-spacing: -.018em; }
+  h2 { margin-top: 3.6rem; font-size: clamp(28px, 4vw, 36px); line-height: 1.15; letter-spacing: -.035em; }
+  code { font: .88em var(--mono); color: var(--teal); overflow-wrap: anywhere; }
+  p a { color: var(--rust); text-decoration: underline; text-underline-offset: .18em; }
+</style>

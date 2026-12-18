@@ -1,9 +1,12 @@
 //! The scoped context handed to resolvers, page renderers and actions.
 
+use std::any::{TypeId, type_name};
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+use axum::http::Extensions;
 
 use crate::error::Error;
 use crate::session::{CookiePolicy, SessionData, SessionStore, check_values};
@@ -14,14 +17,50 @@ pub struct User {
     pub id: String,
 }
 
+/// Only copy application-selected types. Axum also stores routing and transport
+/// state in the request, which should never travel with a cloned context.
+#[derive(Default)]
+pub(crate) struct RequestExtensions(HashMap<TypeId, fn(&Extensions, &mut Extensions)>);
+
+#[derive(Clone)]
+struct Registered<T> {
+    value: Option<T>,
+    personalised: bool,
+}
+
+impl RequestExtensions {
+    pub fn register<T: Clone + Send + Sync + 'static, const PRIVATE: bool>(&mut self) {
+        // A public registration must never downgrade a private one.
+        let key = TypeId::of::<T>();
+        if !PRIVATE && self.0.contains_key(&key) {
+            return;
+        }
+        self.0.insert(key, |source, dest| {
+            dest.insert(Registered {
+                value: source.get::<T>().cloned(),
+                personalised: PRIVATE,
+            });
+        });
+    }
+
+    pub fn capture(&self, source: &Extensions) -> Extensions {
+        let mut dest = Extensions::new();
+        for copy in self.0.values() {
+            copy(source, &mut dest);
+        }
+        dest
+    }
+}
+
 struct Inner<S> {
+    extensions: Extensions,
     app: Arc<S>,
     store: SessionStore,
     /// Cookie 0 is the one [`RequestContext::user`] and [`RequestContext::login`] use.
     policies: Vec<CookiePolicy>,
     /// Parallel to `policies`.
     slots: Mutex<Vec<Option<(String, SessionData)>>>,
-    /// Set when anything about the response depends on the session.
+    /// Set when anything about the response depends on private request state.
     personalised: AtomicBool,
     set_cookie: Mutex<Vec<String>>,
     /// Field errors and submitted text from an action that asked to re-render.
@@ -63,6 +102,7 @@ impl<S> RequestContext<S> {
         policies: &[CookiePolicy],
         host: Option<String>,
         hub: crate::socket::SocketHub,
+        extensions: Extensions,
     ) -> Self {
         let policies = if policies.is_empty() { vec![CookiePolicy::default()] } else { policies.to_vec() };
         let mut slots = Vec::with_capacity(policies.len());
@@ -94,6 +134,7 @@ impl<S> RequestContext<S> {
                 build_time: false,
                 host,
                 hub,
+                extensions,
             }),
         }
     }
@@ -113,6 +154,7 @@ impl<S> RequestContext<S> {
                 form_values: Mutex::new(HashMap::new()),
                 secure_cookies: false,
                 build_time: true,
+                extensions: Extensions::new(),
                 host: None,
                 hub: crate::socket::SocketHub::default(),
             }),
@@ -123,7 +165,28 @@ impl<S> RequestContext<S> {
         self.inner.personalised.store(true, Ordering::Relaxed);
     }
 
-    /// True once the response has read anything from the session.
+    /// Borrow a value supplied by Axum middleware and registered with
+    /// [`App::request_extension`](crate::App::request_extension) or
+    /// [`App::public_request_extension`](crate::App::public_request_extension).
+    /// A private lookup marks the response personalised even if middleware
+    /// omitted the value. Missing or unregistered values are internal errors.
+    pub fn extension<T: Send + Sync + 'static>(&self) -> Result<&T, Error> {
+        let name = type_name::<T>();
+        if self.inner.build_time {
+            return Err(Error::Internal(format!("request extension `{name}` is unavailable during prerendering")));
+        }
+        let entry = self.inner.extensions.get::<Registered<T>>().ok_or_else(|| {
+            Error::Internal(format!("request extension `{name}` is not registered on App"))
+        })?;
+        if entry.personalised {
+            self.touch();
+        }
+        entry.value.as_ref().ok_or_else(|| {
+            Error::Internal(format!("middleware did not supply request extension `{name}`"))
+        })
+    }
+
+    /// True once the response has read private request state or session data.
     pub fn is_personalised(&self) -> bool {
         self.inner.personalised.load(Ordering::Relaxed)
     }

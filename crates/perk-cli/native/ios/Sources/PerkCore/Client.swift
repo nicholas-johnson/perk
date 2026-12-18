@@ -40,7 +40,7 @@ public protocol Transport: Sendable {
 /// `URLSession`, without cookies. The session is the bearer token and
 /// nothing else, so two requests can never disagree about who is signed in.
 public struct URLSessionTransport: Transport {
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                         completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
@@ -105,6 +105,14 @@ public final class Client {
     /// The app's version, sent as `Perk-App-Version`.
     public let version: String
     public let tokens: TokenStore
+
+    public var sessionIdentity: String? {
+        guard let token = tokens.token, !token.isEmpty else { return nil }
+        return PreferenceKey.digest([server, linkHost ?? "", token].map { "\($0.utf8.count):" + $0 }.joined())
+    }
+
+    @MainActor public lazy var downloads = DownloadStore(client: self)
+
     private let transport: Transport
     private var installation: UUID?
     // Routing hint only. The transport origin always remains the configured server.
@@ -132,7 +140,7 @@ public final class Client {
         return href
     }
 
-    private func validAction(_ action: String) -> Bool {
+    func validAction(_ action: String) -> Bool {
         guard action.hasPrefix("/"), !action.hasPrefix("//"), !action.contains("\\"),
               !action.utf8.contains(where: { $0 <= 32 || $0 == 127 }),
               let parts = URLComponents(string: action, encodingInvalidCharacters: false),
@@ -142,7 +150,7 @@ public final class Client {
         return true
     }
 
-    private func headers() -> [String: String] {
+    func headers() -> [String: String] {
         var h = ["Perk-Client": "native", "Perk-App-Version": version, "Accept": "application/json"]
         if let linkHost { h["Perk-Link-Host"] = linkHost }
         if let installation { h["Perk-Installation"] = installation.uuidString.lowercased() }
@@ -175,6 +183,7 @@ public final class Client {
         case 401:
             // The token, if there was one, no longer names a session.
             tokens.token = nil
+            downloads.identityChanged()
             return .failure(.unauthorized)
         case 404:
             return .failure(.notFound)
@@ -234,6 +243,23 @@ public final class Client {
         }
     }
 
+    /// Bind the verification request to the session that started the store sheet.
+    public func purchaseVerifier(action: String, product: String, restore: Bool) -> ((String) async -> Bool)? {
+        guard server.hasPrefix("https://"), validAction(action), !product.isEmpty else { return nil }
+        var h = headers()
+        guard h["Authorization"] != nil else { return nil }
+        h["Content-Type"] = "application/json"
+        return { evidence in
+            guard !Task.isCancelled, !evidence.isEmpty,
+                  h["Perk-Link-Host"] == self.linkHost, h["Authorization"] == self.headers()["Authorization"],
+                  let body = try? JSONEncoder().encode(["store": "apple", "product": product,
+                      "operation": restore ? "restore" : "purchase", "evidence": evidence]) else { return false }
+            let request = HTTPRequest(method: "POST", url: self.server + action, headers: h, body: body)
+            guard case .success(let result) = await self.send(request) else { return false }
+            return result["granted"]?.bool == true && result["token"] == nil && result["redirect"] == nil
+        }
+    }
+
     /// Posts a `<Button action>`. The token the server answers with replaces
     /// the stored one: signing in sets it, signing out clears it.
     @MainActor
@@ -256,6 +282,7 @@ public final class Client {
         return result.map { answer in
             if let token = answer["token"] {
                 tokens.token = token.string
+                downloads.identityChanged()
             }
             return PostResult(redirect: answer["redirect"]?.string)
         }

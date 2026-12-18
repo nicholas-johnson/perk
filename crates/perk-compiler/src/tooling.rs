@@ -144,7 +144,7 @@ fn analyze(root: &Path, path: &Path, buffers: &Buffers) -> BTreeMap<String, code
                     .map(|p| projections = p.projections)
             }
             native::Client::Native => {
-                codegen::generate_native(&page.page, &opts, &page.params).map(|_| ())
+                codegen::generate_native(&page.page, &opts, &page.params, Default::default()).map(|_| ())
             }
         };
         if let Err(d) = result {

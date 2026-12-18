@@ -363,7 +363,8 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let mut assets: Vec<(String, &str, String)> = Vec::new();
     let testing = cargo_directives && testing::enabled();
     let mut points = std::collections::BTreeMap::new();
-    let registration = worker::registration(!cfg.dev && load_file_config(&cfg.crate_dir)?.build.service_worker, &mut assets);
+    let file_config = load_file_config(&cfg.crate_dir)?;
+    let registration = worker::registration(!cfg.dev && file_config.build.service_worker, &mut assets);
     let mut modules = String::new();
     let mut routes = String::new();
     let mut summaries = Vec::new();
@@ -405,6 +406,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let mut native_only = String::new();
     // Native files sort before the web file of the same route (`n` < `p`).
     struct PendingNative {
+        layouts: Vec<String>,
         stem: String,
         pattern: String,
         params: Vec<String>,
@@ -433,7 +435,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         let stem = stems[&file.rel].clone();
         let display = &file.display;
         if file.client == native::Client::Native {
-            let page = match codegen::generate_native(&file.page, &opts, &file.params) {
+            let page = match codegen::generate_native(&file.page, &opts, &file.params, file_config.native.breakpoints) {
                 Ok(p) => p,
                 Err(d) => {
                     errors.push_str(&route::render_diag(&prepared.spans, &d));
@@ -459,7 +461,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
                 native_not_found_document = Some(page.document);
                 continue;
             }
-            pending.push(PendingNative { stem, pattern: file.pattern.clone(), params: file.params.clone(), optional: file.optional.clone(), has_data: page.has_data, paired: false, document: page.document });
+            pending.push(PendingNative { layouts: file.layouts.clone(), stem, pattern: file.pattern.clone(), params: file.params.clone(), optional: file.optional.clone(), has_data: page.has_data, paired: false, document: page.document });
             continue;
         }
         let page = match codegen::generate_probed(&file.page, &opts, &file.params, file.markdown.as_ref(), &types, testing.then_some(file.pattern.as_str()), registration.as_ref().map(|r| r.0.as_str())) {
@@ -580,13 +582,15 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             .filter_map(|dir| stems.get(&dir.join("error.perk")))
             .map(|name| format!("page_{name}::render_boxed"))
             .collect::<Vec<_>>().join(", ");
-        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, native_data: {native_data}, optional: &{optional:?}, js_bytes: {js_bytes}, css_bytes: {css_bytes}, trailing_slash: {trailing_slash:?}, error_pages: vec![{error_pages}] }},");
+        let layouts = &file.layouts;
+        let _ = writeln!(routes, "::perk::Route {{ path: {path:?}, params: &{params:?}, prerender: {prerender}, render: page_{stem}::render_boxed, data: {data}, native_data: {native_data}, optional: &{optional:?}, js_bytes: {js_bytes}, css_bytes: {css_bytes}, trailing_slash: {trailing_slash:?}, layouts: &{layouts:?}, error_pages: vec![{error_pages}] }},");
         summaries.push(RouteSummary { path, prerender, web: true, native: has_native, js_bytes, js: sizes, css_bytes });
     }
     for n in &pending {
         let params = &n.params;
         let optional = &n.optional;
-        let _ = writeln!(screens, "            ::perk::Screen {{ path: {:?}, params: &{params:?}, optional: &{optional:?}, document: native_{}::DOCUMENT }},", n.pattern, n.stem);
+        let layouts = &n.layouts;
+        let _ = writeln!(screens, "            ::perk::Screen {{ path: {:?}, params: &{params:?}, optional: &{optional:?}, layouts: &{layouts:?}, document: native_{}::DOCUMENT }},", n.pattern, n.stem);
         if !n.paired {
             if n.has_data {
                 let _ = writeln!(native_only, "            ::perk::NativeData {{ path: {:?}, params: &{params:?}, optional: &{optional:?}, data: native_{}::data_boxed }},", n.pattern, n.stem);

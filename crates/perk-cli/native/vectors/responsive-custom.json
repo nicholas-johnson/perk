@@ -1,0 +1,164 @@
+{
+  "breakpoints": {
+    "expanded": 1024,
+    "medium": 640
+  },
+  "state": {
+    "shown": {
+      "bool": false
+    }
+  },
+  "style": [
+    {
+      "class": null,
+      "decls": {
+        "gap": 8,
+        "max-width": 1200
+      },
+      "widget": "Screen"
+    },
+    {
+      "class": null,
+      "decls": {
+        "gap": 16
+      },
+      "minWidth": 640,
+      "widget": "Screen"
+    },
+    {
+      "class": null,
+      "decls": {
+        "gap": 24
+      },
+      "minWidth": 1024,
+      "widget": "Screen"
+    }
+  ],
+  "tree": [
+    {
+      "attrs": {
+        "title": {
+          "no": {
+            "no": {
+              "lit": "wide"
+            },
+            "test": {
+              "path": [
+                "viewport",
+                "medium"
+              ]
+            },
+            "yes": {
+              "lit": "middle"
+            }
+          },
+          "test": {
+            "path": [
+              "viewport",
+              "compact"
+            ]
+          },
+          "yes": {
+            "lit": "narrow"
+          }
+        }
+      },
+      "children": [
+        {
+          "attrs": {
+            "open": {
+              "path": [
+                "shown"
+              ]
+            }
+          },
+          "children": [
+            {
+              "attrs": {},
+              "children": [
+                {
+                  "attrs": {},
+                  "children": [
+                    {
+                      "text": "Open"
+                    }
+                  ],
+                  "on": {
+                    "click": {
+                      "expr": {
+                        "bool": true
+                      },
+                      "op": "=",
+                      "set": "shown"
+                    }
+                  },
+                  "widget": "Button"
+                }
+              ],
+              "on": {},
+              "widget": "Sidebar"
+            },
+            {
+              "attrs": {},
+              "children": [
+                {
+                  "if": [
+                    {
+                      "then": [
+                        {
+                          "attrs": {},
+                          "children": [
+                            {
+                              "text": "Wide"
+                            }
+                          ],
+                          "on": {},
+                          "widget": "Text"
+                        }
+                      ],
+                      "when": {
+                        "path": [
+                          "viewport",
+                          "expanded"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "attrs": {
+                    "minColumnWidth": {
+                      "num": 180
+                    }
+                  },
+                  "children": [],
+                  "on": {},
+                  "widget": "Grid"
+                }
+              ],
+              "on": {},
+              "widget": "Detail"
+            }
+          ],
+          "on": {
+            "input": {
+              "expr": {
+                "path": [
+                  "__perkInput"
+                ]
+              },
+              "inputType": "boolean",
+              "op": "=",
+              "param": "__perkInput",
+              "set": "shown"
+            }
+          },
+          "widget": "SplitView"
+        }
+      ],
+      "on": {},
+      "widget": "Screen"
+    }
+  ],
+  "v": 1
+}

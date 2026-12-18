@@ -105,6 +105,18 @@ The phone app that [`perk native`](/docs/cli/#perk-native) builds from the app's
 
 There is no key for the keystore's password. `perk native build android` reads it from `PERK_ANDROID_KEYSTORE_PASSWORD`, and a key's own password from `PERK_ANDROID_KEY_PASSWORD`, so neither is ever in a file.
 
+### `[native.breakpoints]`
+
+Set the minimum window widths for [responsive native layouts](/docs/native-screens/#responsive-layouts) in the app's `perk.toml`. Widths are whole points on iOS and dp on Android. The defaults are `medium = 600` and `expanded = 840`. You can override either one or both.
+
+```toml
+[native.breakpoints]
+medium = 640
+expanded = 1024
+```
+
+Both values must be positive integers up to 65535, with `medium` smaller than `expanded`. In this example, a 620-wide window stays compact. At 640, `SplitView` can show both panes and `@medium` rules apply. At 1024, `@expanded` rules also apply. Rebuild the native app after changing these settings.
+
 ## Errors
 
 An unknown section or key, or a value of the wrong type, fails the build with the file, line, column and key:
@@ -147,7 +159,7 @@ When the app starts, environment variables named `PERK_<SECTION>_<KEY>` override
 | `PERK_SESSIONS_URL` | `[sessions] url` |
 | `PERK_SESSIONS_IDLE_MINUTES` | `[sessions] idle_minutes` |
 | `PERK_NATIVE_MIN_VERSION` | `[native] min_version`, to turn old apps away without a rebuild |
-| `PERK_NATIVE_<KEY>` | any other `[native]` key, read by `perk native`: `PERK_NATIVE_BUILD=42` in CI, for one |
+| `PERK_NATIVE_<KEY>` | scalar `[native]` keys such as `PERK_NATIVE_BUILD=42` in CI. Set nested breakpoints in `perk.toml` at build time. |
 | `PERK_CONFIG` | reads this whole file instead of the built-in one |
 
 A bad value is an error that names the variable, such as `PERK_SESSIONS_STORE=redis`. The `perk` command applies the same overrides when it picks an address. `[build]` has no overrides; change the file and rebuild.

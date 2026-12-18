@@ -265,13 +265,28 @@ public final class ScreenSession: Identifiable {
         }
     }
 
+    public private(set) var windowWidth = 0
+    public var compact: Bool { Double(windowWidth) < (screen?.mediumWidth ?? 600) }
+
+    // Preserve SwiftUI size classes for rows unless the app changes the cutoff.
+    public func compactRow(sizeClassCompact: Bool) -> Bool {
+        guard let screen, screen.mediumWidth != 600 else { return sizeClassCompact }
+        return compact
+    }
+
+    public func resize(_ width: Int) {
+        guard width > 0, width != windowWidth else { return }
+        windowWidth = width
+        rebuild()
+    }
+
     /// Resolves the tree, and asks for any source the tree now needs.
     private func rebuild() {
         guard let screen else {
             resolved = Resolved()
             return
         }
-        var next = screen.resolve(entries)
+        var next = screen.resolve(entries, width: windowWidth)
         // A server source's answer belongs to the arguments its
         // `<DataSource>` has when it is first reached. One source can sit
         // inside another, so this repeats until nothing new is reached.
@@ -283,7 +298,7 @@ public final class ScreenSession: Identifiable {
                     keep(DataEntry(source: request.name, args: request.args, loaded: .value(Val(json: value))))
                 }
             }
-            next = screen.resolve(entries)
+            next = screen.resolve(entries, width: windowWidth)
         }
         let changes = reconcile(next.tree, client: client)
         if !changes.isEmpty {
@@ -292,7 +307,7 @@ public final class ScreenSession: Identifiable {
                 _ = restored.dispatch(next, id: id, event: "input", value: value)
             }
             self.screen = restored
-            next = restored.resolve(entries)
+            next = restored.resolve(entries, width: windowWidth)
         }
         resolved = next
         guard phase == .ready, !paused else { return }

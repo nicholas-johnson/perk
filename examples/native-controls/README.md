@@ -25,6 +25,16 @@ The [screen](src/routes/index.native.perk) declares the contract once. Perk gene
 
 **Specialised views** uses [shared components](src/lib) and small [platform implementations](native). The map displays a pin with MapKit on iOS and opens the device’s map application on Android. The other views illustrate a two-bar chart, a progress ring and a styled text run. These are examples to adapt to an application.
 
-**Media** sends a selected or captured test image to a local action that discards it. Use synthetic images. Test cancellation, permission denial and backgrounding during capture. Android requests a preview image from the system camera. The playback examples use deliberately invalid hosts. Supply HTTPS URLs to your own video and audio to verify playback and pause when leaving the screen.
+**Media** sends a selected or captured test image to a local action that discards it. Use synthetic images. Test cancellation, permission denial and backgrounding during capture. Android requests a full-resolution image from the system camera and discards the temporary file after reading it. The playback examples use deliberately invalid hosts. Supply HTTPS URLs to your own video and audio to verify playback and pause when leaving the screen.
 
 On both platforms test the catalogue at large text sizes, with a hardware keyboard, with reduced motion and with VoiceOver or TalkBack. Check the accessible action for each gesture, rotate during selection and dismiss a sheet while editing. Reorder a list before changing a selection and confirm the intended row receives one event. Restart Reader and verify the selected settings persist.
+
+## Offline guide
+
+Use the development CLI and open [Offline guide](src/routes/offline.native.perk). Choose the first demo account, then download the synthetic text. Pause after the first range and restart the app. Resume and check that progress reaches 100%. With the server offline, open the preview. Reconnect, select the second account and check that no first-account preview is available. Repeat after signing out. These identities are publicly accessible examples and must never be connected to real data.
+
+The [P15 checklist](../../roadmap/p15-native-maturity.md) also covers camera lifecycle, older clients and sandbox purchases. This sample has no store product or verification credentials.
+
+## Responsive library
+
+Open **Responsive library** and select a title. Type a reading list note, then rotate or resize the window. At 600 points or dp the sidebar and detail appear together. At 840 the extra hint appears. The grid should fit the detail pane and the content should stop growing at 1200. Shrink the window again and verify that the title and note remain. Back returns to the book list, then a second Back leaves the screen. With accessibility text or Android font scale at least 1.5, check for a single pane and one grid column even in landscape.

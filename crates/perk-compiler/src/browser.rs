@@ -49,7 +49,7 @@ impl Module {
     }
 }
 
-pub(crate) struct Browser([Module; 6]);
+pub(crate) struct Browser([Module; 7]);
 
 impl Browser {
     pub fn new(dev: bool) -> Self {
@@ -62,6 +62,7 @@ impl Browser {
                 super::browser_source(include_str!("navigation.js"), dev),
             ),
             Module::new("__HISTORY__", "history", super::browser_source(include_str!("navigation-history.js"), dev)),
+            Module::new("__LAYOUT__", "layout", super::browser_source(include_str!("layout-lifecycle.js"), dev)),
             Module::new("__LIFECYCLE__", "lifecycle", super::browser_source(include_str!("lifecycle.js"), dev)),
             Module::new("__FORMS__", "forms", super::browser_source(include_str!("forms.js"), dev)),
         ])
@@ -70,6 +71,7 @@ impl Browser {
     pub fn link(&mut self, js: &str, project: Option<&Path>) -> (String, JsSizes) {
         let mut sizes = JsSizes::default();
         let mut history = 0;
+        let mut layout = 0;
         let mut imports = Vec::new();
         let mut linked = js.to_owned();
         // Only the generated import prelude is eligible for substitution.
@@ -82,6 +84,7 @@ impl Browser {
             &mut sizes.loading,
             &mut sizes.navigation,
             &mut history,
+            &mut layout,
             &mut sizes.lifecycle,
             &mut sizes.forms,
         ]) {
@@ -97,7 +100,7 @@ impl Browser {
                 sizes.gzip += module.gzip;
             }
         }
-        sizes.navigation += history;
+        sizes.navigation += history + layout;
         let entry = match project {
             Some(dir) => super::bundle_browser(&linked, &imports, dir),
             None => linked,

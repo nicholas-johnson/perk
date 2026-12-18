@@ -135,16 +135,73 @@ Use `bind:value` for editable values and `bind:open` for presentation. Both conn
 | `Sheet`, `Dialog`, `Disclosure` | Put content inside the tags. Bind `open` to a boolean. Give a disclosure a label. |
 | `Toast`, `Snackbar` | Bind `open` and provide a short `message`. Keep important information available elsewhere after dismissal. |
 | `Menu`, `Toolbar`, `ToolbarItem` | Put buttons inside a labelled menu. Place toolbar items directly inside a toolbar. |
-| `Spacer`, `Divider`, `Grid`, `Overlay` | Flexible space, a separator, a grid with 1–64 columns or layers in source order. |
+| `Spacer`, `Divider`, `Grid`, `Overlay` | Flexible space, a separator, a grid with 1–64 fixed columns or a minimum column width or layers in source order. |
 | `Icon`, `Avatar`, `Badge` | Supply an icon name and label, an image source and alt text, or badge text between tags. |
 | `Section`, `SwipeAction` | Group children with an optional title. Add a labelled swipe with `onclick`. Provide a visible button for the same action. |
 | `Scroll horizontal`, `Pager`, `Carousel` | Scroll sideways or present a sequence of child views. |
-| `PhotoPicker`, `Camera` | Use the file picker upload contract with `image/*`. Camera access starts on a tap. Android captures a preview-sized image. |
+| `PhotoPicker`, `Camera` | Use the file picker upload contract with `image/*`. Camera access starts on a tap. Perk 0.10 captures a preview on Android. Perk 0.11 requests a full-resolution image in a temporary private file. |
 | `Video`, `Audio` | Provide a label and a literal HTTPS source. Replace the example's placeholder URLs with your own media. |
 
 Use `onlongpress` on a button for a secondary action. Keep an accessible alternative available. The [Reader example](https://github.com/nicholas-johnson/perk/tree/main/examples/reader) binds its pickers and preferences to the same state so the selected settings survive a restart.
 
 The example also includes reusable cards, profile badges, settings rows and empty states. Its `Map`, `Chart`, `Canvas` and `RichText` components wrap app-provided native views. They demonstrate a location, a two-bar comparison, a progress ring and inline emphasis. The map uses MapKit on iOS and a map-app intent on Android.
+
+## Offline text and purchases
+
+These features ship in Perk 0.11. Use the local CLI to regenerate both native projects. The server runs Rust. The app owns the download controls, system dialogs and store UI.
+
+### Download a guide
+
+```perk partial title=guide.native.perk
+<script>
+  let status = $state("idle");
+  let progress = $state(0);
+</script>
+<Screen title="Guide">
+  <Download label="Field guide" src="/private/guide" maxBytes="4194304"
+    onstatus={(s) => status = s} onprogress={(n) => progress = n} />
+  <Text>{status} {Math.round(progress * 100)}%</Text>
+</Screen>
+```
+
+Register a signed-in text endpoint on your app. Check access to the requested document on every request.
+
+```rust
+let app = app.download("/private/guide", |ctx| async move {
+    let owner = ctx.require_user()?;
+    ctx.guides.read_for(&owner.id).await
+});
+```
+
+The callback returns `Result<String, perk::Error>`. Perk builds the whole string on each request, computes a strong ETag, answers single byte ranges and sends private, non-cacheable UTF-8 text. For large files use a dedicated endpoint with the same response contract. The widget needs a literal server-relative path, `text/plain`, a strong ETag, an accurate content length and identity encoding. A partial response must include `Content-Range`. A complete replacement starts from byte zero.
+
+Downloads run while the screen is active. Pause or resume, preview the first 1 MiB offline, or delete the file. The default limit is 64 MiB and the maximum is 256 MiB. Progress is a fraction from 0 to 1. Status values are `idle`, `downloading`, `paused`, `ready` and `failed`. The cache belongs to the server, host and current session. Signing out or rotating the session invalidates access. Applications decide which documents can be retained offline and when they expire.
+
+Try **Offline guide** in the [Native Controls example](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls). It uses public demo accounts and synthetic text.
+
+### Verify a one-time purchase
+
+```perk partial title=upgrade.native.perk
+<script>let status = $state("");</script>
+<Screen title="Upgrade">
+  <Purchase label="Buy full guide" product="guide.full" action="/verify" onstatus={(s) => status = s} />
+  <RestorePurchases label="Restore guide" product="guide.full" action="/verify" onstatus={(s) => status = s} />
+  <Text>{status}</Text>
+</Screen>
+```
+
+This supports a non-consumable product with a matching store identifier. Use a signed-in session and an HTTPS server. Perk includes the store UI and Android billing dependency only for apps with store screens.
+
+```rust
+let app = app.purchase("/verify", |ctx, claim| async move {
+    let owner = ctx.require_user()?;
+    ctx.entitlements.verify_and_grant_once(&owner.id, claim).await
+});
+```
+
+Here `guides` and `entitlements` are application services. `perk::PurchaseEvidence` carries the store, product, operation and untrusted transaction evidence. Apple supplies a signed transaction and Google Play supplies a purchase token. The app must verify the evidence with the store, check the app and product, enforce ownership, reject revoked transactions and persist the entitlement idempotently. Return `Ok(())` only after the grant is durable. Perk then returns `{"granted":true}` so the native client can finish or acknowledge the purchase. Keep raw evidence out of logs.
+
+Handle `buying`, `restoring`, `pending`, `cancelled`, `empty`, `failed`, `purchased` and `restored`. Offer restore for late approvals and interrupted verification. Read access rights from the server. A status string alone cannot authorise access. Subscriptions, consumable balances, expiration and store submission remain application concerns.
 
 ## App-provided native views
 
@@ -206,7 +263,7 @@ Run `perk native run ios` or `perk native run android` again after changing the 
 
 Supply every property. Use expressions for numbers and booleans. A missing or mistyped dynamic value shows a diagnostic in place of the view. Handlers are optional. Emit on the main thread and use finite numbers. Perk discards events from disposed hosts. Keep durable state in the screen or an explicit preference. Use `onDisappear` and `scenePhase` on iOS, or `DisposableEffect` and the activity lifecycle on Android, to stop work and release SDK resources.
 
-An adaptive row stacks for compact horizontal size classes or accessibility Dynamic Type on iOS. On Android it stacks below 600 dp or at a font scale of 1.5 or higher. Rotation can change the layout while the screen keeps its state. A new process starts fresh except for explicitly persisted values.
+By default, an adaptive row stacks for compact horizontal size classes on iOS and below 600 dp on Android. Changing the `medium` breakpoint makes both platforms stack below that width. Accessibility Dynamic Type on iOS or a font scale of 1.5 or higher on Android always stacks the row. Rotation can change the layout while the screen keeps its state. A new process starts fresh except for explicitly persisted values.
 
 The [native-controls example](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls) asks for one location reading and handles denial. Optional `native/ios/Info.fragment.xml` entries go inside the root Info.plist dictionary. Optional `native/android/Manifest.fragment.xml` elements go before the application element. These files are trusted app source. They apply to the whole target whenever it uses a native extension. Declare only permissions the app needs.
 
@@ -369,6 +426,45 @@ A `<Button>` accepts a single operation. In addition to `onclick`, you can use t
 
 While a post is on its way, the screen's buttons do not take a second press.
 
+### Responsive layouts
+
+Use one native screen for a phone, a tablet or a resized window. The read-only `viewport.width` is the available width in whole points on iOS and dp on Android. Exactly one width category is true. The defaults are `viewport.compact` below 600, `viewport.medium` from 600 to 839 and `viewport.expanded` from 840 upwards.
+
+Override the thresholds in [`[native.breakpoints]` in perk.toml](/docs/configuration/#native-breakpoints) and rebuild the app. The same values control viewport expressions, style blocks and split views.
+
+```html
+<script>
+  let reading = $state(false);
+</script>
+<Screen title="Library">
+  <SplitView bind:open={reading}>
+    <Sidebar>
+      <Button onclick={() => reading = true}>Open reading list</Button>
+    </Sidebar>
+    <Detail>
+      {#if viewport.expanded}<Text>Reading list</Text>{/if}
+      <Grid minColumnWidth={180}>
+        <Text>Treasure Island</Text>
+        <Text>Persuasion</Text>
+        <Text>Little Women</Text>
+      </Grid>
+    </Detail>
+  </SplitView>
+</Screen>
+<style>
+  Screen { padding: 16; max-width: 1200; }
+  Grid { gap: 12; }
+  @medium { Screen { padding: 24; } }
+  @expanded { Screen { padding: 32; } }
+</style>
+```
+
+Put `SplitView` directly inside `Screen`, with `Sidebar` followed by `Detail`. At the medium breakpoint and above, both panes appear. Compact windows show the sidebar until `open` becomes true. Back sends `false` to `oninput`. Use `bind:open` for a boolean or supply `open` and `oninput` yourself. Screen state survives resizing. Give each pane its own `Scroll` for long content. See the [reading list example](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/library.native.perk).
+
+Choose `minColumnWidth` for as many columns as fit inside the grid after gaps, or `columns` for a fixed count. A narrow grid can always shrink to one column. Accessibility Dynamic Type or Android font scale of 1.5 and above selects one column and one pane.
+
+Style blocks are cumulative. `@medium` applies to medium and expanded windows. `@expanded` applies only to expanded windows. The usual class precedence and source order apply. `max-width` on `Screen` centres the content and includes padding. The width categories still follow the window.
+
 ### Style
 
 `<style>` is not CSS. A selector is one widget, or a widget and a class (`Text.title`). Each declaration is `name: value;`. Sizes are plain numbers: points on iOS, density-independent pixels on Android.
@@ -377,7 +473,7 @@ While a post is on its way, the screen's buttons do not take a second press.
 | --- | --- |
 | `padding` | One number for every side, two for top and bottom then left and right, or four for top, right, bottom, left |
 | `gap` | The space between a container's children |
-| `width`, `height`, `radius` | A number |
+| `width`, `max-width`, `height`, `radius` | A number |
 | `grow` | A share of the space left over in a `<Row>` or `<Stack>`: `grow: 1;` |
 | `align` | `start`, `center`, `end` or `stretch`, across the container |
 | `justify` | `start`, `center`, `end` or `between`, along the container |
@@ -496,4 +592,4 @@ The app does not contain code generated from a screen. Each platform has a runti
 
 ## What is not there yet
 
-Screens ship inside the app. Purchases, offline content management and store submission remain with the application. See the [roadmap](/docs/roadmap/#phone-apps).
+Screens ship inside the app. Applications own entitlement and offline retention policies and store submission. See the [roadmap](/docs/roadmap/#phone-apps).

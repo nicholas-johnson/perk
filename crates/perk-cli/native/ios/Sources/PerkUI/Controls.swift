@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) || os(macOS)
 import PerkCore
 import SwiftUI
 
@@ -79,12 +79,19 @@ struct InputWidget: View {
         case "Toggle":
             Toggle(label, isOn: Binding(get: { w.has("value") }, set: { input(String($0)) }))
         case "Checkbox":
+            #if os(macOS)
+            Toggle(label, isOn: Binding(get: { w.has("value") }, set: { input(String($0)) }))
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .accessibilityLabel(label)
+            #else
             Button { input(String(!w.has("value"))) } label: {
                 Label(label, systemImage: w.has("value") ? "checkmark.square.fill" : "square")
                     .frame(minHeight: 44)
             }
             .buttonStyle(.borderless)
             .accessibilityValue(w.has("value") ? "Checked" : "Unchecked")
+            #endif
         case "Picker", "SegmentedControl", "RadioGroup":
             choices
         case "Stepper", "Slider":
@@ -181,8 +188,14 @@ struct PresentationWidget: View {
                 }
                 .padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
                 .task(id: message) {
+                    #if os(macOS)
+                    AccessibilityNotification.Announcement(message).post()
+                    let duration = NSWorkspace.shared.isVoiceOverEnabled ? 8 : 3
+                    #else
                     UIAccessibility.post(notification: .announcement, argument: message)
-                    do { try await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 8 : 3)) }
+                    let duration = UIAccessibility.isVoiceOverRunning ? 8 : 3
+                    #endif
+                    do { try await Task.sleep(for: .seconds(duration)) }
                     catch { return }
                     close()
                 }
@@ -220,6 +233,34 @@ struct PresentationWidget: View {
     private func close() { session.send(id: w.id, event: "input", value: "false") }
 }
 
+/// Both panes share the screen session, including when only one is visible.
+struct SplitWidget: View {
+    let w: ResolvedWidget
+    @Environment(ScreenSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let style = Style(w)
+        let wide = !session.compact && !size.isAccessibilitySize
+        let detail = w.has("open")
+        Group {
+            if w.children.count == 2 {
+                if wide {
+                    HStack(alignment: .top, spacing: style.gap) {
+                        NodeView(node: w.children[0]).frame(maxWidth: 320)
+                        NodeView(node: w.children[1]).frame(maxWidth: .infinity)
+                    }
+                } else {
+                    NodeView(node: w.children[detail ? 1 : 0])
+                        .id(detail)
+                        .transition(.push(from: detail ? .trailing : .leading))
+                }
+            }
+        }
+        .modifier(Styled(style: style, growsByDefault: true))
+    }
+}
+
 struct SupportWidget: View {
     let w: ResolvedWidget
     @Environment(ScreenSession.self) private var session
@@ -229,6 +270,15 @@ struct SupportWidget: View {
     private var label: String { w.attr("label") ?? "" }
     private var children: Nodes { Nodes(nodes: w.children) }
     private var style: Style { Style(w) }
+    private var columns: [GridItem] {
+        if !size.isAccessibilitySize, let minimum = Double(w.attr("minColumnWidth") ?? ""),
+           minimum.isFinite, minimum > 0 {
+            return [GridItem(.adaptive(minimum: max(1, minimum)), spacing: style.gap)]
+        }
+        let count = size.isAccessibilitySize ? 1 : min(64, max(1, Int(w.attr("columns") ?? "") ?? 2))
+        return Array(repeating: GridItem(.flexible(), spacing: style.gap), count: count)
+    }
+
     private var icon: String {
         let name = w.attr("name") ?? ""
         return ["heart":"heart", "check":"checkmark", "search":"magnifyingglass", "settings":"gearshape",
@@ -239,7 +289,11 @@ struct SupportWidget: View {
         switch w.widget {
         case "Toolbar":
             Color.clear.frame(height: 0).toolbar {
+                #if os(macOS)
+                ToolbarItemGroup(placement: .primaryAction) { children }
+                #else
                 ToolbarItemGroup(placement: .topBarTrailing) { children }
+                #endif
             }
         case "ToolbarItem": children
         case "Spacer":
@@ -263,8 +317,7 @@ struct SupportWidget: View {
     @ViewBuilder private var content: some View {
         switch w.widget {
         case "Grid":
-            let count = size.isAccessibilitySize ? 1 : min(64, max(1, Int(w.attr("columns") ?? "") ?? 2))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: style.gap), count: count), spacing: style.gap) {
+            LazyVGrid(columns: columns, spacing: style.gap) {
                 children
             }
         case "Overlay": ZStack { children }
@@ -293,8 +346,10 @@ struct SupportWidget: View {
                 set: { session.send(id: w.id, event: "input", value: String($0)) })) { children }
         case "Pager":
             TabView { children }
+                #if canImport(UIKit)
                 .tabViewStyle(.page)
                 .indexViewStyle(.page(backgroundDisplayMode: .always))
+                #endif
                 .frame(height: style.number("height") ?? (size.isAccessibilitySize ? 440 : 240))
         case "Carousel":
             ScrollView(.horizontal) {

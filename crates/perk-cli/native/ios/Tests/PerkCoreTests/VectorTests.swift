@@ -188,6 +188,29 @@ final class VectorTests: XCTestCase {
         }
     }
 
+    func testResponsiveScreen() throws {
+        try checkResponsive("responsive.json", medium: 600, expanded: 840)
+        try checkResponsive("responsive-custom.json", medium: 640, expanded: 1024)
+    }
+
+    private func checkResponsive(_ file: String, medium: Int, expanded: Int) throws {
+        var screen = try Screen(document: load(file), params: [:])
+        XCTAssertTrue(screen.dispatch(screen.resolve([], width: 390), id: "0.0.0.0", event: "click"))
+        for (width, gap, count) in [(medium - 1, 8, 1), (medium, 16, 1), (expanded - 1, 16, 1), (expanded, 24, 2), (390, 8, 1)] {
+            let result = screen.resolve([], width: width)
+            guard case .widget(let root) = result.tree.first,
+                  case .widget(let split) = root.children.first,
+                  case .widget(let detail) = split.children.last else { return XCTFail("missing panes") }
+            XCTAssertEqual(root.style["gap"]?.number, Double(gap))
+            XCTAssertEqual(root.attr("title"), gap == 8 ? "narrow" : gap == 16 ? "middle" : "wide")
+            XCTAssertTrue(split.has("open"))
+            XCTAssertEqual(detail.children.count, count)
+        }
+        let result = screen.resolve([], width: 390)
+        XCTAssertTrue(screen.dispatch(result, id: "0.0", event: "input", value: "false"))
+        XCTAssertEqual(screen.state["shown"]?.text, "false")
+    }
+
     func testScreens() throws {
         let cases = try load("screens.json")["cases"]?.array ?? []
         XCTAssertGreaterThanOrEqual(cases.count, 6)
