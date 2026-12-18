@@ -57,7 +57,7 @@ Declare a snippet before use in the same scope. Each call expands at compile tim
 <a {...link}>Guide</a>
 ```
 
-A spread on HTML takes a literal object with known keys or a dedicated constant record declared earlier in the page script. You can switch between two such records with identical keys, as in `<button {...(busy ? waiting : ready)}>Save</button>`. Rust selects the initial values. The browser updates them when state changes. Write events and styles explicitly. [Components](/docs/pages-and-routes/#components) also accept a field path spread and browser callback props. Use slots to pass markup between files.
+A spread on HTML takes a literal object with known keys or a dedicated constant record declared earlier in the page script. You can switch between two such records, as in `<button {...(busy ? waiting : ready)}>Save</button>`. Rust selects the initial values. The browser updates them when state changes. Write events and styles explicitly. [Components](/docs/pages-and-routes/#components) require matching keys in conditional spreads. They also accept a field path spread and browser callback props. Use slots to pass markup between files.
 
 ### Changing attribute sets
 
@@ -201,10 +201,22 @@ If a condition reads `$state`, the whole `{#if}` becomes a block that the browse
 | Attribute | Required | Meaning |
 | --- | --- | --- |
 | `source={name}` | Yes | A source imported from `"$sources"` in the page script. |
-| `load="server"` or `load="client"` | Yes | Where the data is loaded: during the request in Rust, or by the browser after the page loads. |
+| `load` | Yes | Choose when the source runs and how its result reaches the page. See the table below. |
 | `let:name` | No | The name children use for the data. Defaults to `data`. |
+| `args={{ page, per: 25 }}` | No | Pass [arguments](/docs/data-sources/#arguments) to the resolver. Web sources also support [nested filters and lists](/docs/data-sources/#structured-arguments). |
+| `depends="profile settings"` | No | On server and client sources, declare space-separated [dependency keys](/docs/client-loading/#dependency-keys) for targeted refreshes. |
+| `emptyWhen={data.items}` | No | Show the client source’s `<template slot="empty">` when this list is empty. |
 
-No other attributes are accepted. A `load="server"` source cannot be placed inside a region the browser renders (for example, inside `{#if}` on state), because that region may first appear long after the response has been sent. Use `load="client"` there.
+| Loading mode | When to use it |
+| --- | --- |
+| [`load="server"`](/docs/server-loading/) | Render the main content in the first HTML response. |
+| [`load="stream"`](/docs/server-loading/#ordered-html-streaming) | Send the first part of the page early, keeping later sections in document order. |
+| [`load="parallel"`](/docs/server-loading/#parallel-streaming) | Send independent sections as they finish. Without JavaScript, results appear below the shell in completion order. |
+| [`load="client"`](/docs/client-loading/) | Fetch data in the browser when the region appears, such as after a click. |
+
+For streaming, use a request-rendered page, choose one streaming mode per page and give each deferred source a static `<template slot="failure">` with fallback content.
+
+A `load="server"` source cannot be placed inside a region the browser renders (for example, inside `{#if}` on state), because that region may first appear long after the response has been sent. Use `load="client"` there.
 
 The details are in [Data sources](/docs/data-sources/), [Loading on the server](/docs/server-loading/), and [Loading in the browser](/docs/client-loading/).
 
@@ -284,7 +296,7 @@ These are compile errors or are not recognised in this release:
 
 | Construct | Status |
 | --- | --- |
-| Function and method calls in `{…}` | Compile error; see [Expressions](/docs/expressions/) |
+| Arbitrary function and method calls in `{…}` | Use [portable helpers](/docs/expressions/#portable-helpers) or compute the value in a resolver |
 | `<slot />` in a page | `<slot />` belongs in [`layout.perk`](/docs/pages-and-routes/#layouts) or a component |
 
 A capitalised tag with no matching import fails:

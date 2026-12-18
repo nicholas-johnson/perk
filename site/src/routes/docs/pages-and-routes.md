@@ -56,9 +56,6 @@ A layout can write a [`<head>` block](#the-document-head) like a page. Where bot
 
 ## Route groups and layout resets
 
-> [!NOTE]
-> The routing additions and navigation APIs on this page are available in Perk 0.9.0.
-
 A directory in parentheses organises files and contributes its layout without adding a URL segment. In the example below, `(library)` has a layout, and its `book` subdirectory has another. A root layout wraps both.
 
 | File under `src/routes` | URL | Layouts applied |
@@ -160,7 +157,7 @@ A component can add to the [document head](#the-document-head), with tags that r
 
 ### Sharing component state
 
-In Perk 0.9 a component can bind a prop to a parent's writable state. The editor component declares its binding with `$bindable()`. The parent must supply it.
+A component can bind a prop to a parent's writable state. The editor component declares its binding with `$bindable()`. The parent must supply it.
 
 ```svelte title=NoteEditor.perk
 <script>

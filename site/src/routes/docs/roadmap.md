@@ -81,7 +81,7 @@ Native screens use the same operators and support `<TextField bind:value={draft}
 | [Component state](/docs/pages-and-routes/#sharing-component-state) | Explicit bindings, page and layout context, two imported component alternatives and CSS entrances. |
 | [Remote operations](/docs/data-sources/#typed-remote-operations) | Generated Rust and TypeScript contracts, batched queries and separate commands with application-controlled rollback. |
 
-P8 adds experimental parallel streaming in Perk 0.9. Arbitrary server-side JavaScript and runtime component lookup remain outside the supported syntax.
+Perk 0.9 introduced experimental parallel streaming. Perk 0.10 stabilised it for [independent sections](/docs/server-loading/#parallel-streaming). Arbitrary server-side JavaScript and runtime component lookup remain outside the supported syntax.
 
 ### P6. Developer tools
 
@@ -93,7 +93,7 @@ P8 adds experimental parallel streaming in Perk 0.9. Arbitrary server-side JavaS
 
 ### P8. Assets and rendering performance
 
-**Released in Perk 0.9.** Imported files have content-based URLs. Responsive images use native browser selection with AVIF, WebP and a fallback. Experimental `load="parallel"` sends each completed section as HTML. Scripts place results in their slots. With scripts disabled, results appear below the shell in completion order.
+**Released in Perk 0.9.** Imported files have content-based URLs. Responsive images use native browser selection with AVIF, WebP and a fallback. The initial experimental version of `load="parallel"` sent each completed section as HTML. Scripts place results in their slots. With scripts disabled, results appear below the shell in completion order.
 
 ### P9. Native extensibility
 
@@ -112,12 +112,12 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Area | Available in 0.10 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
-| Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
+| Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, prop aliases, rest forwarding, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
 | Template | Text, `{expr}`, static/bound/mixed attributes, `{#if}`/`{:else if}`/`{:else}`, `{#each list as item, i}`, a keyed `{#each list as item (key)}`, comments. Use `{:else}` for empty lists, `{@const}` for local values and `class:` for conditional classes. Keyed rows move in place. `{#key}` resets a subtree |
 | Expressions | Field reads, `.length`, arithmetic, ternaries, `?.`, `??`, literals, `!`, `&&`, `\|\|`, `===`, `!==`, `<`, `<=`, `>`, `>=`, evaluated with JavaScript semantics in Rust |
 | Interactivity | `$state` literals and imported server fields on web pages. Pure `$derived` expressions, input bindings, lifecycle hooks and element actions. `on<event>` handlers with any JavaScript, page script code, delegated events. `export const navigate = true` swaps `[data-perk-outlet]` or `main`. Bare imports and `.ts` / `.tsx` files bundle with esbuild when that program is on `PATH`. The server does not run the bundle |
-| Updates | Batched updates patch compatible nodes. `reload("source")` refreshes projected state and preserves edited fields on matching rows |
-| Data | `<DataSource>` with `load="server"` (concurrent, once per request) and `load="client"` (cached per page with Retry, custom loading states and targeted refresh via `depends` and `reload`) |
+| Updates | Perk updates eligible text and attributes directly and reconciles structural changes. `reload("source")` refreshes projected state and preserves edited fields on matching rows |
+| Data | `<DataSource>` with `load="server"` (concurrent, once per request), [`load="stream"`](/docs/server-loading/#ordered-html-streaming) (document order), [`load="parallel"`](/docs/server-loading/#parallel-streaming) (completion order) and `load="client"` (cached per page with Retry, custom loading states and targeted refresh via `depends` and `reload`) |
 | Handoff | A minimal, HTML-safe JSON payload with only the fields browser code reads |
 | Server | `App` on axum, form actions, `Redirect`, typed `Error` responses, `Server-Timing`. `App::host_name` and `perk::by_host` dispatch by host. Multipart bodies, 8 MiB unless `[server] upload_limit` says otherwise. `Outcome::Invalid` re-renders the posting page with feedback and values. `use:enhance` negotiates JSON and optional targeted refresh. A `Perk-Client: native` post of an invalid form gets JSON. `App::websocket` and `App::command` exist. A socket sees sign-out when its handler is reading through `LiveSocket::recv` |
 | Security | Server-side sessions with opaque cookies, session rotation at sign-in, file and Redis stores, automatic CSRF tokens, origin checks, cache headers for personalised pages. `[sessions]` sets the cookie name, domain, lifetime, and extra named cookies. A string bag (`ctx.insert` / `ctx.get`). `ctx.logout_user` deletes every session for that user. A `Perk-Client: native` post receives the same session id as a bearer token |
@@ -126,7 +126,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Document head | `<head>` blocks and `<title>` anywhere, keyed and merged innermost-first, title templates, `<html />` and `<body />` attributes |
 | Files | Hashed imports, responsive images, optional service worker, `public/`, file routes (`App::file`, `App::prerendered_file`), `404.perk` |
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
-| Developer tools | Structured errors and accessibility warnings, language server, projected types, browser tests and coverage |
+| Developer tools | [Template checks](/docs/cli/#perk-check) with optional TypeScript, accessibility warnings, [prop rename and references](/docs/cli/#perk-lsp), projected types, browser tests and coverage |
 
 ## Perk 0.10 and beyond
 

@@ -36,7 +36,7 @@ Template expressions run in Rust on the server and in JavaScript in the browser,
 </DataSource>
 ```
 
-Any call, including a method call such as `data.name.toUpperCase()`, is rejected because the Rust renderer cannot run it and still promise the same text as the browser. **Fix:** compute the value in the source's resolver and expose it as a field on the view, then read the field.
+Template expressions support [portable helpers](/docs/expressions/#portable-helpers) such as `Math.round(value)`. For other calls, such as `formatDate(data.joined)` or `data.name.toUpperCase()`, compute the value in the resolver and expose it as a field on the view.
 
 ### Loose equality
 
@@ -125,9 +125,11 @@ A tag that starts with an uppercase letter is a component. `<DataSource>` is bui
 | `` `prerender` belongs on the page, not on a component `` | `export const prerender = true` in a component. | Put it on the page. |
 | `` <DataSource> needs `source={…}` `` | `source` is missing. | Add `source={name}`. |
 | `` `source` must name an import from "$sources" `` | `source={data.x}` or another non-name expression. | Write `source={account}`: braces and a bare name. |
-| `` <DataSource> needs `load="server"` or `load="client"` `` | `load` is missing. | Add it. There is no default. |
-| `` `load` must be "server" or "client" `` | Any other value. | Use one of the two. |
-| `` unexpected attribute `X` on <DataSource> `` | Anything other than `source={…}`, `load="…"`, `args={{ … }}` and `let:name`. A quoted `source="account"` or a braced `load={x}` also lands here. | Remove it, or fix its form. Pass arguments with `args={{ … }}`. |
+| `` <DataSource> needs `load="server"` or `load="client"` `` | `load` is missing. | Choose a [loading mode](/docs/template-syntax/#datasource). The missing-attribute message lists only two of the four choices. |
+| `` `load` must be "server", "stream", "parallel" or "client" `` | Unrecognised loading mode. | Use a quoted value such as `load="parallel"`. |
+| `a streamed source needs a nonempty <template slot="failure"> fallback` | The fallback is absent or empty. | Provide static content such as `<template slot="failure">Activity unavailable.</template>` inside the source. |
+| `streamed sources cannot be refreshed from the browser` | A streamed source declares `depends`. | Remove `depends` or use [client loading](/docs/client-loading/#dependency-keys) for targeted refreshes. |
+| `` unexpected attribute `X` on <DataSource> `` | An unknown attribute or an invalid form such as `source="account"` or `load={x}`. | Check the [attribute table](/docs/template-syntax/#datasource). Write `source={account}` and use a quoted loading mode. |
 | `` `args` takes an object, such as `args={{ page: 1, slug }}` `` | `args="…"` or `args={x}`. | Use double braces: an object literal inside the expression braces. |
 | `` `X` is not an argument name `` / `` argument `X` is given twice `` | A key that is not an identifier, starts with `__`, or repeats. | Use each identifier once; `__` keys are reserved. |
 | `` `X` is `$state`, and a `load="server"` source is loaded once, before any state changes `` | A server source's `args` reads state. | Use `load="client"`, which loads again when the state changes. |

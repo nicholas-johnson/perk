@@ -43,7 +43,7 @@ a static site with a `public/` directory and a GitHub Pages workflow.
 | `perk dev` | Runs the app; rebuilds, restarts and updates open pages on save |
 | `perk test --coverage` | Runs browser scenarios and reports coverage |
 | `perk lsp --stdio` | Starts the language server |
-| `perk check` | Checks templates without compiling Rust. Use `--json` for structured diagnostics |
+| `perk check` | Checks nullable reads and prop types. Add `--typescript` for stricter checks or `--json` for structured diagnostics |
 | `perk types` | Prints TypeScript declarations for routes, projected data and action results |
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
@@ -330,13 +330,14 @@ that stylesheet before its own `<style>` block, so page styles still win.
 
 ### The language boundary
 
-Expressions in templates are limited to field reads, `.length`, literals,
+Template expressions support field reads, `.length`, literals,
 arithmetic, ternaries, optional field access, nullish fallback,
 `!`, `&&`, `||`, `===`, `!==`, `<`, `<=`, `>`, and `>=`. In Rust they are
 evaluated through `perk::js::Val`, which follows JavaScript's rules for
 truthiness, strict equality, comparing UTF-16 strings, `.length`, and number
-formatting. Both targets therefore produce the same text. A call is rejected at
-build time:
+formatting. [Portable helpers](https://perk-rs.com/docs/expressions/#portable-helpers)
+include `Math.round(price)`, `Math.max(a, b)` and `.includes()` on a local state
+array. The compiler rejects arbitrary function calls at build time.
 
 ```
 error: `formatDate(…)` cannot be rendered by the Rust server renderer
@@ -348,7 +349,7 @@ error: `formatDate(…)` cannot be rendered by the Rust server renderer
 ```
 
 Event handlers (`onclick={…}`) can be any JavaScript, because they run only in
-the browser. Assigning to a `$state` variable re-renders the blocks that read it.
+the browser. Assigning to a `$state` variable updates the blocks that read it.
 
 ## Progressive forms
 
@@ -542,15 +543,18 @@ values `App::entries` lists, and for any a prerendered page links to.
 ### Routing and opt-in navigation
 
 The [reading room](examples/navigation) demonstrates groups, layout resets,
-parameter matchers, nested error pages and canonical slashes in the development
-checkout. Run `cargo run -p navigation-demo` and open http://127.0.0.1:3020.
+parameter matchers, nested error pages and canonical slashes.
+Run `cargo run -p navigation-demo` and open http://127.0.0.1:3020.
 Only pages that opt in with `export const navigate = true` ship navigation JS.
 See [P4](roadmap/p4-routing-and-navigation.md) for browser and native checks.
 
-### Ordered HTML streaming and typed operations
+### HTML streaming and typed operations
 
 Run `cargo run -p streaming-demo` and open http://127.0.0.1:3030/streaming.
 Compare `/buffered` and `/client` with the same 500 ms activity resolver.
+Visit [`/parallel`](examples/streaming/src/routes/parallel.perk) to see a quick
+summary arrive before the slow list. Use `load="stream"` when sections must
+appear in document order even with JavaScript disabled.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
@@ -591,8 +595,8 @@ A prop is a name the component template reads. It is a static string or one
 in the component is a default, and an event on the tag lands on the root
 element. `<slot />` receives children with no `slot` attribute, and
 `<slot name="title" />` receives those marked `slot="title"`. Children stay in the parent's
-scope. A component cannot set `<title>` or `prerender`. A source imported by a
-component follows the pages that use it.
+scope. A component can contribute [head tags](site/src/lib/Seo.perk). Set
+`prerender` on the page or layout. A source imported by a component follows the pages that use it.
 
 ### CSS scoping
 
@@ -699,16 +703,16 @@ and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
 - **State** can start from a literal or, on the web, a projected server field.
   The [editor](examples/test-pages/src/routes/editor.perk) binds keyed rows,
   preserves edits across refreshes and cleans up subscriptions on removal.
-- **Updates** patch compatible DOM nodes and move keyed rows in place.
-  The browser still generates HTML for changed blocks. Use `{#key}` for resets.
-- **Components** support [typed props, callbacks, closed spreads and local snippets](roadmap/components.md).
+- **Updates** change eligible text and attributes directly. Structural changes
+  use reconciliation. Use `{#key}` to reset a subtree.
+- **Components** support [typed props, aliases, rest forwarding and local snippets](roadmap/components.md).
   Lifecycle hooks and `bind:this` run in the browser.
-- **Blocks in server-rendered loops**: a handler inside a server-rendered
-  `{#each}` reads its row from `data-perk-row`. A region that depends on
-  `$state` inside that loop still cannot read the row, because one block is
-  shared by every row. This is diagnosed.
-- **Sources**: arguments are flat (form-style) values; a nested args struct
-  or a list argument is not supported. A page loads each source with one set
+- **Server-rendered loops** let each reactive block read its row and index.
+  The [selection example](examples/test-pages/src/routes/reactivity.perk)
+  uses `selected === i` to display the chosen row’s name.
+- **Sources** accept scalar arguments and [nested filters and lists](examples/architecture/src/routes/index.perk).
+  Decode structured fields with [`perk::structured`](examples/architecture/src/lib.rs).
+  Keep query strings small and omit secrets. A page loads each source with one set
   of `args`. A handler can call `reload("source")`, and `App::command` accepts
   a JSON body. Run `perk types` for [projected declarations](roadmap/typescript.md).
   A failed client load shows a Retry button.

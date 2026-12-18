@@ -36,7 +36,7 @@ error: `$state(…)` can only initialise a top-level `let`
 error: `formatDate(…)` cannot be rendered by the Rust server renderer
 ```
 
-**Cause.** Template expressions run in Rust and in JavaScript, so they cannot call functions. This includes methods such as `.toUpperCase()` and `.toFixed(2)`.
+**Cause.** Template expressions can call [portable helpers](/docs/expressions/#portable-helpers) that Rust and JavaScript both implement. Unsupported methods include `.toUpperCase()` and `.toFixed(2)`.
 
 **Fix.** Do the work in the resolver and add a field to the view, for example `joined_label: String`, then read `data.joinedLabel`. Event handlers are different: they only run in the browser and can contain any JavaScript.
 
