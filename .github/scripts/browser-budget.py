@@ -108,6 +108,9 @@ with server("navigation-demo") as fetch:
     measure(fetch, "/preview", 7455, 0, navigation=True)
     measure(fetch, "/book/42/", 16121, 0, navigation=True)
     measure(fetch, "/listen/1", 20523, 0, navigation=True)
+    # The comments module is loaded separately, only when its region exists.
+    measure(fetch, "/discussion/1", 20200, 0, navigation=True)
+    assert len(fetch("/reader-comments.js")) <= 500
     measure(fetch, "/", 20597, 0, navigation=True)
 with server("streaming-demo") as fetch:
     for path in ["/buffered", "/streaming", "/failure"]:

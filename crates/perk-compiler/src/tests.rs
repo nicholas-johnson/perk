@@ -1401,6 +1401,28 @@ fn source_views_and_dependencies() {
 }
 
 #[test]
+fn browser_modules_follow_page_lifecycle_and_navigation_opt_in() {
+    let script = r#"<script>useModule("./comments.js", { when: "[data-comments]" });</script>"#;
+    let page = compile_page(script, &OPTS).unwrap();
+    let js = page.js.as_ref().unwrap();
+    assert!(js.contains("__MODULES__") && js.contains("__LIFECYCLE__") && !js.contains("__NAVIGATION__"));
+    let (linked, sizes) = page.browser_preview().unwrap();
+    assert!(linked.contains("./modules.") && sizes.lifecycle > 0 && sizes.navigation == 0);
+    let managed = format!(r#"<script context="module">export const navigate = true;</script>{script}
+        <button onclick={{() => goto("/next")}}>Next</button>"#);
+    let js = compile_page(&managed, &OPTS).unwrap().js.unwrap();
+    assert!(js.contains("goto: __perkNavigate") && js.contains("__perkModules(__life, __perkNavigate)"));
+    crate::javascript::validate(&js, 0, false).unwrap();
+
+    for src in [
+        "<script>onMount(() => console.log(1));</script>",
+        "<script>function useModule() {} useModule();</script>",
+    ] {
+        assert!(!compile_page(src, &OPTS).unwrap().js.unwrap().contains("__MODULES__"));
+    }
+}
+
+#[test]
 fn navigation_api_is_scoped_and_opt_in() {
     let src = r#"<script context="module">export const navigate = true;</script>
 <script>

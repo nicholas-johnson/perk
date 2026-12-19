@@ -396,6 +396,98 @@ async function narration(browser, origin) {
   console.log("Narration, layout subscriptions, identity changes and cleanup passed");
 }
 
+async function browserModules(browser, origin) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let requests = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(origin + "/reader-comments.js", async route => {
+    requests++;
+    const response = await route.fetch();
+    // Instrument the example's real mount to distinguish evaluation, setup,
+    // signal cancellation and cleanup, including an asynchronous return.
+    const body = (await response.text()).replace("export function mount", "function comments") + `
+      window.moduleEvents = ["import"];
+      export async function mount(options) {
+        const { signal, navigate, root } = options;
+        moduleEvents.push("mount");
+        window.moduleNavigate = navigate;
+        signal.addEventListener("abort", () => moduleEvents.push("abort"));
+        window.addEventListener("ping", () => moduleEvents.push("ping"), { signal });
+        const dispose = comments(options);
+        if (window.holdMount) await window.holdMount;
+        return () => { dispose(); moduleEvents.push("cleanup"); };
+      }
+    `;
+    await held;
+    await route.fulfill({ response, body });
+  });
+  const events = () => page.evaluate(() => moduleEvents.splice(0));
+  async function chapter(number) {
+    await page.click('a[href="/discussion/' + number + '"]');
+    await page.waitForFunction(n =>
+      document.querySelector("[data-perk-announcer]")?.textContent === "Discussion " + n, number);
+  }
+  await page.goto(origin + "/discussion/2", { waitUntil: "networkidle" });
+  assert.equal(requests, 0, "no import without comments");
+  const requested = page.waitForRequest(origin + "/reader-comments.js");
+  await chapter(1);
+  await requested;
+  await chapter(2);
+  release();
+  await page.waitForFunction(() => window.moduleEvents);
+  assert.deepEqual(await events(), ["import"], "an abandoned page must never mount");
+
+  await chapter(1);
+  const toggle = page.locator("[data-comments] button");
+  await toggle.click();
+  assert.equal(await toggle.textContent(), "Show replies");
+  assert.deepEqual(await events(), ["mount"]);
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    dispatchEvent(new Event("ping"));
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await toggle.click();
+  assert.equal(await toggle.textContent(), "Hide replies");
+  await page.evaluate(() => dispatchEvent(new Event("ping")));
+  assert.deepEqual(await events(), ["abort", "cleanup", "mount", "ping"]);
+
+  await page.evaluate(() => {
+    window.oldNavigate = moduleNavigate;
+    window.commentsRoot = document.querySelector("[data-comments]");
+    commentsRoot.removeAttribute("data-comments");
+  });
+  await page.waitForFunction(() => commentsRoot.querySelector("button").hidden);
+  assert.equal(await page.evaluate(() => oldNavigate("/preview")), false);
+  assert.deepEqual(await events(), ["abort", "cleanup"]);
+  await page.evaluate(() => {
+    window.holdMount = new Promise(resolve => { window.finishMount = resolve; });
+    commentsRoot.setAttribute("data-comments", "");
+  });
+  await toggle.waitFor();
+  assert.equal(await page.evaluate(() => moduleNavigate("/discussion/2")), true);
+  assert.deepEqual(await events(), ["mount", "abort"]);
+  await page.evaluate(() => finishMount());
+  await page.waitForFunction(() => moduleEvents.includes("cleanup"));
+  assert.deepEqual(await events(), ["cleanup"]);
+  await chapter(1);
+  await toggle.waitFor();
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide"));
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    dispatchEvent(new Event("ping"));
+  });
+  assert.deepEqual(await events(), ["mount", "abort", "cleanup"]);
+  assert.equal(requests, 1, "reuse the browser module cache");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Conditional modules, late imports, cleanup and restoration passed");
+}
+
 async function main() {
   const server = spawn("target/debug/navigation-demo", ["serve", "127.0.0.1:0"], { env: { PATH: "" } });
   let browser;
@@ -408,6 +500,7 @@ async function main() {
     await historyChecks(browser, origin);
     await outletCheck(browser, origin);
     await narration(browser, origin);
+    await browserModules(browser, origin);
   } finally {
     server.kill();
     await browser?.close();

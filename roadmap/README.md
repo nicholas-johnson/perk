@@ -31,7 +31,7 @@ Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/
 
 ## Towards 1.0
 
-Perk 0.11 adds offline text, purchases, responsive native layouts and a macOS debug preview (P15 through P17b). P17c and P17d add keyboard navigation and locally signed macOS release builds in development. Physical device, tablet and store checks remain open. P19 through P21 add typed request state, route guards and persistent layout subscriptions. P17.1 and P18 are planned. P22 and P23 remain proposals from Fictionite.
+Perk 0.11 adds offline text, purchases, responsive native layouts and a macOS debug preview (P15 through P17b). P17c and P17d add keyboard navigation and locally signed macOS release builds in development. Physical device, tablet and store checks remain open. P19 through P21 add typed request state, route guards and persistent layout subscriptions. P17.1 and P18 are planned. P22 adds conditional browser modules in development. P23 remains a proposal from Fictionite.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |

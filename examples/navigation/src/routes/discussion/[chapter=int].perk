@@ -1,0 +1,14 @@
+<head><title>Discussion {chapter}</title></head>
+<h1>Chapter {chapter} discussion</h1>
+{#if chapter === "1"}
+  <section data-comments>
+    <h2>Reader comments</h2>
+    <p>Why did the harbour bell ring twice? <strong>Jo</strong></p>
+    <button hidden aria-expanded="true" aria-controls="replies">Hide replies</button>
+    <div id="replies">
+      <p>A boat was coming through the fog. <strong>Sam</strong></p>
+    </div>
+  </section>
+{:else}
+  <p>There are no comments on this chapter yet.</p>
+{/if}

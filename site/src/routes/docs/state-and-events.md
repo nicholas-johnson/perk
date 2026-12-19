@@ -224,6 +224,33 @@ Perk supplies `onMount`, `onDestroy`, `$effect` and `tick` as browser helpers. U
 - `$effect(fn)` tracks state read synchronously by `fn`. A batch of changes to those state keys runs the effect again after the DOM updates. A returned cleanup function runs before the next invocation and when the owner is destroyed.
 - `await tick()` resumes after pending synchronous state updates have flushed. It does not wait for a network response.
 
+### Browser modules
+
+**In development for P22.** Use `useModule` in a page or layout script to load behaviour only where the corresponding HTML exists. The compiler includes the loader only on pages that use it.
+
+```svelte
+<script>
+  useModule("./reader-comments.js", { when: "[data-comments]" });
+</script>
+```
+
+Put the file in `public/reader-comments.js`. Relative module URLs resolve from the application root, including a deployment base path. A leading slash starts at the origin root. Use a trusted same-origin URL. Perk loads the file directly as an ES module.
+
+```js
+export function mount({ root, signal, navigate }) {
+  const button = root.querySelector("button");
+  button.hidden = false;
+  button.addEventListener("click", () => navigate("/discussion/2"), { signal });
+  return () => { button.hidden = true; };
+}
+```
+
+- With `when`, Perk waits for the first matching element and passes it as `root`. A change to that match in the DOM ends the old mount. A new match starts a fresh one. Omit `when` to mount once with `document` as the root.
+- Pass `signal` to event listeners and fetches. Perk aborts it before calling the optional cleanup function. An async `mount` may return a promise for cleanup. If the page leaves before it resolves, Perk runs the returned cleanup immediately on resolution.
+- `navigate(href, options)` uses [managed navigation](/docs/pages-and-routes/#client-navigation) when enabled. Otherwise it performs a same-origin document visit and honours `replaceState`. A call from an aborted mount returns a promise resolving to `false`.
+
+Page changes and `pagehide` end the mount. Restoration from the back-forward cache mounts again with a fresh signal. A cancelled visit leaves the current page active. An import already in flight can still evaluate after departure, so put subscriptions and DOM writes inside `mount`. Perk skips stale mounts. Use [onLayoutMount](/docs/pages-and-routes/#persistent-layouts-and-history) for work that should survive compatible page changes.
+
 ## Element actions and intentional resets
 
 Use `use:name` for work owned by one element, such as a subscription for each row. Perk calls the action with the element and an optional argument. Return a cleanup function or an object with `update(value)` and `destroy()` methods. A keyed move keeps the action alive. Removing a row disposes that row's action and any effects registered synchronously inside it.

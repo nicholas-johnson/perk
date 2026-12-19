@@ -1,0 +1,14 @@
+<script context="module">
+  export const navigate = true;
+</script>
+<script>
+  useModule("./reader-comments.js", { when: "[data-comments]" });
+</script>
+<main>
+  <slot />
+  <nav>
+    <a href="/discussion/1">Chapter one</a>
+    <a href="/discussion/2">Chapter two</a>
+    <a href="/">Back to the desk</a>
+  </nav>
+</main>

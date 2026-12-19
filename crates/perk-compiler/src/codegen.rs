@@ -2541,7 +2541,7 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
         if self.enhanced {
             out.push_str("import { enhance as __perkEnhance } from \"./__FORMS__\";\n");
         }
-        let hooks = ["$effect", "onMount", "onDestroy", "tick"];
+        let hooks = ["$effect", "onMount", "onDestroy", "tick", "useModule"];
         let mut used = BTreeSet::new();
         let mut navigation = BTreeSet::new();
         let history_api = ["pushState", "replaceState", "snapshot", "layoutCache", "onLayoutMount", "clearNavigation"];
@@ -2568,6 +2568,13 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
             out.push_str("import { layoutMount as __perkLayoutMount } from \"./__LAYOUT__\";\n");
             navigation.insert("layout: __perkLayout".into());
         }
+        let modules = used.remove("useModule");
+        if modules {
+            out.push_str("import { browserModules as __perkModules } from \"./__MODULES__\";\n");
+            if navigate {
+                navigation.insert("goto: __perkNavigate".into());
+            }
+        }
         if lifecycle {
             out.push_str("import { lifecycle as __perkLifecycle } from \"./__LIFECYCLE__\";\nconst __life = __perkLifecycle();\n");
             if !used.is_empty() {
@@ -2587,6 +2594,10 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
         }
         if layout_mount {
             out.push_str("const onLayoutMount = __perkLayoutMount(__perkLayout);\n");
+        }
+        if modules {
+            let nav = if navigate { ", __perkNavigate" } else { "" };
+            let _ = writeln!(out, "const useModule = __perkModules(__life{nav});");
         }
         self.initial_js(&mut out, self.uses_reload);
         if !user_js.trim().is_empty() {

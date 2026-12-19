@@ -34,6 +34,7 @@
 <nav>
   <a id="book" href="/book/42/">Book 42</a>
   <a href="/listen/1">Listen to a chapter</a>
+  <a href="/discussion/1">Reader discussion</a>
   <a id="preview" href="/preview">Preview</a>
   <a id="catalogue" href="/catalogue">Catalogue</a>
   <a id="fragment" href="#notes">Notes</a>
