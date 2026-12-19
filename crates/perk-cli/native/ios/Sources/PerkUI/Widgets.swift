@@ -182,6 +182,9 @@ struct RowWidget: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            #if os(macOS)
+            .modifier(DesktopAction { app.open(href, from: session) })
+            #endif
             .layoutValue(key: GrowKey.self, value: Style(w).grow)
         } else {
             Line(w: w, vertical: vertical)
@@ -229,6 +232,9 @@ struct ButtonWidget: View {
                 .frame(maxWidth: wide ? .infinity : nil)
         }
         .modifier(LongPressAction(w: w))
+        #if os(macOS)
+        .modifier(DesktopAction(perform: press))
+        #endif
         .modifier(RestoreFocus(id: w.id))
         .modifier(ButtonLook(background: style.word("background"), color: style.color, radius: style.number("radius")))
         .disabled(w.has("disabled") || (posts && session.posting))
@@ -418,16 +424,32 @@ struct ListWidget: View {
     let w: ResolvedWidget
     @Environment(ScreenSession.self) private var session
 
-    var body: some View {
-        List {
-            Nodes(nodes: w.children)
-                .environment(\.flexParent, FlexParent(vertical: true, stretch: true))
-                .environment(\.inList, true)
+    private var rows: some View {
+        Nodes(nodes: w.children)
+            .environment(\.flexParent, FlexParent(vertical: true, stretch: true))
+            .environment(\.inList, true)
+    }
+
+    @ViewBuilder private var list: some View {
+        #if os(macOS)
+        // A macOS List is a single Tab stop. Mount every row so Tab can
+        // reach individual controls even when they start off screen.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) { rows }
+                .padding(6)
         }
-        .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable { await session.refresh() }
-        .modifier(Styled(style: Style(w), growsByDefault: true))
+        .accessibilityElement(children: .contain)
+        #else
+        List { rows }
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+        #endif
+    }
+
+    var body: some View {
+        list
+            .refreshable { await session.refresh() }
+            .modifier(Styled(style: Style(w), growsByDefault: true))
     }
 }
 

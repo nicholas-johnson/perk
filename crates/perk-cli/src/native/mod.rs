@@ -39,6 +39,7 @@ SwiftUI and Jetpack Compose own navigation. Embedded web content is opt-in.
   perk native run macos            open a debug app on this Mac and start `perk dev`
   perk native run ios|android      build a debug app, open it in a simulator
                                    or emulator, and start `perk dev` for it
+  perk native build macos          build a locally signed release .app for this Mac
   perk native build ios|android    build the signed app a store accepts:
                                    an .ipa for iOS, an .aab for Android
 
@@ -68,7 +69,7 @@ pub enum Mode {
     /// A debug app for a simulator, an emulator or a connected phone. It
     /// talks to `perk dev` on this machine.
     Run,
-    /// A signed release app, for a store.
+    /// A release app, signed locally on macOS or for a mobile store.
     Build,
 }
 
@@ -103,15 +104,14 @@ fn parse(mode: Mode, args: Vec<String>) -> Result<Options, CliError> {
             "--device" if mode == Mode::Run => opts.device = Some(value(&mut args, "--device")?),
             "--no-dev" if mode == Mode::Run => opts.start_dev = false,
             "-h" | "--help" => return Err(CliError::Help),
-            "macos" if platform.is_none() && mode == Mode::Run => platform = Some(Platform::Macos),
-            "macos" if mode == Mode::Build => return Err(CliError::Usage("macOS currently supports only `perk native run macos`".into())),
+            "macos" if platform.is_none() => platform = Some(Platform::Macos),
             "ios" if platform.is_none() => platform = Some(Platform::Ios),
             "android" if platform.is_none() => platform = Some(Platform::Android),
             other if other.starts_with('-') => return Err(CliError::Usage(format!("unknown option `{other}`"))),
             other => return Err(CliError::Usage(format!("unexpected argument `{other}`; expected one native platform"))),
         }
     }
-    opts.platform = platform.ok_or_else(|| CliError::Usage("specify ios, android or (for run only) macos".into()))?;
+    opts.platform = platform.ok_or_else(|| CliError::Usage("specify ios, android or macos".into()))?;
     if opts.platform == Platform::Macos && opts.device.is_some() {
         return Err(CliError::Usage("macOS runs on this Mac and does not accept --device".into()));
     }
@@ -278,7 +278,7 @@ fn project(ws: &Workspace, mode: Mode, platform: Platform) -> Result<Project, St
         (Some(id), _) => id.clone(),
         (None, Mode::Run) => default_id(&ws.package),
         (None, Mode::Build) => {
-            return Err("`[native] id` is not set in perk.toml. It is the app's id in both stores, such as \"com.example.todos\", and it cannot change once the app is published".into());
+            return Err("`[native] id` is not set in perk.toml. Use a stable application identifier such as \"com.example.todos\", and keep it unchanged once the app is published".into());
         }
     };
     let mut icon = None;
@@ -319,7 +319,7 @@ fn go(mode: Mode, args: Vec<String>) -> Result<(), CliError> {
     let mut project = project(&ws, mode, opts.platform)?;
     // What is missing is said now, not after a build.
     match opts.platform {
-        Platform::Macos => macos::check()?,
+        Platform::Macos => macos::check(&project)?,
         Platform::Ios => ios::check(&project)?,
         Platform::Android => android::check(&project)?,
     }
@@ -327,7 +327,10 @@ fn go(mode: Mode, args: Vec<String>) -> Result<(), CliError> {
     project.screens = build_screens(&ws, mode, &opts.cargo_flags)?;
     match (mode, opts.platform) {
         (Mode::Run, Platform::Macos) => macos::run(&project)?,
-        (Mode::Build, Platform::Macos) => unreachable!("parse rejects macOS release builds"),
+        (Mode::Build, Platform::Macos) => {
+            let app = macos::build(&project)?;
+            status(&format!("wrote {} (ad hoc signed for local use)", app.display()));
+        }
         (Mode::Run, Platform::Ios) => ios::run(&project, opts.device.as_deref())?,
         (Mode::Run, Platform::Android) => android::run(&project, opts.device.as_deref())?,
         (Mode::Build, Platform::Ios) => {
@@ -608,7 +611,9 @@ mod tests {
         assert_eq!((mac.platform, mac.package.as_deref(), mac.start_dev), (Platform::Macos, Some("hello"), false));
         assert_eq!(mac.cargo_flags, ["--offline"]);
         assert!(parse(Mode::Run, args(&["macos", "--device", "Mac"])).is_err());
-        assert!(parse(Mode::Build, args(&["macos"])).is_err());
+        let release = parse(Mode::Build, args(&["macos", "-p", "hello", "--offline"])).ok().unwrap();
+        assert_eq!((release.platform, release.package.as_deref()), (Platform::Macos, Some("hello")));
+        assert!(parse(Mode::Build, args(&["macos", "--no-dev"])).is_err());
         let run = parse(Mode::Run, args(&["android", "-p", "todos", "--device", "Pixel", "--no-dev"])).ok().unwrap();
         assert_eq!((run.platform, run.package.as_deref(), run.device.as_deref(), run.start_dev), (Platform::Android, Some("todos"), Some("Pixel"), false));
         assert!(matches!(parse(Mode::Run, args(&[])), Err(CliError::Usage(_))));

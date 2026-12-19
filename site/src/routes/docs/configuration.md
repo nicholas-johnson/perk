@@ -92,11 +92,11 @@ The phone app that [`perk native`](/docs/cli/#perk-native) builds from the app's
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `name` | the package name, capitalised | The name under the app's icon. |
-| `id` | `dev.perk.<package>` for `perk native run` | The bundle identifier on iOS and the application id on Android, such as `com.example.todos`. `perk native build` requires it. It cannot change once the app is published. |
+| `id` | `dev.perk.<package>` for `perk native run` | The bundle identifier on macOS and iOS and the application id on Android, such as `com.example.todos`. `perk native build` requires it. It cannot change once the app is published. |
 | `version` | `1.0.0` | The version the stores show: one to three numbers joined by dots. The app sends it as `Perk-App-Version`. |
 | `build` | 1 | A whole number that goes up with every upload to a store. |
 | `server` | none | Where a released app finds this server: `https://example.com`, with no path. `perk native build` requires it, and requires `https`. A debug app uses `[server] addr` on the machine that built it. |
-| `icon` | none | The app's icon: a PNG of 1024 by 1024, relative to the crate root. The App Store requires one, without transparency. |
+| `icon` | none | The app's icon: a PNG of 1024 by 1024, relative to the crate root. The App Store requires one, without transparency. macOS accepts transparency and defaults to the Perk logo. |
 | `accent` | the platform's own | The colour of buttons, links and `color: accent`, as `#rrggbb`. |
 | `min_version` | none | The oldest app the running server answers. An older one is told to update. See [Native screens](/docs/native-screens/#turning-old-apps-away). |
 | `apple_team` | none | The ten-character Team ID of the Apple Developer account that signs `perk native build ios`. |

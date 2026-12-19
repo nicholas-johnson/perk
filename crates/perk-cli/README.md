@@ -31,7 +31,9 @@ input, Perk skips prompts automatically unless you pass `--interactive`.
 | `perk routes` | Lists routes, static or per-request, with JS and CSS bytes |
 | `perk build [dir]` | Release build, then prerenders into `dist/` |
 | `perk serve [addr]` | Runs a release build |
-| `perk native doctor` | Checks that this machine can build the phone app |
+| `perk native doctor` | Checks the native build tools for macOS, iOS and Android |
+| `perk native run macos` | Opens a SwiftUI debug app on this Mac |
+| `perk native build macos` | Builds and verifies an ad hoc signed release `.app` for local use in the development checkout |
 | `perk native run ios` | Builds the app's `.native.perk` screens into a debug app and opens it in a simulator; also `run android` |
 | `perk native build ios` | Builds the signed `.ipa` for the App Store; `build android` builds the `.aab` for Google Play |
 

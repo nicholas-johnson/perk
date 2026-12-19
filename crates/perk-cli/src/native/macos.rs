@@ -1,6 +1,6 @@
-//! Local SwiftPM project and debug application bundle for the host Mac.
-use super::{Check, Project, files, output, status, sync, tool, write};
-use std::path::PathBuf;
+//! SwiftPM project and locally signed application bundle for the host Mac.
+use super::{Check, Mode, Project, files, output, status, sync, tool, write};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn doctor() -> Vec<Check> {
@@ -35,10 +35,18 @@ pub fn doctor() -> Vec<Check> {
             "Install the Apple development tools with `xcode-select --install`.",
         ));
     }
+    for name in ["codesign", "sips", "iconutil"] {
+        if !Path::new("/usr/bin").join(name).is_file() {
+            checks.push(Check::missing(name, "Install the macOS command line tools."));
+        }
+    }
     checks
 }
 
-pub fn check() -> Result<(), String> {
+pub fn check(project: &Project) -> Result<(), String> {
+    if project.mode == Mode::Build {
+        project.release_server()?;
+    }
     for check in doctor() {
         if !check.ok {
             return Err(format!("missing {}. {}", check.line, check.fix.unwrap_or_default()));
@@ -51,7 +59,23 @@ fn xml(value: &str) -> String {
     value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+// Always derive paths from the Cargo package, never from a display name.
+fn bundle(root: &Path, project: &Project) -> PathBuf {
+    let dir = match project.mode {
+        Mode::Run => root.to_owned(),
+        Mode::Build => root.join("release"),
+    };
+    dir.join(format!("{}.app", project.package))
+}
+
 fn generate(project: &Project) -> Result<PathBuf, String> {
+    let (server, network) = match project.mode {
+        Mode::Run => (
+            format!("http://127.0.0.1:{}", project.dev_port()?),
+            "<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>",
+        ),
+        Mode::Build => (project.release_server()?, ""),
+    };
     let root = project.dir.join("macos");
     write(
         &root.join("Package.swift"),
@@ -66,13 +90,13 @@ fn generate(project: &Project) -> Result<PathBuf, String> {
     let app = include_str!("../../native/macos/App.swift").replace("// App tint", &tint);
     sync(&root.join("Sources/PerkApp"), &[("App.swift", &app)])?;
 
-    // Keep the display name out of filesystem paths.
-    let contents = root.join(format!("{}.app/Contents", project.package));
+    let contents = bundle(&root, project).join("Contents");
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundleExecutable</key><string>PerkApp</string>
     <key>CFBundleIdentifier</key><string>{}</string>
     <key>CFBundleName</key><string>{}</string>
@@ -80,7 +104,7 @@ fn generate(project: &Project) -> Result<PathBuf, String> {
     <key>CFBundleVersion</key><string>{}</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
-    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    {network}
 </dict>
 </plist>
 "#,
@@ -91,22 +115,61 @@ fn generate(project: &Project) -> Result<PathBuf, String> {
     );
     write(&contents.join("Info.plist"), plist.as_bytes())?;
     let resources = contents.join("Resources");
-    let server = format!("http://127.0.0.1:{}", project.dev_port()?);
     write(&resources.join("perk.json"), project.settings(&server).as_bytes())?;
     write(&resources.join("screens.json"), project.screens.as_bytes())?;
     Ok(root)
 }
 
-pub fn run(project: &Project) -> Result<(), String> {
+/// Build every standard macOS representation from the source artwork.
+fn icon(project: &Project, root: &Path, app: &Path) -> Result<(), String> {
+    let (name, artwork) = match project.icon.as_deref() {
+        Some(png) => ("AppIcon.png", png),
+        None => ("Perk.svg", include_bytes!("../../native/macos/Perk.svg").as_slice()),
+    };
+    let source = root.join(name);
+    write(&source, artwork)?;
+    let set = root.join("AppIcon.iconset");
+    std::fs::create_dir_all(&set).map_err(|e| format!("creating {}: {e}", set.display()))?;
+    for size in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let pixels = (size * scale).to_string();
+            let suffix = if scale == 1 { "" } else { "@2x" };
+            let file = set.join(format!("icon_{size}x{size}{suffix}.png"));
+            tool(
+                Command::new("sips")
+                    .args(["-s", "format", "png", "-z", &pixels, &pixels])
+                    .arg(&source)
+                    .arg("--out")
+                    .arg(file)
+                    .stdout(std::process::Stdio::null()),
+                "rendering the macOS icon",
+            )?;
+        }
+    }
+    tool(
+        Command::new("iconutil")
+            .args(["-c", "icns", "-o"])
+            .arg(app.join("Contents/Resources/AppIcon.icns"))
+            .arg(set),
+        "packaging the macOS icon",
+    )
+}
+
+pub fn build(project: &Project) -> Result<PathBuf, String> {
     let root = generate(project)?;
+    let configuration = match project.mode {
+        Mode::Run => "debug",
+        Mode::Build => "release",
+    };
     status("building the macOS app");
     let mut build = Command::new("xcrun");
     build
         .current_dir(&root)
-        .args(["swift", "build", "--product", "PerkApp"]);
+        .args(["swift", "build", "-c", configuration, "--product", "PerkApp"]);
     tool(&mut build, "building the macOS app")?;
     let bin = output(build.arg("--show-bin-path")).ok_or("cannot locate the Swift build directory")?;
-    let app = root.join(format!("{}.app", project.package));
+    let app = bundle(&root, project);
+    icon(project, &root, &app)?;
     let executables = app.join("Contents/MacOS");
     std::fs::create_dir_all(&executables).map_err(|e| format!("creating {}: {e}", executables.display()))?;
     // Replace the executable atomically so a previous instance can keep running.
@@ -118,6 +181,15 @@ pub fn run(project: &Project) -> Result<(), String> {
         Command::new("codesign").args(["--force", "--sign", "-"]).arg(&app),
         "signing the local app",
     )?;
+    tool(
+        Command::new("codesign").args(["--verify", "--strict"]).arg(&app),
+        "verifying the local app signature",
+    )?;
+    Ok(app)
+}
+
+pub fn run(project: &Project) -> Result<(), String> {
+    let app = build(project)?;
     tool(Command::new("open").arg("-n").arg(&app), "opening the macOS app")?;
     status(&format!("opened {}", app.display()));
     Ok(())
@@ -130,12 +202,63 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn release_is_separate_and_requires_https() {
+        let mut project = Project::sample("macos-release", Mode::Run);
+        let root = generate(&project).unwrap();
+        let debug = bundle(&root, &project).join("Contents/Resources/perk.json");
+        let original = fs::read(&debug).unwrap();
+        project.mode = Mode::Build;
+        for server in [None, Some("http://localhost:3011".into())] {
+            project.config.native.server = server;
+            assert!(generate(&project).is_err());
+        }
+        project.config.native.server = Some("https://todos.example.com/".into());
+        generate(&project).unwrap();
+        let contents = root.join("release/todos.app/Contents");
+        let info = fs::read_to_string(contents.join("Info.plist")).unwrap();
+        assert!(!info.contains("NSAllowsLocalNetworking"));
+        assert!(info.contains("AppIcon.icns"));
+        let settings: serde_json::Value =
+            serde_json::from_slice(&fs::read(contents.join("Resources/perk.json")).unwrap()).unwrap();
+        assert_eq!(settings["dev"], false);
+        assert_eq!(settings["server"], "https://todos.example.com");
+        assert_eq!(fs::read(debug).unwrap(), original);
+        fs::remove_dir_all(project.dir).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_icons_accept_default_and_configured_artwork() {
+        let mut project = Project::sample("macos-icon", Mode::Build);
+        let root = generate(&project).unwrap();
+        let app = bundle(&root, &project);
+        let icns = app.join("Contents/Resources/AppIcon.icns");
+        icon(&project, &root, &app).unwrap();
+        assert!(fs::read(&icns).unwrap().starts_with(b"icns"));
+        let set = root.join("AppIcon.iconset");
+        assert_eq!(fs::read_dir(&set).unwrap().count(), 10);
+        let png = fs::read(set.join("icon_512x512@2x.png")).unwrap();
+        assert_eq!(super::super::png_info(&png).map(|(w, h, _)| (w, h)), Some((1024, 1024)));
+        project.icon = Some(png);
+        fs::remove_file(&icns).unwrap();
+        icon(&project, &root, &app).unwrap();
+        assert!(fs::read(icns).unwrap().starts_with(b"icns"));
+        fs::remove_dir_all(project.dir).unwrap();
+    }
+
+    #[test]
     fn generates_a_local_swift_package_and_debug_bundle() {
         let mut project = Project::sample("macos", Mode::Run);
         let root = generate(&project).unwrap();
         assert!(root.join("Sources/PerkCore/Session.swift").is_file());
         assert!(root.join("Sources/PerkUI/Widgets.swift").is_file());
+        assert!(root.join("Sources/PerkUI/Desktop.swift").is_file());
         let app = root.join("Sources/PerkApp/App.swift");
+        assert!(
+            fs::read_to_string(&app)
+                .unwrap()
+                .contains(".commands { PerkDesktopCommands() }")
+        );
         assert!(
             fs::read_to_string(&app)
                 .unwrap()

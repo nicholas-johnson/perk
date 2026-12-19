@@ -82,6 +82,7 @@ struct InputWidget: View {
             #if os(macOS)
             Toggle(label, isOn: Binding(get: { w.has("value") }, set: { input(String($0)) }))
                 .toggleStyle(.checkbox)
+                .modifier(DesktopAction { input(String(!w.has("value"))) })
                 .labelsHidden()
                 .accessibilityLabel(label)
             #else
@@ -301,12 +302,19 @@ struct SupportWidget: View {
         case "Avatar":
             ImageWidget(w: w).frame(width: style.number("width") ?? 44, height: style.number("height") ?? 44).clipShape(Circle())
         case "SwipeAction":
+            #if os(macOS)
+            HStack {
+                children
+                Button(label, action: press).modifier(DesktopAction(perform: press))
+            }
+            #else
             if inList {
                 children.swipeActions { Button(label, action: press) }
                     .accessibilityAction(named: Text(label), press)
             } else {
                 HStack { children; Button(label, action: press) }
             }
+            #endif
         default:
             content.modifier(Styled(style: style))
         }

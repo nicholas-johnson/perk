@@ -49,6 +49,7 @@ a static site with a `public/` directory and a GitHub Pages workflow.
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
 | `perk serve [addr]` | Release build, then the app's own `serve` |
 | `perk native run macos` | Opens a local SwiftUI debug app on macOS 14 or newer |
+| `perk native build macos` | Builds and verifies an ad hoc signed release `.app` for local use in the development checkout |
 | `perk native run ios` | Builds the `.native.perk` screens into an iOS or Android app and opens it; `native build` makes the file a store takes |
 
 From a checkout, `cargo run -p perk-cli -- <command>` runs it without

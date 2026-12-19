@@ -30,6 +30,7 @@ pub const IOS_CORE: &[(&str, &str)] = embed!("ios/Sources/PerkCore":
 /// The SwiftUI views. Written to `Perk/Sources/PerkUI`.
 pub const IOS_UI: &[(&str, &str)] = embed!("ios/Sources/PerkUI":
     "Controls.swift",
+    "Desktop.swift",
     "Flex.swift",
     "Media.swift",
     "NativeViews.swift",

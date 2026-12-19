@@ -10,5 +10,6 @@ struct PerkDesktopApp: App {
                 .frame(minWidth: 480, minHeight: 360)
         }
         .defaultSize(width: 960, height: 680)
+        .commands { PerkDesktopCommands() }
     }
 }

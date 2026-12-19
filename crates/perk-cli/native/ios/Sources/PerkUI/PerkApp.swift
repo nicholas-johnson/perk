@@ -71,7 +71,13 @@ public struct PerkLaunch: View {
         #endif
         let config = try AppConfig(json: try read("perk"), allowDev: debug)
         let manifest = try Manifest(json: try read("screens"))
+        #if os(macOS) && DEBUG
+        // Each ad hoc rebuild has a different signing identity. Do not prompt
+        // for access to an earlier binary's Keychain session during launch.
+        let tokens = MemoryTokenStore()
+        #else
         let tokens = KeychainTokenStore(service: Bundle.main.bundleIdentifier ?? "perk")
+        #endif
         return AppModel(config: config, manifest: manifest, tokens: tokens)
     }
 }

@@ -226,13 +226,16 @@ perk native doctor           # can this machine build the apps?
 perk native run macos        # a debug app on this Mac
 perk native run ios          # a debug app in the iPhone simulator
 perk native run android      # a debug app in the Android emulator
+perk native build macos      # an ad hoc signed .app for local use
 perk native build ios        # a signed .ipa for App Store Connect
 perk native build android    # a signed .aab for Google Play
 ```
 
 `perk native` turns the app's `.native.perk` screens into a native app. There is no Xcode or Gradle project to keep: each run writes one under `target/perk-native/<package>/`, from templates built into the command, holding the screens and the settings from [`[native]` in `perk.toml`](/docs/configuration/#native). The [phone app tutorial](/tutorials/phone-app/) walks through all of it.
 
-On macOS 14 or newer, install Xcode 15 or newer or the matching Command Line Tools. From the Perk repository, run `cargo run -p perk-cli -- native run macos -p hello`. Perk builds a SwiftUI app under `target/perk-native/hello/macos/hello.app`, signs it for local use and opens a window. The macOS preview supports debug runs only. Mobile integrations such as camera capture, purchases, embedded web content and custom native views are unavailable.
+On macOS 14 or newer, install Xcode 15 or newer or the matching Command Line Tools. From the Perk repository, run `cargo run -p perk-cli -- native run macos -p hello`. Perk builds a SwiftUI app under `target/perk-native/hello/macos/hello.app`, signs it for local use and opens a window. Mobile integrations such as camera capture, purchases, embedded web content and custom native views are unavailable.
+
+In the development checkout, Tab and Shift-Tab move between controls, including individual list actions. Press Space or Return to activate a focused button, checkbox or linked row. The Navigate menu offers Back (`⌘[`) and Reload (`⌘R`). Reload preserves local screen state. Mac debug builds keep the session token in memory so rebuilding the app avoids Keychain prompts. Quitting the app ends access to that session.
 
 `doctor` checks the Mac tools and mobile requirements, including Xcode 15 or newer and an iPhone simulator on iOS 17 or newer, which need a Mac, and a JDK (17 or newer), the Android SDK and a device or emulator. Android Studio brings all of the Android side. It exits with status 1 when no platform can be built.
 
@@ -244,7 +247,17 @@ On macOS 14 or newer, install Xcode 15 or newer or the matching Command Line Too
 | `--no-dev` | Do not start `perk dev` when the server is not running. |
 | `--offline` | Pass `--offline` to Cargo. |
 
-`build` makes the file a store takes, from a release build of the app, and prints where it wrote it: `target/perk-native/<package>/<package>.ipa` or `.aab`. Uploading it is yours to do, with Transporter or Xcode for the App Store and in the Play Console for Google Play. `build` needs more of `[native]` than `run` does:
+In the development checkout, `perk native build macos` writes `target/perk-native/<package>/macos/release/<package>.app`. Set `id` and an HTTPS `server` under `[native]`. An optional `icon` points to a 1024 × 1024 PNG relative to the crate. Perk packages standard and Retina sizes, using the Perk logo when you omit the icon.
+
+Open the app directly in Finder. It runs without the CLI or `perk dev`. Sources and actions still need your deployed Rust server. Perk signs and verifies the bundle locally with an ad hoc signature. Public distribution requires separate signing and notarisation.
+
+To try the self-contained Hello screen from the repository, use a placeholder origin. Its greeting and counter use only local state.
+
+```bash
+PERK_NATIVE_SERVER=https://hello.example.invalid cargo run -p perk-cli -- native build macos -p hello
+```
+
+On mobile, `build` makes the release file a store takes and prints where it wrote it: `target/perk-native/<package>/<package>.ipa` or `.aab`. Uploading it is yours to do, with Transporter or Xcode for the App Store and in the Play Console for Google Play. `build` needs more of `[native]` than `run` does:
 
 | | `build ios` | `build android` |
 |---|---|---|

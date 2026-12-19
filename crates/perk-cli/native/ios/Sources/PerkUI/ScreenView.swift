@@ -47,6 +47,25 @@ struct ScreenView: View {
         }
     }
 
+    #if os(macOS)
+    @Environment(AppModel.self) private var app
+
+    private var actions: DesktopActions {
+        var back: (() -> Void)?
+        if let detail = openDetail {
+            back = { session.send(id: detail.id, event: "input", value: "false") }
+        } else if app.stack.count > 1 {
+            back = { app.pop(to: app.stack.count - 1) }
+        }
+        let canReload: Bool
+        switch session.phase {
+        case .ready, .failed: canReload = !session.posting
+        default: canReload = false
+        }
+        return DesktopActions(back: back, reload: canReload ? { session.reload(resetState: false) } : nil)
+    }
+    #endif
+
     private var screen: some View {
         content
             .background {
@@ -59,6 +78,9 @@ struct ScreenView: View {
             .navigationTitle(session.title ?? "")
             .environment(session)
             .environment(focus)
+            #if os(macOS)
+            .focusedSceneValue(\.desktopActions, actions)
+            #endif
     }
 
     @ViewBuilder
