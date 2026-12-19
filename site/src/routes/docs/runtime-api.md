@@ -9,7 +9,7 @@ The `perk` crate is what your application and the generated code run against. It
 
 ```toml
 [dependencies]
-perk = "0.11"
+perk = "0.12"
 ```
 
 Everything below is exported from the crate root unless it says `perk::js`.

@@ -1,6 +1,6 @@
 # P22 · Browser module lifecycle
 
-[Roadmap](README.md) · Implemented in development · Fictionite priority P1 · [Persistent layout lifecycle](p21-persistent-layout-lifecycle.md)
+[Roadmap](README.md) · Released in Perk 0.12 · Fictionite priority P1 · [Persistent layout lifecycle](p21-persistent-layout-lifecycle.md)
 
 The [discussion layout](../examples/navigation/src/routes/discussion/layout.perk) registers `useModule("./reader-comments.js", { when: "[data-comments]" })`. The [comments module](../examples/navigation/public/reader-comments.js) loads on chapter one. Chapter two has no comments and skips the import.
 

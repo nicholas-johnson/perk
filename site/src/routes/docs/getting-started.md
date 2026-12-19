@@ -5,7 +5,7 @@ section: Start here
 order: 102
 ---
 
-This page takes you from an empty directory to a running Perk 0.11 server with an interactive page. You’ll create five small files by hand. For existing apps, follow the [0.11 upgrade guide](/docs/perk-0-11/#upgrade-from-0-10).
+This page takes you from an empty directory to a running Perk 0.12 server with an interactive page. You’ll create five small files by hand. For existing apps, follow the [0.12 upgrade guide](/docs/perk-0-12/#upgrade-from-0-11).
 
 > [!TIP]
 > In a hurry? Run `perk new my-app` and press Enter to accept the defaults. You’ll get a static page, a counter, server data, a layout, a component and tests. Then `cd my-app` and run `perk dev`. See [CLI](/docs/cli/#perk-new).
@@ -35,13 +35,13 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-perk = "0.11"
+perk = "0.12"
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 
 [build-dependencies]
-perk-compiler = "0.11"
+perk-compiler = "0.12"
 ```
 
 Why each one:
@@ -55,7 +55,7 @@ Why each one:
 | `serde` | Your data source views derive `Serialize`. |
 
 > [!TIP]
-> `"0.11"` accepts any 0.11.x release, and Cargo records the exact version in `Cargo.lock`. To try unreleased changes, use `{ git = "https://github.com/nicholas-johnson/perk" }` for both crates instead.
+> `"0.12"` accepts any 0.12.x release, and Cargo records the exact version in `Cargo.lock`. To try unreleased changes, use `{ git = "https://github.com/nicholas-johnson/perk" }` for both crates instead.
 
 ## 3. Add the build script
 

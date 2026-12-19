@@ -96,7 +96,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.11.x writes `perk = "0.11"` and `perk-compiler = "0.11"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.12.x writes `perk = "0.12"` and `perk-compiler = "0.12"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -235,7 +235,7 @@ perk native build android    # a signed .aab for Google Play
 
 On macOS 14 or newer, install Xcode 15 or newer or the matching Command Line Tools. From the Perk repository, run `cargo run -p perk-cli -- native run macos -p hello`. Perk builds a SwiftUI app under `target/perk-native/hello/macos/hello.app`, signs it for local use and opens a window. Mobile integrations such as camera capture, purchases, embedded web content and custom native views are unavailable.
 
-In the development checkout, Tab and Shift-Tab move between controls, including individual list actions. Press Space or Return to activate a focused button, checkbox or linked row. The Navigate menu offers Back (`⌘[`) and Reload (`⌘R`). Reload preserves local screen state. Mac debug builds keep the session token in memory so rebuilding the app avoids Keychain prompts. Quitting the app ends access to that session.
+Tab and Shift-Tab move between controls, including individual list actions. Press Space or Return to activate a focused button, checkbox or linked row. The Navigate menu offers Back (`⌘[`) and Reload (`⌘R`). Reload preserves local screen state. Mac debug builds keep the session token in memory so rebuilding the app avoids Keychain prompts. Quitting the app ends access to that session.
 
 `doctor` checks the Mac tools and mobile requirements, including Xcode 15 or newer and an iPhone simulator on iOS 17 or newer, which need a Mac, and a JDK (17 or newer), the Android SDK and a device or emulator. Android Studio brings all of the Android side. It exits with status 1 when no platform can be built.
 
@@ -247,7 +247,7 @@ In the development checkout, Tab and Shift-Tab move between controls, including 
 | `--no-dev` | Do not start `perk dev` when the server is not running. |
 | `--offline` | Pass `--offline` to Cargo. |
 
-In the development checkout, `perk native build macos` writes `target/perk-native/<package>/macos/release/<package>.app`. Set `id` and an HTTPS `server` under `[native]`. An optional `icon` points to a 1024 × 1024 PNG relative to the crate. Perk packages standard and Retina sizes, using the Perk logo when you omit the icon.
+`perk native build macos` writes `target/perk-native/<package>/macos/release/<package>.app`. Set `id` and an HTTPS `server` under `[native]`. An optional `icon` points to a 1024 × 1024 PNG relative to the crate. Perk packages standard and Retina sizes, using the Perk logo when you omit the icon.
 
 Open the app directly in Finder. It runs without the CLI or `perk dev`. Sources and actions still need your deployed Rust server. Perk signs and verifies the bundle locally with an ad hoc signature. Public distribution requires separate signing and notarisation.
 

@@ -1,6 +1,6 @@
 # P17 · Native desktop apps
 
-[Roadmap](README.md) · After [P16](p16-responsive-layouts.md) · 17a and 17b released in Perk 0.11 · 17c and 17d verified in development on macOS 15
+[Roadmap](README.md) · After [P16](p16-responsive-layouts.md) · 17a and 17b released in Perk 0.11 · 17c and 17d released in Perk 0.12 and verified on macOS 15
 
 Build native desktop applications from existing `.native.perk` screens. Start with macOS and SwiftUI, then extend the same screen format to Windows. Desktop applications share Rust data sources, actions, authentication and configuration with the existing mobile clients.
 
@@ -16,9 +16,9 @@ Build native desktop applications from existing `.native.perk` screens. Start wi
 
 ## Developer experience
 
-Perk 0.11 supports `perk native doctor` and `perk native run macos`. The Hello example opens a native SwiftUI window with a working greeting and counter. The development checkout also supports `perk native build macos`.
+Perk 0.11 supports `perk native doctor` and `perk native run macos`. The Hello example opens a native SwiftUI window with a working greeting and counter. Perk 0.12 adds `perk native build macos`.
 
-Run `cargo run -p perk-cli -- native run macos -p todos` from the repository root. The unchanged Todos screen uses the shared Swift runtime and the Rust server on port 3011. The development checkout keeps Mac debug sessions in memory because ad hoc rebuilds can trigger a Keychain prompt for an earlier executable.
+Run `cargo run -p perk-cli -- native run macos -p todos` from the repository root. The unchanged Todos screen uses the shared Swift runtime and the Rust server on port 3011. Perk 0.12 keeps Mac debug sessions in memory because ad hoc rebuilds can trigger a Keychain prompt for an earlier executable.
 
 ### Keyboard acceptance check
 

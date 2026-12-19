@@ -226,7 +226,7 @@ Perk supplies `onMount`, `onDestroy`, `$effect` and `tick` as browser helpers. U
 
 ### Browser modules
 
-**In development for P22.** Use `useModule` in a page or layout script to load behaviour only where the corresponding HTML exists. The compiler includes the loader only on pages that use it.
+Use `useModule` in a page or layout script to load behaviour only where the corresponding HTML exists. The compiler includes the loader only on pages that use it.
 
 ```svelte
 <script>

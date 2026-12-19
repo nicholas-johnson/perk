@@ -10,7 +10,7 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div class="hero-intro">
-  <a class="badge" href="/docs/perk-0-11/"><b>v0.11</b> What’s new →</a>
+  <a class="badge" href="/docs/perk-0-12/"><b>v0.12</b> What’s new →</a>
   <h1>Svelte-style pages.<br><span class="r">Rendered in Rust.</span></h1>
   <p class="sub">Serve HTML with just enough JavaScript. Add SwiftUI and Jetpack Compose screens on the same routes.</p>
 </div>
@@ -77,11 +77,11 @@ perk dev</code></pre>
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.11</p><h2 id="release-title">Keep a player running between pages</h2><p>Check access before loading a chapter and keep the audio playing while readers browse the library.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.12</p><h2 id="release-title">Load comments when the thread appears</h2><p>Give a shared layout one rule for loading the comments panel. Perk mounts it when the thread appears and cleans it up when readers move on.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/runtime-api/#route-guards-and-middleware"><span class="num">Route guards</span><h3>Check access once</h3><p>Share a viewer from Axum middleware with guards and data loaders for the same request.</p></a>
-  <a class="card" href="/docs/pages-and-routes/#persistent-layouts-and-history"><span class="num">Layouts</span><h3>Keep your place</h3><p>Start a player in a shared layout and clean it up when the reader leaves the layout.</p></a>
-  <a class="card" href="/docs/native-screens/#responsive-layouts"><span class="num">Native screens</span><h3>Make room for detail</h3><p>Show a list on a phone and open the selected chapter alongside it on a wider screen.</p></a>
+  <a class="card" href="/docs/state-and-events/#browser-modules"><span class="num">Browser modules</span><h3>Wait for a match</h3><p>Pass a selector to <code>useModule</code> so chapters without comments skip the download.</p></a>
+  <a class="card" href="/docs/perk-0-12/#clean-up-on-navigation"><span class="num">Navigation</span><h3>Leave a thread</h3><p>Use the mount’s abort signal to stop requests and remove listeners when the reader leaves.</p></a>
+  <a class="card" href="/docs/cli/#perk-native"><span class="num">macOS</span><h3>Open your app in Finder</h3><p>Build a locally signed Mac app with your own icon. Tab between controls and press Return to activate them.</p></a>
 </div>
 </section>
 

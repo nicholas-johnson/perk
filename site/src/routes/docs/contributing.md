@@ -19,7 +19,7 @@ Check the [open good first issues on GitHub](https://github.com/nicholas-johnson
 
 ```text
 perk/
-├── Cargo.toml                     workspace: edition 2024, version 0.11.0
+├── Cargo.toml                     workspace: edition 2024, version 0.12.0
 ├── README.md
 ├── crates/
 │   ├── perk-compiler/          build-time compiler
