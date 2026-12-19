@@ -572,10 +572,13 @@ dialog.search::backdrop { background: rgba(10, 8, 6, 0.55); backdrop-filter: blu
 @media (max-width: 440px) {
   :is(.landing, .page-index) .topbar .wordmark { display: none; }
 }
-@media (max-width: 365px) {
+@media (max-width: 400px) {
   .topbar-inner { padding-inline: 4px; gap: 2px; }
   .topbar .primary a { padding-inline: 3px; }
   .topbar .actions > * { width: 32px; padding-inline: 0; justify-content: center; }
+}
+@media (max-width: 355px) {
+  :is(.landing, .page-index) .topbar .gh { display: none; }
 }
 @media (max-width: 389px) {
   .hero-bench-foot, .hero-bench-head, .hero-bench-chart figcaption { column-gap: 5px; }
