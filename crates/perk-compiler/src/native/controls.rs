@@ -253,6 +253,9 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
             }
         }
         "Audio" | "Video" => {
+            if tag == "Audio" && has("seek") && number("seek")?.is_some_and(|n| n < 0.0) {
+                return Err(error("seek must be nonnegative seconds"));
+            }
             require("label")?;
             let Some(url) = static_value(require("src")?) else {
                 return Err(error("src needs a literal HTTPS URL"));
@@ -322,6 +325,28 @@ mod tests {
     }
 
     #[test]
+    fn audio_events_use_numeric_seconds_and_fraction() {
+        let page = r#"<script>
+            let target = $state(1);
+            let value = $state(0);
+            let status = $state("");
+        </script><Screen>
+            <Audio label="Track" src="https://example.org/song.mp3" seek={target}
+                onstatus={(s) => status = s} onplay={() => status = "play"}
+                onpause={() => status = "pause"} onended={() => status = "end"}
+                onerror={() => status = "error"} ontimeupdate={(n) => value = n}
+                onprogress={(n) => value = n} ondurationchange={(n) => value = n}
+                onseeked={(n) => value = n} />
+        </Screen>"#;
+        let screen = compile_tree("audio-events", &[("index.native.perk", page)]).unwrap().screens;
+        assert!(screen.contains(r#""seek":{"path":["target"]}"#));
+        assert_eq!(screen.matches(r#""inputType":"number""#).count(), 4);
+        for event in ["status", "play", "pause", "ended", "error", "timeupdate", "progress", "durationchange", "seeked"] {
+            assert!(screen.contains(&format!(r#""{event}":{{"#)), "{screen}");
+        }
+    }
+
+    #[test]
     fn invalid_contracts_do_not_reach_the_platform() {
         for (widget, reason) in [
             (r#"Toggle label="On" bind:value={text}"#, "boolean"),
@@ -366,6 +391,10 @@ mod tests {
                 r#"Camera label="Photo" name="photo" action="/upload" accept="*/*""#,
                 "image/*",
             ),
+            (r#"Audio label="Track" src="http://example.org/song""#, "HTTPS"),
+            (r#"Audio label="Track" src="https://example.org/song" seek="-1""#, "nonnegative"),
+            (r#"Audio label="Track" src="https://example.org/song" seek={text}"#, "number"),
+            (r#"Audio label="Track" src="https://example.org/song" onplay={(v) => text = v}"#, "passes no value"),
             (r#"Video label="Demo" src="file:///tmp/demo""#, "HTTPS"),
             (
                 r#"SwipeAction label="Delete" onclick={(v) => text = v}"#,

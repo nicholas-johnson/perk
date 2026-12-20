@@ -1,11 +1,11 @@
 ---
 title: Roadmap
-description: New web and native features in Perk 0.12, implementation milestones and current limits.
+description: Native audio features in Perk 0.13, implementation milestones and current limits.
 section: Project
 order: 702
 ---
 
-**Perk 0.12 adds conditional browser modules, keyboard navigation on macOS and locally signed Mac apps.** See the [upgrade guide](/docs/perk-0-12/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**Perk 0.13 adds audio seeking and playback events on iOS and Android.** See the [upgrade guide](/docs/perk-0-13/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
 **Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
@@ -109,7 +109,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 
 ## What exists today
 
-| Area | Available in 0.12 |
+| Area | Available in 0.13 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, prop aliases, rest forwarding, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
@@ -128,9 +128,9 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Developer tools | [Template checks](/docs/cli/#perk-check) with optional TypeScript, accessibility warnings, [prop rename and references](/docs/cli/#perk-lsp), projected types, browser tests and coverage |
 
-## Perk 0.12 and beyond
+## Perk 0.13 and beyond
 
-Perk 0.12 adds keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 and P18 are planned. P23 remains a proposal from Fictionite.
+Perk 0.13 adds a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 and P18 are planned. P23 remains a proposal from Fictionite.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |

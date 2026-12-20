@@ -146,6 +146,35 @@ Use `onlongpress` on a button for a secondary action. Keep an accessible alterna
 
 The example also includes reusable cards, profile badges, settings rows and empty states. Its `Map`, `Chart`, `Canvas` and `RichText` components wrap app-provided native views. They demonstrate a location, a two-bar comparison, a progress ring and inline emphasis. The map uses MapKit on iOS and a map-app intent on Android.
 
+### Seek and track audio playback
+
+On iOS and Android, `Audio` shows play and pause controls, elapsed time and a seek slider for recordings with a known duration. Releasing the slider commits the seek. Playback pauses when the app leaves the foreground. After a load or playback error, the listener can retry.
+
+```perk partial title=audio.native.perk
+<script>
+  let playback = $state("loading");
+  let elapsed = $state(0);
+  let target = $state(0);
+</script>
+<Screen>
+  <Audio label="Interview" src="https://media.example.invalid/interview.m4a"
+    seek={target} onstatus={(s) => playback = s} ontimeupdate={(n) => elapsed = n} />
+  <Text>Interview {playback}</Text>
+  <Button onclick={() => target = elapsed + 15}>Skip ahead 15 seconds</Button>
+</Screen>
+```
+
+Replace the example URL with a literal HTTPS URL. The optional `seek` value is an absolute position in nonnegative seconds. The player applies it when the duration becomes available and whenever the value changes, clamping to the end of the recording. Keep the seek target separate from elapsed time so that playback updates do not trigger more seeks.
+
+| Handler | Value |
+| --- | --- |
+| `onstatus` | `loading`, `ready`, `playing`, `paused`, `ended` or `error` |
+| `ontimeupdate` | Position in seconds, approximately twice per second during playback and after seeking or finishing |
+| `ondurationchange` | Duration in seconds when known |
+| `onprogress` | Fraction played from 0 to 1 when duration is known |
+| `onseeked` | Actual position in seconds after a seek completes |
+| `onplay`, `onpause`, `onended`, `onerror` | No argument. For example, `onended={() => finished = true}` |
+
 ## Offline text and purchases
 
 These features ship in Perk 0.11. Use the local CLI to regenerate both native projects. The server runs Rust. The app owns the download controls, system dialogs and store UI.

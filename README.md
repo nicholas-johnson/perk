@@ -12,7 +12,7 @@ the interactive parts. Readers get HTML they can use before JavaScript runs.
 
 [Build your first page](https://perk-rs.com/tutorials/your-first-page/) · [Documentation](https://perk-rs.com/docs/) · [Examples](examples) · [Benchmarks](https://perk-rs.com/benchmark/) · [CLI on crates.io](https://crates.io/crates/perk-cli)
 
-**[New in 0.12](https://perk-rs.com/docs/perk-0-12/)** · Load [browser modules](examples/navigation) when their HTML appears, navigate Mac apps with the keyboard and build a locally signed macOS app.
+**[New in 0.13](https://perk-rs.com/docs/perk-0-13/)** · Seek through [native audio](examples/native-controls/src/routes/media.native.perk) on iOS and Android, skip to a timestamp and track playback with events.
 
 [Deploy the Hello example to Render](https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk) as a static site. Review the settings in Render before confirming.
 
@@ -452,7 +452,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.12", features = ["redis"] }
+perk = { version = "0.13", features = ["redis"] }
 ```
 
 ```rust
@@ -560,7 +560,7 @@ appear in document order even with JavaScript disabled.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.12 versions of the CLI, compiler and runtime.
+Use matching 0.13 versions of the CLI, compiler and runtime.
 
 ### Components
 

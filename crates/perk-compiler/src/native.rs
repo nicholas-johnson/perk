@@ -251,7 +251,8 @@ macro_rules! widgets {
 
 widgets! {
     "Alert" => ["class", "open", "title", "message"], ["oninput", "onconfirm"], None;
-    "Audio" => ["class", "src", "label"], [], None;
+    "Audio" => ["class", "src", "label", "seek"],
+        ["onstatus", "onplay", "onpause", "onended", "onerror", "ontimeupdate", "ondurationchange", "onseeked", "onprogress"], None;
     "Avatar" => ["class", "src", "alt"], [], None;
     "Badge" => ["class"], [], Text;
     "Button" => ["action", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
@@ -379,7 +380,7 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
     if inside.contains(&"Button")
         && (NOT_IN_BUTTON.contains(&tag)
             || (!w.events.is_empty() && tag != "Preference")
-            || matches!(tag, "Menu" | "Audio" | "Video" | "Pager" | "Carousel"))
+            || matches!(tag, "Menu" | "Video" | "Pager" | "Carousel"))
     {
         return Err(Diag::new(e.pos, format!("`<{tag}>` cannot go inside a `<Button>`")).help("a press has one target. Put them side by side in a `<Row>`"));
     }
@@ -423,7 +424,7 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                 return Err(Diag::new(*pos, format!("`<{tag}>` has no `{name}` event")).help(help));
             }
             let assign = check_assign(js, *pos, state, known)?;
-            if !matches!(tag, "NativeView" | "WebView") && matches!(name, "onclick" | "onlongpress" | "onconfirm" | "oncancel" | "onsubmit")
+            if !matches!(tag, "NativeView" | "WebView") && matches!(name, "onclick" | "onlongpress" | "onconfirm" | "oncancel" | "onsubmit" | "onplay" | "onpause" | "onended" | "onerror")
                 && let Some(param) = &assign.param
             {
                 return Err(Diag::new(*pos, format!("`{name}` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. `oninput` passes the text in a field"));
@@ -1045,7 +1046,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
                         let ty = contract.as_ref().and_then(|c| c.events.get(event)).copied()
                             .or_else(|| match (e.tag.as_str(), event) {
-                                ("Download", "progress") => Some(NativeType::Number),
+                                ("Download", "progress") | ("Audio", "timeupdate" | "durationchange" | "seeked" | "progress") => Some(NativeType::Number),
                                 (_, "input") => controls::input_type(&e.tag),
                                 _ => None,
                             });

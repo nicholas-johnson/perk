@@ -1,5 +1,8 @@
 <script>
   let status = $state("No image selected");
+  let playback = $state("loading");
+  let elapsed = $state(0);
+  let target = $state(0);
   let show = $state(false);
 </script>
 <Screen title="Media">
@@ -13,7 +16,10 @@
       {#if show}
         <Text>Replace these example URLs with your own HTTPS media to play them.</Text>
         <Video label="Example video" src="https://media.example.invalid/clip.mp4" />
-        <Audio label="Example recording" src="https://media.example.invalid/voice.m4a" />
+        <Audio label="Example recording" src="https://media.example.invalid/voice.m4a"
+          seek={target} onstatus={(s) => playback = s} ontimeupdate={(n) => elapsed = n} />
+        <Text>Recording {playback}</Text>
+        <Button onclick={() => target = elapsed + 15}>Skip ahead 15 seconds</Button>
       {/if}
     </Stack>
   </Scroll>

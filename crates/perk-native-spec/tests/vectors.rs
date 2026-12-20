@@ -430,6 +430,31 @@ fn run(name: &str, document: &Value, params: &[(&str, &str)], steps: Vec<Step>) 
 }
 
 #[test]
+fn audio_time_updates_drive_numeric_seek_targets() {
+    let source = r#"<script>
+        let elapsed = $state(0);
+        let target = $state(0);
+    </script>
+    <Screen>
+        <Audio label="Talk" src="https://example.org/talk.m4a" seek={target}
+            ontimeupdate={(n) => elapsed = n} onended={() => elapsed = 0} />
+        <Button onclick={() => target = elapsed + 15}>Skip ahead</Button>
+    </Screen>"#;
+    let compiled = compile("audio-seek", &[("index.native.perk".into(), source.into())]);
+    let mut screen = Screen::open(document(&compiled, "/"), &BTreeMap::new()).unwrap();
+    let initial = screen.resolve(&[]);
+    assert!(!screen.dispatch(&initial, "0.0", "timeupdate", Some("NaN")));
+    assert!(screen.dispatch(&initial, "0.0", "timeupdate", Some("2.75")));
+    let playing = screen.resolve(&[]);
+    assert_eq!(playing.tree[0]["children"][0]["attrs"]["seek"], "0");
+    assert!(screen.dispatch(&playing, "0.1", "click", None));
+    let skipped = screen.resolve(&[]);
+    assert_eq!(skipped.tree[0]["children"][0]["attrs"]["seek"], "17.75");
+    assert!(screen.dispatch(&skipped, "0.0", "ended", None));
+    assert!(matches!(screen.state["elapsed"], Val::Num(0.0)));
+}
+
+#[test]
 fn responsive_screen() {
     let source = r#"<script>let shown = $state(false);</script>
     <Screen title={viewport.compact ? "narrow" : viewport.medium ? "middle" : "wide"}>
