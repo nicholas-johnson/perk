@@ -17,7 +17,11 @@ pub struct AppState {
 }
 
 pub fn app(upstream_latency: Duration, secure_cookies: bool) -> perk::App<AppState> {
-    let state = AppState { accounts_service: upstream::AccountsService::demo(upstream_latency) };
+    with_service(upstream::AccountsService::demo(upstream_latency), secure_cookies)
+}
+
+pub fn with_service(accounts_service: upstream::AccountsService, secure_cookies: bool) -> perk::App<AppState> {
+    let state = AppState { accounts_service };
     generated::operations::register(perk::App::new(generated::manifest(), state))
         .secure_cookies(secure_cookies)
         .action("/account/profile", actions::update_profile)

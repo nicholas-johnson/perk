@@ -93,8 +93,10 @@ The [browser budget check](https://github.com/nicholas-johnson/perk/blob/main/.g
 | Counter | 6,713 B | 3,074 B | 0 B |
 | [Quantity editor](/docs/state-and-events/#derived-values-and-bindings) | 9,600 B | 3,754 B | 54 B |
 | [Keyed records](/docs/blocks-and-updates/#editing-server-records) | 15,375 B | 6,682 B | 135 B |
-| Account | 12,576 B | 5,350 B | 123 B |
-| [Enhanced profile](/docs/form-actions/#progressive-enhancement) | 13,987 B | 6,435 B | 49 B |
+| Account | 16,700 B | 7,244 B | 123 B |
+| [Enhanced profile](/docs/form-actions/#progressive-enhancement) | 18,111 B | 8,329 B | 49 B |
+
+The signed-in demo pages include the browser module lifecycle. They also load a shared 1,165 B sign-out listener, measured separately by CI.
 
 Run `perk routes` in the account demo to see the breakdown. Shared modules are cached by URL, so adding the two cold totals would count some files twice. Externally hosted dependencies and unbundled user imports are outside these figures.
 

@@ -476,3 +476,46 @@ async fn operations_validate_inputs_and_isolate_queries_and_sessions() {
     let oversized = Value::Array(vec![json!(["viewer",{}]); 33]);
     assert_eq!(send(&router, req(query, &alice, oversized)).await.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn logout_revokes_other_tabs_and_rejects_stale_forms_after_an_identity_change() {
+    let (router, _) = setup().await;
+    let alice = sign_in(&router, "alice").await;
+    let profile = send(&router, get("/account/profile", Some(&alice))).await;
+    assert_eq!(profile.header("cache-control"), "private, no-store");
+    let token = profile.csrf();
+    let public = send(&router, get("/article", Some(&alice))).await;
+    assert_eq!(public.header("cache-control"), "public, max-age=300");
+    assert!(public.cookie().is_none());
+    assert!(!public.body.contains(&token));
+    let logout = send(&router, post("/logout", Some(&alice), &format!("_csrf={token}"))).await;
+    assert_eq!(logout.status, StatusCode::SEE_OTHER);
+    let data = "/account/__data.json?__only=account";
+    assert_eq!(send(&router, get(data, Some(&alice))).await.status, StatusCode::UNAUTHORIZED);
+
+    let bob = sign_in(&router, "bob").await;
+    let stale = post("/account/profile", Some(&bob), &format!("_csrf={token}&name=Stale"));
+    assert_eq!(send(&router, stale).await.status, StatusCode::BAD_REQUEST);
+    let current = send(&router, get(data, Some(&bob))).await;
+    assert_eq!(current.header("cache-control"), "private, no-store");
+    assert!(current.body.contains("Bob Marley"));
+    assert!(!current.body.contains("Alice"));
+}
+
+#[tokio::test]
+async fn static_article_and_stylesheet_work_below_a_base_path() {
+    let dir = std::env::temp_dir().join(format!("perk-subpath-{}", std::process::id()));
+    let app = account_demo::app(Duration::ZERO, true).base("/preview");
+    app.build(&dir).await.unwrap();
+    let html = std::fs::read_to_string(dir.join("article/index.html")).unwrap();
+    assert!(html.contains("href=\"/preview/"));
+    for href in html.split("href=\"").skip(1).map(|part| part.split('"').next().unwrap()) {
+        if href.starts_with('/') {
+            assert!(href == "/preview" || href.starts_with("/preview/"), "{href}");
+        }
+    }
+    let css = html.split("href=\"/preview/").skip(1)
+        .map(|part| part.split('"').next().unwrap()).find(|path| path.ends_with(".css")).unwrap();
+    assert!(dir.join(css).is_file());
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -40,6 +40,7 @@
       busy = false;
     }
   }
+  useModule("./session.js");
 </script>
 
 <title>Notification settings</title>

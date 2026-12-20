@@ -7,7 +7,7 @@ order: 104
 
 ## Upgrade from 0.12
 
-Install the matching CLI.
+See [compatibility and upgrades](/docs/compatibility/) for the migration checklist and server rollback procedure. Install the matching CLI.
 
 ```sh
 cargo install perk-cli --version 0.13.0 --locked

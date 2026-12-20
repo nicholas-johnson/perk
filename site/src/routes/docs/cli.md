@@ -34,7 +34,7 @@ Inside a checkout of the repository you can also run it without installing, as `
 | `perk routes` | Lists every route, which clients it has, how it is served, and the JavaScript and CSS it ships. |
 | `perk build [dir]` | Runs the app's own `build` command from a release build. |
 | `perk serve [addr]` | Runs the app's own `serve` command from a release build. |
-| `perk native <command>` | Builds the app's [phone screens](/docs/native-screens/) into an iOS app and an Android app: `doctor`, `run` and `build`. |
+| `perk native <command>` | Builds [native screens](/docs/native-screens/) for [macOS](/docs/macos/), iOS and Android: `doctor`, `run` and `build`. |
 
 `perk --help` lists them, and `perk <command> --help` shows a command's options. Every command that acts on an app takes `-p <package>`. Without it, the command uses the only binary package in the workspace that depends on `perk`, or the one whose directory you are in.
 
@@ -96,7 +96,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.13.x writes `perk = "0.13"` and `perk-compiler = "0.13"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.14.x writes `perk = "0.14"` and `perk-compiler = "0.14"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -233,7 +233,7 @@ perk native build android    # a signed .aab for Google Play
 
 `perk native` turns the app's `.native.perk` screens into a native app. There is no Xcode or Gradle project to keep: each run writes one under `target/perk-native/<package>/`, from templates built into the command, holding the screens and the settings from [`[native]` in `perk.toml`](/docs/configuration/#native). The [phone app tutorial](/tutorials/phone-app/) walks through all of it.
 
-On macOS 14 or newer, install Xcode 15 or newer or the matching Command Line Tools. From the Perk repository, run `cargo run -p perk-cli -- native run macos -p hello`. Perk builds a SwiftUI app under `target/perk-native/hello/macos/hello.app`, signs it for local use and opens a window. Mobile integrations such as camera capture, purchases, embedded web content and custom native views are unavailable.
+On macOS 14 or newer, install Xcode 15 or newer or the matching Command Line Tools. From the Perk repository, run `cargo run -p perk-cli -- native run macos -p hello`. Perk builds a SwiftUI app under `target/perk-native/hello/macos/hello.app`, signs it for local use and opens a window. See [macOS apps](/docs/macos/) for shortcuts, local release builds and platform limits.
 
 Tab and Shift-Tab move between controls, including individual list actions. Press Space or Return to activate a focused button, checkbox or linked row. The Navigate menu offers Back (`⌘[`) and Reload (`⌘R`). Reload preserves local screen state. Mac debug builds keep the session token in memory so rebuilding the app avoids Keychain prompts. Quitting the app ends access to that session.
 

@@ -5,11 +5,11 @@ section: Core concepts
 order: 207
 ---
 
-A route can have two views. `src/routes/work/[slug].perk` is the web page: Rust writes its first HTML, and a browser module updates the blocks that read `$state`. `src/routes/work/[slug].native.perk` is the phone screen for that same path. Android and iOS share that one screen. The server is not a third design. It hosts the data both clients call, and it compiles the web view.
+A route can have two views. `src/routes/work/[slug].perk` is the web page: Rust writes its first HTML, and a browser module updates the blocks that read `$state`. `src/routes/work/[slug].native.perk` is the phone screen for that same path. Android, iOS and [macOS](/docs/macos/) share that one screen. The server is not a third design. It hosts the data both clients call, and it compiles the web view.
 
 An unmarked `.perk` file stays a web page. Nothing in an existing app has to change until a screen exists.
 
-The word *native* on this page means the phone. A web page's render function is still ordinary Rust; that is a different use of the word, and the [introduction](/docs/introduction/) uses it that way.
+This page covers the phone runtime. See [Mac platform limits](/docs/macos/#platform-limits) before sharing mobile integrations with a desktop app. A web page's render function is still ordinary Rust; that is a different use of the word, and the [introduction](/docs/introduction/) uses it that way.
 
 `perk native` builds the screens into a phone app for iOS and for Android. SwiftUI and Jetpack Compose provide the app shell, navigation and built-in controls. The native runtime requires no browser or JavaScript engine. The [phone app tutorial](/tutorials/phone-app/) builds one from an empty directory, and [CLI](/docs/cli/#perk-native) lists the commands.
 
@@ -150,7 +150,7 @@ The example also includes reusable cards, profile badges, settings rows and empt
 
 On iOS and Android, `Audio` shows play and pause controls, elapsed time and a seek slider for recordings with a known duration. Releasing the slider commits the seek. Playback pauses when the app leaves the foreground. After a load or playback error, the listener can retry.
 
-```perk partial title=audio.native.perk
+```perk partial title=interview.native.perk
 <script>
   let playback = $state("loading");
   let elapsed = $state(0);

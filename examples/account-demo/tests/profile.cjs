@@ -8,7 +8,8 @@ const { join, resolve } = require("node:path");
 const assert = require("node:assert/strict");
 
 async function exercise(browser, origin, enabled) {
-  const page = await browser.newPage({ javaScriptEnabled: enabled });
+  const context = await browser.newContext({ javaScriptEnabled: enabled });
+  const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const errors = [], reads = [], posts = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -34,7 +35,13 @@ async function exercise(browser, origin, enabled) {
     await save.click();
   }
   if (enabled) await page.getByText("Downloaded March invoice").waitFor();
-  await submit("   ");
+  if (enabled) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("textbox", {name: "Display name"}).fill("   ");
+    await page.keyboard.press("Tab");
+    assert.equal(await save.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press("Enter");
+  } else await submit("   ");
   await page.locator("#name-error").filter({ hasText: "1 to 60" }).waitFor();
   assert.equal(await input.inputValue(), "   ");
   assert.equal(posts[0].headers()["perk-client"], enabled ? "enhanced" : undefined);
@@ -45,12 +52,19 @@ async function exercise(browser, origin, enabled) {
     assert.equal(page.url(), profile);
     assert.deepEqual(reads, []);
     assert.match(await page.content(), /Loading activity…/);
-    await page.close();
+    await context.close();
     return;
   }
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   assert.equal(await input.getAttribute("aria-invalid"), "true");
   assert.deepEqual(reads, ["activity"]);
+  const accessibility = await page.context().newCDPSession(page);
+  const tree = async () => (await accessibility.send("Accessibility.getFullAXTree")).nodes;
+  const nodes = await tree();
+  assert.ok(nodes.some(node => node.role.value === "textbox" && node.name.value === "Display name"
+    && node.description?.value.includes("1 to 60")));
+  assert.ok(nodes.some(node => node.role.value === "alert" &&
+    node.properties.some(p => p.name === "live" && p.value.value === "assertive")));
 
   // Let the first GET reach Rust, but deliver its old snapshot after the second save.
   const data = profile + "/__data.json?__only=account";
@@ -99,11 +113,20 @@ async function exercise(browser, origin, enabled) {
   assert.equal(await page.locator("form[aria-busy=true]").count(), 0);
   assert.equal(posts.length, 5);
 
+  assert.ok((await tree()).some(node => node.role.value === "status" &&
+    node.properties.some(p => p.name === "live" && p.value.value === "polite")));
+  const other = await context.newPage();
+  other.setDefaultTimeout(6000);
+  await other.goto(origin + "/notifications");
+  await other.goto(origin + "/account");
+  await other.getByText("Lost response").waitFor();
   const logout = page.waitForResponse(res => res.url() === origin + "/logout");
   await page.getByText("Sign out").click();
   assert.equal((await logout).status(), 200);
   assert.equal((await logout).headers()["content-type"], "application/json");
   await page.waitForURL(origin + "/");
+  await other.waitForURL(origin + "/");
+  assert.doesNotMatch(await other.content(), /Lost response|invoice/);
   // Check the three authored source states and built-in Retry without changing server fixtures.
   const activity = profile + "/__data.json?__only=activity";
   await page.route(activity, route => route.fulfill({ status: 503 }), { times: 1 });
@@ -116,6 +139,11 @@ async function exercise(browser, origin, enabled) {
   await page.getByText("Added a payment method").waitFor();
   assert.equal(await page.textContent("#saved"), "Bob Marley");
   assert.doesNotMatch(await page.textContent("body"), /Lost response|invoice/);
+  // Returning to a history entry after a different login must fetch fresh data.
+  await other.goBack();
+  await other.locator("#reader").filter({hasText: "Bob Marley"}).waitFor();
+  assert.doesNotMatch(await other.content(), /Lost response/);
+  await other.close();
   // The multipart body must retain both the selected file and submitter.
   await page.locator("form[action='/account/profile']").evaluate(form => {
     form.enctype = "multipart/form-data";
@@ -134,12 +162,19 @@ async function exercise(browser, origin, enabled) {
   await page.locator("#saved").filter({ hasText: "Bob saved" }).waitFor();
   assert.match(posts.at(-1).headers()["content-type"], /^multipart\/form-data; boundary=/);
   assert.deepEqual(await page.evaluate(() => window.upload), ["note.txt", "profile"]);
+  // The account page submits a plain POST, unlike the enhanced profile.
+  const account = await context.newPage();
+  await account.goto(origin + "/account");
+  await account.getByRole("button", {name: "Sign out"}).click();
+  await page.waitForURL(origin + "/");
+  await account.close();
+  await login("bob");
   await page.context().clearCookies();
   await submit("Expired");
   assert.equal(await status.getByText("Sign in").getAttribute("href"), origin + "/login");
   assert.equal(await page.locator("form[aria-busy=true]").count(), 0);
   assert.deepEqual(errors, []);
-  await page.close();
+  await context.close();
 }
 
 async function operations(browser, origin) {

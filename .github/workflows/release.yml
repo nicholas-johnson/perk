@@ -17,40 +17,22 @@ name: Release
 on:
   push:
     branches: [main]
-    # Docs, site and example changes don't change what's on crates.io.
-    paths:
-      - "crates/**"
-      - "Cargo.toml"
   workflow_dispatch:
 
-# Pushes made with GITHUB_TOKEN don't start new workflow runs, so the bump
-# commit below can't trigger another release.
-
-concurrency:
-  # Queue releases one at a time; never cancel one halfway through publishing.
-  group: release
-  cancel-in-progress: false
-
 permissions:
-  contents: write # push the bump commit and tag
-  id-token: write # crates.io trusted publishing
+  contents: read
 
 jobs:
-  release:
+  prepare:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          # Release the tip of main, not the pushed commit: a queued run must
-          # build on the bump commit the previous run pushed.
-          ref: main
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Test
-        run: cargo test --workspace
-
       - name: Bump the patch version
         id: bump
         run: |
@@ -59,38 +41,87 @@ jobs:
             echo "HEAD is already tagged v$current. Skipping automatic release."
             exit 0
           fi
+          # A docs push may supersede a pending crate push. Compare the full
+          # unpublished change set so those crate changes still get released.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            base=$(git describe --tags --match 'v[0-9]*' --abbrev=0)
+            changes=$(git diff --name-only "$base" HEAD -- crates/ Cargo.toml)
+            if [[ -z "$changes" ]]; then
+              echo "No crate changes since $base."
+              exit 0
+            fi
+          fi
           IFS=. read -r major minor patch <<< "$current"
           next="$major.$minor.$((patch + 1))"
           sed -i "s/^version = \"$current\"$/version = \"$next\"/" Cargo.toml
           python3 .github/scripts/sync-versions.py
           cargo update --workspace
+          git diff --binary > "$RUNNER_TEMP/version.patch"
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "Releasing $current -> $next"
 
-      - name: Commit and tag
+      - uses: actions/upload-artifact@v4
         if: steps.bump.outputs.version != ''
+        with:
+          name: candidate-version
+          path: ${{ runner.temp }}/version.patch
+          if-no-files-found: error
+          overwrite: true
+
+  checks:
+    needs: prepare
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/pages.yml
+    with:
+      candidate: ${{ needs.prepare.outputs.version != '' }}
+      checks_only: ${{ github.event_name == 'workflow_dispatch' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+  release:
+    needs: [prepare, checks]
+    if: needs.prepare.outputs.version != ''
+    # New checks may supersede old checks. Never interrupt a publish.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Publish only the revision that passed the checks.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: ./.github/actions/apply-candidate
+      - name: Commit and tag
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Release v${{ steps.bump.outputs.version }}"
-          git tag "v${{ steps.bump.outputs.version }}"
+          git commit -m "Release v${{ needs.prepare.outputs.version }}"
+          git tag "v${{ needs.prepare.outputs.version }}"
 
+      # GITHUB_TOKEN pushes do not trigger another workflow run.
       # Pushed before publishing: if main moved while this ran, the push is
       # rejected and nothing reaches crates.io (the run queued behind this one
       # releases instead). If publishing then fails, the tag stays and the
       # next release takes the following patch number.
       - name: Push the bump commit and tag
-        if: steps.bump.outputs.version != ''
-        run: git push --atomic origin HEAD:main "v${{ steps.bump.outputs.version }}"
+        run: git push --atomic origin HEAD:main "v${{ needs.prepare.outputs.version }}"
 
       - uses: rust-lang/crates-io-auth-action@v1
-        if: steps.bump.outputs.version != ''
         id: auth
 
       # Publishes in dependency order (perk-config first). Cargo verifies each
       # crate builds from its packaged sources before uploading it.
       - name: Publish to crates.io
-        if: steps.bump.outputs.version != ''
-        run: cargo publish --workspace
+        run: cargo publish --locked --workspace
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

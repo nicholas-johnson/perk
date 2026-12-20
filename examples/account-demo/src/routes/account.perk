@@ -3,6 +3,7 @@
   let name: string = $state(account.displayName);
   let editing = $state(false);
   let showActivity = $state(false);
+  useModule("./session.js");
 </script>
 
 <title>Your account</title>

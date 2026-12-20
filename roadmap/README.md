@@ -31,7 +31,7 @@ Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/
 
 ## Towards 1.0
 
-Perk 0.13 adds a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 and P18 are planned. P23 remains a proposal from Fictionite.
+Perk 0.14 adds Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](../site/src/routes/docs/compatibility.md) and tests upgrades and rollback. P23 remains a proposal from Fictionite.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -41,9 +41,9 @@ Perk 0.13 adds a seek slider, programmatic seeking and playback events to native
 | [P14](p14-mobile-components.md) | Mobile components | Free native widget names for web imports and expand the shared iOS and Android controls. |
 | [P15](p15-native-maturity.md) | Native maturity | Test physical devices and integrate camera capture, offline downloads and purchases. |
 | [P16](p16-responsive-layouts.md) | Responsive native layouts | Adapt grids, styles and list-detail navigation to the window on phones and tablets. |
-| [P17](p17-native-desktop.md) | Native desktop apps | Build existing `.native.perk` screens into SwiftUI apps for macOS, with Windows to follow. |
-| [P17.1](p17-1-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
-| [P18](p18-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
+| [P17](p17-native-desktop.md) | Native desktop apps | Build and test SwiftUI apps for macOS. Windows is a follow-up. |
+| [P17.1](p17-1-production-readiness.md) | Production readiness | Run security, accessibility and proxy tests against a local HTTP service. |
+| [P18](p18-stability.md) | 1.0 stability | Check the documented interfaces, packaged applications and server rollback before release. |
 | [P19](p19-request-scoped-state.md) | Typed request-scoped state | Share typed Axum extensions across request handlers and track personalised reads for caching. |
 | [P20](p20-route-guards.md) | Route guards and route-level middleware | Apply nested guards before loading protected page or layout data for HTML and data requests. |
 | [P21](p21-persistent-layout-lifecycle.md) | Persistent layout lifecycle | Keep layout effects alive across compatible visits and dispose of them on removal or identity change. |

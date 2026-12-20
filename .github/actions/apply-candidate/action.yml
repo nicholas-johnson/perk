@@ -1,0 +1,11 @@
+name: Apply release candidate
+description: Apply the version and lockfile changes prepared once for this run
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: candidate-version
+        path: ${{ runner.temp }}/candidate-version
+    - shell: bash
+      run: git apply --index "$RUNNER_TEMP/candidate-version/version.patch"

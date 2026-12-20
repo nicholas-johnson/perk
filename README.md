@@ -12,7 +12,7 @@ the interactive parts. Readers get HTML they can use before JavaScript runs.
 
 [Build your first page](https://perk-rs.com/tutorials/your-first-page/) · [Documentation](https://perk-rs.com/docs/) · [Examples](examples) · [Benchmarks](https://perk-rs.com/benchmark/) · [CLI on crates.io](https://crates.io/crates/perk-cli)
 
-**[New in 0.13](https://perk-rs.com/docs/perk-0-13/)** · Seek through [native audio](examples/native-controls/src/routes/media.native.perk) on iOS and Android, skip to a timestamp and track playback with events.
+**[New in 0.14](https://perk-rs.com/docs/perk-0-14/)** · Find unsupported Mac controls before packaging, test the account demo against an HTTP service and plan a server rollback.
 
 [Deploy the Hello example to Render](https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk) as a static site. Review the settings in Render before confirming.
 
@@ -123,13 +123,22 @@ cargo run -p site -- build
 python3 -m http.server 4180 --directory site/dist
 ```
 
-`.github/workflows/pages.yml` runs the tests, builds the site and deploys it to
-GitHub Pages on every push to `main`.
+`.github/workflows/pages.yml` runs the tests on pull requests. On pushes to
+`main`, `.github/workflows/release.yml` runs that same workflow, including
+the GitHub Pages deployment. Publishing waits for the browser, Redis and
+native jobs to pass on the same commit.
 
 ## Run it
 
 ```bash
 cargo test
+```
+
+The live session tests need a disposable Redis server. Run them explicitly
+with the address of your test instance.
+
+```bash
+PERK_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test --locked -p perk --all-features --lib session::tests::redis -- --ignored
 ```
 
 ```bash
@@ -452,7 +461,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.13", features = ["redis"] }
+perk = { version = "0.14", features = ["redis"] }
 ```
 
 ```rust
@@ -560,7 +569,7 @@ appear in document order even with JavaScript disabled.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.13 versions of the CLI, compiler and runtime.
+Use matching 0.14 versions of the CLI, compiler and runtime. See the [compatibility and upgrade guide](site/src/routes/docs/compatibility.md) before deploying a new version.
 
 ### Components
 
@@ -695,9 +704,8 @@ and CLI share; `perk::Config` and `perk_compiler::FileConfig` are its
 
 ## Current capabilities and limits
 
-- **Upstream service**: the accounts service is an in-memory stand-in with
-  latency and call counters. A real HTTP client would replace
-  `examples/account-demo/src/upstream.rs` and nothing else.
+- The accounts service defaults to in-memory records. The [production checks](roadmap/p17-1-production-readiness.md)
+  exercise the HTTP client against a local fixture through Apache.
 - **Scripts** use Oxc for JavaScript scope resolution and TypeScript erasure.
   `$derived` accepts pure template expressions. See the [quantity editor](examples/test-pages/src/routes/quantity.perk)
   for numeric and checkbox bindings, and the [receipt](examples/test-pages/src/routes/receipt.perk)

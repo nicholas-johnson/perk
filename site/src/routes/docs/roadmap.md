@@ -1,11 +1,11 @@
 ---
 title: Roadmap
-description: Native audio features in Perk 0.13, implementation milestones and current limits.
+description: Mac builds and compatibility checks in Perk 0.14, implementation milestones and current limits.
 section: Project
 order: 702
 ---
 
-**Perk 0.13 adds audio seeking and playback events on iOS and Android.** See the [upgrade guide](/docs/perk-0-13/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**Perk 0.14 checks Mac screens before packaging and tests upgrades from earlier releases.** See the [upgrade guide](/docs/perk-0-14/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
 **Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
@@ -109,7 +109,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 
 ## What exists today
 
-| Area | Available in 0.13 |
+| Area | Available in 0.14 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, prop aliases, rest forwarding, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
@@ -128,9 +128,9 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Developer tools | [Template checks](/docs/cli/#perk-check) with optional TypeScript, accessibility warnings, [prop rename and references](/docs/cli/#perk-lsp), projected types, browser tests and coverage |
 
-## Perk 0.13 and beyond
+## Perk 0.14 and beyond
 
-Perk 0.13 adds a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 and P18 are planned. P23 remains a proposal from Fictionite.
+Perk 0.14 adds Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](/docs/compatibility/) and tests upgrades and rollback. P23 remains a proposal from Fictionite.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -140,9 +140,9 @@ Perk 0.13 adds a seek slider, programmatic seeking and playback events to native
 | [P14](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p14-mobile-components.md) | Mobile components | Free native widget names for web imports and expand the shared iOS and Android controls. |
 | [P15](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p15-native-maturity.md) | Native maturity | Test physical devices and integrate camera capture, offline downloads and purchases. |
 | [P16](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p16-responsive-layouts.md) | Responsive native layouts | Adapt grids, styles and list-detail navigation to the window on phones and tablets. |
-| [P17](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-native-desktop.md) | Native desktop apps | Build existing `.native.perk` screens into SwiftUI apps for macOS, with Windows to follow. |
-| [P17.1](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-1-production-readiness.md) | Production readiness | Audit security and accessibility, load-test deployments and exercise a real upstream client. |
-| [P18](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p18-stability.md) | 1.0 stability | Freeze public APIs, test upgrades and publish compatibility and migration policies. |
+| [P17](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-native-desktop.md) | Native desktop apps | Build and test SwiftUI apps for macOS. Windows is a follow-up. |
+| [P17.1](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-1-production-readiness.md) | Production readiness | Run security, accessibility and proxy tests against a local HTTP service. |
+| [P18](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p18-stability.md) | 1.0 stability | Check the documented interfaces, packaged applications and server rollback before release. |
 | [P19](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p19-request-scoped-state.md) | Typed request-scoped state | Share typed Axum extensions across request handlers and track personalised reads for caching. |
 | [P20](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p20-route-guards.md) | Route guards and route-level middleware | Apply nested guards before loading protected page or layout data for HTML and data requests. |
 | [P21](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p21-persistent-layout-lifecycle.md) | Persistent layout lifecycle | Keep layout effects alive across compatible visits and dispose of them on removal or identity change. |
@@ -182,7 +182,7 @@ A route can take several `[param]` segments, a rest segment (`[...path]`, one or
 
 ### Server and operations
 
-- **A real upstream client in the demo.** The demo's accounts service is an in-memory stand-in with latency and call counters. A real HTTP client would replace `examples/account-demo/src/upstream.rs` and nothing else.
+The account demo supports a loopback HTTP service. See the [production checks and measurements](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p17-1-production-readiness.md) for the proxy test and outstanding manual checks.
 
 ### Tooling
 

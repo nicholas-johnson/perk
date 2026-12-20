@@ -1,6 +1,7 @@
 <script>
   import { account, activity } from "$sources";
   let saved = $state(account.displayName);
+  useModule("./session.js");
 </script>
 
 <title>Edit profile</title>

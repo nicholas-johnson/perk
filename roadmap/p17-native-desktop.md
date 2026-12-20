@@ -1,6 +1,6 @@
 # P17 · Native desktop apps
 
-[Roadmap](README.md) · After [P16](p16-responsive-layouts.md) · 17a and 17b released in Perk 0.11 · 17c and 17d released in Perk 0.12 and verified on macOS 15
+[Roadmap](README.md) · After [P16](p16-responsive-layouts.md) · 17a and 17b released in Perk 0.11 · 17c and 17d released in Perk 0.12 and verified on macOS 15 · 17e implemented, manual VoiceOver checks pending
 
 Build native desktop applications from existing `.native.perk` screens. Start with macOS and SwiftUI, then extend the same screen format to Windows. Desktop applications share Rust data sources, actions, authentication and configuration with the existing mobile clients.
 
@@ -47,6 +47,12 @@ Target macOS 14 and later. Use SwiftUI and AppKit for platform integration. Keep
 Build Hello with `PERK_NATIVE_SERVER=https://hello.example.invalid cargo run -p perk-cli -- native build macos -p hello`. Its screen uses local state, so the placeholder origin needs no service. Apps with Rust sources or actions need their own deployed HTTPS server.
 
 Quit the debug app and stop `perk dev`. In Finder, open `target/perk-native/hello/macos/release/hello.app`, change the greeting and increment the counter. This passed on Apple silicon with macOS 15. The app passed strict signature verification and its icon contained ten standard and Retina representations. Set `[native] icon` to a 1024 × 1024 PNG to replace the default Perk logo.
+
+## Compatibility and documentation (17e)
+
+Run `sh .github/scripts/macos.sh` on a Mac with a desktop session and an unlocked Keychain. The macOS CI job runs the same script. It builds and signs Hello, Todos, Navigation and Account Demo, checks the bundles and launches each in a fresh process. The shared Swift suite reads the packaged screens and uses simulated responses for retry, login and logout. A separate test uses a unique Keychain service and removes its test session. The iOS simulator and Android build jobs remain separate.
+
+See [macOS apps](../site/src/routes/docs/macos.md) for the example commands and supported controls. Check VoiceOver, focus and appearance manually. The layout test hosts Hello at 480 and 960 points in Aqua and Dark Aqua. It checks the width received by the screen. Visual contrast and spoken announcements still need human review.
 
 ## Acceptance checks
 

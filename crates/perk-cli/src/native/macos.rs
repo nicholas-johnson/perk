@@ -68,7 +68,85 @@ fn bundle(root: &Path, project: &Project) -> PathBuf {
     dir.join(format!("{}.app", project.package))
 }
 
+/// Check every branch, including the fallback screen, before packaging.
+/// The mobile generators install these integrations, but PerkDesktop does not.
+fn check_screens(project: &Project) -> Result<(), String> {
+    use serde_json::Value;
+    use std::collections::BTreeSet;
+
+    fn visit(node: &Value, missing: &mut BTreeSet<String>) {
+        match node {
+            Value::Object(map) => {
+                if map.contains_key("attrs")
+                    && let Some(name) = node["widget"].as_str()
+                    && matches!(
+                        name,
+                        "Audio"
+                            | "Video"
+                            | "Camera"
+                            | "PhotoPicker"
+                            | "Download"
+                            | "Purchase"
+                            | "RestorePurchases"
+                            | "WebView"
+                            | "NativeView"
+                    )
+                {
+                    missing.insert(format!("<{name}>"));
+                }
+                for child in map.values() {
+                    visit(child, missing);
+                }
+            }
+            Value::Array(nodes) => {
+                for child in nodes {
+                    visit(child, missing);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let manifest: Value =
+        serde_json::from_str(&project.screens).map_err(|e| format!("reading screens.json: {e}"))?;
+    let mut problems = Vec::new();
+    let screens = manifest["screens"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|screen| (screen["path"].as_str().unwrap_or("?"), &screen["document"]));
+    for (path, document) in screens.chain([("not found", &manifest["not_found"])]) {
+        let mut missing = BTreeSet::new();
+        visit(&document["tree"], &mut missing);
+        if !missing.is_empty() {
+            problems.push(format!(
+                "{path}: {}",
+                missing.into_iter().collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "macOS does not support these native controls:\n  {}",
+            problems.join("\n  ")
+        ))
+    }
+}
+
 fn generate(project: &Project) -> Result<PathBuf, String> {
+    check_screens(project)?;
+    let native = &project.config.native;
+    for (configured, feature) in [
+        (!native.link_hosts.is_empty(), "verified links"),
+        (native.auth_start.is_some(), "system authentication sessions"),
+        (native.push_action.is_some(), "push registration"),
+    ] {
+        if configured {
+            status(&format!("warning: macOS does not install {feature}"));
+        }
+    }
     let (server, network) = match project.mode {
         Mode::Run => (
             format!("http://127.0.0.1:{}", project.dev_port()?),
@@ -200,6 +278,26 @@ mod tests {
     use super::*;
     use crate::native::Mode;
     use std::fs;
+
+    #[test]
+    fn reports_mobile_controls_by_route_before_writing_a_bundle() {
+        let mut project = Project::sample("macos-controls", Mode::Run);
+        project.screens = serde_json::json!({
+            "screens": [{"path": "/shop", "document": {"tree": [
+                {"widget": "Stack", "attrs": {}, "children": [
+                    {"then": [{"widget": "Purchase", "attrs": {}}]},
+                    {"widget": "Camera", "attrs": {}},
+                    {"widget": "Camera", "attrs": {}}
+                ]}
+            ]}}],
+            "not_found": {"tree": [{"widget": "WebView", "attrs": {}}]}
+        })
+        .to_string();
+        let error = generate(&project).unwrap_err();
+        assert!(error.contains("/shop: <Camera>, <Purchase>"));
+        assert!(error.contains("not found: <WebView>"));
+        assert!(!project.dir.join("macos").exists());
+    }
 
     #[test]
     fn release_is_separate_and_requires_https() {

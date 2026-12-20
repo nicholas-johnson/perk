@@ -98,9 +98,12 @@ with server("account-demo") as fetch:
     login = measure(fetch, "/login", 0, 0)
     token = re.search(rb'name="_csrf" value="([a-f0-9]+)"', login).group(1)
     fetch("/login", b"user=alice&_csrf=" + token)
-    assert b"Alice Liddell" in measure(fetch, "/account", 13456, 123)
-    measure(fetch, "/notifications", 9499, 74)
-    measure(fetch, "/account/profile", 14178, 49)
+    # Private screens include the browser module lifecycle and share one
+    # dynamically imported sign-out listener. Budget its bytes separately.
+    assert len(fetch("/session.js")) <= 1300
+    assert b"Alice Liddell" in measure(fetch, "/account", 16700, 123)
+    measure(fetch, "/notifications", 13458, 74)
+    measure(fetch, "/account/profile", 18111, 49)
 with server("navigation-demo") as fetch:
     measure(fetch, "/components", 7495, 26)
     measure(fetch, "/catalogue", 0, 0)

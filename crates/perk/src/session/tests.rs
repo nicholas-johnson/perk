@@ -394,18 +394,17 @@ fn two_stores_on_one_backend_share_a_sign_in() {
     two_instances_share_a_sign_in(SessionStore::custom(shared.clone()), SessionStore::custom(shared));
 }
 
-// ---- Redis: runs only when PERK_TEST_REDIS_URL is set -------------------
+// ---- Redis: run with PERK_TEST_REDIS_URL and --ignored -------------------
 
 #[cfg(feature = "redis")]
 mod redis {
     use super::*;
 
-    fn url() -> Option<String> {
-        let url = std::env::var("PERK_TEST_REDIS_URL").ok().filter(|u| !u.is_empty());
-        if url.is_none() {
-            eprintln!("skipped: set PERK_TEST_REDIS_URL (e.g. redis://127.0.0.1:6379) to run");
-        }
-        url
+    fn url() -> String {
+        std::env::var("PERK_TEST_REDIS_URL")
+            .ok()
+            .filter(|url| !url.trim().is_empty())
+            .expect("set PERK_TEST_REDIS_URL to a running test Redis instance")
     }
 
     /// A prefix per test run, so runs and tests never see each other's keys.
@@ -414,15 +413,17 @@ mod redis {
     }
 
     #[tokio::test]
+    #[ignore = "requires a live Redis server and PERK_TEST_REDIS_URL"]
     async fn redis_backend_keeps_the_contract() {
-        let Some(url) = url() else { return };
+        let url = url();
         let prefix = format!("perk_test:{}:", random_token());
         backend_contract(&backend(&url, &prefix)).await;
     }
 
     #[test]
+    #[ignore = "requires a live Redis server and PERK_TEST_REDIS_URL"]
     fn two_redis_stores_share_a_sign_in() {
-        let Some(url) = url() else { return };
+        let url = url();
         let prefix = format!("perk_test:{}:", random_token());
         // Two backends with their own connections: two processes, in effect.
         two_instances_share_a_sign_in(
@@ -432,8 +433,9 @@ mod redis {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires a live Redis server and PERK_TEST_REDIS_URL"]
     async fn redis_store_from_a_runtime() {
-        let Some(url) = url() else { return };
+        let url = url();
         let store = SessionStore::redis(&url).unwrap();
         store_round_trip(&store);
         let other = SessionStore::custom(backend(&url, "other_app:"));

@@ -9,8 +9,15 @@ name: Site
 # build an example into an app on that platform.
 
 on:
-  push:
-    branches: [main]
+  # Release calls this workflow on main, so every commit is tested once.
+  workflow_call:
+    inputs:
+      candidate:
+        type: boolean
+        default: false
+      checks_only:
+        type: boolean
+        default: false
   pull_request:
   workflow_dispatch:
 
@@ -18,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,14 +34,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/apply-candidate
+        if: inputs.candidate
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test the framework
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
       - name: Check browser budgets and serve without Node
         run: |
           cargo build --locked -p native-controls -p test-pages -p hello -p account-demo -p navigation-demo -p streaming-demo -p perk-cli
           python3 .github/scripts/browser-budget.py target/debug
+          HTTPD=off node examples/account-demo/tests/readiness.cjs target/debug/account-demo
       - name: Check operation types and browser behaviour
         run: |
           npm install --prefix "$RUNNER_TEMP" --ignore-scripts --no-audit --no-fund playwright-core@1.66.0 typescript@5.9.3
@@ -71,32 +81,89 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           sh site/build-playground.sh
-          cargo run --release -p site -- build site/dist
+          cargo run --locked --release -p site -- build site/dist
           export NODE_PATH="$RUNNER_TEMP/node_modules" CHROME_BIN="$(command -v google-chrome)"
           node site/tests/playground.cjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist
 
+  compatibility:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/apply-candidate
+        if: inputs.candidate
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install packaged CLI and upgrade released examples
+        run: python3 .github/scripts/candidate.py
+
+  redis:
+    runs-on: ubuntu-24.04
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/apply-candidate
+        if: inputs.candidate
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test all runtime features
+        run: cargo test --locked -p perk --all-features
+      - name: Exercise the live Redis session backend
+        env:
+          PERK_TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: cargo test --locked -p perk --all-features --lib session::tests::redis -- --ignored
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/apply-candidate
+        if: inputs.candidate
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build signed Mac apps and exercise their bundled screens
+        run: sh .github/scripts/macos.sh
+      - name: Test the previous Swift client and server rollback
+        run: python3 .github/scripts/rollback.py
+
   ios:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/apply-candidate
+        if: inputs.candidate
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test the Swift runtime against the vectors
         working-directory: crates/perk-cli/native/ios
         run: swift test
       - name: Check the machine
-        run: cargo run -p perk-cli -- native doctor
+        run: cargo run --locked -p perk-cli -- native doctor
       # Builds the debug app, boots a simulator, installs the app and opens it.
       - name: Build and open the iOS app
-        run: cargo run -p perk-cli -- native run ios -p hello --no-dev
+        run: cargo run --locked -p perk-cli -- native run ios -p hello --no-dev
 
   android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/apply-candidate
+        if: inputs.candidate
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-java@v4
@@ -120,11 +187,11 @@ jobs:
           keytool -genkeypair -keystore "$PERK_NATIVE_ANDROID_KEYSTORE" -alias upload \
             -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Perk CI" \
             -storepass:env PERK_ANDROID_KEYSTORE_PASSWORD
-          cargo run -p perk-cli -- native build android -p hello
+          cargo run --locked -p perk-cli -- native build android -p hello
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.checks_only
+    needs: [build, compatibility, redis, macos, ios, android]
     runs-on: ubuntu-latest
     permissions:
       pages: write

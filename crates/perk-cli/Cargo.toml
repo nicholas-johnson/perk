@@ -28,8 +28,8 @@ name = "perk"
 path = "src/main.rs"
 
 [dependencies]
-perk-test = { path = "../perk-test", version = "0.13.0" }
-perk-compiler = { path = "../perk-compiler", version = "0.13.0" }
+perk-test = { path = "../perk-test", version = "0.14.0" }
+perk-compiler = { path = "../perk-compiler", version = "0.14.0" }
 serde_json = "1"
 libc = "0.2"
 lsp-server = "0.7"

@@ -2,7 +2,7 @@
   "name": "perk",
   "displayName": "Perk",
   "description": "Perk syntax highlighting, diagnostics, completions and go-to-definition",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "perk-rs",
   "license": "MIT",
   "icon": "images/icon.png",

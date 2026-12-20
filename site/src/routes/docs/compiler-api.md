@@ -9,7 +9,7 @@ order: 603
 
 ```toml
 [build-dependencies]
-perk-compiler = "0.13"
+perk-compiler = "0.14"
 ```
 
 The crate exposes three functions for builds (`build_script`, `compile`, `runtime_js`), one for compiling a single page in isolation (`compile_page`), and the types they use.
