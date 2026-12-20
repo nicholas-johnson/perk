@@ -29,7 +29,7 @@ Run the packaging commands below and install the local VSIX. Use perk-cli 0.9 or
   `code --install-extension perk-rs.perk`.
 - **Cursor:** search for "Perk" in the Extensions view (Cursor installs from
   Open VSX).
-- **From a file:** `code --install-extension perk-0.2.0.vsix` (or `cursor …`).
+- **From a file:** `code --install-extension perk-<version>.vsix` (or `cursor …`).
 
 ## Emmet
 
@@ -77,4 +77,4 @@ The `publisher` in `package.json` (`perk-rs`) must exist before the first publis
 - VS Code Marketplace: create the publisher at
   <https://marketplace.visualstudio.com/manage>, then `npx vsce publish`.
 - Open VSX (used by Cursor, VSCodium and others): create a namespace with
-  `npx ovsx create-namespace perk-rs`, then `npx ovsx publish perk-0.2.0.vsix`.
+  `npx ovsx create-namespace perk-rs`, then `npx ovsx publish perk-<version>.vsix`.

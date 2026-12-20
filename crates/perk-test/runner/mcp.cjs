@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const { validate } = require('./steps.cjs');
 
 async function serve(session, childArgs = []) {
-  const server = new McpServer({ name: 'perk-test', version: '0.1.0' });
+  const server = new McpServer({ name: 'perk-test', version: require('./package.json').version });
   let pending = Promise.resolve();
   function tool(name, description, inputSchema, fn) {
     server.registerTool('perk_' + name, { description, inputSchema }, (args) => {
