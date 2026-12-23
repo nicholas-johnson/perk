@@ -229,6 +229,18 @@ class NavigationTest {
         app.open("perk:host/link.example", app.front)
         assertEquals("/", app.front.path)
         assertEquals("link.example", launchApp(settings, store).client.linkHost)
+        app.open("perk:visit/evil.example/protected", app.front)
+        app.open("perk:visit/a.example//evil.example/protected", app.front)
+        assertEquals("link.example", app.client.linkHost)
+        proceed = null
+        app.front.confirmLeave = { proceed = it }
+        app.open("perk:visit/a.example/protected", app.front)
+        assertEquals("link.example", app.client.linkHost)
+        assertNotNull(proceed).invoke()
+        advanceUntilIdle()
+        assertEquals("/protected", app.front.path)
+        assertEquals("a.example", server.requests.last().headers["Perk-Link-Host"])
+        assertEquals("link.example", launchApp(settings, store).client.linkHost)
         val single = launchApp(config, store)
         single.deliver("https://link.example/protected")
         advanceUntilIdle()

@@ -1,0 +1,17 @@
+<script>
+  import { balance, catalogue } from "$sources"
+  let status = $state("")
+  let result = $state({ status: "idle" })
+  let draft = $state("")
+</script>
+<Screen title={status}>
+  <DataSource source={balance} load="client" hideStale poll="10" status="status" let:data>
+    <TextField record={data.id} initial={data.name} bind:value={draft} />
+    <Text>{data.total}</Text>
+  </DataSource>
+  <DataSource source={catalogue} load="client" let:data>
+    <Text>{data.title}</Text>
+  </DataSource>
+  <Button command="/save" result="result" invalidate="balance" fields={{ draft, amount: 1 }}>Save</Button>
+  <Text>{result.status}</Text>
+</Screen>

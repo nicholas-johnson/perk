@@ -1008,6 +1008,11 @@ fn a_route_can_have_a_web_view_and_a_native_screen() {
 fn native_views_reject_what_the_phone_cannot_run() {
     let cases = [
         ("<script>\nlet n = $state(1);\nfunction go() { n = 2; }\n</script>\n<Screen><Text>{n}</Text></Screen>\n", "can only import sources"),
+        (r#"<Screen><Button refresh="typo">Reload</Button></Screen>"#, "no DataSource named typo"),
+        (r#"<Screen><Button command="/save" result="missing">Save</Button></Screen>"#, "writable $state"),
+        (r#"<Screen><Button command="https://other.test/save">Save</Button></Screen>"#, "literal local path"),
+        (r#"<Screen><TextField initial="test" record="1" /></Screen>"#, "bind:value"),
+        (r#"<Screen><DataSource source={books} poll="0" load="client" let:data></DataSource></Screen>"#, "poll must"),
         ("<Screen><h1>No</h1></Screen>\n", "not a native widget"),
         ("<script>\nlet sort = $state(\"new\");\n</script>\n<Button onclick={() => formatDate(sort)}>x</Button>\n", "can only assign `$state`"),
     ];

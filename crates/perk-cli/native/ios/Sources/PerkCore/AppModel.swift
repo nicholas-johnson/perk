@@ -81,9 +81,31 @@ public final class AppModel {
         }
     }
 
+    /// Replace every private screen even if the session token stays the same.
+    public func selectProfile(_ id: String?, from source: ScreenSession) {
+        guard stack.last === source, client.profile != id else { return }
+        if let id {
+            guard (1...128).contains(id.utf8.count), id.utf8.allSatisfy({
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45,46,95].contains($0)
+            }) else { return }
+        }
+        client.changeProfile(id)
+        for old in stacks.values.joined() { old.closePrivateContent() }
+        client.downloads.identityChanged()
+        preferences.identityChanged()
+        intended = nil
+        signingIn = nil
+        alert = nil
+        selected = 0
+        let root = session(for: config.platform.tabs.first?.path ?? "/")
+        stacks = [0: [root]]
+        root.start()
+    }
+
     public func deliver(_ raw: String) {
         guard let path = config.platform.path(for: raw), let current = stack.last,
-              path != config.platform.start, path != config.platform.finish else { return }
+              let route = URLComponents(string: raw)?.path,
+              route != config.platform.start, route != config.platform.finish else { return }
         switch Routes.target(manifest.routes, current: current.path, href: path) {
         case .screen:
             if config.platform.hosts.count > 1, let host = URLComponents(string: raw)?.host, host != client.linkHost {
@@ -96,7 +118,7 @@ public final class AppModel {
         }
     }
 
-    private func switchHost(_ host: String, destination: String? = nil, from current: ScreenSession) {
+    private func switchHost(_ host: String, destination: String? = nil, remember: Bool = true, from current: ScreenSession) {
         guard config.platform.hosts.count > 1, config.platform.hosts.contains(host),
               stack.last === current else { return }
         let proceed = { [weak self, weak current] in
@@ -111,7 +133,7 @@ public final class AppModel {
             self.intended = nil
             self.client.linkHost = host
             self.client.downloads.identityChanged()
-            self.hostDefaults.set(host, forKey: self.hostKey)
+            if remember { self.hostDefaults.set(host, forKey: self.hostKey) }
             self.preferences.identityChanged()
             self.selected = 0
             let root = self.config.platform.tabs.first?.path ?? "/"
@@ -175,6 +197,15 @@ public final class AppModel {
     /// Follows an `href` pressed on `session`. A path with a screen is
     /// pushed. Anything else goes to the browser.
     public func open(_ href: String, from session: ScreenSession) {
+        if href.hasPrefix("perk:visit/") {
+            let raw = "https://" + href.dropFirst("perk:visit/".count)
+            guard let path = config.platform.path(for: raw), let host = URLComponents(string: raw)?.host,
+                  let route = URLComponents(string: raw)?.path,
+              route != config.platform.start, route != config.platform.finish,
+                  case .screen = Routes.target(manifest.routes, current: session.path, href: path) else { return }
+            switchHost(host, destination: path, remember: false, from: session)
+            return
+        }
         if href.hasPrefix("perk:host/") {
             switchHost(String(href.dropFirst("perk:host/".count)), from: session)
             return
@@ -236,8 +267,16 @@ public final class AppModel {
         stack[count - 1].reload(resetState: false)
     }
 
+    public private(set) var pollingSuspended = false
+
+    public func suspendPolling() {
+        pollingSuspended = true
+        stack.last?.stopPolling()
+    }
+
     /// The app came back to the foreground.
     public func resume() {
+        pollingSuspended = false
         stack.last?.reload(resetState: false)
     }
 

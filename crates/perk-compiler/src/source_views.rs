@@ -4,6 +4,9 @@ use super::*;
 
 #[derive(Debug, Clone, Default)]
 pub struct SourceViews {
+    pub poll: Option<u32>,
+    pub hide_stale: bool,
+    pub status: Option<String>,
     pub stream: bool,
     pub parallel: bool,
     pub depends: Vec<String>,

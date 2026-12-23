@@ -17,13 +17,21 @@ import SwiftUI
 
 struct RestoreFocus: ViewModifier {
     let id: String
+    var requested: Bool = false
+    var changed: ((Bool) -> Void)? = nil
     @Environment(ControlFocus.self) private var focus
     @FocusState private var keyboard: Bool
     @AccessibilityFocusState private var accessible: Bool
 
     func body(content: Content) -> some View {
         content.focused($keyboard).accessibilityFocused($accessible)
-            .onChange(of: keyboard) { _, active in if active { focus.last = id } }
+            .onChange(of: requested, initial: true) { _, active in
+                if active { keyboard = true; accessible = true }
+            }
+            .onChange(of: keyboard) { _, active in
+                if active { focus.last = id }
+                changed?(active)
+            }
             .onChange(of: accessible) { _, active in if active { focus.last = id } }
             .onChange(of: focus.revision) { _, _ in
                 if focus.request == id {

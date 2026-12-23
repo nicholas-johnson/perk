@@ -21,14 +21,15 @@ internal class Downloads(private val root: File, private val client: Client) {
         val token = client.tokens.token?.takeIf { it.isNotBlank() } ?: return null
         if (!client.localAction(src) || max !in 1L..268435456L) return null
         val host = client.linkHost
-        val key = hash(host.orEmpty() + "\u0000" + src)
+        val epoch = client.generation
+        val key = hash((client.profile?.let { "$it\u0000" } ?: "") + host.orEmpty() + "\u0000" + src)
         val dir = File(owner(token), key)
         val headers = client.headers().apply {
             put("Accept", "text/plain")
             put("Accept-Encoding", "identity")
         }
         return Transfer(dir, client.url(src), headers, max, locks[key.first().digitToInt(16)]) {
-            client.tokens.token == token && host == client.linkHost
+            client.generation == epoch && client.tokens.token == token && host == client.linkHost
         }
     }
 

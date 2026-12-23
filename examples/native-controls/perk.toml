@@ -1,6 +1,22 @@
 [server]
 addr = "127.0.0.1:3037"
+# A 50 MiB document plus the multipart envelope.
+upload_limit = 53477376
 
 [native]
 name = "Native Controls"
 id = "dev.perk.controls"
+ios_support = ["RatingLabel.swift"]
+android_support = ["RatingLabel.kt"]
+
+[native.themes.paper]
+light = { surface = "#fff8ee", primary = "#241c12", accent = "#644201" }
+dark = { surface = "#211d15", primary = "#fff4db", accent = "#ffd98a" }
+fonts = { heading = "serif", body = "serif" }
+sizes = { heading = 26, body = 18 }
+
+[native.themes.ink]
+light = { surface = "#f3f8ff", primary = "#102339", accent = "#154d8d" }
+dark = { surface = "#102339", primary = "#f3f8ff", accent = "#9dcaff" }
+fonts = { heading = "sans", body = "system" }
+sizes = { heading = 22, body = 16 }

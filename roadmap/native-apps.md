@@ -54,3 +54,11 @@ See [native delivery](native-delivery.md) for tabs, verified links, sign-in and 
 Version incompatible screen document changes. Test an older installed client against a newer server, including the minimum-version response. Verify that a phone-only route generates no implicit browser assets. Track resources deliberately bundled for an embedded view separately. Check that each view receives only its own fields. See [native screens](../site/src/routes/docs/native-screens.md) for current behaviour.
 
 [P16](p16-responsive-layouts.md) adds window-aware expressions, responsive style rules, adaptive grids and split views for phones and tablets.
+
+## Sharing code across phone screens
+
+Fictionite found the same theme and request helpers in many Swift and Kotlin view files. That puts [shared support files](p24-native-support-files.md), [themes](p25-native-themes.md) and [requests scoped to the active profile](p26-native-identity.md) first.
+
+Use the [credit demo](../examples/native-controls/README.md#credit-demo) to test the [first five changes](README.md#native-screens-in-perk-016) together. Show a credit balance and a custom control in two themes. Switch profiles during a load, then lose the response to a spend. Check the [receipt](p27-native-action-results.md) and [refresh the balance](p28-native-data-refresh.md) before enabling another spend. The app defines profile membership, records transactions and decides when spending is allowed.
+
+Run the same scenario on iOS and Android. Use the [shared test vectors](../crates/perk-native-spec) for portable behaviour and the [device checklist](../examples/native-controls/README.md#device-checks) for appearance, focus and lifecycle.

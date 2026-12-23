@@ -50,6 +50,7 @@ public struct AppConfig: Sendable {
     /// over http, and it redraws when `perk dev` rebuilds.
     public let dev: Bool
     public let platform: Platform
+    public private(set) var themes: [String: JSON] = [:]
     /// Set only when this app opts into an installation ID in perk.json.
     private(set) var installation: UUID?
 
@@ -84,6 +85,7 @@ public struct AppConfig: Sendable {
             throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
         }
         try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: allowDev && (json["dev"]?.bool ?? false), platform: Platform(json))
+        themes = json["themes"]?.object ?? [:]
         if json["installation_id"]?.bool == true {
             let root = try installationRoot ?? FileManager.default.url(for: .applicationSupportDirectory,
                 in: .userDomainMask, appropriateFor: nil, create: true)

@@ -712,6 +712,601 @@
     {
       "document": {
         "state": {
+          "draft": {
+            "lit": ""
+          },
+          "result": {
+            "obj": [
+              {
+                "key": "status",
+                "value": {
+                  "lit": "idle"
+                }
+              }
+            ]
+          },
+          "status": {
+            "lit": ""
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {
+              "title": {
+                "path": [
+                  "status"
+                ]
+              }
+            },
+            "children": [
+              {
+                "args": [],
+                "bind": "data",
+                "children": [
+                  {
+                    "attrs": {
+                      "initial": {
+                        "path": [
+                          "data",
+                          "name"
+                        ]
+                      },
+                      "record": {
+                        "path": [
+                          "data",
+                          "id"
+                        ]
+                      },
+                      "value": {
+                        "path": [
+                          "draft"
+                        ]
+                      }
+                    },
+                    "children": [],
+                    "on": {
+                      "input": {
+                        "expr": {
+                          "path": [
+                            "__perkInput"
+                          ]
+                        },
+                        "op": "=",
+                        "param": "__perkInput",
+                        "set": "draft"
+                      }
+                    },
+                    "widget": "TextField"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "expr": {
+                          "path": [
+                            "data",
+                            "total"
+                          ]
+                        }
+                      }
+                    ],
+                    "on": {},
+                    "widget": "Text"
+                  }
+                ],
+                "hideStale": true,
+                "load": "client",
+                "poll": 10,
+                "source": "balance",
+                "status": "status"
+              },
+              {
+                "text": " "
+              },
+              {
+                "args": [],
+                "bind": "data",
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "expr": {
+                          "path": [
+                            "data",
+                            "title"
+                          ]
+                        }
+                      }
+                    ],
+                    "on": {},
+                    "widget": "Text"
+                  }
+                ],
+                "load": "client",
+                "source": "catalogue"
+              },
+              {
+                "attrs": {
+                  "command": {
+                    "lit": "/save"
+                  },
+                  "invalidate": {
+                    "lit": "balance"
+                  },
+                  "result": {
+                    "lit": "result"
+                  }
+                },
+                "children": [
+                  {
+                    "text": "Save"
+                  }
+                ],
+                "fields": [
+                  {
+                    "name": "draft",
+                    "value": {
+                      "path": [
+                        "draft"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "amount",
+                    "value": {
+                      "num": 1
+                    }
+                  }
+                ],
+                "on": {},
+                "widget": "Button"
+              },
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "expr": {
+                      "path": [
+                        "result",
+                        "status"
+                      ]
+                    }
+                  }
+                ],
+                "on": {},
+                "widget": "Text"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 1
+      },
+      "name": "requests",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [
+              {
+                "args": [],
+                "load": "client",
+                "name": "balance"
+              },
+              {
+                "args": [],
+                "load": "client",
+                "name": "catalogue"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": ""
+                },
+                "children": [
+                  {
+                    "id": "0.0",
+                    "loading": "balance"
+                  },
+                  {
+                    "id": "0.2",
+                    "loading": "catalogue"
+                  },
+                  {
+                    "attrs": {
+                      "body": {
+                        "amount": 1,
+                        "draft": ""
+                      },
+                      "command": "/save",
+                      "invalidate": "balance",
+                      "result": "result"
+                    },
+                    "children": [
+                      {
+                        "text": "Save"
+                      }
+                    ],
+                    "fields": [
+                      [
+                        "draft",
+                        ""
+                      ],
+                      [
+                        "amount",
+                        "1"
+                      ]
+                    ],
+                    "id": "0.3",
+                    "on": [],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "idle"
+                      }
+                    ],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "draft": "",
+            "result": {
+              "status": "idle"
+            },
+            "status": ""
+          }
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
+          "active": {
+            "bool": false
+          },
+          "items": {
+            "list": [
+              {
+                "obj": [
+                  {
+                    "key": "id",
+                    "value": {
+                      "lit": "a"
+                    }
+                  },
+                  {
+                    "key": "enabled",
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "selected": {
+            "lit": ""
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {},
+            "children": [
+              {
+                "attrs": {
+                  "events": {
+                    "lit": "pick:(id:string;enabled:boolean),replace:(id:string;enabled:boolean)[]"
+                  },
+                  "name": {
+                    "lit": "Choices"
+                  },
+                  "props": {
+                    "lit": "items:(id:string;enabled:boolean)[]"
+                  },
+                  "value-items": {
+                    "path": [
+                      "items"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {
+                  "pick": {
+                    "steps": [
+                      {
+                        "expr": {
+                          "path": [
+                            "v",
+                            "id"
+                          ]
+                        },
+                        "inputType": {
+                          "enabled": "boolean",
+                          "id": "string"
+                        },
+                        "op": "=",
+                        "param": "v",
+                        "set": "selected"
+                      },
+                      {
+                        "expr": {
+                          "path": [
+                            "v",
+                            "enabled"
+                          ]
+                        },
+                        "inputType": {
+                          "enabled": "boolean",
+                          "id": "string"
+                        },
+                        "op": "=",
+                        "param": "v",
+                        "set": "active"
+                      }
+                    ]
+                  },
+                  "replace": {
+                    "expr": {
+                      "path": [
+                        "v"
+                      ]
+                    },
+                    "inputType": [
+                      {
+                        "enabled": "boolean",
+                        "id": "string"
+                      }
+                    ],
+                    "op": "=",
+                    "param": "v",
+                    "set": "items"
+                  }
+                },
+                "propTypes": {
+                  "value-items": [
+                    {
+                      "enabled": "boolean",
+                      "id": "string"
+                    }
+                  ]
+                },
+                "widget": "NativeView"
+              },
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "expr": {
+                      "path": [
+                        "selected"
+                      ]
+                    }
+                  },
+                  {
+                    "text": " "
+                  },
+                  {
+                    "expr": {
+                      "path": [
+                        "active"
+                      ]
+                    }
+                  }
+                ],
+                "on": {},
+                "widget": "Text"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 1
+      },
+      "name": "structured",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "events": "pick:(id:string;enabled:boolean),replace:(id:string;enabled:boolean)[]",
+                      "name": "Choices",
+                      "props": "items:(id:string;enabled:boolean)[]",
+                      "value-items": [
+                        {
+                          "enabled": true,
+                          "id": "a"
+                        }
+                      ]
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "pick",
+                      "replace"
+                    ],
+                    "style": {},
+                    "widget": "NativeView"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "false"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "active": false,
+            "items": [
+              {
+                "enabled": true,
+                "id": "a"
+              }
+            ],
+            "selected": ""
+          }
+        },
+        {
+          "do": "event",
+          "event": "pick",
+          "id": "0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "events": "pick:(id:string;enabled:boolean),replace:(id:string;enabled:boolean)[]",
+                      "name": "Choices",
+                      "props": "items:(id:string;enabled:boolean)[]",
+                      "value-items": [
+                        {
+                          "enabled": true,
+                          "id": "a"
+                        }
+                      ]
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "pick",
+                      "replace"
+                    ],
+                    "style": {},
+                    "widget": "NativeView"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "a true"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "active": true,
+            "items": [
+              {
+                "enabled": true,
+                "id": "a"
+              }
+            ],
+            "selected": "a"
+          },
+          "value": "{\"id\":\"a\",\"enabled\":true}"
+        },
+        {
+          "do": "event",
+          "event": "replace",
+          "id": "0.0",
+          "resolved": {
+            "sources": [],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {
+                      "events": "pick:(id:string;enabled:boolean),replace:(id:string;enabled:boolean)[]",
+                      "name": "Choices",
+                      "props": "items:(id:string;enabled:boolean)[]",
+                      "value-items": []
+                    },
+                    "children": [],
+                    "id": "0.0",
+                    "on": [
+                      "pick",
+                      "replace"
+                    ],
+                    "style": {},
+                    "widget": "NativeView"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "a true"
+                      }
+                    ],
+                    "id": "0.1",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "active": true,
+            "items": [],
+            "selected": "a"
+          },
+          "value": "[]"
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
           "enabled": {
             "bool": false
           },

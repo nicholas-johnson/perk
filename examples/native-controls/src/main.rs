@@ -2,7 +2,13 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/perk_generated.rs"));
 }
 
-pub struct AppState;
+pub mod sources;
+
+#[derive(Default)]
+pub struct AppState {
+    // Public demo only. Production receipts must survive server restarts.
+    receipts: std::sync::Mutex<std::collections::HashSet<(String, String)>>,
+}
 
 #[tokio::main]
 async fn main() {
@@ -11,8 +17,54 @@ async fn main() {
         .nth(2)
         .unwrap_or_else(|| config.server.addr.clone());
     let listener = perk::dev::listener(&addr).await.expect("bind");
-    println!("native controls on http://{}", listener.local_addr().unwrap());
-    let app = perk::App::new(generated::manifest(), AppState)
+    println!(
+        "native controls on http://{}",
+        listener.local_addr().unwrap()
+    );
+    let app = perk::App::new(generated::manifest(), AppState::default())
+        .action("/demo/credits", |ctx, _| async move {
+            ctx.login("demo");
+            ctx.insert("active", "A")?;
+            Ok(perk::Redirect::to("/profile"))
+        })
+        .action("/demo/switch", |ctx, form| async move {
+            ctx.require_profile("active")?;
+            let Some(id @ ("A" | "B")) = form.get("id") else {
+                return Err(perk::Error::Forbidden);
+            };
+            ctx.insert("active", id)?;
+            Ok(perk::Redirect::to("/profile"))
+        })
+        .command("/demo/spend", |ctx, body| async move {
+            sources::receipt(ctx, body, true)
+        })
+        .command("/demo/receipt", |ctx, body| async move {
+            sources::receipt(ctx, body, false)
+        })
+        .stream_upload("/demo/document", |ctx, mut form| async move {
+            ctx.require_profile("active")?;
+            let invalid = |_| perk::Error::BadRequest("Invalid multipart upload".into());
+            let mut file = form
+                .next_field()
+                .await
+                .map_err(invalid)?
+                .ok_or_else(|| perk::Error::BadRequest("Choose a document".into()))?;
+            if file.name() != Some("document") || file.file_name().is_none() {
+                return Err(perk::Error::BadRequest("Expected a document".into()));
+            }
+            let mut total = 0;
+            while let Some(bytes) = file.chunk().await.map_err(invalid)? {
+                total += bytes.len();
+                if total > 50 * 1024 * 1024 {
+                    return Err(perk::Error::BadRequest("Document exceeds 50 MiB".into()));
+                }
+            }
+            drop(file);
+            if form.next_field().await.map_err(invalid)?.is_some() {
+                return Err(perk::Error::BadRequest("Choose a single file".into()));
+            }
+            Ok(())
+        })
         .action("/photo", receive_photo)
         // Public demonstration identities only. Never attach real records.
         .action("/demo/first", |ctx, _| async move {
@@ -29,7 +81,10 @@ async fn main() {
         })
         .download("/private/guide", |ctx| async move {
             let owner = ctx.require_user()?;
-            let line = format!("Field guide for the {} demo account. Look for tracks by the river.\n", owner.id);
+            let line = format!(
+                "Field guide for the {} demo account. Look for tracks by the river.\n",
+                owner.id
+            );
             Ok(line.repeat(32_768))
         })
         .configure(&config);
@@ -39,7 +94,10 @@ async fn main() {
 }
 
 // Exercise the upload transport without retaining personal data.
-async fn receive_photo(_: perk::RequestContext<AppState>, form: perk::Form) -> Result<perk::Redirect, perk::Error> {
+async fn receive_photo(
+    _: perk::RequestContext<AppState>,
+    form: perk::Form,
+) -> Result<perk::Redirect, perk::Error> {
     if form.file("photo").is_none_or(|f| f.bytes.is_empty()) {
         return Err(perk::Error::BadRequest("Choose an image".into()));
     }

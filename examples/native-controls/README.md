@@ -11,6 +11,17 @@ cargo run -p perk-cli -- native run android -p native-controls
 
 The [screen](src/routes/index.native.perk) declares the contract once. Perk generates `PerkAccuracy` for [SwiftUI](native/ios/Accuracy.swift) and [Compose](native/android/Accuracy.kt). The implementation requests permission on demand, handles denial and cancels pending work on removal or backgrounding. The example needs no web document or third-party SDK.
 
+## Credit demo
+
+1. Tap **Start a credit demo**, **Use A**, then **Open current profile**. This creates a demo session and selects profile A. Starting again creates a new session.
+2. On the [shared screen](src/routes/shared.native.perk), edit the note, pick a rating and switch between **Paper** and **Ink**. Check contrast, focus, dark mode and large text. Both controls use generated types and a separately packaged `RatingLabel` helper.
+3. Tap **Refresh balance**. The draft survives. Disconnect from the server and repeat. The balance and spend button disappear until a successful refresh.
+4. Submit an empty note to see a field error, then enter text and spend one synthetic credit. The balance should refresh to zero. If the response is lost, **Check receipt** reads the original operation without debiting again.
+5. Choose **Switch to B**, confirm **Use B** and reopen the profile. Check for a fresh note and one credit. Return to A and check the original balance.
+6. Select a synthetic document of up to 50 MiB. Check progress, cancellation and rejection one byte over the limit. The demo discards all file bytes.
+
+The [resolvers and commands](src/sources.rs) use one fixed operation per session and profile. The in-memory ledger resets when the process ends. A production app needs durable operation IDs and receipts, resource authorisation and a transactional balance check. This demo uses no real funds.
+
 ## Device checks
 
 1. On a clean simulator or emulator, open the screen. No permission prompt should appear until you press **Check accuracy**. Deny access and check for **Location permission denied**.

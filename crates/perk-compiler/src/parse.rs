@@ -804,6 +804,12 @@ impl<'a> Parser<'a> {
                     })
                 }
                 (n, AttrValue::Bare) if n.starts_with("let:") => bind = n[4..].to_owned(),
+                ("hideStale", AttrValue::Bare) if self.native => views.hide_stale = true,
+                ("status", AttrValue::Static(v)) if self.native && is_ident(&v) => views.status = Some(v),
+                ("poll", AttrValue::Static(v)) if self.native => {
+                    views.poll = Some(v.parse::<u32>().ok().filter(|s| (1..=86400).contains(s))
+                        .ok_or_else(|| Diag::new(pos, "poll must be a whole number of seconds from 1 to 86400"))?);
+                }
                 ("depends", AttrValue::Static(v)) if !v.trim().is_empty() => {
                     views.depends.extend(v.split_whitespace().map(String::from));
                 }

@@ -5,6 +5,9 @@ import java.net.URL
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Where the session token is kept between launches. On a phone this is a
@@ -45,6 +48,7 @@ class UrlTransport : Transport {
             for ((name, value) in request.headers) connection.setRequestProperty(name, value)
             if (request.body != null) {
                 connection.doOutput = true
+                connection.setFixedLengthStreamingMode(request.body.size)
                 connection.outputStream.use { it.write(request.body) }
             }
             val status = connection.responseCode
@@ -107,7 +111,12 @@ class Client(
     /** `https://example.com`, with no trailing slash. */
     val server: String = server.trimEnd('/')
     // Routing hint only. The transport origin always remains the configured server.
+    internal var generation = 0L
+        private set
     internal var linkHost: String? = null
+        set(value) { if (field != value) generation++; field = value }
+    var profile: String? = null
+        internal set(value) { if (field != value) generation++; field = value }
 
     /**
      * A path on the server as a full URL. A URL that is already full is
@@ -131,6 +140,7 @@ class Client(
 
     internal fun headers(): MutableMap<String, String> {
         val h = linkedMapOf("Perk-Client" to "native", "Perk-App-Version" to version, "Accept" to "application/json")
+        profile?.let { h["Perk-Expected-Profile"] = it }
         linkHost?.let { h["Perk-Link-Host"] = it }
         installation?.let { h["Perk-Installation"] = it.toString() }
         val token = tokens.token
@@ -138,7 +148,8 @@ class Client(
         return h
     }
 
-    private suspend fun send(request: HttpRequest): Answer<Json> {
+    private suspend fun send(request: HttpRequest, structured: Boolean = false): Answer<Json> {
+        val epoch = generation
         val response = try {
             withContext(io) { transport.send(request) }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -146,13 +157,27 @@ class Client(
         } catch (e: Exception) {
             return Answer.Failed(Failure.Message("The server could not be reached. Check your connection and try again."))
         }
-        if (request.headers["Perk-Link-Host"] != linkHost || request.headers["Authorization"] != headers()["Authorization"]) {
+        if (epoch != generation || request.headers["Perk-Link-Host"] != linkHost || request.headers["Authorization"] != headers()["Authorization"]) {
             return Answer.Failed(Failure.Message("The session changed."))
         }
         val body = try {
             Json.parse(Routes.utf8(response.body))
         } catch (e: Json.ParseError) {
             null
+        }
+        if (structured && response.status != 401 && response.status != 426) {
+            val result = body?.obj.orEmpty()
+            val status = when (response.status) {
+                202 -> "pending"
+                in 200..299 -> result["status"]?.string?.takeIf {
+                    it in setOf("success", "pending", "invalid", "conflict", "failed", "unknown")
+                } ?: "unknown"
+                409 -> "conflict"
+                400, 422 -> if ("errors" in result) "invalid" else "failed"
+                408, in 500..599 -> "unknown"
+                else -> "failed"
+            }
+            return Answer.Ok(Json.Obj(result + ("status" to Json.Str(status))))
         }
         if (response.status in 200..299) {
             return if (body != null) Answer.Ok(body) else Answer.Failed(Failure.Message("The server sent an answer this app could not read."))
@@ -162,6 +187,7 @@ class Client(
             when (response.status) {
                 401 -> {
                     // The token, if there was one, no longer names a session.
+                    profile = null
                     tokens.token = null
                     Failure.Unauthorized
                 }
@@ -195,6 +221,15 @@ class Client(
         }
     }
 
+    /** One attempt only. An unknown outcome needs an application receipt lookup. */
+    suspend fun command(path: String, body: Json): Answer<Json> {
+        val data = runCatching { body.encoded().toByteArray() }.getOrNull()
+        if (!localAction(path) || data == null) return Answer.Ok(Json.Obj(mapOf("status" to Json.Str("failed"))))
+        val h = headers()
+        h["Content-Type"] = "application/json"
+        return send(HttpRequest("POST", server + path, h, data), structured = true)
+    }
+
     /** Registration does not follow a redirect or change the app's session. */
     internal suspend fun pushEvent(action: String, event: String, token: String): Boolean {
         if (!localAction(action)) return false
@@ -217,7 +252,9 @@ class Client(
         val h = headers()
         if (h["Authorization"] == null) return null
         h["Content-Type"] = "application/json"
+        val epoch = generation
         return verify@{ body ->
+            if (epoch != generation) return@verify false
             if (h["Perk-Link-Host"] != linkHost || h["Authorization"] != headers()["Authorization"]) return@verify false
             val result = send(HttpRequest("POST", server + action, h, body)) as? Answer.Ok ?: return@verify false
             result.value["granted"]?.bool == true && result.value["redirect"] == null && result.value["token"] == null
@@ -267,6 +304,7 @@ class Client(
         if (!localAction(action) || file.bytes.size > 16 * 1024 * 1024) {
             return Answer.Failed(Failure.Message("Invalid upload destination or file size."))
         }
+        val epoch = generation
         val boundary = "perk-" + java.util.UUID.randomUUID()
         val h = headers()
         h["Content-Type"] = "multipart/form-data; boundary=$boundary"
@@ -292,7 +330,7 @@ class Client(
             line("--$boundary--")
             out.toByteArray()
         }
-        if (h["Perk-Link-Host"] != linkHost || headers()["Authorization"] != h["Authorization"]) return Answer.Failed(Failure.Message("The session changed."))
+        if (generation != epoch || h["Perk-Link-Host"] != linkHost || headers()["Authorization"] != h["Authorization"]) return Answer.Failed(Failure.Message("The session changed."))
         return submit(HttpRequest("POST", server + action, h, body))
     }
 
@@ -300,7 +338,10 @@ class Client(
         return when (val answer = send(request)) {
             is Answer.Ok -> {
                 val token = answer.value["token"]
-                if (token != null) tokens.token = token.string
+                if (token != null) {
+                    if (tokens.token != token.string) profile = null
+                    tokens.token = token.string
+                }
                 Answer.Ok(PostResult(answer.value["redirect"]?.string))
             }
             is Answer.Failed -> answer
@@ -348,4 +389,83 @@ internal fun readSelection(input: java.io.InputStream, maxBytes: Int): ByteArray
         if (n + out.size() > maxBytes) return null
         out.write(chunk, 0, n)
     }
+}
+
+/** The provider is opened on the IO dispatcher. Never trust the provider's size alone. */
+internal class StreamingFile(val name: String, val mime: String, val size: Long?, val open: () -> java.io.InputStream)
+
+internal suspend fun Client.streamUpload(
+    widget: ResolvedNode.Widget, file: StreamingFile, progress: (Double) -> Unit,
+): String {
+    val path = widget.attr("action") ?: return "failed"
+    if (!localAction(path)) return "failed"
+    val field = widget.attr("name") ?: return "failed"
+    val limit = widget.attr("maxBytes")?.toLongOrNull()?.coerceIn(1, 268435456) ?: 1048576L
+    if (file.size != null && file.size > limit) return "tooLarge"
+    val epoch = generation
+    val h = headers()
+    val boundary = "perk-" + java.util.UUID.randomUUID()
+    val result = withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine<String> { cont ->
+            val http = java.net.URI(server + path).toURL().openConnection() as HttpURLConnection
+            cont.invokeOnCancellation { http.disconnect() }
+            try {
+                http.requestMethod = "POST"
+                http.instanceFollowRedirects = false
+                http.connectTimeout = 15000
+                http.readTimeout = 30000
+                http.useCaches = false
+                h.forEach { (k, v) -> http.setRequestProperty(k, v) }
+                http.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                http.doOutput = true
+                http.setChunkedStreamingMode(65536)
+                http.outputStream.buffered(65536).use { out ->
+                    fun line(s: String) = out.write((s + "\r\n").toByteArray())
+                    for (arg in widget.fields.orEmpty()) {
+                        val text = arg.text ?: continue
+                        line("--$boundary")
+                        line("Content-Disposition: form-data; name=\"" + arg.name + "\"")
+                        line("")
+                        line(text)
+                    }
+                    val name = file.name.map { if (it.code < 32 || it in "\"\\/") '_' else it }.joinToString("")
+                    val mime = file.mime.takeIf { it.matches(Regex("[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+")) } ?: "application/octet-stream"
+                    line("--$boundary")
+                    line("Content-Disposition: form-data; name=\"$field\"; filename=\"$name\"")
+                    line("Content-Type: $mime")
+                    line("")
+                    file.open().use { input ->
+                        var total = 0L
+                        val bytes = ByteArray(65536)
+                        while (cont.isActive) {
+                            val n = input.read(bytes)
+                            if (n < 0) break
+                            if (n == 0) throw java.io.IOException("Empty upload chunk")
+                            total += n
+                            if (total > limit) {
+                                cont.resume("tooLarge")
+                                return@suspendCancellableCoroutine
+                            }
+                            out.write(bytes, 0, n)
+                            if (file.size != null && file.size > 0) progress((total.toDouble() / file.size).coerceAtMost(1.0))
+                        }
+                        if (!cont.isActive) return@suspendCancellableCoroutine
+                    }
+                    line("")
+                    line("--$boundary--")
+                }
+                val ok = http.responseCode == 200 && http.inputStream.use {
+                    val response = readSelection(it, 65536) ?: return@use false
+                    Json.parse(Routes.utf8(response))["uploaded"]?.bool == true
+                }
+                if (ok) progress(1.0)
+                cont.resume(if (ok) "uploaded" else "failed")
+            } catch (e: Exception) {
+                if (cont.isActive) cont.resumeWithException(e)
+            } finally {
+                http.disconnect()
+            }
+        }
+    }
+    return if (epoch == generation && h == headers()) result else "cancelled"
 }

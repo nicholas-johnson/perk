@@ -9,7 +9,7 @@ The `perk` crate is what your application and the generated code run against. It
 
 ```toml
 [dependencies]
-perk = "0.15"
+perk = "0.16"
 ```
 
 Everything below is exported from the crate root unless it says `perk::js`.
@@ -29,6 +29,7 @@ Everything below is exported from the crate root unless it says `perk::js`.
 | `login_path` | `fn login_path(self, path: impl Into<String>) -> Self` | Where to send a visitor when something returns `Error::Unauthorized`. Default `/login`. |
 | `upload_limit` | `fn upload_limit(self, bytes: usize) -> Self` | Maximum form body, text and files together, in bytes. Default 8 MiB. `[server] upload_limit` sets the same number; this call wins. A `command` body stays at 1 MiB. |
 | `session_store` | `fn session_store(self, store: SessionStore) -> Self` | Replaces the in-memory store. Under `perk dev`, the dev session file is left in place. |
+| `stream_upload` | `fn stream_upload<F, Fut>(self, path: &str, f: F) -> Self` | Registers a [native streaming picker](/docs/native-screens/#streaming-uploads) POST. The handler receives `RequestContext<S>` and `axum::extract::Multipart`. Iterate `next_field().await` and `field.chunk().await`. Check permissions, byte counts and content before committing. Return `Ok(())` for an uploaded acknowledgement or a Perk error. |
 | `command` | `fn command<F, Fut>(self, path: &str, f: F) -> Self` | Registers a same-origin JSON POST. Send `Content-Type: application/json`. Other content types return 400. See [Typed remote operations](/docs/data-sources/#typed-remote-operations). |
 | `action` | `fn action<F, Fut, R>(self, path: &str, f: F) -> Self` | Registers a `POST` form action. `F: Fn(RequestContext<S>, Form) -> Fut`, `Fut: Future<Output = R> + Send`. Return `Result<Redirect, Error>` or `Result<Outcome, Error>`. |
 | `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled HTML routes, for reporting or tests. Phone screens live on the manifest, not in this list. |
@@ -110,6 +111,7 @@ Error pages are small HTML documents showing the status code and [`public_messag
 | Method | Signature | What it does |
 |---|---|---|
 | `user` | `fn user(&self) -> Option<User>` | The signed-in user, if any. Marks the response as personalised. |
+| `require_profile` | `fn require_profile(&self, session_key: &str) -> Result<String, Error>` | Requires a native bearer session and compares `Perk-Expected-Profile` with the current session value. Missing or mismatched expectations return `Forbidden`. [Check resource access separately](/docs/native-screens/#profiles-commands-and-refresh). |
 | `require_user` | `fn require_user(&self) -> Result<User, Error>` | The user, or `Error::Unauthorized`. During a prerender it returns `Error::Internal` instead, explaining that a prerendered route read the session. |
 | `csrf_token` | `fn csrf_token(&self) -> String` | The session's CSRF token. Creates an anonymous session (and sets its cookie) if there is none. Marks the response as personalised. Generated code calls this for every `<form method="post">`. |
 | `login` | `fn login(&self, user_id: impl Into<String>)` | Signs a user in. Destroys the old session and issues a new id, so a planted session id is useless. |

@@ -227,6 +227,11 @@ pub fn assign(handler: &Value, scope: &Scope, value: Option<&str>) -> Option<(St
         let value = match handler["inputType"].as_str() {
             Some("number") => Val::Num(value.parse::<f64>().ok().filter(|n| n.is_finite())?),
             Some("boolean") => Val::Bool(value.parse().ok()?),
+            None if handler.get("inputType").is_some() => {
+                let json = serde_json::from_str(value).ok()?;
+                if invalid_path(&handler["inputType"], &json, String::new()).is_some() { return None }
+                from_json(&json)
+            }
             Some("string") | None => text(value),
             _ => return None,
         };
@@ -382,14 +387,15 @@ impl Screen {
         let Some(bound) = resolved.handlers.get(&(id.to_owned(), event.to_owned())) else {
             return false;
         };
-        let scope = Scope { state: &self.state, params: &self.params, bindings: bound.bindings.clone() };
-        match assign(&bound.handler, &scope, value) {
-            Some((name, next)) => {
-                self.state.insert(name, next);
-                true
-            }
-            None => false,
+        let mut updated = self.state.clone();
+        let steps = bound.handler["steps"].as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(&bound.handler));
+        for step in steps {
+            let scope = Scope { state: &updated, params: &self.params, bindings: bound.bindings.clone() };
+            let Some((name, next)) = assign(step, &scope, value) else { return false };
+            updated.insert(name, next);
         }
+        self.state = updated;
+        true
     }
 
     /// The `$state`, in the form a vector file holds.
@@ -526,6 +532,7 @@ impl Resolver<'_> {
                         Val::Num(n) if n.is_finite() => Some(json!(n)),
                         Val::Bool(b) => Some(Value::Bool(b)),
                         Val::Str(s) => Some(Value::String(s.to_string())),
+                        Val::List(_) | Val::Obj(_) => Some(to_tagged(&v)),
                         _ => None,
                     },
                     Val::Null | Val::Undefined | Val::Bool(false) => None,
@@ -538,6 +545,19 @@ impl Resolver<'_> {
             }
         }
 
+        if attrs.contains_key("command") {
+            let body: Map<_, _> = node["fields"].as_array().into_iter().flatten().map(|entry| {
+                let value = self.eval(&entry["value"], bindings);
+                (entry["name"].as_str().unwrap().to_owned(), if matches!(value, Val::Undefined) { Value::Null } else { to_tagged(&value) })
+            }).collect();
+            attrs.insert("body".into(), Value::Object(body));
+        }
+        for (key, schema) in node["propTypes"].as_object().into_iter().flatten() {
+            if let Some(path) = invalid_path(schema, attrs.get(key).unwrap_or(&Value::Null), key.clone()) {
+                attrs.insert("invalidProperty".into(), Value::String(path));
+                break;
+            }
+        }
         let class = attrs.get("class").and_then(Value::as_str).map(str::to_owned);
         let mut style = Map::new();
         let rules = self.screen.document.get("style").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -616,4 +636,23 @@ mod tests {
         assert!(err.contains("version 2"), "{err}");
         assert!(Screen::open(&json!({ "state": {}, "tree": [] }), &BTreeMap::new()).is_err());
     }
+}
+
+fn invalid_path(schema: &Value, value: &Value, path: String) -> Option<String> {
+    if let (Some(fields), Some(record)) = (schema.as_object(), value.as_object()) {
+        for (key, ty) in fields {
+            if let Some(error) = invalid_path(ty, &value[key], format!("{path}.{key}")) { return Some(error); }
+        }
+        return (record.len() != fields.len()).then_some(path);
+    }
+    if let (Some(items), Some(values)) = (schema.as_array(), value.as_array()) {
+        return values.iter().enumerate().find_map(|(i,v)| invalid_path(&items[0],v,format!("{path}[{i}]")));
+    }
+    let ok = match schema.as_str() {
+        Some("string") => value.is_string(),
+        Some("number") => value.is_number(),
+        Some("boolean") => value.is_boolean(),
+        _ => false,
+    };
+    (!ok).then_some(path)
 }

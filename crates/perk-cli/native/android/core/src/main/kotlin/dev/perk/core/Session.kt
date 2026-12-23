@@ -76,6 +76,7 @@ class ScreenSession internal constructor(
     val loadsData: Boolean
 
     private val hasServerSources: Boolean
+    private val hasInitialFields: Boolean
     private var screen: Screen? = null
     private var entries = ArrayList<DataEntry>()
 
@@ -85,6 +86,46 @@ class ScreenSession internal constructor(
 
     /** Counts loads, so an answer to an earlier load is dropped. */
     private var generation = 0
+    private var paused = false
+    private val polling = mutableMapOf<String, Job>()
+    private val refreshing = mutableSetOf<String>()
+
+    internal fun stopPolling() {
+        polling.values.forEach { it.cancel() }
+        polling.clear()
+    }
+
+    private fun schedule(requests: List<SourceRequest>) {
+        if (app != null && (app.pollingSuspended || app.view.value.stack.lastOrNull() !== this)) return
+        val live = requests.map(::key).toSet()
+        for (k in polling.keys - live) polling.remove(k)?.cancel()
+        for (request in requests) {
+            val seconds = request.poll ?: continue
+            val k = key(request)
+            if (seconds <= 0 || k in polling) continue
+            polling[k] = scope.launch {
+                while (isActive && !paused) {
+                    kotlinx.coroutines.delay(seconds * 1000L)
+                    if (k !in inFlight) refresh(request.name)
+                }
+            }
+        }
+    }
+
+    fun refresh(source: String) {
+        val request = state.value.resolved.sources.firstOrNull { it.name == source }
+        arrived.remove(source)
+        entries.removeAll { it.source == source && (it.args != request?.args || request.hideStale) }
+        if (request == null) { rebuild(); return }
+        val k = key(request)
+        inFlight.remove(k)?.cancel()
+        if (paused) entries.removeAll { it.source == source }
+        else {
+            refreshing.add(k)
+            fetch(request)
+        }
+        rebuild()
+    }
 
     private val state = MutableStateFlow(View(Phase.Loading, Resolved.EMPTY, false))
     val view: StateFlow<View> get() = state
@@ -102,6 +143,7 @@ class ScreenSession internal constructor(
         }
 
     init {
+        var initialFields = false
         var server = false
         var sources = false
         var scrolls = false
@@ -112,9 +154,11 @@ class ScreenSession internal constructor(
                 if (node["load"]?.string == "server") server = true
             }
             val widget = node["widget"]?.string
+            if (widget == "TextField" && node["attrs"]?.get("initial") != null) initialFields = true
             if (widget == "List") list = true
             if (widget == "List" || (widget == "Scroll" && node["attrs"]?.get("horizontal") == null) || widget == "WebView") scrolls = true
         }
+        hasInitialFields = initialFields
         hasServerSources = server
         loadsData = sources
         scrollsItself = scrolls
@@ -146,6 +190,7 @@ class ScreenSession internal constructor(
      * screen is opened.
      */
     fun start() {
+        paused = false
         if (screen == null || phase != Phase.Loading) return
         load(resetState = false, quiet = false)
     }
@@ -163,6 +208,7 @@ class ScreenSession internal constructor(
      * which is what a browser does when a form redirects to its own page.
      */
     fun reload(resetState: Boolean) {
+        paused = false
         if (screen == null) return
         when (phase) {
             Phase.Ready -> load(resetState, quiet = true)
@@ -185,6 +231,9 @@ class ScreenSession internal constructor(
     }
 
     internal fun deactivate() {
+        paused = true
+        stopPolling()
+        refreshing.clear()
         generation++
         loading?.cancel()
         cancelExcept(emptySet())
@@ -207,10 +256,19 @@ class ScreenSession internal constructor(
     }
 
     internal fun resumeScreen() {
+        paused = false
         if (phase == Phase.Ready) rebuild() else reload(resetState = false)
     }
 
     private suspend fun fetch(resetState: Boolean, quiet: Boolean) {
+        val requests = state.value.resolved.sources
+        if (quiet && !resetState && requests.any { it.hideStale || it.status != null || it.poll != null }) {
+            for (request in requests) refresh(request.name)
+            inFlight.values.toList().forEach { it.join() }
+            return
+        }
+        stopPolling()
+        refreshing.clear()
         cancelExcept(emptySet())
         generation++
         val mine = generation
@@ -275,6 +333,38 @@ class ScreenSession internal constructor(
     }
 
     /** Loads a source again after it failed. */
+    suspend fun command(path: String, body: Json): Json? {
+        if (phase != Phase.Ready || paused || posting) return null
+        val epoch = client.generation
+        posting = true
+        val answer = try { client.command(path, body) } finally { posting = false }
+        if (answer is Answer.Failed && answer.failure === Failure.Unauthorized) {
+            app?.handle(answer.failure, this)
+            return null
+        }
+        if (client.generation != epoch || phase != Phase.Ready) return null
+        return when (answer) {
+            is Answer.Ok -> answer.value
+            is Answer.Failed -> if (app?.handle(answer.failure, this) == true) null
+                else Json.Obj(mapOf("status" to Json.Str("unknown")))
+        }
+    }
+
+    fun submit(widget: ResolvedNode.Widget) {
+        if (posting || paused) return
+        val path = widget.attr("command") ?: return
+        val name = widget.attr("result") ?: return
+        val body = widget.attrs["body"] ?: return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            screen?.set(name, Val.Obj(mapOf("status" to Val.Str("submitting"))))
+            rebuild()
+            val result = command(path, body) ?: return@launch
+            screen?.set(name, Val.of(result))
+            val source = widget.attr("invalidate")
+            if (source != null && result["status"]?.string == "success") refresh(source) else rebuild()
+        }
+    }
+
     fun retry(source: String) {
         entries.removeAll { it.source == source && it.loaded is Loaded.Failed }
         rebuild()
@@ -387,9 +477,26 @@ class ScreenSession internal constructor(
             }
             next = s.resolve(entries, windowWidth)
         }
+        var updated = hasInitialFields && s.initialise(next)
+        for (request in next.sources) {
+            val name = request.status ?: continue
+            val loaded = entries.firstOrNull { it.source == request.name && it.args == request.args }?.loaded
+            val status = when {
+                key(request) in refreshing -> if (loaded == null) "loading" else "stale"
+                loaded is Loaded.Value -> "fresh"
+                loaded is Loaded.Failed -> "failed"
+                else -> "loading"
+            }
+            if (s.state[name]?.text != status) {
+                s.set(name, Val.Str(status))
+                updated = true
+            }
+        }
+        if (updated) next = s.resolve(entries, windowWidth)
         if (preferences(s, next)) next = s.resolve(entries, windowWidth)
         state.value = state.value.copy(resolved = next, pageError = null)
-        if (phase != Phase.Ready) return
+        if (phase != Phase.Ready || paused) return
+        schedule(next.sources)
         cancelExcept(next.sources.map(::key).toSet())
         for (request in next.sources) {
             if (!has(request) && key(request) !in inFlight) fetch(request)
@@ -397,7 +504,10 @@ class ScreenSession internal constructor(
     }
 
     private fun cancelExcept(live: Set<String>) {
-        for (k in inFlight.keys - live) inFlight.remove(k)?.cancel()
+        for (k in inFlight.keys - live) {
+            inFlight.remove(k)?.cancel()
+            refreshing.remove(k)
+        }
     }
 
     fun more(name: String) {
@@ -417,6 +527,7 @@ class ScreenSession internal constructor(
             val answer = client.data(path, query, continuation ?: request)
             if (!isActive || mine != generation) return@launch
             inFlight.remove(k)
+            if (refreshing.remove(k)) entries.removeAll { it.source == request.name && it.args == request.args }
             if (previous != null) {
                 if (answer is Answer.Failed && app?.handle(answer.failure, this@ScreenSession) == true) return@launch
                 val value = (answer as? Answer.Ok)?.value?.get(request.name)

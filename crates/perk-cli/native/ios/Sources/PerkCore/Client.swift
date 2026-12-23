@@ -108,7 +108,7 @@ public final class Client {
 
     public var sessionIdentity: String? {
         guard let token = tokens.token, !token.isEmpty else { return nil }
-        return PreferenceKey.digest([server, linkHost ?? "", token].map { "\($0.utf8.count):" + $0 }.joined())
+        return PreferenceKey.digest(([server, linkHost ?? "", token] + (profile.map { [$0] } ?? [])).map { "\($0.utf8.count):" + $0 }.joined())
     }
 
     @MainActor public lazy var downloads = DownloadStore(client: self)
@@ -116,7 +116,15 @@ public final class Client {
     private let transport: Transport
     private var installation: UUID?
     // Routing hint only. The transport origin always remains the configured server.
-    var linkHost: String?
+    var linkHost: String? {
+        didSet { if linkHost != oldValue { generation &+= 1 } }
+    }
+    private(set) var generation: UInt64 = 0
+    public private(set) var profile: String?
+
+    func changeProfile(_ id: String?) {
+        if profile != id { profile = id; generation &+= 1 }
+    }
 
     convenience init(config: AppConfig, tokens: TokenStore, transport: Transport) {
         self.init(server: config.server, version: config.version, tokens: tokens, transport: transport)
@@ -152,6 +160,7 @@ public final class Client {
 
     func headers() -> [String: String] {
         var h = ["Perk-Client": "native", "Perk-App-Version": version, "Accept": "application/json"]
+        if let profile { h["Perk-Expected-Profile"] = profile }
         if let linkHost { h["Perk-Link-Host"] = linkHost }
         if let installation { h["Perk-Installation"] = installation.uuidString.lowercased() }
         if let token = tokens.token, !token.isEmpty {
@@ -161,17 +170,33 @@ public final class Client {
     }
 
     @MainActor
-    private func send(_ request: HTTPRequest) async -> Result<JSON, Failure> {
+    private func send(_ request: HTTPRequest, structured: Bool = false) async -> Result<JSON, Failure> {
+        let epoch = generation
         let response: HTTPResponse
         do {
             response = try await transport.send(request)
         } catch {
             return .failure(.message("The server could not be reached. Check your connection and try again."))
         }
-        guard !Task.isCancelled, request.headers["Perk-Link-Host"] == linkHost, request.headers["Authorization"] == headers()["Authorization"] else {
+        guard epoch == generation, !Task.isCancelled, request.headers["Perk-Link-Host"] == linkHost, request.headers["Authorization"] == headers()["Authorization"] else {
             return .failure(.message("This request belongs to a previous session."))
         }
         let body = try? JSON.parse(response.body)
+        if structured && ![401, 426].contains(response.status) {
+            var result = body?.object ?? [:]
+            switch response.status {
+            case 200..<300:
+                if response.status == 202 { result["status"] = .string("pending") }
+                guard let status = result["status"]?.string,
+                      ["success", "pending", "invalid", "conflict", "failed", "unknown"].contains(status)
+                else { return .success(.object(["status": .string("unknown")])) }
+            case 409: result["status"] = .string("conflict")
+            case 400, 422: result["status"] = .string(result["errors"] == nil ? "failed" : "invalid")
+            case 408, 500...599: result["status"] = .string("unknown")
+            default: result["status"] = .string("failed")
+            }
+            return .success(.object(result))
+        }
         if (200..<300).contains(response.status) {
             guard let body else {
                 return .failure(.message("The server sent an answer this app could not read."))
@@ -182,6 +207,7 @@ public final class Client {
         switch response.status {
         case 401:
             // The token, if there was one, no longer names a session.
+            changeProfile(nil)
             tokens.token = nil
             downloads.identityChanged()
             return .failure(.unauthorized)
@@ -197,6 +223,17 @@ public final class Client {
             }
             return .failure(.message(said ?? "The server answered with an error (\(response.status))."))
         }
+    }
+
+    /// Issue a JSON command once. The caller reconciles uncertain outcomes by receipt.
+    @MainActor
+    public func command(_ path: String, body: JSON) async -> Result<JSON, Failure> {
+        guard validAction(path), let data = try? JSONEncoder().encode(body) else {
+            return .success(.object(["status": .string("failed")]))
+        }
+        var h = headers()
+        h["Content-Type"] = "application/json"
+        return await send(HTTPRequest(method: "POST", url: server + path, headers: h, body: data), structured: true)
     }
 
     /// Loads a screen's data: every `load="server"` source, or the one
@@ -249,8 +286,9 @@ public final class Client {
         var h = headers()
         guard h["Authorization"] != nil else { return nil }
         h["Content-Type"] = "application/json"
+        let epoch = generation
         return { evidence in
-            guard !Task.isCancelled, !evidence.isEmpty,
+            guard epoch == self.generation, !Task.isCancelled, !evidence.isEmpty,
                   h["Perk-Link-Host"] == self.linkHost, h["Authorization"] == self.headers()["Authorization"],
                   let body = try? JSONEncoder().encode(["store": "apple", "product": product,
                       "operation": restore ? "restore" : "purchase", "evidence": evidence]) else { return false }
@@ -275,12 +313,14 @@ public final class Client {
             h["Content-Type"] = "application/x-www-form-urlencoded"
             body = Data(Routes.formEncode(fields).utf8)
         }
+        let epoch = generation
         let result = await send(HTTPRequest(method: "POST", url: server + action, headers: h, body: body))
-        if case .success = result, Task.isCancelled || h["Perk-Link-Host"] != linkHost || h["Authorization"] != headers()["Authorization"] {
+        if case .success = result, epoch != generation || Task.isCancelled || h["Perk-Link-Host"] != linkHost || h["Authorization"] != headers()["Authorization"] {
             return .failure(.message("This action belongs to a previous session."))
         }
         return result.map { answer in
             if let token = answer["token"] {
+                if tokens.token != token.string { changeProfile(nil) }
                 tokens.token = token.string
                 downloads.identityChanged()
             }
@@ -303,6 +343,13 @@ public struct Upload: Sendable {
     }
 
     func multipart(_ fields: [Field], boundary: String) -> Data {
+        var body = prefix(fields, boundary: boundary)
+        body.append(data)
+        body.append(contentsOf: "\r\n--\(boundary)--\r\n".utf8)
+        return body
+    }
+
+    func prefix(_ fields: [Field], boundary: String) -> Data {
         var body = Data()
         func append(_ text: String) { body.append(contentsOf: text.utf8) }
         func quoted(_ value: String) -> String {
@@ -316,8 +363,6 @@ public struct Upload: Sendable {
         let type = mime.wholeMatch(of: #/[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+/#) == nil ? "application/octet-stream" : mime
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(quoted(name))\"; filename=\"\(quoted(filename))\"\r\n")
         append("Content-Type: \(type)\r\n\r\n")
-        body.append(data)
-        append("\r\n--\(boundary)--\r\n")
         return body
     }
 }
@@ -344,5 +389,77 @@ public struct UploadState {
     public mutating func finish(success: Bool) {
         status = success ? "uploaded" : "failed"
         if success { file = nil }
+    }
+}
+
+private final class UploadDelegate: NSObject, URLSessionTaskDelegate {
+    let progress: @Sendable (Double) -> Void
+    init(_ progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        if totalBytesExpectedToSend > 0 {
+            progress(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+extension Client {
+    /// Stage the multipart envelope on disk for URLSession's file transport.
+    /// A security-scoped URL stays open until the caller completes.
+    static func stage(_ source: URL, at temp: URL, prefix: Data, boundary: String, limit: Int) async throws -> Bool {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        try prefix.write(to: temp, options: .withoutOverwriting)
+        let output = try FileHandle(forWritingTo: temp)
+        defer { try? output.close() }
+        try output.seekToEnd()
+        var total = 0
+        while let chunk = try input.read(upToCount: 65536), !chunk.isEmpty {
+            try Task.checkCancellation()
+            total += chunk.count
+            guard total <= limit else { return false }
+            try output.write(contentsOf: chunk)
+        }
+        try output.write(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
+        return true
+    }
+
+    @MainActor
+    public func streamUpload(_ w: ResolvedWidget, source: URL, mime: String,
+                             progress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> String {
+        guard let action = w.attr("action"), validAction(action), let url = URL(string: server + action),
+              let name = w.attr("name") else { return "failed" }
+        let epoch = generation
+        let h = headers()
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let boundary = "Perk-" + UUID().uuidString
+        let fields = (w.fields ?? []).compactMap { pair in pair.text.map { Field(pair.name, $0) } }
+        let prefix = Upload(name: name, filename: source.lastPathComponent, mime: mime, data: Data()).prefix(fields, boundary: boundary)
+        let limit = min(268435456, Int(w.attr("maxBytes") ?? "") ?? 1048576)
+        guard try await Self.stage(source, at: temp, prefix: prefix, boundary: boundary, limit: limit) else { return "tooLarge" }
+        try Task.checkCancellation()
+        guard epoch == generation, h == headers() else { return "cancelled" }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.allHTTPHeaderFields = h
+        request.setValue("multipart/form-data; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let delegate = UploadDelegate { fraction in
+            Task { @MainActor in progress(fraction) }
+        }
+        let (data, response) = try await session.upload(for: request, fromFile: temp, delegate: delegate)
+        guard epoch == generation, h == headers(), !Task.isCancelled else { return "cancelled" }
+        return (response as? HTTPURLResponse)?.statusCode == 200 && (try? JSON.parse(data))?["uploaded"]?.bool == true ? "uploaded" : "failed"
     }
 }

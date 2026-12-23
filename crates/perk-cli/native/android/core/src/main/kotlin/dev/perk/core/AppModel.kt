@@ -135,12 +135,29 @@ class AppModel(
         return false
     }
 
-    fun deliver(url: String, notification: Boolean = false): Boolean {
+    fun selectProfile(id: String?, from: ScreenSession) {
+        if (stack.lastOrNull() !== from || client.profile == id) return
+        if (id != null && !id.matches(Regex("[a-zA-Z0-9._-]{1,128}"))) return
+        client.profile = id
+        (stack + parked.values.flatten()).forEach { it.clearPrivateState() }
+        parked.clear()
+        saves.reconcileIdentity()
+        intended = null
+        browserLogin = null
+        val root = session(navigation.tabs.firstOrNull()?.path ?: "/")
+        state.value = state.value.copy(stack = listOf(root), tab = 0, alert = null)
+        root.start()
+    }
+
+    fun deliver(url: String, notification: Boolean = false): Boolean =
+        follow(url, notification, visit = false)
+
+    private fun follow(url: String, notification: Boolean, visit: Boolean): Boolean {
         if (state.value.updateRequired != null) return false
         val source = stack.last()
         when (navigation.classify(url)) {
             "callback" -> {
-                if (notification) return false
+                if (notification || visit) return false
                 val login = browserLogin ?: return false
                 if (login.source !== source || source.posting) return false
                 val fields = login.finish(url) ?: return false
@@ -159,11 +176,11 @@ class AppModel(
                             val separator = if ('?' in path) "&" else "?"
                             path + separator + Routes.formEncode(listOf(Field("fragment", fragment)))
                         } else path
-                        if (navigation.linkHosts.size > 1 && uri.host != client.linkHost) {
-                            switchHost(uri.host, source, destination)
+                        if (visit || (navigation.linkHosts.size > 1 && uri.host != client.linkHost)) {
+                            switchHost(uri.host, source, destination, remember = !visit)
                         } else open(destination, source)
                     }
-                    is Target.Web -> openBrowser(url)
+                    is Target.Web -> if (visit) return false else openBrowser(url)
                     else -> return false
                 }
             }
@@ -172,7 +189,7 @@ class AppModel(
         return true
     }
 
-    private fun switchHost(host: String, source: ScreenSession, destination: String? = null) {
+    private fun switchHost(host: String, source: ScreenSession, destination: String? = null, remember: Boolean = true) {
         if (navigation.linkHosts.size < 2 || host !in navigation.linkHosts) return
         source.beforeLeaving {
             if (stack.lastOrNull() !== source) return@beforeLeaving
@@ -187,7 +204,7 @@ class AppModel(
             browserLogin = null
             intended = null
             client.linkHost = host
-            preferences.write(hostKey, PreferenceValue(host, null, null))
+            if (remember) preferences.write(hostKey, PreferenceValue(host, null, null))
             saves.reconcileIdentity()
             val root = navigation.tabs.firstOrNull()?.path ?: "/"
             val next = listOf(session(root)) + listOfNotNull(destination?.takeIf { it != root }?.let { session(it) })
@@ -227,6 +244,11 @@ class AppModel(
      */
     fun open(href: String, from: ScreenSession) {
         if (stack.lastOrNull() !== from) return
+        if (href.startsWith("perk:visit/")) {
+            val raw = "https://" + href.removePrefix("perk:visit/")
+            follow(raw, notification = false, visit = true)
+            return
+        }
         if (href.startsWith("perk:host/")) {
             switchHost(href.removePrefix("perk:host/"), from)
             return
@@ -273,7 +295,15 @@ class AppModel(
     }
 
     /** The app came back to the foreground. */
+    internal var pollingSuspended = false
+        private set
+    fun suspendPolling() {
+        pollingSuspended = true
+        stack.lastOrNull()?.stopPolling()
+    }
+
     fun resume() {
+        pollingSuspended = false
         reconcileAccount()
         saves.flush()
         reloadCurrent()

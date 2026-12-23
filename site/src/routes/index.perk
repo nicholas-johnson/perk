@@ -10,7 +10,7 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div class="hero-intro">
-  <a class="badge" href="/docs/perk-0-15/"><b>v0.15</b> What’s new →</a>
+  <a class="badge" href="/docs/perk-0-16/"><b>v0.16</b> What’s new →</a>
   <h1>Svelte-style pages.<br><span class="r">Rendered in Rust.</span></h1>
   <p class="sub">Serve HTML with just enough JavaScript. Add SwiftUI and Jetpack Compose screens on the same routes.</p>
 </div>
@@ -77,11 +77,11 @@ perk dev</code></pre>
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.15</p><h2 id="release-title">Rebuild only what changed</h2><p>Add a utility class in a browser module and save. Perk follows the import, updates the stylesheet and keeps unrelated bundles in the cache.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.16</p><h2 id="release-title">Share more of each phone screen</h2><p>Define a theme, load a record and handle edits in one template. SwiftUI and Compose draw the controls on each phone.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/styling/#browser-module-assets"><span class="num">Tailwind</span><h3>Follow the imports</h3><p>Pick up classes in local JavaScript and TypeScript files without maintaining a scan list.</p></a>
-  <a class="card" href="/docs/styling/#incremental-builds"><span class="num">esbuild</span><h3>Bundle changed entries together</h3><p>Edit a shared dependency and rebuild its importers in one esbuild run.</p></a>
-  <a class="card" href="/docs/perk-0-15/#inspect-the-export"><span class="num">Deployment</span><h3>Find the files you ship</h3><p>Look up each fingerprinted bundle in the asset manifest. Serve the result without Node.</p></a>
+  <a class="card" href="/docs/native-screens/#support-files-and-typed-values"><span class="num">Native views</span><h3>Pass a list of choices</h3><p>Declare records and lists once. Perk generates matching Swift and Kotlin types for properties and events.</p></a>
+  <a class="card" href="/docs/native-screens/#profiles-commands-and-refresh"><span class="num">Profiles</span><h3>Keep drafts private</h3><p>Preserve edits during refresh. Switch profiles to clear private screens and discard late replies.</p></a>
+  <a class="card" href="/docs/native-screens/#streaming-uploads"><span class="num">Uploads</span><h3>Send a large document</h3><p>Show progress, let the user cancel and read the file in chunks on the server.</p></a>
 </div>
 </section>
 

@@ -77,11 +77,12 @@ struct Inner<S> {
 pub struct RequestContext<S> {
     inner: Arc<Inner<S>>,
     pub(crate) installation: Option<Arc<str>>,
+    pub(crate) expected_profile: Option<Arc<str>>,
 }
 
 impl<S> Clone for RequestContext<S> {
     fn clone(&self) -> Self {
-        Self { inner: self.inner.clone(), installation: self.installation.clone() }
+        Self { inner: self.inner.clone(), installation: self.installation.clone(), expected_profile: self.expected_profile.clone() }
     }
 }
 
@@ -121,6 +122,7 @@ impl<S> RequestContext<S> {
         }
         Self {
             installation: None,
+            expected_profile: None,
             inner: Arc::new(Inner {
                 app,
                 store,
@@ -143,6 +145,7 @@ impl<S> RequestContext<S> {
     pub(crate) fn for_build(app: Arc<S>) -> Self {
         Self {
             installation: None,
+            expected_profile: None,
             inner: Arc::new(Inner {
                 app,
                 store: SessionStore::default(),
@@ -189,6 +192,22 @@ impl<S> RequestContext<S> {
     /// True once the response has read private request state or session data.
     pub fn is_personalised(&self) -> bool {
         self.inner.personalised.load(Ordering::Relaxed)
+    }
+
+    /// Check the native client's expectation against an authenticated session.
+    /// Call before a private read or write. Authorise the returned profile for the resource separately.
+    pub fn require_profile(&self, session_key: &str) -> Result<String, Error> {
+        let user = self.require_user()?;
+        let expected = self.expected_profile.as_deref().ok_or(Error::Forbidden)?;
+        let id = self.session_id().ok_or(Error::Unauthorized)?;
+        // Another request may have switched profiles since this request began.
+        let session = self.inner.store.load(&id).ok_or(Error::Unauthorized)?;
+        if session.user_id.as_deref() != Some(&user.id)
+            || session.values.get(session_key).map(String::as_str) != Some(expected)
+        {
+            return Err(Error::Forbidden);
+        }
+        Ok(expected.to_owned())
     }
 
     /// An opt-in installation UUID reported by the native app. The client

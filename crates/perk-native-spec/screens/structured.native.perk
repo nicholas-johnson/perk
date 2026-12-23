@@ -1,0 +1,12 @@
+<script>
+  let items = $state([{ id: "a", enabled: true }])
+  let selected = $state("")
+  let active = $state(false)
+</script>
+<Screen>
+  <NativeView name="Choices" props="items:(id:string;enabled:boolean)[]" value-items={items}
+    events="pick:(id:string;enabled:boolean),replace:(id:string;enabled:boolean)[]"
+    onpick={(v) => { selected = v.id; active = v.enabled }}
+    onreplace={(v) => items = v} />
+  <Text>{selected} {active}</Text>
+</Screen>

@@ -219,3 +219,59 @@ public indirect enum JSON: Equatable, Sendable {
         }
     }
 }
+
+extension JSON: Encodable {
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.singleValueContainer()
+        switch self {
+        case .null: try box.encodeNil()
+        case .bool(let v): try box.encode(v)
+        case .number(let v): try box.encode(v)
+        case .string(let v): try box.encode(v)
+        case .array(let v): try box.encode(v)
+        case .object(let v): try box.encode(v)
+        }
+    }
+
+    public var encoded: String? {
+        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+extension Val {
+    var json: JSON {
+        switch self {
+        case .undefined, .null: return .null
+        case .num(let n): return .number(n)
+        case .bool(let v): return .bool(v)
+        case .str(let s): return .string(s)
+        case .list(let a): return .array(a.map(\.json))
+        case .obj(let o): return .object(o.mapValues(\.json))
+        }
+    }
+}
+
+extension JSON {
+    /// Validate the complete payload before mounting a view or dispatching an event.
+    func invalidPath(_ value: JSON?, _ path: String) -> String? {
+        switch self {
+        case .string("string"): return value?.string != nil ? nil : path
+        case .string("number"): return value?.number?.isFinite == true ? nil : path
+        case .string("boolean"): return value?.bool != nil ? nil : path
+        case .array(let schema):
+            guard let item = schema.first, let values = value?.array else { return path }
+            for (i, v) in values.enumerated() {
+                if let error = item.invalidPath(v, "\(path)[\(i)]") { return error }
+            }
+            return nil
+        case .object(let fields):
+            guard let record = value?.object else { return path }
+            for key in fields.keys.sorted() {
+                if let error = fields[key]?.invalidPath(record[key], path + "." + key) { return error }
+            }
+            return record.count == fields.count ? nil : path
+        default: return path
+        }
+    }
+}

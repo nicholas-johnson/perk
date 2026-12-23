@@ -39,6 +39,9 @@ data class SourceRequest(
     /** `server` or `client`. */
     val load: String,
     val args: List<Arg>,
+    val poll: Int? = null,
+    val hideStale: Boolean = false,
+    val status: String? = null,
 )
 
 sealed class ResolvedNode {
@@ -135,6 +138,30 @@ class Screen(val document: Json, val params: Map<String, String>) {
     var state: Map<String, Val>
         private set
 
+    private val records = mutableMapOf<String, String>()
+
+    internal fun initialise(resolved: Resolved): Boolean {
+        var changed = false
+        fun visit(nodes: List<ResolvedNode>) {
+            for (w in nodes.filterIsInstance<ResolvedNode.Widget>()) {
+                val record = w.attr("record")
+                val name = resolved.handlers[w.id + " input"]?.handler?.get("set")?.string
+                if (w.widget == "TextField" && !record.isNullOrEmpty() && name != null && records[name] != record) {
+                    records[name] = record
+                    set(name, Val.Str(w.attr("initial").orEmpty()))
+                    changed = true
+                }
+                visit(w.children)
+            }
+        }
+        visit(resolved.tree)
+        return changed
+    }
+
+    internal fun set(name: String, value: Val) {
+        if (name in state) state = state + (name to value)
+    }
+
     init {
         val v = document["v"]?.number
         if (v != DOCUMENT_VERSION.toDouble()) {
@@ -166,8 +193,12 @@ class Screen(val document: Json, val params: Map<String, String>) {
      */
     fun dispatch(resolved: Resolved, id: String, event: String, value: String? = null): Boolean {
         val bound = resolved.handlers["$id $event"] ?: return false
-        val (name, next) = Evaluate.assign(bound.handler, Scope(state, params, bound.bindings), value) ?: return false
-        state = state + (name to next)
+        var updated = state
+        for (step in bound.handler["steps"]?.array ?: listOf(bound.handler)) {
+            val (name, next) = Evaluate.assign(step, Scope(updated, params, bound.bindings), value) ?: return false
+            updated = updated + (name to next)
+        }
+        state = updated
         return true
     }
 }
@@ -268,7 +299,8 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         } else if (source != null) {
             val args = pairs(node["args"], bindings)
             if (sources.none { it.name == source }) {
-                sources.add(SourceRequest(source, node["load"]?.string ?: "server", args))
+                sources.add(SourceRequest(source, node["load"]?.string ?: "server", args,
+                    node["poll"]?.number?.toInt(), node["hideStale"]?.bool == true, node["status"]?.string))
             }
             when (val loaded = data.firstOrNull { it.source == source && it.args == args }?.loaded) {
                 is Loaded.Value -> {
@@ -308,6 +340,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                         is Val.Num -> if (v.value.isFinite()) attrs[name] = Json.Num(v.value)
                         is Val.Str -> attrs[name] = Json.Str(v.value)
                         is Val.Bool -> attrs[name] = Json.Bool(v.value)
+                        is Val.Arr, is Val.Obj -> attrs[name] = v.json()
                         else -> Unit
                     }
                     continue
@@ -318,6 +351,12 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                     else -> attrs[name] = Json.Str(v.text)
                 }
             }
+        }
+
+        for ((key, schema) in node["propTypes"]?.obj.orEmpty()) {
+            val invalid = schema.invalidPath(attrs[key], key) ?: continue
+            attrs["invalidProperty"] = Json.Str(invalid)
+            break
         }
 
         // Rules that name only the widget, then rules that name its class.
@@ -343,6 +382,11 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         }
         on.sort()
 
+        if ("command" in attrs) {
+            attrs["body"] = Json.Obj(node["fields"]?.array.orEmpty().associate {
+                it["name"]?.string.orEmpty() to eval(it["value"], bindings).json()
+            })
+        }
         // A form has no way to send `null`, so such a field is left out.
         val fields = if (node["fields"] != null) pairs(node["fields"], bindings).filter { it.text != null } else null
         val children = children(node["children"], bindings, path)

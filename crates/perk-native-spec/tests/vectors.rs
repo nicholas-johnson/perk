@@ -497,7 +497,7 @@ fn check_responsive(doc: &Value, medium: u32, expanded: u32, file: &str) {
 #[test]
 fn screens() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("screens");
-    let files: Vec<(String, String)> = ["controls", "extension", "upload", "preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
+    let files: Vec<(String, String)> = ["requests", "structured", "controls", "extension", "upload", "preferences", "webview", "counter", "todos", "search", "text", "picker", "blog/[slug]"]
         .iter()
         .map(|name| {
             let rel = format!("{name}.native.perk");
@@ -534,6 +534,11 @@ fn screens() {
             Step::Event(&[0, 1], "input", Some("3")),
             Step::Event(&[0, 2], "input", Some("Express, tracked")),
             Step::Event(&[0, 3], "input", Some("false")),
+        ]),
+        run("requests", document(&compiled, "/requests"), &[], vec![]),
+        run("structured", document(&compiled, "/structured"), &[], vec![
+            Step::Event(&[0, 0], "pick", Some(r#"{"id":"a","enabled":true}"#)),
+            Step::Event(&[0, 0], "replace", Some("[]")),
         ]),
         run("extension", document(&compiled, "/extension"), &[], vec![
             Step::Event(&[0, 0, 0], "change", Some("0.5")),

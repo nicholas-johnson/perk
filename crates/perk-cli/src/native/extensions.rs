@@ -1,5 +1,5 @@
 //! Compile-time registration. The server never selects a class or supplies
-//! code. Only literal declarations in bundled screens contribute sources.
+//! code. Only bundled declarations and explicit local support files contribute sources.
 use super::Project;
 use perk_compiler::{NativeContract, NativeType};
 use serde_json::Value;
@@ -84,6 +84,27 @@ impl Extensions {
         let mut files = Vec::new();
         let mut types = String::new();
         let mut cases = String::new();
+        let support = match target {
+            Target::Ios => &project.config.native.ios_support,
+            Target::Android => &project.config.native.android_support,
+        };
+        let mut names = std::collections::BTreeSet::new();
+        for name in support {
+            let stem = name.strip_suffix(&format!(".{ext}")).unwrap_or_default();
+            if stem.is_empty()
+                || !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || dir.parent().is_some_and(Path::is_symlink)
+            {
+                return Err(format!(
+                    "invalid {platform} support file {name:?}, use a .{ext} filename in native/{platform}"
+                ));
+            }
+            let key = stem.to_ascii_lowercase();
+            if contracts.contains_key(&key) || !names.insert(key) {
+                return Err(format!("duplicate {platform} source file {name}"));
+            }
+            files.push((format!("AppSupport_{name}"), read(&dir, name)?));
+        }
         for c in contracts.values() {
             let name = format!("{}.{ext}", c.name);
             files.push((format!("AppView_{name}"), read(&dir, &name)?));
@@ -116,33 +137,149 @@ impl Extensions {
     }
 }
 
-fn scalar(t: NativeType, boolean: &'static str) -> (&'static str, &'static str) {
+/// A native field's source type and conversions in the generated module.
+/// The parser permits scalar fields, flat records, and lists of either.
+struct Binding {
+    ty: String,
+    read: String,
+    json: String,
+    structured: bool,
+}
+
+fn binding(
+    t: &NativeType,
+    name: &str,
+    input: &str,
+    output: &str,
+    swift: bool,
+    types: &mut String,
+) -> Binding {
     match t {
-        NativeType::Boolean => (boolean, "bool"),
-        NativeType::Number => ("Double", "number"),
-        NativeType::String => ("String", "string"),
+        NativeType::List(item) => {
+            let b = binding(item, name, "item", "item", swift, types);
+            let ty = if swift {
+                format!("[{}]", b.ty)
+            } else {
+                format!("List<{}>", b.ty)
+            };
+            let read = if swift {
+                format!("nativeList({input}) {{ item in {} }}", b.read)
+            } else {
+                format!("nativeList({input}) {{ item -> {} }}", b.read)
+            };
+            let json = if swift {
+                format!("JSON.array({output}.map {{ item in {} }})", b.json)
+            } else {
+                format!("Json.Arr({output}.map {{ item -> {} }})", b.json)
+            };
+            Binding {
+                ty,
+                read,
+                json,
+                structured: true,
+            }
+        }
+        NativeType::Record(fields) => {
+            let mut decl = Vec::new();
+            let mut checks = Vec::new();
+            let mut args = Vec::new();
+            let mut values = Vec::new();
+            for (key, field) in fields {
+                let prop = format!("field_{key}");
+                let value = if swift {
+                    format!("v?[\"{key}\"]")
+                } else {
+                    format!("v?.get(\"{key}\")")
+                };
+                let b = binding(field, name, &value, &prop, swift, types);
+                if swift {
+                    decl.push(format!("    let {prop}: {}", b.ty));
+                    checks.push(format!("let {prop} = {}", b.read));
+                    args.push(format!("{prop}: {prop}"));
+                    values.push(format!("\"{key}\": {}", b.json));
+                } else {
+                    decl.push(format!("    val {prop}: {}", b.ty));
+                    checks.push(format!(
+                        "            val {prop} = {} ?: return null",
+                        b.read
+                    ));
+                    args.push(prop);
+                    values.push(format!("\"{key}\" to {}", b.json));
+                }
+            }
+            if swift {
+                types.push_str(&format!("struct {name} {{\n{}\n    static func read(_ v: JSON?) -> Self? {{\n        guard {} else {{ return nil }}\n        return Self({})\n    }}\n    var json: JSON {{ .object([{}]) }}\n}}\n",
+                    decl.join("\n"), checks.join(", "), args.join(", "), values.join(", ")));
+            } else {
+                types.push_str(&format!("internal data class {name}(\n{}\n) {{\n    companion object {{\n        fun read(v: Json?): {name}? {{\n{}\n            return {name}({})\n        }}\n    }}\n    val json: Json get() = Json.Obj(mapOf({}))\n}}\n",
+                    decl.join(",\n"), checks.join("\n"), args.join(", "), values.join(", ")));
+            }
+            Binding {
+                ty: name.into(),
+                read: format!("{name}.read({input})"),
+                json: format!("{output}.json"),
+                structured: true,
+            }
+        }
+        _ => {
+            let (ty, field, constructor) = match t {
+                NativeType::Boolean => (if swift { "Bool" } else { "Boolean" }, "bool", "Bool"),
+                NativeType::Number => ("Double", "number", "Num"),
+                _ => ("String", "string", "Str"),
+            };
+            let json = if swift {
+                format!("JSON.{field}({output})")
+            } else {
+                format!("Json.{constructor}({output})")
+            };
+            Binding {
+                ty: ty.into(),
+                read: format!("{input}?.{field}"),
+                json,
+                structured: false,
+            }
+        }
     }
 }
 
 fn swift(c: &NativeContract, types: &mut String, cases: &mut String) {
     let name = &c.name;
-    types.push_str(&format!("struct Perk{name} {{\n"));
+    let mut fields = String::new();
     let mut args = Vec::new();
     let mut checks = Vec::new();
     for (key, t) in &c.props {
-        let (ty, field) = scalar(*t, "Bool");
-        types.push_str(&format!("    let prop_{key}: {ty}\n"));
-        checks.push(format!(
-            "let prop_{key} = w.attrs[\"value-{key}\"]?.{field}"
-        ));
+        let b = binding(
+            t,
+            &format!("Perk{name}_prop_{key}"),
+            &format!("w.attrs[\"value-{key}\"]"),
+            "",
+            true,
+            types,
+        );
+        fields.push_str(&format!("    let prop_{key}: {}\n", b.ty));
+        checks.push(format!("let prop_{key} = {}", b.read));
         args.push(format!("prop_{key}: prop_{key}"));
     }
     for (key, t) in &c.events {
-        let (ty, _) = scalar(*t, "Bool");
-        types.push_str(&format!("    let on_{key}: @MainActor ({ty}) -> Void\n"));
-        args.push(format!("on_{key}: {{ emit(\"{key}\", String($0)) }}"));
+        let b = binding(
+            t,
+            &format!("Perk{name}_event_{key}"),
+            "",
+            "value",
+            true,
+            types,
+        );
+        fields.push_str(&format!(
+            "    let on_{key}: @MainActor ({}) -> Void\n",
+            b.ty
+        ));
+        if b.structured {
+            args.push(format!("on_{key}: {{ value in if let payload = {}.encoded {{ emit(\"{key}\", payload) }} }}", b.json));
+        } else {
+            args.push(format!("on_{key}: {{ emit(\"{key}\", String($0)) }}"));
+        }
     }
-    types.push_str("}\n");
+    types.push_str(&format!("struct Perk{name} {{\n{fields}}}\n"));
     cases.push_str(&format!("case \"{name}\":\n"));
     let view = format!("{name}(input: Perk{name}({}))", args.join(", "));
     if checks.is_empty() {
@@ -157,30 +294,46 @@ fn swift(c: &NativeContract, types: &mut String, cases: &mut String) {
 
 fn kotlin(c: &NativeContract, types: &mut String, cases: &mut String) {
     let name = &c.name;
-    types.push_str(&format!("internal class Perk{name}(\n"));
+    let mut fields = String::new();
     let mut args = Vec::new();
     let mut checks = Vec::new();
     cases.push_str(&format!("\"{name}\" -> {{\n"));
     for (key, t) in &c.props {
-        let (ty, field) = scalar(*t, "Boolean");
-        types.push_str(&format!("    val prop_{key}: {ty},\n"));
-        cases.push_str(&format!(
-            "                val prop_{key} = w.attrs[\"value-{key}\"]?.{field}\n"
-        ));
+        let b = binding(
+            t,
+            &format!("Perk{name}_prop_{key}"),
+            &format!("w.attrs[\"value-{key}\"]"),
+            "",
+            false,
+            types,
+        );
+        fields.push_str(&format!("    val prop_{key}: {},\n", b.ty));
+        cases.push_str(&format!("                val prop_{key} = {}\n", b.read));
         checks.push(format!("prop_{key} != null"));
         args.push(format!("prop_{key}"));
     }
     for (key, t) in &c.events {
-        let (ty, _) = scalar(*t, "Boolean");
-        types.push_str(&format!("    val on_{key}: ({ty}) -> Unit,\n"));
-        let value = if *t == NativeType::String {
-            "it"
+        let b = binding(
+            t,
+            &format!("Perk{name}_event_{key}"),
+            "",
+            "value",
+            false,
+            types,
+        );
+        fields.push_str(&format!("    val on_{key}: ({}) -> Unit,\n", b.ty));
+        if b.structured {
+            args.push(format!("{{ value -> runCatching {{ {}.encoded() }}.getOrNull()?.let {{ emit(\"{key}\", it) }} }}", b.json));
         } else {
-            "it.toString()"
-        };
-        args.push(format!("{{ emit(\"{key}\", {value}) }}"));
+            let value = if *t == NativeType::String {
+                "it"
+            } else {
+                "it.toString()"
+            };
+            args.push(format!("{{ emit(\"{key}\", {value}) }}"));
+        }
     }
-    types.push_str(")\n");
+    types.push_str(&format!("internal class Perk{name}(\n{fields})\n"));
     let view = format!("{name}(Perk{name}({}))", args.join(", "));
     if checks.is_empty() {
         cases.push_str(&format!("                {view}\n"));
@@ -198,6 +351,62 @@ mod tests {
     use super::*;
     use crate::native::{Mode, android, ios};
     use serde_json::json;
+
+    #[test]
+    fn support_survives_view_removal_until_unlisted() {
+        let mut p = Project::sample("support-files", Mode::Run);
+        p.crate_dir = p.dir.join("source");
+        for (platform, ext) in [("ios", "swift"), ("android", "kt")] {
+            let dir = p.crate_dir.join("native").join(platform);
+            std::fs::create_dir_all(&dir).unwrap();
+            for file in ["Helper", "Dial", "Other"] {
+                std::fs::write(dir.join(format!("{file}.{ext}")), "// source").unwrap();
+            }
+        }
+        p.config.native.ios_support = vec!["Helper.swift".into()];
+        p.config.native.android_support = vec!["Helper.kt".into()];
+        for views in [vec!["Dial", "Other"], vec!["Other"], vec![], vec![]] {
+            let tree: Vec<_> = views
+                .iter()
+                .map(|name| json!({"widget":"NativeView","attrs":{"name":{"lit":name}}}))
+                .collect();
+            p.screens = json!({"screens":[{"document":{"tree":tree}}]}).to_string();
+            let ios = ios::generate(&p, "https://example.test")
+                .unwrap()
+                .join("Perk/Sources/PerkUI");
+            let android = android::generate(&p, "https://example.test", Path::new("/sdk"))
+                .unwrap()
+                .join("app/src/main/kotlin/dev/perk/ui");
+            for (dir, ext) in [(ios, "swift"), (android, "kt")] {
+                assert_eq!(
+                    dir.join(format!("AppSupport_Helper.{ext}")).exists(),
+                    !p.config.native.ios_support.is_empty()
+                );
+                assert_eq!(
+                    dir.join(format!("AppView_Dial.{ext}")).exists(),
+                    views.contains(&"Dial")
+                );
+                assert_eq!(
+                    dir.join(format!("AppView_Other.{ext}")).exists(),
+                    views.contains(&"Other")
+                );
+            }
+            if views.is_empty() {
+                p.config.native.ios_support.clear();
+                p.config.native.android_support.clear();
+            }
+        }
+        for bad in [
+            "../Helper.swift",
+            "Missing.swift",
+            "Helper.kt",
+            "Helper.swift",
+        ] {
+            p.config.native.ios_support = vec!["Helper.swift".into(), bad.into()];
+            assert!(Extensions::prepare(&p, Target::Ios).is_err());
+        }
+        std::fs::remove_dir_all(&p.dir).unwrap();
+    }
 
     #[test]
     fn registration_is_closed_and_consistent() {
@@ -242,9 +451,12 @@ mod tests {
             let camera = widget == "Camera";
             p.screens = json!({"screens":[{"document":{"tree":[
                 {"widget":"Screen", "children":[{"widget":widget,"attrs":{}}]}
-            ]}}]}).to_string();
+            ]}}]})
+            .to_string();
             let ios = ios::generate(&p, "https://example.test").unwrap();
-            let android = android::generate(&p, "https://example.test", Path::new("/sdk")).unwrap().join("app");
+            let android = android::generate(&p, "https://example.test", Path::new("/sdk"))
+                .unwrap()
+                .join("app");
             let swift = ios.join("Perk/Sources/PerkUI");
             let kotlin = android.join("src/main/kotlin/dev/perk/ui");
             let text = |file| std::fs::read_to_string(file).unwrap();
@@ -252,8 +464,14 @@ mod tests {
             let deps = text(android.join("build.gradle.kts"));
             let manifest = text(android.join("src/main/AndroidManifest.xml"));
             let dispatch = text(kotlin.join("Widgets.kt"));
-            assert_eq!(manifest.contains("androidx.core.content.FileProvider"), camera);
-            assert_eq!(android.join("src/main/res/xml/perk_camera.xml").exists(), camera);
+            assert_eq!(
+                manifest.contains("androidx.core.content.FileProvider"),
+                camera
+            );
+            assert_eq!(
+                android.join("src/main/res/xml/perk_camera.xml").exists(),
+                camera
+            );
             assert_eq!(settings.contains("PERK_STORE"), store);
             assert_eq!(settings.contains("PERK_DOWNLOAD"), download);
             assert_eq!(swift.join("DownloadWidget.swift").exists(), download);

@@ -6,9 +6,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import dev.perk.core.NativeMount
+import dev.perk.core.Json
+import dev.perk.core.encoded
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.perk.core.ResolvedNode
 import kotlinx.coroutines.launch
+
+private fun <T> nativeList(raw: Json?, decode: (Json) -> T?): List<T>? =
+    raw?.array?.map { decode(it) ?: return null }
 
 // App input types
 
@@ -23,7 +28,9 @@ internal fun NativeHost(w: ResolvedNode.Widget) {
         val emit: (String, String) -> Unit = { event, value ->
             scope.launch { mount.deliver { session.send(w.id, event, value) } }
         }
-        when (w.attr("name")) {
+        val invalid = w.attr("invalidProperty")
+        if (invalid != null) Text("Invalid property: $invalid")
+        else when (w.attr("name")) {
             // App registrations
             else -> Text("Native view unavailable")
         }

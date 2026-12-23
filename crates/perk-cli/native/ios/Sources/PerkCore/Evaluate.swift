@@ -121,6 +121,10 @@ public enum Evaluate {
         var inner = scope
         if let param = handler["param"]?.string, let value {
             let input: Val
+            if let schema = handler["inputType"], schema.string == nil {
+                guard let json = try? JSON.parse(value), schema.invalidPath(json, "") == nil else { return nil }
+                input = Val(json: json)
+            } else {
             switch handler["inputType"]?.string {
             case "number":
                 guard let n = Double(value), n.isFinite else { return nil }
@@ -130,6 +134,7 @@ public enum Evaluate {
                 input = .bool(b)
             case "string", nil: input = .str(value)
             default: return nil
+            }
             }
             inner.bindings.append((param, input))
         }

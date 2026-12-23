@@ -31,7 +31,7 @@ Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/
 
 ## Towards 1.0
 
-Perk 0.15 adds optional module bundling and incremental asset builds. Perk 0.14 added Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](../site/src/routes/docs/compatibility.md) and tests upgrades and rollback. P23 and P23.1 ship [optional browser module processing](p23-asset-processing.md) in 0.15.
+Perk 0.16 adds shared native controls, profile checks and streaming uploads. Perk 0.15 added optional module bundling and incremental asset builds. Perk 0.14 added Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](../site/src/routes/docs/compatibility.md) and tests upgrades and rollback. P23 and P23.1 ship [optional browser module processing](p23-asset-processing.md) in 0.15.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -50,6 +50,22 @@ Perk 0.15 adds optional module bundling and incremental asset builds. Perk 0.14 
 | [P22](p22-browser-module-lifecycle.md) | Browser module lifecycle | Mount browser modules on demand and clean up across navigation and document restoration. |
 | [P23](p23-asset-processing.md) | Optional asset processing | Discover browser modules and integrate external build tools with rebuilds and fingerprinted assets. |
 | [P23.1](p23-asset-processing.md#p231--incremental-asset-builds) | Incremental asset builds | Reuse unchanged bundles, batch esbuild entries and skip redundant Tailwind runs. |
+
+## Native screens in Perk 0.16
+
+Fictionite proposed these changes to [share more code across phone screens](native-apps.md#sharing-code-across-phone-screens). Perk 0.16 includes P24–P32 for iOS and Android. See the [native screen guide](../site/src/routes/docs/native-screens.md#profiles-commands-and-refresh) and [credit demo](../examples/native-controls/README.md#credit-demo). The individual milestones include device checks for adopting these features.
+
+| Priority | Milestone | Work |
+| --- | --- | --- |
+| [P24](p24-native-support-files.md) | Native support files | Keep a shared helper in both builds after removing the view that used to supply it. |
+| [P25](p25-native-themes.md) | Named themes and typography | Switch colours, fonts and type sizes for built-in widgets and custom controls together. |
+| [P26](p26-native-identity.md) | Native requests and private state | Switch profiles under one token, reject stale replies and verify the expected profile on the server. |
+| [P27](p27-native-action-results.md) | Structured native action results | Post JSON, handle field errors and conflicts, and check a receipt after a lost response. |
+| [P28](p28-native-data-refresh.md) | Native data refresh and privacy | Refresh by name, invalidate after writes, hide stale values and pause polling off screen. |
+| [P29](p29-native-forms.md) | Native forms from server data | Keep edits through refreshes, focus invalid fields and update related values together. |
+| [P30](p30-native-view-values.md) | Records and lists in `NativeView` | Generate Swift and Kotlin types for structured properties and events. |
+| [P31](p31-native-site-navigation.md) | Cross-site navigation | Open a route on an allowed site after checking unsaved edits and preserve the saved home. |
+| [P32](p32-native-uploads.md) | Streaming native uploads | Upload large files with bounded memory, progress and cancellation. |
 
 ## Parallel work
 

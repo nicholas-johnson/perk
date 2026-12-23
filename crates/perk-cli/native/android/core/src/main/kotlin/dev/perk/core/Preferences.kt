@@ -67,7 +67,9 @@ internal class Preferences(
     private val scope: CoroutineScope,
 ) {
     private val entries = mutableMapOf<String, Entry>()
-    private fun identity() = client.linkHost?.let { digest(client.server, client.tokens.token.orEmpty(), it) }
+    private fun identity() = client.profile?.let {
+        digest(client.server, client.tokens.token.orEmpty(), client.linkHost.orEmpty(), it)
+    } ?: client.linkHost?.let { digest(client.server, client.tokens.token.orEmpty(), it) }
         ?: digest(client.server, client.tokens.token.orEmpty())
     // Retryable writes remain on disk under their original host until it reopens.
     val hasPendingOnce get() = entries.values.any { it.hasPendingOnce }

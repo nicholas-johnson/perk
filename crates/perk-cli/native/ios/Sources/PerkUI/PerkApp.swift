@@ -122,10 +122,10 @@ struct PerkRoot: View {
             PlatformUI.shared.install(app)
             #endif
         }
-        .onChange(of: scenePhase) { before, now in
+        .onChange(of: scenePhase) { _, now in
             // Back from the background: what the screen shows may be stale.
-            if now == .background { app.flushPreferences() }
-            if now == .active, before == .background { app.resume() }
+            if now == .background { app.suspendPolling(); app.flushPreferences() }
+            if now == .active, app.pollingSuspended { app.resume() }
         }
         .task {
             if app.config.dev {

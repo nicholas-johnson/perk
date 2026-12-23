@@ -1,0 +1,52 @@
+<script>
+  import { balance } from "$sources"
+  let theme = $state("paper")
+  let note = $state("")
+  let state = $state("loading")
+  let result = $state({ status: "idle" })
+  let rating = $state(1)
+  let choices = $state([{ value: 1 }, { value: 2 }, { value: 3 }])
+  let upload = $state("")
+  let progress = $state(0)
+</script>
+<Screen title="Demo credits" theme={theme}>
+  <Scroll>
+    <Stack>
+      <Row adaptive>
+        <Button onclick={() => theme = "paper"}>Paper</Button>
+        <Button onclick={() => theme = "ink"}>Ink</Button>
+      </Row>
+      <NativeView name="Rating" props="choices:(value:number)[]" value-choices={choices}
+        events="pick:(value:number)" onpick={(choice) => rating = choice.value} />
+      <Text>Rating {rating}</Text>
+      <DataSource source={balance} load="client" status="state" poll="60" hideStale let:data>
+        <Text class="balance">{data.id} has {data.credits} credits</Text>
+        <TextField bind:value={note} label="Note" record={data.id} initial={data.note}
+          error={result.errors?.note} focus={result.status === "invalid"} />
+        <Button command="/demo/spend" result="result" invalidate="balance"
+          fields={{ operation: "sample", note, rating }}
+          disabled={state !== "fresh" || data.credits === 0 || result.status === "unknown" || result.status === "pending"}>
+          Spend one demo credit
+        </Button>
+        <Button action="/demo/switch" fields={{ id: data.other }}>Switch to {data.other}</Button>
+      </DataSource>
+      <Text>Balance {state}</Text>
+      <Button refresh="balance">Refresh balance</Button>
+      <Text>Operation {result.status}</Text>
+      {#if result.status === "unknown" || result.status === "pending"}
+        <Button command="/demo/receipt" result="result" invalidate="balance" fields={{ operation: "sample" }}>
+          Check receipt
+        </Button>
+      {/if}
+      <FilePicker stream name="document" label="Test document upload" action="/demo/document"
+        maxBytes="52428800" onstatus={(s) => upload = s} onprogress={(p) => progress = p} />
+      <Progress label="Document upload" value={progress} />
+      <Text>{upload}</Text>
+    </Stack>
+  </Scroll>
+</Screen>
+<style>
+  Stack { padding: 16; gap: 12; }
+  Row { gap: 10; }
+  Text.balance { role: heading; color: primary; }
+</style>

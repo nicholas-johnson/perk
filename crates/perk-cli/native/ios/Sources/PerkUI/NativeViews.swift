@@ -2,6 +2,12 @@
 import PerkCore
 import SwiftUI
 
+private func nativeList<T>(_ raw: JSON?, decode: (JSON?) -> T?) -> [T]? {
+    guard let values = raw?.array else { return nil }
+    let decoded = values.compactMap { decode($0) }
+    return decoded.count == values.count ? decoded : nil
+}
+
 // App input types
 
 /// One lifetime per mounted native view. An asynchronous callback kept by
@@ -24,9 +30,13 @@ struct NativeHost: View {
 
     @ViewBuilder
     private func registeredView(_ emit: @escaping @MainActor (String, String) -> Void) -> some View {
+        if let invalid = w.attr("invalidProperty") {
+            Text("Invalid property: " + invalid)
+        } else {
         switch w.attr("name") {
         // App registrations
         default: Text("Native view unavailable")
+        }
         }
     }
 }

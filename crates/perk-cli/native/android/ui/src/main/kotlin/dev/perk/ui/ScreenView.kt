@@ -51,7 +51,16 @@ internal fun ScreenView(session: ScreenSession, canGoBack: Boolean, onBack: () -
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val width = configuration.screenWidthDp
     val root = view.resolved.tree.singleOrNull() as? ResolvedNode.Widget
-    val detail = if (session.compact(width) || configuration.fontScale >= 1.5f) {
+    NamedTheme(root?.attr("theme")?.let { LocalApp.current.config.themes[it] }) {
+        ThemedScreen(session, view, root, configuration.fontScale, width, canGoBack, onBack)
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemedScreen(session: ScreenSession, view: ScreenSession.View, root: ResolvedNode.Widget?,
+                         fontScale: Float, width: Int, canGoBack: Boolean, onBack: () -> Unit) {
+    val detail = if (session.compact(width) || fontScale >= 1.5f) {
         root?.children?.filterIsInstance<ResolvedNode.Widget>()?.firstOrNull { it.widget == "SplitView" && it.has("open") }
     } else null
     val back = if (detail == null) onBack else ({ session.send(detail.id, "input", "false") })

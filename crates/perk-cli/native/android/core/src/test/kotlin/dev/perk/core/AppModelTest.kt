@@ -10,10 +10,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
 
 /** Answers requests from memory, and remembers what was asked. */
 class FakeServer : Transport {
@@ -33,6 +36,68 @@ class FakeServer : Transport {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppModelTest {
+    @Test
+    fun recordListValidatesEveryFieldBeforeMount() {
+        val schema = Json.parse("""[{"id":"string","enabled":"boolean"}]""")
+        assertNull(schema.invalidPath(Json.parse("""[{"id":"a","enabled":true}]"""), "items"))
+        val wrong = Json.parse("""[{"id":"a","enabled":true},{"id":"b","enabled":"false"}]""")
+        assertEquals("items[1].enabled", schema.invalidPath(wrong, "items"))
+        assertEquals("items[0].enabled", schema.invalidPath(Json.parse("""[{"id":"a"}]"""), "items"))
+        assertEquals("items[0]", schema.invalidPath(Json.parse("""[{"id":"a","enabled":true,"extra":1}]"""), "items"))
+    }
+
+    @Test
+    fun streamLargeFileWithAndWithoutProviderLength() = kotlinx.coroutines.runBlocking {
+        val limit = 50 * 1024 * 1024
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val received = java.util.concurrent.atomic.AtomicLong()
+        server.createContext("/upload") { exchange ->
+            exchange.use {
+                received.set(it.requestBody.use { body -> body.transferTo(java.io.OutputStream.nullOutputStream()) })
+                val reply = """{"uploaded":true}""".toByteArray()
+                it.sendResponseHeaders(200, reply.size.toLong())
+                it.responseBody.use { out -> out.write(reply) }
+            }
+        }
+        server.start()
+        try {
+            val client = Client("http://127.0.0.1:" + server.address.port, "1", MemoryTokenStore())
+            val attrs = mapOf("action" to Json.Str("/upload"), "maxBytes" to Json.Str(limit.toString()), "name" to Json.Str("document"))
+            val widget = ResolvedNode.Widget("FilePicker", "file", attrs, emptyMap(), emptyList(), null, emptyList())
+            val closed = java.util.concurrent.atomic.AtomicBoolean()
+            fun file(n: Int, size: Long?) = StreamingFile("document", "text/plain", size) {
+                object : java.io.InputStream() {
+                    var remaining = n
+                    override fun close() { closed.set(true) }
+                    override fun read(): Int = error("Expected bulk reads")
+                    override fun read(bytes: ByteArray, off: Int, len: Int): Int {
+                        require(len <= 65536)
+                        if (remaining == 0) return -1
+                        return minOf(len, remaining).also { remaining -= it }
+                    }
+                }
+            }
+            val fractions = mutableListOf<Double>()
+            assertEquals("uploaded", client.streamUpload(widget, file(limit, limit.toLong())) { fractions.add(it) })
+            assertTrue(received.get() in (limit + 1L)..(limit + 1024L))
+            assertTrue(fractions.first() < 1.0 && fractions.last() == 1.0)
+            assertEquals("tooLarge", client.streamUpload(widget, file(limit + 1, null)) {})
+            assertTrue(closed.getAndSet(false))
+            val cancelled = launch {
+                val job = coroutineContext[kotlinx.coroutines.Job]!!
+                client.streamUpload(widget, file(limit, limit.toLong())) {
+                    if (it > 0.01) job.cancel()
+                }
+                error("Cancelled transfer returned a result")
+            }
+            cancelled.join()
+            assertTrue(cancelled.isCancelled)
+            assertTrue(closed.get(), "Cancelling an upload should close the provider")
+        } finally {
+            server.stop(0)
+        }
+    }
+
     /** The screens the vectors were compiled from, as an app. */
     private fun manifest(): Manifest {
         val cases = Json.parse(File(System.getProperty("perk.vectors"), "screens.json").readText(Charsets.UTF_8))["cases"]!!.array!!
@@ -45,7 +110,7 @@ class AppModelTest {
                 mapOf(
                     "v" to Json.Num(1.0),
                     "screens" to Json.Arr(
-                        listOf(screen("/", "counter"), screen("/todos", "todos"), screen("/search", "search"), screen("/blog/{slug}", "blog post", listOf("slug")), screen("/login", "counter")),
+                        listOf(screen("/", "counter"), screen("/requests", "requests"), screen("/todos", "todos"), screen("/search", "search"), screen("/blog/{slug}", "blog post", listOf("slug")), screen("/login", "counter")),
                     ),
                     "not_found" to Json.Null,
                 ),
@@ -73,6 +138,86 @@ class AppModelTest {
             is ResolvedNode.Loading -> listOf("loading ${node.source}")
             is ResolvedNode.Failed -> listOf("failed: ${node.message}")
         }
+    }
+
+    @Test fun privateFormRefreshAndPolling() = runTest {
+        val server = FakeServer()
+        val tokens = MemoryTokenStore("same")
+        val app = app(server, tokens)
+        var id = "1"
+        server.answer = { request ->
+            if (request.method == "POST") 200 to """{"status":"success","data":{"id":1}}"""
+            else 200 to """{"s":{"balance":{"id":"$id","name":"Name $id","total":9},"catalogue":{"title":"Books"}}}"""
+        }
+        app.selectProfile("A", app.stack.last())
+        app.open("/requests", app.stack.last())
+        runCurrent()
+        val page = app.stack.last()
+        fun field() = widgets(page.tree, "TextField").single()
+        assertEquals("fresh", page.view.value.title)
+        assertEquals("Name 1", field().attr("value"))
+        assertEquals("A", server.requests.last().headers["Perk-Expected-Profile"])
+        page.send(field().id, "input", "Draft")
+        page.refresh("balance")
+        assertEquals("loading", page.view.value.title)
+        assertTrue(widgets(page.tree, "TextField").isEmpty())
+        runCurrent()
+        assertEquals("Draft", field().attr("value"))
+        page.submit(widgets(page.tree, "Button").single())
+        runCurrent()
+        val payload = Json.parse(server.requests.single { it.method == "POST" }.body!!.decodeToString())
+        assertEquals("Draft", payload["draft"]?.string)
+        assertEquals(1.0, payload["amount"]?.number)
+        assertTrue("success" in texts(page.tree))
+        val count = server.requests.size
+        advanceTimeBy(10001)
+        assertEquals(count + 1, server.requests.size)
+        app.suspendPolling()
+        advanceTimeBy(30000)
+        assertEquals(count + 1, server.requests.size)
+        assertEquals(1, server.requests.count { "__only=catalogue" in it.url })
+        id = "2"
+        app.resume()
+        runCurrent()
+        assertEquals("Name 2", field().attr("value"))
+        server.answer = { 503 to "{}" }
+        page.refresh("balance")
+        runCurrent()
+        assertEquals("failed", page.view.value.title)
+        assertTrue(widgets(page.tree, "TextField").isEmpty())
+        app.selectProfile("B", page)
+        runCurrent()
+        assertTrue(page.tree.isEmpty())
+        assertEquals("same", tokens.token)
+        assertEquals("B", app.client.profile)
+        app.close()
+    }
+
+    @Test fun staleRepliesAndUnknownWrites() = runTest {
+        val server = FakeServer()
+        val tokens = MemoryTokenStore("same")
+        val app = app(server, tokens)
+        runCurrent()
+        val client = app.client
+        client.profile = "A"
+        for (status in listOf(200, 401)) {
+            server.answer = {
+                client.profile = "B"
+                client.profile = "A"
+                status to """{"token":"other","redirect":"/login"}"""
+            }
+            assertTrue(client.post("/save", emptyList()) is Answer.Failed)
+            assertEquals("same", tokens.token)
+        }
+        val count = server.requests.size
+        for ((code, expected) in listOf(0 to "unknown", 202 to "pending", 409 to "conflict", 422 to "invalid")) {
+            server.answer = { code to """{"errors":{"name":"Required"}}""" }
+            val result = app.stack.last().command("/save", Json.Obj(emptyMap()))
+            assertEquals(expected, result?.get("status")?.string)
+            if (code == 422) assertEquals("Required", result?.get("errors")?.get("name")?.string)
+        }
+        assertEquals(count + 4, server.requests.size)
+        app.close()
     }
 
     private val tasks =

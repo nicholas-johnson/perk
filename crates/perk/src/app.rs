@@ -265,6 +265,7 @@ impl Redirect {
 type ActionFn<S> = Arc<dyn Fn(RequestContext<S>, Form) -> BoxFut<'static, Result<Outcome, Error>> + Send + Sync>;
 type SocketFn<S> = Arc<dyn Fn(crate::LiveSocket, RequestContext<S>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
 type DownloadFn<S> = Arc<dyn Fn(RequestContext<S>) -> BoxFut<'static, Result<String, Error>> + Send + Sync>;
+type StreamUploadFn<S> = Arc<dyn Fn(RequestContext<S>, axum::extract::Multipart) -> BoxFut<'static, Result<(), Error>> + Send + Sync>;
 type CommandFn<S> = Arc<dyn Fn(RequestContext<S>, serde_json::Value) -> BoxFut<'static, Result<serde_json::Value, Error>> + Send + Sync>;
 
 pub struct App<S> {
@@ -275,6 +276,7 @@ pub struct App<S> {
     actions: Vec<(String, ActionFn<S>)>,
     sockets: Vec<(String, SocketFn<S>)>,
     commands: Vec<(String, CommandFn<S>)>,
+    stream_uploads: Vec<(String, StreamUploadFn<S>)>,
     downloads: Vec<(String, DownloadFn<S>)>,
     hub: crate::SocketHub,
     sessions: SessionStore,
@@ -387,6 +389,15 @@ impl<S> Shared<S> {
         let host = request_host(headers);
         let mut ctx = RequestContext::new(self.state.clone(), self.sessions.clone(), cookie, bearer.as_deref(), self.secure_cookies, &self.cookies, host, self.hub.clone(), extensions);
         ctx.installation = native_installation(headers);
+        if is_native_client(headers) && bearer.is_some() && ctx.session_id().as_deref() == bearer.as_deref() {
+            let mut values = headers.get_all("perk-expected-profile").iter();
+            if let Some(id) = values.next().and_then(|v| v.to_str().ok())
+                && values.next().is_none() && (1..=128).contains(&id.len())
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            {
+                ctx.expected_profile = Some(Arc::from(id));
+            }
+        }
         ctx
     }
 }
@@ -455,6 +466,7 @@ impl<S: Send + Sync + 'static> App<S> {
             actions: Vec::new(),
             sockets: Vec::new(),
             commands: Vec::new(),
+            stream_uploads: Vec::new(),
             downloads: Vec::new(),
             hub: crate::SocketHub::default(),
             sessions: match crate::dev::session_file() {
@@ -664,6 +676,18 @@ impl<S: Send + Sync + 'static> App<S> {
         Fut: Future<Output = Result<serde_json::Value, Error>> + Send + 'static,
     {
         self.commands.push((path.to_owned(), Arc::new(move |ctx, body| Box::pin(f(ctx, body)))));
+        self
+    }
+
+    /// Receive a native streaming multipart request. Read each field with
+    /// `chunk()`, authorise before storing bytes and commit only after EOF.
+    /// The configured upload limit covers the entire multipart body.
+    pub fn stream_upload<F, Fut>(mut self, path: &str, f: F) -> Self
+    where
+        F: Fn(RequestContext<S>, axum::extract::Multipart) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        self.stream_uploads.push((path.to_owned(), Arc::new(move |ctx, body| Box::pin(f(ctx, body)))));
         self
     }
 
@@ -913,7 +937,7 @@ impl<S: Send + Sync + 'static> App<S> {
         for (path, _) in &self.manifest.endpoints {
             out.push(format!("endpoint {path} requires a running server"));
         }
-        for (path, _) in &self.actions {
+        for path in self.actions.iter().map(|a| &a.0).chain(self.stream_uploads.iter().map(|a| &a.0)) {
             out.push(format!("form action {path}: a static site has no server to post to"));
         }
         for f in self.files.iter().filter(|f| !f.prerender) {
@@ -1018,7 +1042,7 @@ impl<S: Send + Sync + 'static> App<S> {
 
         for (path, methods) in self.manifest.endpoints {
             let taken = self.actions.iter().map(|a| &a.0)
-                .chain(self.commands.iter().map(|a| &a.0))
+                .chain(self.commands.iter().map(|a| &a.0)).chain(self.stream_uploads.iter().map(|a| &a.0))
                 .chain(self.downloads.iter().map(|a| &a.0))
                 .chain(self.sockets.iter().map(|a| &a.0))
                 .chain(self.files.iter().map(|f| &f.path));
@@ -1048,7 +1072,7 @@ impl<S: Send + Sync + 'static> App<S> {
             }
         };
         // A registered POST at the same URL would bypass the GET fallback.
-        for path in self.actions.iter().map(|a| &a.0).chain(self.commands.iter().map(|a| &a.0)) {
+        for path in self.actions.iter().map(|a| &a.0).chain(self.commands.iter().map(|a| &a.0)).chain(self.stream_uploads.iter().map(|a| &a.0)) {
             if crate::site::match_route(&route_table, path).is_some() {
                 router = router.route(path, get(serve.clone()));
             }
@@ -1087,6 +1111,49 @@ impl<S: Send + Sync + 'static> App<S> {
                     if let Err(e) = ctx.require_user() { return json_error(&e); }
                     match download(ctx).await {
                         Ok(text) => crate::mobile::download_response(text, request.headers()),
+                        Err(e) => json_error(&e),
+                    }
+                }
+            }));
+        }
+
+        for (path, upload) in self.stream_uploads {
+            let shared = shared.clone();
+            router = router.route(&path, post(move |mut request: axum::extract::Request| {
+                let upload = upload.clone();
+                let shared = shared.clone();
+                async move {
+                    if !is_native_client(request.headers()) || !same_origin(request.headers()) {
+                        return json_error(&Error::Forbidden);
+                    }
+                    request.headers_mut().remove(header::COOKIE);
+                    let ctx = shared.context(request.headers(), shared.extensions.capture(request.extensions()));
+                    // The multipart parser drains every immediately ready frame before
+                    // returning a chunk. Bound each poll even with a fast in-memory body.
+                    use futures_util::{StreamExt, stream};
+                    let request = request.map(|body| {
+                        let frames = body.into_data_stream().flat_map(|frame| {
+                            let mut frame = Some(frame);
+                            stream::poll_fn(move |_| {
+                                let part = match frame.as_mut() {
+                                    Some(Ok(bytes)) if bytes.len() > 65536 => Some(Ok(bytes.split_to(65536))),
+                                    _ => frame.take(),
+                                };
+                                std::task::Poll::Ready(part)
+                            })
+                        });
+                        Body::from_stream(frames.then(|frame| async move {
+                            tokio::task::yield_now().await;
+                            frame
+                        }))
+                    });
+                    let multipart = match axum::extract::Multipart::from_request(request, &()).await {
+                        Ok(multipart) => multipart,
+                        Err(_) => return json_error(&Error::BadRequest("expected multipart upload".into())),
+                    };
+                    match upload(ctx, multipart).await {
+                        Ok(()) => Response::builder().header(header::CONTENT_TYPE, "application/json")
+                            .header(header::CACHE_CONTROL, "no-store").body(Body::from(r#"{"uploaded":true}"#)).unwrap(),
                         Err(e) => json_error(&e),
                     }
                 }
@@ -2114,6 +2181,83 @@ mod form_tests {
         }
         claim["granted"] = serde_json::Value::Bool(true);
         assert_eq!(submit(&first,claim).await.unwrap().status(),400);
+    }
+
+    #[tokio::test]
+    async fn native_expected_profile_uses_the_authenticated_session() {
+        let router = app()
+            .action("/start", |ctx, _| async move {
+                ctx.login("member");
+                ctx.insert("active", "one")?;
+                Ok(Redirect::to("/"))
+            })
+            .command("/check", |ctx, _| async move {
+                let profile = ctx.require_profile("active")?;
+                assert_eq!(profile, "one");
+                assert!(ctx.is_personalised());
+                ctx.insert("active", "two")?;
+                assert!(matches!(ctx.require_profile("active"), Err(Error::Forbidden)));
+                Ok(serde_json::json!({"status":"success"}))
+            })
+            .download("/read", |ctx| async move { ctx.require_profile("active") })
+            .into_router().await.unwrap();
+        let req = Request::post("/start").header("host", "example.com").header("perk-client", "native")
+            .header("content-type", "application/x-www-form-urlencoded").body(Body::empty()).unwrap();
+        let body = axum::body::to_bytes(router.clone().oneshot(req).await.unwrap().into_body(), 1024).await.unwrap();
+        let token = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["token"].as_str().unwrap().to_string();
+        let send = |write: bool, expected: &[&str]| {
+            let mut req = if write { Request::post("/check") } else { Request::get("/read") }
+                .header("host","example.com").header("perk-client","native")
+                .header("authorization", format!("Bearer {token}")).header("content-type","application/json");
+            for id in expected { req = req.header("perk-expected-profile", *id); }
+            router.clone().oneshot(req.body(Body::empty()).unwrap())
+        };
+        for write in [true, false] {
+            for ids in [&[][..], &["two"], &["one", "one"], &["bad key"]] {
+                assert_eq!(send(write, ids).await.unwrap().status(), 403);
+            }
+        }
+        assert_eq!(send(false, &["one"]).await.unwrap().status(), 200);
+        assert_eq!(send(true, &["one"]).await.unwrap().status(), 200);
+        assert_eq!(send(false, &["one"]).await.unwrap().status(), 403);
+        assert_eq!(send(true, &["one"]).await.unwrap().status(), 403);
+        assert_eq!(send(false, &["two"]).await.unwrap().status(), 200);
+    }
+
+    #[tokio::test]
+    async fn native_upload_consumes_large_files_in_chunks() {
+        const MAX: usize = 50 * 1024 * 1024;
+        let make = |limit| app().upload_limit(limit).stream_upload("/import", |_, mut form| async move {
+            let invalid = |_| Error::BadRequest("invalid multipart".into());
+            let mut field = form.next_field().await.map_err(invalid)?.unwrap();
+            assert_eq!(field.name(), Some("file"));
+            let mut received = 0;
+            while let Some(bytes) = field.chunk().await.map_err(invalid)? {
+                assert!(bytes.len() <= 131072);
+                received += bytes.len();
+                if received > MAX { return Err(Error::BadRequest("file too large".into())); }
+            }
+            assert_eq!(received, MAX);
+            Ok(())
+        });
+        let send = |extra: usize| {
+            use futures_util::{StreamExt, stream};
+            let body = stream::iter(0..803).map(move |index| {
+                let bytes = match index {
+                    0 => b"--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\"\r\n\r\n".to_vec(),
+                    801 => vec![0; extra],
+                    802 => b"\r\n--abc--\r\n".to_vec(),
+                    _ => vec![42; 65536],
+                };
+                Ok::<_, std::io::Error>(bytes)
+            });
+            Request::post("/import").header("host","example.com").header("perk-client","native")
+                .header("content-type","multipart/form-data; boundary=abc").body(Body::from_stream(body)).unwrap()
+        };
+        let router = make(MAX + 1024).into_router().await.unwrap();
+        assert_eq!(router.clone().oneshot(send(0)).await.unwrap().status(), 200);
+        assert_eq!(router.oneshot(send(1)).await.unwrap().status(), 400);
+        assert_eq!(make(MAX).into_router().await.unwrap().oneshot(send(0)).await.unwrap().status(), 400);
     }
 
     #[tokio::test]

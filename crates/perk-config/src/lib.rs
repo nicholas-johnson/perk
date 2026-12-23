@@ -276,6 +276,13 @@ impl Default for NativeBreakpoints {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct NativeConfig {
+    /// Extra app sources independent of NativeView registrations.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ios_support: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub android_support: Vec<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub themes: std::collections::BTreeMap<String, NativeTheme>,
     pub breakpoints: NativeBreakpoints,
     /// The name under the app's icon. Default: the crate's name.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -336,6 +343,9 @@ pub struct NativeConfig {
 impl Default for NativeConfig {
     fn default() -> Self {
         Self {
+            ios_support: Vec::new(),
+            android_support: Vec::new(),
+            themes: Default::default(),
             breakpoints: NativeBreakpoints::default(),
             name: None,
             id: None,
@@ -409,6 +419,11 @@ impl NativeConfig {
         }
         if self.android_key_alias.trim().is_empty() {
             return Some(("android_key_alias", "`android_key_alias` names the key in the keystore, such as \"upload\"".into()));
+        }
+        for (name, theme) in &self.themes {
+            if let Some(message) = theme.problem(name) {
+                return Some(("themes", message));
+            }
         }
         delivery::problem(self)
     }
@@ -703,12 +718,54 @@ fn line_of_key(text: &str, key: &str) -> Option<usize> {
     .map(|i| i + 1)
 }
 
+/// Optional overrides for the platform's semantic colours and text roles.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NativeTheme {
+    pub light: std::collections::BTreeMap<String, String>,
+    pub dark: std::collections::BTreeMap<String, String>,
+    pub fonts: std::collections::BTreeMap<String, String>,
+    pub sizes: std::collections::BTreeMap<String, u16>,
+}
+
+impl NativeTheme {
+    fn problem(&self, name: &str) -> Option<String> {
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return Some(format!("invalid native theme name {name:?}"));
+        }
+        for (key, value) in self.light.iter().chain(&self.dark) {
+            if !matches!(key.as_str(), "primary" | "secondary" | "accent" | "danger" | "success" | "inverse" | "surface" | "raised")
+                || parse_color(value).is_none() {
+                return Some(format!("invalid colour {key} in native theme {name}"));
+            }
+        }
+        for key in self.fonts.keys().chain(self.sizes.keys()) {
+            if !matches!(key.as_str(), "title" | "heading" | "body" | "caption")
+                || self.fonts.get(key).is_some_and(|font| !matches!(font.as_str(), "system" | "serif" | "sans" | "monospace"))
+                || self.sizes.get(key).is_some_and(|n| !(1..=256).contains(n)) {
+                return Some(format!("invalid font or size for {key} in native theme {name}"));
+            }
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn parse(text: &str) -> Result<Config, ConfigError> {
         Config::parse(text, "perk.toml")
+    }
+
+    #[test]
+    fn native_themes_validate_semantic_roles_and_scalable_sizes() {
+        let config = parse("[native.themes.paper]\nlight.primary = '#332211'\ndark.accent = '#fed'\nfonts.heading = 'serif'\nsizes.body = 18").unwrap();
+        assert_eq!(config.native.themes["paper"].sizes["body"], 18);
+        for invalid in ["light.brand = '#333'", "dark.surface = 'red'", "sizes.body = 0",
+                        "fonts.heading = 'unknown'", "sizes.title = 257", "sizes.small = 12"] {
+            assert!(parse(&format!("[native.themes.paper]\n{invalid}")).is_err(), "{invalid}");
+        }
     }
 
     #[test]

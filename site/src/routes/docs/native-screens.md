@@ -79,19 +79,19 @@ The compiler checks each widget and its attributes. In Perk 0.10, widget names a
 
 | Widget | Attributes | What it is |
 | --- | --- | --- |
-| `<Screen>` | `title`, `class` | The whole screen, once, around everything else. Its children stack from the top. `title` goes in the navigation bar. |
+| `<Screen>` | `title`, `theme`, `class` | The whole screen, once, around everything else. Its children stack from the top. `title` goes in the navigation bar. |
 | `<Stack>` | `class` | Children one under another. |
 | `<Row>` | `href`, `class`, `adaptive` | Children side by side. An adaptive row stacks vertically at compact widths or large accessibility text sizes. With `href`, pressing the row opens that screen. |
 | `<Text>` | `class` | Text and `{expressions}`. It holds no widgets. |
 | `<Image>` | `src`, `alt`, `class` | A picture from the server or from a full URL. `src` is required. `alt` is what a screen reader says. |
 | `<List>` | `class` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. |
 | `<Scroll>` | `class` | Scrolls its children when they are taller than the screen. |
-| `<Button>` | `onclick`, `href` or `action` with `fields`; `disabled`, `label`, `class` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
-| `<TextField>` | `bind:value`, `value`, `oninput`, `placeholder`, `label`, `kind`, `class` | Use `multiline` and optional `rows` for longer text. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
+| `<Button>` | `onclick`, `href`, `action`, `command`, `refresh` or `profile`, plus `disabled`, `label`, `class` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
+| `<TextField>` | `bind:value`, `value`, `oninput`, `record`, `initial`, `error`, `focus`, `onfocus`, `placeholder`, `label`, `kind`, `class` | Use `multiline` and optional `rows` for longer text. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
 | `<NativeView>` | `name`, `props`, `events`, `value-*`, `on*` | A SwiftUI or Compose view supplied by your app. |
 | `<WebView>` | `id`, `policy`, `asset` or `src` | An optional embedded document. |
 | `<Preference>` | `key`, `bind:value`, optional `scope` and `action` | Persistent state and background writes. |
-| `<FilePicker>` | `label`, `name`, `action` | Pick and upload a file. |
+| `<FilePicker>` | `label`, `name`, `action`, `stream`, `maxBytes`, `onprogress`, `onstatus` | Pick and upload a file. |
 
 Keep buttons, file pickers, lists, native views, scrolling containers, text fields and embedded documents outside a `<Button>`. A press has one target.
 
@@ -296,7 +296,21 @@ By default, an adaptive row stacks for compact horizontal size classes on iOS an
 
 The [native-controls example](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls) asks for one location reading and handles denial. Optional `native/ios/Info.fragment.xml` entries go inside the root Info.plist dictionary. Optional `native/android/Manifest.fragment.xml` elements go before the application element. These files are trusted app source. They apply to the whole target whenever it uses a native extension. Declare only permissions the app needs.
 
+### Support files and typed values
+
+List helper filenames in [native configuration](/docs/configuration/#native). Perk includes each listed file even when the last view using it disappears. Continue to name view implementations after their `NativeView`. A support file alone does not enable a permissions fragment.
+
+```perk partial
+<NativeView name="Rating" props="choices:(value:number)[]" value-choices={choices}
+  events="pick:(value:number)" onpick={(choice) => rating = choice.value} />
+```
+
+`(id:string;enabled:boolean)` describes a flat record of 1–64 scalar fields. Append `[]` to a record or scalar to accept a list. Values must match exactly, including field names, types and finite numbers. Malformed properties show a diagnostic and malformed events are ignored. For this example, Swift receives `[PerkRating_prop_choices]` and Kotlin receives `List<PerkRating_prop_choices>`. Read `choice.field_value` and call `input.on_pick` with a `PerkRating_event_pick`. The screen handler receives `choice.value`.
+
 ## Tabs and platform integrations
+
+Use `<Button href="perk:visit/books.example/story/1" confirmLeave={dirty}>Open story</Button>` to visit a screen while preserving the saved home site. Configure at least two exact `link_hosts`. The target must be an allowed host and an existing native screen. When `dirty` is true, the app asks before leaving. The standard leave guard and pending saves still apply. Requests go to the configured server. `perk:host/books.example` saves the site as home. Ordinary HTTPS links open in the browser.
+
 
 Add optional capabilities under `[native]` in `perk.toml`, then rebuild both apps. A minimal tab setup looks like this.
 
@@ -425,7 +439,19 @@ Use a labelled multiline field and post an attachment directly from a platform p
   onstatus={(s) => status = s} />
 ```
 
-The row count is 2–20 and defaults to 4. The picker accepts `*/*` by default, with `image/*` as an option. Its default limit is 1 MiB and the maximum is 16 MiB. Allow for multipart overhead in the server upload limit. Verify the bytes and authorisation in the action before storing a file. The picker reports `cancelled`, `tooLarge`, `uploading`, `failed` or `uploaded`. A failed transfer can be retried without retyping the caption.
+The row count is 2–20 and defaults to 4. The picker accepts `*/*` by default, with `image/*` as an option. The buffered picker defaults to 1 MiB and accepts up to 16 MiB. Allow for multipart overhead in the server upload limit. Verify the bytes and authorisation in the action before storing a file. The picker reports `cancelled`, `tooLarge`, `uploading`, `failed` or `uploaded`. A failed transfer can be retried without retyping the caption.
+
+### Streaming uploads
+
+```perk partial
+<FilePicker stream name="document" action="/import" label="Choose document"
+  maxBytes="52428800" onprogress={(p) => progress = p}
+  onstatus={(s) => upload = s} />
+```
+
+`stream` uses a separate [Rust upload handler](/docs/runtime-api/#app). The client file limit defaults to 1 MiB and can reach 256 MiB. A 50 MiB file needs room for the multipart envelope. For example, set `[server] upload_limit = 53477376` in bytes. This limit applies across the app. Enforce each endpoint’s own file limits while reading.
+
+The picker offers cancellation during transfer. Progress runs from 0 to 1. Wait for `uploaded` to confirm success. An Android provider with no known length may only report completion. Android reads the provider in chunks. iOS stages a temporary multipart file, so allow free disk space for a copy. Re-select the file after a failure or cancellation. The Rust handler owns partial-file cleanup.
 
 ## What a screen may contain
 
@@ -445,7 +471,7 @@ There are two events. `onclick` on a `<Button>` assigns `$state`. `oninput` on a
 
 Use `<TextField bind:value={name} />` for the same edit as the last line. The compiler generates the value and input action together. The target must be a single writable state variable. Even with a number keyboard, native text fields emit strings.
 
-A handler is one assignment to `$state`: `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. `formatDate(sort)`, a block body and any other JavaScript are rejected, because native handlers use Perk’s expression evaluator. On the web, handlers stay arbitrary JavaScript and stay in the browser.
+A native handler can assign one or more `$state` variables. Each assignment uses `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. Use a block to update related values in order, as in `onclick={() => { city = ""; postcode = "" }}`. Perk publishes one update after the block. Function calls and arbitrary JavaScript are rejected. On the web, handlers stay arbitrary JavaScript and stay in the browser.
 
 A `<Button>` accepts a single operation. In addition to `onclick`, you can use the following attributes.
 
@@ -516,6 +542,10 @@ Colours are names, not values. Each phone gives a name its own light and dark co
 
 Combinators, pseudo-classes and `@media` are web CSS, and web CSS is not converted.
 
+### Named themes
+
+Use `<Screen theme={theme}>` to select a [configured theme](/docs/configuration/#native) by name. A switch updates built-in widgets and custom views in place. SwiftUI controls read `@Environment(\.perkTheme)` and use `theme.font("body")` or `theme.color("accent")`. Compose controls read `MaterialTheme.typography`, `MaterialTheme.colorScheme` and `LocalPerkColors.current`. Check light and dark palettes, contrast and large system text on both platforms.
+
 ## Components and links stay on their own side
 
 A web page imports `$lib/Header.perk`. A phone screen imports `$lib/Header.native.perk`. Importing the other client's file is an error, and inlining an HTML component into a screen is an error, because the screen would then contain tags it cannot draw.
@@ -559,6 +589,44 @@ The response is `200` JSON, not a redirect:
 Any action can hand out a token, not only sign-in. The to-do example opens an anonymous session in its first `/add`, and that phone's list is kept under it.
 
 Errors on that post are JSON, including `401`. There is no redirect to `/login`. A missing session on `__data.json` was already a JSON `401`. See [Sessions](/docs/sessions/#the-phone) and [Form actions](/docs/form-actions/#a-phone-client).
+
+## Profiles, commands and refresh
+
+For an account with multiple profiles, first use an authorised server action to select a profile and store its ID with `ctx.insert("active", id)?`. On a confirmation screen, use `<Button profile={data.id}>Use profile</Button>`. The button sets the client’s expectation for this run, clears private screens and drafts across tabs, and returns to the first root. An empty string clears the selection. Use 1–128 ASCII letters, digits, dots, underscores or hyphens. Select again after relaunch.
+
+Clients send `Perk-Expected-Profile` and discard late responses across profile changes, including a switch from A to B and back to A under the same sign-in token. Call `ctx.require_profile("active")?` in each protected resolver, command, action or upload. Check resource ownership separately and enforce permissions at commit time. A client-supplied ID alone grants no rights.
+
+```perk partial
+<DataSource source={balance} load="client" status="state" hideStale poll="60" let:data>
+  <TextField label="Note" record={data.id} initial={data.note} bind:value={note}
+    error={result.errors?.note} focus={result.status === "invalid"}
+    onfocus={(active) => focused = active} />
+  <Button command="/spend" result="result" invalidate="balance"
+    fields={{ operation, note }}
+    disabled={state !== "fresh" || data.credits === 0 || result.status === "pending" || result.status === "unknown"}>
+    Spend one credit
+  </Button>
+</DataSource>
+<Button refresh="balance">Refresh balance</Button>
+```
+
+Declare `state`, `note`, `focused`, `operation` and `result` as writable `$state` variables. Start `result` with `{ status: "idle" }`. Use a stable, nonempty `record` key. The field takes its initial text once for that record, keeps edits on refresh and resets when the key changes. `onfocus` receives a boolean. `focus` requests focus and `error` displays the server’s field message.
+
+`command` posts JSON to a local `App::command` endpoint. `result` names the state that receives the response. Ordinary `action` buttons still submit forms and follow redirects. Custom views can use `ScreenSession.command` for the same request and response handling.
+
+| Status | Meaning |
+| --- | --- |
+| `submitting` | The request is in flight. |
+| `success` | Return `{"status":"success","data":{...}}`. Perk refreshes the named `invalidate` source. |
+| `invalid` | Read `result.errors` by field name. HTTP 400 or 422 with `errors` also selects this status. |
+| `conflict` | The server reports a conflict, including HTTP 409. Keep the draft for review. |
+| `pending` | The server is still processing the operation, including HTTP 202. |
+| `unknown` | A lost reply, invalid success envelope, timeout or server error leaves the outcome uncertain. |
+| `failed` | The server rejected the request or the client could not prepare it. |
+
+Choose and persist a unique operation ID before a spend. Keep another spend disabled while the outcome is pending or unknown. Offer a separate `command="/receipt"` with the same ID and profile. Store a durable receipt atomically with the debit, deduplicate on the server, and check the balance at commit. The [native-controls example](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls) uses a single synthetic operation per profile with in-memory receipts.
+
+`refresh` and `invalidate` name a source on this screen. `status` tracks `loading`, `fresh`, `stale` during a refresh with visible cached data, or `failed`. `hideStale` removes the source’s contents during refresh and after failure, keeping the spend button unavailable until a fresh balance arrives. `poll` takes 1–86400 seconds and pauses when the screen is covered or the app is in the background.
 
 ## What the app does
 

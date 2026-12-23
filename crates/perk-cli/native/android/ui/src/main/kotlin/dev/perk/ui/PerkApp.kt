@@ -72,6 +72,7 @@ class PerkActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        holder.app?.suspendPolling()
         holder.app?.flushPreferences()
         super.onStop()
         wasStopped = true

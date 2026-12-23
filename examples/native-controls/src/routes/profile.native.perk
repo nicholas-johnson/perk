@@ -1,0 +1,9 @@
+<script>
+  import { active } from "$sources"
+</script>
+<Screen title="Confirm profile">
+  <DataSource source={active} load="server" let:data>
+    <Text>Confirm this profile, then choose Open current profile on the home screen.</Text>
+    <Button profile={data.id}>Use {data.id}</Button>
+  </DataSource>
+</Screen>

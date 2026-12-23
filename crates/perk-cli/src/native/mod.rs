@@ -158,6 +158,7 @@ impl Project {
         // Only public settings belong in the bundle, never the signing configuration.
         let n = &self.config.native;
         if n.installation_id { settings["installation_id"] = serde_json::json!(true); }
+        if !n.themes.is_empty() { settings["themes"] = serde_json::json!(n.themes); }
         if !n.tabs.is_empty() { settings["tabs"] = serde_json::json!(n.tabs); }
         if !n.link_hosts.is_empty() { settings["link_hosts"] = serde_json::json!(n.link_hosts); }
         for (key, value) in [("auth_start", &n.auth_start), ("auth_finish", &n.auth_finish),

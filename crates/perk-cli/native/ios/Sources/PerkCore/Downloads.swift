@@ -122,6 +122,7 @@ public final class DownloadStore {
         var restarted = false
         while true {
             try Task.checkCancellation()
+            let epoch = client.generation
             guard client.sessionIdentity == identity else { throw DownloadError.expired }
             let start = file.count
             if start == record?.total { progress(1); return }
@@ -134,7 +135,7 @@ public final class DownloadStore {
             request.setValue(record?.tag, forHTTPHeaderField: "If-Range")
             let chunk = try await fetch(request, limit)
             try Task.checkCancellation()
-            guard client.sessionIdentity == identity, owner == identity else { throw DownloadError.expired }
+            guard client.generation == epoch, client.sessionIdentity == identity, owner == identity else { throw DownloadError.expired }
             let response = chunk.response
             if response.statusCode == 426 {
                 throw Failure.updateRequired("Update this app to download content.")

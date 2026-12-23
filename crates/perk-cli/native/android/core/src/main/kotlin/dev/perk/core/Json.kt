@@ -172,3 +172,53 @@ sealed class Json {
         }
     }
 }
+
+internal fun Val.json(): Json = when (this) {
+    Val.Null, Val.Undefined -> Json.Null
+    is Val.Num -> Json.Num(value)
+    is Val.Str -> Json.Str(value)
+    is Val.Bool -> Json.Bool(value)
+    is Val.Arr -> Json.Arr(items.map { it.json() })
+    is Val.Obj -> Json.Obj(fields.mapValues { it.value.json() })
+}
+
+fun Json.encoded(): String = when (this) {
+    Json.Null -> "null"
+    is Json.Bool -> value.toString()
+    is Json.Num -> { require(value.isFinite()); value.toString() }
+    is Json.Str -> buildString {
+        append('"')
+        for (c in value) when {
+            c == '"' || c == '\\' -> append('\\').append(c)
+            c.code < 32 || c.isSurrogate() -> append("\\u").append(c.code.toString(16).padStart(4, '0'))
+            else -> append(c)
+        }
+        append('"')
+    }
+    is Json.Arr -> items.joinToString(",", "[", "]") { it.encoded() }
+    is Json.Obj -> fields.entries.joinToString(",", "{", "}") { Json.Str(it.key).encoded() + ":" + it.value.encoded() }
+}
+
+internal fun Json.invalidPath(value: Json?, path: String): String? {
+    when (this) {
+        is Json.Str -> return when (this.value) {
+            "string" -> if (value?.string != null) null else path
+            "number" -> if (value?.number?.isFinite() == true) null else path
+            "boolean" -> if (value?.bool != null) null else path
+            else -> path
+        }
+        is Json.Arr -> {
+            val item = items.singleOrNull() ?: return path
+            for ((index, v) in (value?.array ?: return path).withIndex()) {
+                item.invalidPath(v, "$path[$index]")?.let { return it }
+            }
+        }
+        is Json.Obj -> {
+            val record = value?.obj ?: return path
+            for ((name, type) in fields) type.invalidPath(record[name], "$path.$name")?.let { return it }
+            if (record.size != fields.size) return path
+        }
+        else -> return path
+    }
+    return null
+}

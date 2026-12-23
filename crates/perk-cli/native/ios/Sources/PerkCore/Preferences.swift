@@ -51,7 +51,8 @@ struct PreferenceKey: Hashable {
 
     static func account(_ client: Client) -> String {
         let account = client.tokens.token.flatMap { $0.isEmpty ? nil : digest($0) } ?? "guest"
-        return client.linkHost.map { digest(account + ":" + $0) } ?? account
+        let site = client.linkHost.map { digest(account + ":" + $0) } ?? account
+        return client.profile.map { digest(site + ":profile:" + $0) } ?? site
     }
 
     var storage: String {

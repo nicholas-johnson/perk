@@ -63,7 +63,7 @@ android_key_alias = "upload"         # the key's name in that keystore
 | `output` | `"server"` | `"static"` prerenders every page and makes anything that needs a server an error. See [A static site](/docs/prerendering/#a-static-site). |
 | `base` | absent | How `App::build` writes root paths such as `/guide` and `/_perk/assets/…`. Absent leaves them, which is what `perk serve` uses. `"/docs"` prefixes them. `""` makes each URL relative to its page, so one `dist/` works at `/` and in a subdirectory. See [Deployment](/docs/deployment/#optional-export-static-files). |
 
-Perk 0.15 adds `module_command` and `asset_inputs`. Existing TOML files need no edits. If you construct `perk_config::BuildConfig` with a Rust struct literal, include `..Default::default()` or set the two new fields to `None` and `vec![]` respectively.
+Perk 0.15 added `module_command` and `asset_inputs`. Existing TOML files need no edits. If you construct `perk_config::BuildConfig` with a Rust struct literal, include `..Default::default()` or set the two new fields to `None` and `vec![]` respectively.
 
 `build.rs` reruns when the file changes. Options set in code with `perk_compiler::Build` win over the file.
 
@@ -101,6 +101,8 @@ The phone app that [`perk native`](/docs/cli/#perk-native) builds from the app's
 | `build` | 1 | A whole number that goes up with every upload to a store. |
 | `server` | none | Where a released app finds this server: `https://example.com`, with no path. `perk native build` requires it, and requires `https`. A debug app uses `[server] addr` on the machine that built it. |
 | `icon` | none | The app's icon: a PNG of 1024 by 1024, relative to the crate root. The App Store requires one, without transparency. macOS accepts transparency and defaults to the Perk logo. |
+| `ios_support`, `android_support` | `[]` | Swift and Kotlin helper filenames under `native/ios` and `native/android`. Use plain filenames with the corresponding extension. |
+| `themes` | none | Named colour and text roles for [native screens](/docs/native-screens/#named-themes). |
 | `accent` | the platform's own | The colour of buttons, links and `color: accent`, as `#rrggbb`. |
 | `min_version` | none | The oldest app the running server answers. An older one is told to update. See [Native screens](/docs/native-screens/#turning-old-apps-away). |
 | `apple_team` | none | The ten-character Team ID of the Apple Developer account that signs `perk native build ios`. |
@@ -108,6 +110,24 @@ The phone app that [`perk native`](/docs/cli/#perk-native) builds from the app's
 | `android_key_alias` | `upload` | The key's name in that keystore. |
 
 There is no key for the keystore's password. `perk native build android` reads it from `PERK_ANDROID_KEYSTORE_PASSWORD`, and a key's own password from `PERK_ANDROID_KEY_PASSWORD`, so neither is ever in a file.
+
+For example, add the support lists to `[native]` and a table for each theme.
+
+```toml
+[native]
+ios_support = ["RatingLabel.swift"]
+android_support = ["RatingLabel.kt"]
+
+[native.themes.paper]
+light = { surface = "#fff8ee", primary = "#241c12", accent = "#644201" }
+dark = { surface = "#211d15", primary = "#fff4db", accent = "#ffd98a" }
+fonts = { heading = "serif" }
+sizes = { heading = 26, body = 18 }
+```
+
+Colours accept `#rgb` or `#rrggbb` for `primary`, `secondary`, `accent`, `danger`, `success`, `inverse`, `surface` and `raised`. Set `title`, `heading`, `body` and `caption` to a platform family (`system`, `sans`, `serif` or `monospace`) and a base size from 1 to 256. Text follows system scaling. Unspecified roles retain platform defaults.
+
+Perk 0.16 adds `ios_support`, `android_support` and `themes` to `perk_config::NativeConfig`. If you initialise that struct in Rust, use `..Default::default()` for the new fields or supply empty lists and an empty map.
 
 ### `[native.breakpoints]`
 

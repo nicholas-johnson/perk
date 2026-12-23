@@ -118,10 +118,14 @@ struct ScreenView: View {
 /// A screen scrolls as a whole. One that holds a `<List>` or a `<Scroll>`
 /// does not, because those scroll themselves and take the room that is left.
 struct ScreenBody: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric private var scale: CGFloat = 1
     let session: ScreenSession
 
     var body: some View {
         let screen = root
+        let theme = PerkTheme(definition: screen?.attr("theme").flatMap { app.config.themes[$0] }, dark: scheme == .dark, scale: scale)
         let style = screen.map { Style($0) } ?? Style.none
         let align = style.word("align") ?? "stretch"
         let column = Flex(vertical: true, gap: style.gap, align: align, justify: style.word("justify") ?? "start", fillWidth: true, fillHeight: session.scrollsItself) {
@@ -145,7 +149,11 @@ struct ScreenBody: View {
                     .scrollDismissesKeyboard(.interactively)
             }
         }
-        .background((style.background ?? Color.screenBackground(grouped: session.holdsList)).ignoresSafeArea())
+        .background((theme.color(style.word("background") ?? "surface") ?? style.background ?? Color.screenBackground(grouped: session.holdsList)).ignoresSafeArea())
+        .environment(\.perkTheme, theme)
+        .tint(theme.color("accent") ?? .accentColor)
+        .fontIfSet(theme.font("body"))
+        .foregroundStyle(theme.color("primary") ?? .primary)
     }
 
     /// The `<Screen>` at the top of the tree, when it is the only thing there.

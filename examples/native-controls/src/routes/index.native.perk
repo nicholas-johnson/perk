@@ -6,6 +6,8 @@
 <Screen title="Location accuracy">
   <Scroll>
     <Stack>
+      <Button action="/demo/credits">Start a credit demo</Button>
+      <Button href="/shared">Open current profile</Button>
       <Button href="/library">Responsive library</Button>
       <Button href="/catalogue">Explore controls</Button>
       <Button href="/offline">Offline guide</Button>

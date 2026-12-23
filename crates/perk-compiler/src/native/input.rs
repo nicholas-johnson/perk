@@ -59,12 +59,17 @@ pub(super) fn check(e: &Element) -> Result<(), Diag> {
     if get("accept").is_some() && !matches!(literal("accept")?.as_str(), "*/*" | "image/*") {
         return Err(error("accept must be */* or image/*"));
     }
+    let streaming = matches!(get("stream"), Some(AttrValue::Bare));
+    if !streaming && (get("stream").is_some() || get("onprogress").is_some()) {
+        return Err(error("use bare stream for streaming uploads and progress"));
+    }
+    let cap = if streaming { 268435456 } else { 16777216 };
     if get("maxBytes").is_some()
         && !literal("maxBytes")?
             .parse::<u32>()
-            .is_ok_and(|n| (1..=16777216).contains(&n))
+            .is_ok_and(|n| (1..=cap).contains(&n))
     {
-        return Err(error("maxBytes must be between 1 and 16777216"));
+        return Err(error(&format!("maxBytes must be between 1 and {cap}")));
     }
     let name = literal("name")?;
     let mut names = BTreeSet::from([name.as_str()]);

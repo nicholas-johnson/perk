@@ -119,7 +119,7 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
         let property = if presentation(tag) { "open" } else { "value" };
         let attr = require(property)?;
         if let Some(v) = known(attr, state) {
-            match (&v, ty) {
+            match (&v, &ty) {
                 (Expr::Bool(_), NativeType::Boolean) | (Expr::Num(_), NativeType::Number) => {}
                 (Expr::Str(s), NativeType::String) => match tag {
                     "TimePicker" if !valid_time(s) => return Err(error("use HH:mm local time")),

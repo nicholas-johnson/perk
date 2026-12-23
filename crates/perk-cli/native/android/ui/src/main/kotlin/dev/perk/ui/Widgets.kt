@@ -42,6 +42,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +84,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.perk.core.AppModel
 import dev.perk.core.SelectedFile
+import dev.perk.core.StreamingFile
+import dev.perk.core.streamUpload
 import dev.perk.core.UploadState
 import dev.perk.core.readSelection
 import kotlinx.coroutines.CancellationException
@@ -239,14 +243,32 @@ private fun ButtonWidget(w: ResolvedNode.Widget) {
     val session = LocalSession.current
     val style = Style(w)
     val action = w.attr("action")
-    val enabled = !(w.has("disabled") || (action != null && LocalPosting.current))
+    val enabled = !(w.has("disabled") || ((action != null || w.has("command")) && LocalPosting.current))
     val dismiss = LocalDismissMenu.current
+    var confirming by remember(w.id) { mutableStateOf(false) }
+    if (confirming) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Discard unsaved changes?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    w.attr("href")?.let { app.open(it, session) }
+                }) { Text("Discard and leave") }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Stay") } },
+        )
+    }
     val press: () -> Unit = {
         dismiss()
         val href = w.attr("href")
         when {
             w.handles("click") -> session.send(w.id, "click")
+            href != null && w.has("confirmLeave") -> confirming = true
             href != null -> app.open(href, session)
+            w.has("profile") -> app.selectProfile(w.attr("profile")?.takeIf { it.isNotEmpty() }, session)
+            w.has("refresh") -> w.attr("refresh")?.let { session.refresh(it) }
+            w.has("command") -> session.submit(w)
             action != null -> app.submit(action, w.fields ?: emptyList(), session)
             else -> w.attr("more")?.let { session.more(it) }
         }
@@ -371,10 +393,17 @@ private fun FieldWidget(w: ResolvedNode.Widget) {
     }
     val placeholder = w.attr("placeholder") ?: ""
     val label = w.attr("label") ?: placeholder
-    var modifier = Modifier.styled(Style(w))
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(w.has("focus")) { if (w.has("focus")) focus.requestFocus() }
+    val error = w.attr("error")?.takeIf { it.isNotEmpty() }
+    var modifier = Modifier.styled(Style(w)).focusRequester(focus).onFocusChanged {
+        if (w.handles("focus")) session.send(w.id, "focus", it.isFocused.toString())
+    }
     if (label.isNotEmpty()) modifier = modifier.semantics { contentDescription = label }
     OutlinedTextField(
         value = field,
+        isError = error != null,
+        supportingText = if (error == null) null else ({ Text(error) }),
         onValueChange = { now ->
             val changed = now.text != field.text
             field = now
@@ -521,7 +550,8 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     val scope = rememberCoroutineScope()
     val posting = LocalPosting.current
     val accept = if (w.widget == "FilePicker") w.attr("accept") ?: "*/*" else "image/*"
-    val limit = w.attr("maxBytes")?.toIntOrNull()?.coerceIn(1, 16 * 1024 * 1024) ?: 1024 * 1024
+    val streaming = w.has("stream")
+    val limit = w.attr("maxBytes")?.toIntOrNull()?.coerceIn(1, if (streaming) 268435456 else 16777216) ?: 1024 * 1024
     val owner = app.client.tokens.token
     val selection = remember(owner, w.id, limit, accept) { UploadState(limit) }
     var status by remember(selection) { mutableStateOf("") }
@@ -529,6 +559,7 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     var attached by remember(selection) { mutableStateOf(true) }
     val context = LocalContext.current
     var capture by remember(selection) { mutableStateOf<java.io.File?>(null) }
+    var transfer by remember(selection) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var cameraJob by remember(selection) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun clearCapture() {
         capture?.delete()
@@ -537,6 +568,7 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     DisposableEffect(selection) {
         onDispose {
             attached = false
+            transfer?.cancel()
             cameraJob?.cancel()
             clearCapture()
         }
@@ -562,6 +594,40 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
             picking = false
             selection.cancel()
             report()
+        } else if (streaming) {
+            fun update(next: String) {
+                status = next
+                if (current()) session.send(w.id, "status", next)
+            }
+            update("uploading")
+            transfer = scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) {
+                        require(uri.scheme == "content")
+                        val mime = resolver.getType(uri) ?: "application/octet-stream"
+                        require(accept == "*/*" || (accept == "image/*" && mime.startsWith("image/")))
+                        val meta = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) to (if (it.isNull(1)) null else it.getLong(1)) else null
+                        }
+                        StreamingFile(meta?.first ?: "upload", mime, meta?.second) { requireNotNull(resolver.openInputStream(uri)) }
+                    }
+                    if (!current()) return@launch
+                    update(app.client.streamUpload(w, file) { fraction ->
+                        launch {
+                            if (current() && status == "uploading") session.send(w.id, "progress", fraction.toString())
+                        }
+                    })
+                    if (status == "uploaded" && current()) session.send(w.id, "progress", "1")
+                } catch (e: CancellationException) {
+                    update("cancelled")
+                    throw e
+                } catch (_: Exception) {
+                    update("failed")
+                } finally {
+                    picking = false
+                    transfer = null
+                }
+            }
         } else scope.launch {
             try {
                 val file = withContext(Dispatchers.IO) {
@@ -652,6 +718,7 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
                 report()
             }
         }) { Text(w.attr("label") ?: "Select file") }
+        if (transfer != null) OutlinedButton(onClick = { transfer?.cancel() }) { Text("Cancel upload") }
         when (status) {
             "uploading" -> Text("Uploading…")
             "tooLarge" -> Text("Choose a file up to $limit bytes.")

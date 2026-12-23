@@ -1,6 +1,12 @@
 package dev.perk.ui
 
 import android.os.Build
+import dev.perk.core.Json
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -130,3 +136,42 @@ private fun darkAround(accent: Color): ColorScheme {
 /** Green that reads on the page, for `color: success` and `background: success`. */
 @Composable
 internal fun successColor(): Color = if (isSystemInDarkTheme()) Color(0xFF6BCB8B) else Color(0xFF1E7B3C)
+
+internal val LocalPerkColors = staticCompositionLocalOf<Map<String, Color>> { emptyMap() }
+
+@Composable
+internal fun NamedTheme(theme: Json?, content: @Composable () -> Unit) {
+    val colors = theme?.get(if (isSystemInDarkTheme()) "dark" else "light")?.obj.orEmpty()
+        .mapNotNull { (key, value) -> parseColor(value.string)?.let { key to it } }.toMap()
+    val base = MaterialTheme.colorScheme
+    val scheme = base.copy(
+        primary = colors["accent"] ?: base.primary,
+        onPrimary = colors["inverse"] ?: colors["accent"]?.let { on(it) } ?: base.onPrimary,
+        onSurface = colors["primary"] ?: base.onSurface,
+        onBackground = colors["primary"] ?: base.onBackground,
+        onSurfaceVariant = colors["secondary"] ?: base.onSurfaceVariant,
+        surface = colors["surface"] ?: base.surface,
+        background = colors["surface"] ?: base.background,
+        surfaceContainer = colors["surface"] ?: base.surfaceContainer,
+        surfaceContainerHigh = colors["raised"] ?: base.surfaceContainerHigh,
+        error = colors["danger"] ?: base.error,
+    )
+    fun TextStyle.role(name: String): TextStyle {
+        val family = when (theme?.get("fonts")?.get(name)?.string) {
+            "serif" -> FontFamily.Serif
+            "monospace" -> FontFamily.Monospace
+            "sans" -> FontFamily.SansSerif
+            "system" -> FontFamily.Default
+            else -> fontFamily
+        }
+        val size = theme?.get("sizes")?.get(name)?.number
+        return copy(fontFamily = family, fontSize = size?.sp ?: fontSize,
+                    lineHeight = size?.let { (it * 1.35).sp } ?: lineHeight)
+    }
+    val t = MaterialTheme.typography
+    val type = t.copy(headlineMedium = t.headlineMedium.role("title"), titleMedium = t.titleMedium.role("heading"),
+        bodyLarge = t.bodyLarge.role("body"), bodySmall = t.bodySmall.role("caption"), labelLarge = t.labelLarge.role("body"))
+    CompositionLocalProvider(LocalPerkColors provides colors) {
+        MaterialTheme(colorScheme = scheme, typography = type, content = content)
+    }
+}

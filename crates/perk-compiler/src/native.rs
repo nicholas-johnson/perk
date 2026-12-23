@@ -134,7 +134,7 @@ pub fn parse_handler(js: &str, pos: usize) -> Result<Assign, Diag> {
 }
 
 fn handler_diag(pos: usize) -> Diag {
-    Diag::new(pos, "a native handler can only assign `$state`").help("write `onclick={() => sort = \"title\"}`. The right-hand side uses the template expression language; a function body is web-only")
+    Diag::new(pos, "a native handler can only assign `$state`").help("write `onclick={() => sort = \"title\"}`. Use template expressions on the right and separate multiple assignments with semicolons inside braces")
 }
 
 fn is_ident(name: &str) -> bool {
@@ -216,7 +216,14 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
         return Err(Diag::new(0, "native screens reserve `viewport` for the window size"));
     }
     known.push("viewport".into());
-    walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut Default::default(), None)
+    let mut checks = ScreenChecks::default();
+    walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut checks, None)?;
+    for (name, pos) in checks.targets {
+        if !checks.sources.contains(&name) {
+            return Err(Diag::new(pos, format!("this screen has no DataSource named {name}")));
+        }
+    }
+    Ok(())
 }
 
 /// What a widget may hold between its tags.
@@ -255,7 +262,7 @@ widgets! {
         ["onstatus", "onplay", "onpause", "onended", "onerror", "ontimeupdate", "ondurationchange", "onseeked", "onprogress"], None;
     "Avatar" => ["class", "src", "alt"], [], None;
     "Badge" => ["class"], [], Text;
-    "Button" => ["action", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
+    "Button" => ["confirmLeave", "command", "result", "invalidate", "refresh", "profile", "action", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
     "Camera" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
     "Carousel" => ["class"], [], Any;
     "Checkbox" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
@@ -265,7 +272,7 @@ widgets! {
     "Disclosure" => ["class", "open", "label"], ["oninput"], Any;
     "Divider" => ["class"], [], None;
     "Download" => ["class", "label", "src", "maxBytes"], ["onprogress", "onstatus"], None;
-    "FilePicker" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
+    "FilePicker" => ["accept", "action", "class", "fields", "label", "maxBytes", "name", "stream"], ["onstatus", "onprogress"], None;
     "Grid" => ["class", "columns", "minColumnWidth"], [], Any;
     "Icon" => ["class", "name", "label"], [], None;
     "Image" => ["alt", "class", "src"], [], None;
@@ -282,7 +289,7 @@ widgets! {
     "RestorePurchases" => ["class", "label", "product", "action"], ["onstatus"], None;
     "RadioGroup" => ["class", "label", "value", "disabled", "readonly", "options"], ["oninput"], None;
     "Row" => ["adaptive", "class", "href"], [], Any;
-    "Screen" => ["class", "title"], [], Any;
+    "Screen" => ["class", "title", "theme"], [], Any;
     "Scroll" => ["class", "horizontal"], [], Any;
     "SearchField" => ["class", "label", "value", "disabled", "readonly", "placeholder"], ["oninput", "onsubmit"], None;
     "Section" => ["class", "title"], [], Any;
@@ -299,7 +306,7 @@ widgets! {
     "Stepper" => ["class", "label", "value", "disabled", "readonly", "min", "max", "step"], ["oninput"], None;
     "SwipeAction" => ["class", "label"], ["onclick"], Any;
     "Text" => ["class"], [], Text;
-    "TextField" => ["class", "kind", "label", "multiline", "placeholder", "rows", "value", "disabled", "readonly"], ["oninput", "onsubmit"], None;
+    "TextField" => ["class", "kind", "label", "multiline", "placeholder", "rows", "value", "disabled", "readonly", "record", "initial", "error", "focus"], ["oninput", "onsubmit", "onfocus"], None;
     "TimePicker" => ["class", "label", "value", "disabled", "readonly"], ["oninput"], None;
     "Toast" => ["class", "open", "message"], ["oninput"], None;
     "Toggle" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
@@ -423,7 +430,10 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                 };
                 return Err(Diag::new(*pos, format!("`<{tag}>` has no `{name}` event")).help(help));
             }
-            let assign = check_assign(js, *pos, state, known)?;
+            let steps = handler_steps(js, *pos)?;
+            let mut assignments = steps.iter().map(|s| check_assign(s, *pos, state, known));
+            let assign = assignments.next().unwrap()?;
+            for step in assignments { step?; }
             if !matches!(tag, "NativeView" | "WebView") && matches!(name, "onclick" | "onlongpress" | "onconfirm" | "oncancel" | "onsubmit" | "onplay" | "onpause" | "onended" | "onerror")
                 && let Some(param) = &assign.param
             {
@@ -441,15 +451,43 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
     let has = |n: &str| e.attrs.iter().any(|a| a.name == n);
     match tag {
         "Button" => {
-            let does: Vec<&str> = ["onclick", "href", "action", "more"].into_iter().filter(|n| has(n)).collect();
+            let does: Vec<&str> = ["onclick", "href", "action", "more", "command", "refresh", "profile"].into_iter().filter(|n| has(n)).collect();
             if does.len() > 1 {
                 return Err(Diag::new(e.pos, format!("a `<Button>` does one thing, and this one has {}", listed(&does))).help("`onclick` assigns `$state`, `href` opens a screen, and `action` posts to the server. Use one"));
             }
-            if has("fields") && !has("action") {
+            let get = |name| e.attrs.iter().find(|a| a.name == name).map(|a| &a.value);
+            if has("confirmLeave") && !has("href") {
+                return Err(Diag::new(e.pos, "confirmLeave requires a destination href"));
+            }
+            if has("command") {
+                if !get("command").is_some_and(input::local_action) {
+                    return Err(Diag::new(e.pos, "command needs a literal local path"));
+                }
+                if !get("result").and_then(static_value).is_some_and(|key| state.iter().any(|(name, _)| *name == key)) {
+                    return Err(Diag::new(e.pos, "command needs result naming a writable $state variable"));
+                }
+            } else if has("result") || has("invalidate") {
+                return Err(Diag::new(e.pos, "result and invalidate require command"));
+            }
+            for name in ["invalidate", "refresh"] {
+                if let Some(v) = get(name) && !static_value(v).is_some_and(|s| is_ident(&s)) {
+                    return Err(Diag::new(e.pos, format!("{name} needs a literal source name")));
+                }
+            }
+            if has("fields") && !has("action") && !has("command") {
                 return Err(Diag::new(e.pos, "`fields` are sent with an `action`, and this `<Button>` has none").help("write `<Button action=\"/add\" fields={{ text: draft }}>`"));
             }
         }
-        "FilePicker" | "TextField" => input::check(e)?,
+        "FilePicker" | "TextField" => {
+            input::check(e)?;
+            if tag == "TextField" && (has("record") || has("initial")) {
+                let bound = e.attrs.iter().any(|a| a.name == "oninput" && matches!(&a.value,
+                    AttrValue::Handler { js, .. } if js.starts_with("(__perkInput) => ")));
+                if !has("record") || !has("initial") || !bound {
+                    return Err(Diag::new(e.pos, "initial and record require each other and bind:value"));
+                }
+            }
+        }
         "Preference" => preference::check(e)?,
         "Image" if !has("src") => {
             return Err(Diag::new(e.pos, "`<Image>` needs `src`").help("write `<Image src=\"/logo.png\" alt=\"Perk\" />`"));
@@ -471,9 +509,10 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
         "adaptive" if tag == "Row" && matches!(value, AttrValue::Bare) => {}
         "adaptive" if tag == "Row" => return Err(Diag::new(pos, "write `<Row adaptive>`")),
         "multiline" if tag == "TextField" => {}
+        "stream" if tag == "FilePicker" && matches!(value, AttrValue::Bare) => {}
         "retryable" if tag == "Preference" => {}
         "horizontal" if tag == "Scroll" && matches!(value, AttrValue::Bare) => {}
-        "disabled" | "readonly" => {
+        "disabled" | "readonly" | "confirmLeave" | "focus" => {
             if !matches!(value, AttrValue::Bare) && !one_expr(value) {
                 return Err(Diag::new(pos, format!("`{name}` is written bare or as one expression")).help("write `disabled` or `disabled={count === 0}`"));
             }
@@ -506,7 +545,14 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
     Ok(())
 }
 
-fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, inside: &mut Vec<&'static str>, views: &mut webview::Views, pager: Option<&str>) -> Result<(), Diag> {
+#[derive(Default)]
+struct ScreenChecks {
+    views: webview::Views,
+    sources: std::collections::BTreeSet<String>,
+    targets: Vec<(String, usize)>,
+}
+
+fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, inside: &mut Vec<&'static str>, checks: &mut ScreenChecks, pager: Option<&str>) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
@@ -529,20 +575,29 @@ fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, insid
                         return Err(Diag::new(e.pos, "`more` must name the enclosing client DataSource and leave its cursor argument to the runtime"));
                     }
                 }
+                if w.name == "Button" {
+                    for attr in &e.attrs {
+                        if matches!(attr.name.as_str(), "refresh" | "invalidate")
+                            && let Some(name) = static_value(&attr.value)
+                        {
+                            checks.targets.push((name, e.pos));
+                        }
+                    }
+                }
                 if w.name == "WebView" {
-                    views.check(e, inside)?;
+                    checks.views.check(e, inside)?;
                 }
                 inside.push(w.name);
-                let walked = walk(&e.children, state, known, inside, views, pager);
+                let walked = walk(&e.children, state, known, inside, checks, pager);
                 inside.pop();
                 walked?;
             }
             Node::If { branches, els, .. } => {
                 for (_, body) in branches {
-                    walk(body, state, known, inside, views, pager)?;
+                    walk(body, state, known, inside, checks, pager)?;
                 }
                 if let Some(body) = els {
-                    walk(body, state, known, inside, views, pager)?;
+                    walk(body, state, known, inside, checks, pager)?;
                 }
             }
             Node::Each { item, index, body, .. } => {
@@ -551,24 +606,55 @@ fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, insid
                 if let Some(i) = index {
                     known.push(i.clone());
                 }
-                views.loop_depth += 1;
-                walk(body, state, known, inside, views, pager)?;
-                views.loop_depth -= 1;
+                checks.views.loop_depth += 1;
+                walk(body, state, known, inside, checks, pager)?;
+                checks.views.loop_depth -= 1;
                 known.truncate(n);
             }
-            Node::Source { bind, body, source, args, load, .. } => {
+            Node::Source { bind, body, source, args, load, views: options, pos, .. } => {
+                checks.sources.insert(source.clone());
+                if let Some(status) = &options.status && !state.iter().any(|(name, _)| name == status) {
+                    return Err(Diag::new(*pos, "status must name a writable $state variable"));
+                }
                 let pager = (matches!(load, crate::parse::Load::Client) && !args.iter().any(|(name, _)| name == "cursor"))
                     .then_some(source.as_str());
                 let n = known.len();
                 known.push(bind.clone());
-                views.sources.push((bind.clone(), *load));
-                walk(body, state, known, inside, views, pager)?;
-                views.sources.pop();
+                checks.views.sources.push((bind.clone(), *load));
+                walk(body, state, known, inside, checks, pager)?;
+                checks.views.sources.pop();
                 known.truncate(n);
             }
         }
     }
     Ok(())
+}
+
+/// Lower a block to the same portable assignments as a single handler.
+/// Each right hand side still goes through the expression parser.
+fn handler_steps(js: &str, pos: usize) -> Result<Vec<String>, Diag> {
+    let Some((params, body)) = js.split_once("=>") else { return Ok(vec![js.into()]) };
+    let Some(body) = body.trim().strip_prefix('{').and_then(|b| b.strip_suffix('}')) else {
+        return Ok(vec![js.into()]);
+    };
+    let mut quote = None;
+    let mut escaped = false;
+    let mut start = 0;
+    let mut steps = Vec::new();
+    for (i, ch) in body.char_indices().chain([(body.len(), ';')]) {
+        if escaped { escaped = false; continue; }
+        if let Some(q) = quote {
+            if ch == '\\' { escaped = true; }
+            else if ch == q { quote = None; }
+        } else if matches!(ch, '\'' | '"') { quote = Some(ch); }
+        else if ch == ';' {
+            let part = body[start..i].trim();
+            if !part.is_empty() { steps.push(format!("{params}=> {part}")); }
+            start = i + 1;
+        }
+    }
+    if quote.is_some() || steps.is_empty() { return Err(handler_diag(pos)); }
+    Ok(steps)
 }
 
 fn check_assign(js: &str, pos: usize, state: &[(String, Expr)], known: &[String]) -> Result<Assign, Diag> {
@@ -1022,7 +1108,7 @@ fn nodes_json(nodes: &[Node], edges: bool) -> Result<String, Diag> {
 fn handler_json(assign: &Assign, ty: Option<NativeType>) -> String {
     let expr = assign.expr.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
     let param = assign.param.as_deref().map(|p| format!(",\"param\":{}", jstr(p))).unwrap_or_default();
-    let ty = ty.map(|t| format!(",\"inputType\":{}", jstr(t.tag()))).unwrap_or_default();
+    let ty = ty.map(|t| format!(",\"inputType\":{}", t.schema())).unwrap_or_default();
     format!("{{\"set\":{},\"op\":{},\"expr\":{expr}{param}{ty}}}", jstr(&assign.name), jstr(assign.op))
 }
 
@@ -1037,20 +1123,34 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
         Node::Element(e) => {
             let mut attrs = Vec::new();
             let contract = extension::contract(e)?;
+            let mut types = String::new();
+            if let Some(c) = &contract {
+                let shapes: serde_json::Map<_,_> = c.props.iter()
+                    .filter(|(_, t)| matches!(t, NativeType::List(_) | NativeType::Record(_)))
+                    .map(|(key, t)| (format!("value-{key}"), t.schema())).collect();
+                if !shapes.is_empty() { types = format!(r#","propTypes":{}"#, serde_json::Value::Object(shapes)); }
+            }
             let mut on = Vec::new();
             let mut fields = String::new();
             for a in &e.attrs {
                 match &a.value {
                     AttrValue::Handler { js, pos } => {
-                        let assign = parse_handler(js, *pos)?;
+                        let steps = handler_steps(js, *pos)?;
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
-                        let ty = contract.as_ref().and_then(|c| c.events.get(event)).copied()
+                        let ty = contract.as_ref().and_then(|c| c.events.get(event)).cloned()
                             .or_else(|| match (e.tag.as_str(), event) {
-                                ("Download", "progress") | ("Audio", "timeupdate" | "durationchange" | "seeked" | "progress") => Some(NativeType::Number),
+                                ("Download" | "FilePicker", "progress") | ("Audio", "timeupdate" | "durationchange" | "seeked" | "progress") => Some(NativeType::Number),
+                                ("TextField", "focus") => Some(NativeType::Boolean),
                                 (_, "input") => controls::input_type(&e.tag),
                                 _ => None,
                             });
-                        on.push(format!("{}:{}", jstr(event), handler_json(&assign, ty)));
+                        let mut handlers = Vec::new();
+                        for step in steps {
+                            handlers.push(handler_json(&parse_handler(&step, *pos)?, ty.clone()));
+                        }
+                        let handler = if handlers.len() == 1 { handlers.pop().unwrap() }
+                            else { format!("{{\"steps\":[{}]}}", handlers.join(",")) };
+                        on.push(format!("{}:{handler}", jstr(event)));
                     }
                     AttrValue::Object { entries } => {
                         let entries: Vec<String> = entries.iter().map(|(name, expr)| format!("{{\"name\":{},\"value\":{}}}", jstr(name), expr_json(expr))).collect();
@@ -1064,7 +1164,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                 }
             }
             let children = nodes_json(&e.children, true)?;
-            Some(format!("{{\"widget\":{},\"attrs\":{{{}}},\"on\":{{{}}}{fields},\"children\":{children}}}", jstr(&e.tag), attrs.join(","), on.join(",")))
+            Some(format!("{{\"widget\":{},\"attrs\":{{{}}},\"on\":{{{}}}{fields}{types},\"children\":{children}}}", jstr(&e.tag), attrs.join(","), on.join(",")))
         }
         Node::If { branches, els, .. } => {
             let mut arms = Vec::new();
@@ -1094,8 +1194,12 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
             for (name, expr) in args {
                 arg_fields.push(format!("{{\"name\":{},\"value\":{}}}", jstr(name), expr_json(expr)));
             }
+            let mut options = String::new();
+            if views.hide_stale { options.push_str(",\"hideStale\":true"); }
+            if let Some(poll) = views.poll { options.push_str(&format!(",\"poll\":{poll}")); }
+            if let Some(status) = &views.status { options.push_str(&format!(",\"status\":{}", jstr(status))); }
             Some(format!(
-                "{{\"source\":{},\"load\":{},\"bind\":{},\"args\":[{}],\"children\":{}}}",
+                "{{\"source\":{}{options},\"load\":{},\"bind\":{},\"args\":[{}],\"children\":{}}}",
                 jstr(source),
                 jstr(load),
                 jstr(bind),

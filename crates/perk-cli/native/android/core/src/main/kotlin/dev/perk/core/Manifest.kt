@@ -55,6 +55,7 @@ class AppConfig(
     val navigation: Navigation = Navigation(),
     /** Opt in to a random, server-scoped installation identifier. */
     val installationId: Boolean = false,
+    val themes: Map<String, Json> = emptyMap(),
 ) {
     /** `https://example.com`, with no trailing slash. */
     val server: String = server.trimEnd('/')
@@ -121,6 +122,7 @@ class AppConfig(
             return AppConfig(
                 server, json["version"]?.string ?: "0.0.0", json["login_path"]?.string ?: "/login",
                 allowDev && (json["dev"]?.bool ?: false), Navigation.of(json),
+                themes = json["themes"]?.obj.orEmpty(),
                 installationId = json["installation_id"]?.bool == true,
             )
         }

@@ -55,6 +55,7 @@ final class AppModelTests: XCTestCase {
             "screens": .array([
                 screen("/", "counter"),
                 screen("/todos", "todos"),
+                screen("/requests", "requests"),
                 screen("/search", "search"),
                 screen("/blog/{slug}", "blog post", params: ["slug"]),
                 screen("/login", "counter"),
@@ -331,5 +332,140 @@ final class AppModelTests: XCTestCase {
         app.open("/blog/missing", from: app.stack[0])
         await settle()
         XCTAssertEqual(app.stack[1].phase, .notFound)
+    }
+}
+
+extension AppModelTests {
+    func testPrivateRefreshFormAndCommands() async throws {
+        let server = FakeServer()
+        let (app, tokens) = try app(server, token: "same")
+        func answer(id: String, name: String) {
+            server.answer { request in
+                if request.method == "POST" { return (200, #"{"status":"success","data":{"id":1}}"#) }
+                return (200, #"{"s":{"balance":{"id":"\#(id)","name":"\#(name)","total":9},"catalogue":{"title":"Books"}}}"#)
+            }
+        }
+        answer(id: "1", name: "Ada")
+        app.selectProfile("A", from: app.stack[0])
+        app.open("/requests", from: app.stack[0])
+        await settle()
+        let page = try XCTUnwrap(app.stack.last)
+        func field() throws -> ResolvedWidget { try XCTUnwrap(widgets(page.resolved.tree, named: "TextField").first) }
+        XCTAssertEqual(page.title, "fresh")
+        XCTAssertEqual(try field().attr("value"), "Ada")
+        XCTAssertEqual(server.requests.last?.headers["Perk-Expected-Profile"], "A")
+        page.send(id: try field().id, event: "input", value: "Draft")
+        answer(id: "1", name: "Changed")
+        page.refresh(source: "balance")
+        XCTAssertEqual(page.title, "loading")
+        XCTAssertTrue(widgets(page.resolved.tree, named: "TextField").isEmpty)
+        await settle()
+        XCTAssertEqual(try field().attr("value"), "Draft")
+        let button = try XCTUnwrap(widgets(page.resolved.tree, named: "Button").first)
+        await page.submit(button)
+        await settle()
+        let post = try XCTUnwrap(server.requests.first { $0.method == "POST" })
+        let payload = try JSON.parse(XCTUnwrap(post.body))
+        XCTAssertEqual(payload["draft"]?.string, "Draft")
+        XCTAssertEqual(payload["amount"]?.number, 1)
+        XCTAssertEqual(server.requests.filter { $0.url.contains("__only=catalogue") }.count, 1)
+        XCTAssertTrue(texts(page.resolved.tree).contains("success"))
+        server.answer { _ in (503, "{}") }
+        page.refresh(source: "balance")
+        await settle()
+        XCTAssertEqual(page.title, "failed")
+        XCTAssertTrue(widgets(page.resolved.tree, named: "TextField").isEmpty)
+        answer(id: "2", name: "Bea")
+        page.refresh(source: "balance")
+        await settle()
+        XCTAssertEqual(try field().attr("value"), "Bea")
+        app.selectProfile("B", from: page)
+        XCTAssertTrue(page.resolved.tree.isEmpty)
+        XCTAssertEqual(tokens.token, "same")
+        XCTAssertEqual(app.client.profile, "B")
+    }
+
+    func testUncertainCommandNeverReplays() async throws {
+        let server = FakeServer()
+        let (app, _) = try app(server)
+        await settle()
+        for (code, body, status) in [(0, "", "unknown"), (202, "{}", "pending"), (409, "{}", "conflict"),
+                                      (422, #"{"errors":{"name":"Required"}}"#, "invalid"),
+                                      (200, #"{"status":"success","data":{"id":3}}"#, "success")] {
+            server.answer { _ in (code, body) }
+            let result = await app.stack[0].command("/save", body: .object(["operation": .string("1")]))
+            XCTAssertEqual(result?["status"]?.string, status)
+            if code == 422 { XCTAssertEqual(result?["errors"]?["name"]?.string, "Required") }
+        }
+        XCTAssertEqual(server.requests.count, 5)
+    }
+}
+
+private actor DelayedReply: Transport {
+    private var pending: CheckedContinuation<HTTPResponse, Never>?
+    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        await withCheckedContinuation { pending = $0 }
+    }
+    func ready() -> Bool { pending != nil }
+    func finish(_ code: Int) {
+        pending?.resume(returning: HTTPResponse(status: code, body: Data(#"{"token":"other","redirect":"/login"}"#.utf8)))
+    }
+}
+
+extension AppModelTests {
+    func testSameTokenProfileRoundTripRejectsLateReplies() async {
+        for code in [200, 401] {
+            let transport = DelayedReply()
+            let tokens = MemoryTokenStore(token: "same")
+            let client = Client(server: "https://app.test", version: "1", tokens: tokens, transport: transport)
+            client.changeProfile("A")
+            let task = Task { await client.post(action: "/save", fields: []) }
+            while !(await transport.ready()) { await Task.yield() }
+            client.changeProfile("B")
+            client.changeProfile("A")
+            await transport.finish(code)
+            if case .success = await task.value { XCTFail("Accepted previous profile response") }
+            XCTAssertEqual(tokens.token, "same")
+        }
+    }
+}
+
+extension AppModelTests {
+    func testRecordListValidatesEveryFieldBeforeMount() throws {
+        let schema = try JSON.parse(#"[{"id":"string","enabled":"boolean"}]"#)
+        XCTAssertNil(schema.invalidPath(try JSON.parse(#"[{"id":"a","enabled":true}]"#), "items"))
+        let wrong = try JSON.parse(#"[{"id":"a","enabled":true},{"id":"b","enabled":"false"}]"#)
+        XCTAssertEqual(schema.invalidPath(wrong, "items"), "items[1].enabled")
+        XCTAssertEqual(schema.invalidPath(try JSON.parse(#"[{"id":"a"}]"#), "items"), "items[0].enabled")
+        XCTAssertEqual(schema.invalidPath(try JSON.parse(#"[{"id":"a","enabled":true,"extra":1}]"#), "items"), "items[0]")
+    }
+
+    func testMultipartStagingEnforcesTheFileLimitWithoutCountingTheEnvelope() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("document")
+        try Data().write(to: source)
+        let limit = 50 * 1024 * 1024
+        let file = try FileHandle(forWritingTo: source)
+        defer { try? file.close() }
+        try file.truncate(atOffset: UInt64(limit))
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await Client.stage(source, at: dir.appendingPathComponent("cancelled"),
+                                          prefix: Data(), boundary: "b", limit: limit)
+        }
+        do {
+            _ = try await cancelled.value
+            XCTFail("Cancelled upload completed staging")
+        } catch is CancellationError {}
+        for extra in 0...1 {
+            try file.truncate(atOffset: UInt64(limit + extra))
+            let temp = dir.appendingPathComponent("upload\(extra)")
+            let valid = try await Client.stage(source, at: temp, prefix: Data("head".utf8), boundary: "b", limit: limit)
+            XCTAssertEqual(valid, extra == 0)
+            let size = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            XCTAssertEqual(size, limit + 4 + (valid ? "\r\n--b--\r\n".utf8.count : 0))
+        }
     }
 }

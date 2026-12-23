@@ -107,7 +107,12 @@ object Evaluate {
         val current = scope.state[name] ?: Val.Undefined
         val param = handler["param"]?.string
         val inner = if (param != null && value != null) {
-            val input = when (handler["inputType"]?.string) {
+            val schema = handler["inputType"]
+            val input = if (schema != null && schema.string == null) {
+                val json = runCatching { Json.parse(value) }.getOrNull() ?: return null
+                if (schema.invalidPath(json, "") != null) return null
+                Val.of(json)
+            } else when (schema?.string) {
                 "number" -> Val.Num(value.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null)
                 "boolean" -> Val.Bool(value.toBooleanStrictOrNull() ?: return null)
                 "string", null -> Val.Str(value)

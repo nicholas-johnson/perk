@@ -64,6 +64,10 @@ public struct SourceRequest: Equatable, Sendable {
     public let load: String
     public let args: [Pair]
 
+    public var poll: Int?
+    public var hideStale = false
+    public var status: String?
+
     public init(name: String, load: String, args: [Pair]) {
         self.name = name
         self.load = load
@@ -202,13 +206,41 @@ public struct Screen {
         return resolver.out
     }
 
+    private var records: [String: String] = [:]
+
+    mutating func initialise(_ resolved: Resolved) -> Bool {
+        var changed = false
+        func visit(_ nodes: [ResolvedNode]) {
+            for case .widget(let widget) in nodes {
+                if widget.widget == "TextField", let record = widget.attr("record"), !record.isEmpty,
+                   let name = resolved.handlers[widget.id + " input"]?.handler["set"]?.string,
+                   records[name] != record {
+                    records[name] = record
+                    set(name, .str(widget.attr("initial") ?? ""))
+                    changed = true
+                }
+                visit(widget.children)
+            }
+        }
+        visit(resolved.tree)
+        return changed
+    }
+
+    mutating func set(_ name: String, _ value: Val) {
+        if state[name] != nil { state[name] = value }
+    }
+
     /// Runs the handler for `event` on the widget `id` of `resolved`.
     /// Returns false when that widget has no such handler.
     public mutating func dispatch(_ resolved: Resolved, id: String, event: String, value: String? = nil) -> Bool {
         guard let bound = resolved.handlers[id + " " + event] else { return false }
-        let scope = Scope(state: state, params: params, bindings: bound.bindings)
-        guard let (name, next) = Evaluate.assign(bound.handler, scope, value: value) else { return false }
-        state[name] = next
+        var updated = state
+        for step in bound.handler["steps"]?.array ?? [bound.handler] {
+            let scope = Scope(state: updated, params: params, bindings: bound.bindings)
+            guard let (name, next) = Evaluate.assign(step, scope, value: value) else { return false }
+            updated[name] = next
+        }
+        state = updated
         return true
     }
 }
@@ -302,7 +334,11 @@ private struct Resolver {
         } else if let source = node["source"]?.string {
             let args = pairs(node["args"], bindings)
             if !self.out.sources.contains(where: { sameText($0.name, source) }) {
-                self.out.sources.append(SourceRequest(name: source, load: node["load"]?.string ?? "server", args: args))
+                var request = SourceRequest(name: source, load: node["load"]?.string ?? "server", args: args)
+                request.poll = node["poll"]?.number.flatMap { Int(exactly: $0) }
+                request.hideStale = node["hideStale"]?.bool == true
+                request.status = node["status"]?.string
+                self.out.sources.append(request)
             }
             switch data.first(where: { sameText($0.source, source) && $0.args == args })?.loaded {
             case .value(let v):
@@ -351,6 +387,7 @@ private struct Resolver {
                     case .num(let n) where n.isFinite: attrs[name] = .number(n)
                     case .str(let s): attrs[name] = .string(s)
                     case .bool(let b): attrs[name] = .bool(b)
+                    case .list, .obj: attrs[name] = v.json
                     default: break
                     }
                     continue
@@ -360,6 +397,13 @@ private struct Resolver {
                 case .bool(true): attrs[name] = .bool(true)
                 default: attrs[name] = .string(v.text)
                 }
+            }
+        }
+
+        for (key, schema) in node["propTypes"]?.object ?? [:] {
+            if let invalid = schema.invalidPath(attrs[key], key) {
+                attrs["invalidProperty"] = .string(invalid)
+                break
             }
         }
 
@@ -392,6 +436,15 @@ private struct Resolver {
         }
         on.sort()
 
+        if attrs["command"] != nil {
+            var body: [String: JSON] = [:]
+            for entry in node["fields"]?.array ?? [] {
+                if let name = entry["name"]?.string {
+                    body[name] = eval(entry["value"], bindings).json
+                }
+            }
+            attrs["body"] = .object(body)
+        }
         var fields: [Pair]?
         if node["fields"] != nil {
             // A form has no way to send `null`, so such a field is left out.

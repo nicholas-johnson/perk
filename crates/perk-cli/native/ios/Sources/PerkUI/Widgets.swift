@@ -212,6 +212,8 @@ struct TextWidget: View {
 }
 
 struct ButtonWidget: View {
+    @State private var confirming = false
+    @Environment(\.perkTheme) private var theme
     let w: ResolvedWidget
     @Environment(ScreenSession.self) private var session
     @Environment(AppModel.self) private var app
@@ -219,7 +221,7 @@ struct ButtonWidget: View {
 
     var body: some View {
         let style = Style(w)
-        let posts = w.attr("action") != nil
+        let posts = w.has("action") || w.has("command")
         let width = style.number("width")
         let height = style.number("height")
         let wide = width == nil && (parent.vertical ? parent.stretch : style.grow > 0)
@@ -231,12 +233,18 @@ struct ButtonWidget: View {
                 .frame(width: width, height: height)
                 .frame(maxWidth: wide ? .infinity : nil)
         }
+        .confirmationDialog("Discard unsaved changes?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Discard and leave", role: .destructive) {
+                if let href = w.attr("href") { app.open(href, from: session) }
+            }
+            Button("Stay", role: .cancel) {}
+        }
         .modifier(LongPressAction(w: w))
         #if os(macOS)
         .modifier(DesktopAction(perform: press))
         #endif
         .modifier(RestoreFocus(id: w.id))
-        .modifier(ButtonLook(background: style.word("background"), color: style.color, radius: style.number("radius")))
+        .modifier(ButtonLook(background: style.word("background"), color: theme.color(style.word("color")) ?? style.color, radius: style.number("radius")))
         .disabled(w.has("disabled") || (posts && session.posting))
         .labelIfSet(w.attr("label"))
         .layoutValue(key: GrowKey.self, value: style.grow)
@@ -261,7 +269,14 @@ struct ButtonWidget: View {
         if w.handles("click") {
             session.send(id: w.id, event: "click")
         } else if let href = w.attr("href") {
-            app.open(href, from: session)
+            if w.has("confirmLeave") { confirming = true }
+            else { app.open(href, from: session) }
+        } else if let id = w.attr("profile") {
+            app.selectProfile(id.isEmpty ? nil : id, from: session)
+        } else if let source = w.attr("refresh") {
+            session.refresh(source: source)
+        } else if w.has("command") {
+            Task { await session.submit(w) }
         } else if let source = w.attr("more") {
             session.more(source)
         } else if let action = w.attr("action") {
@@ -281,6 +296,7 @@ struct ButtonWidget: View {
 /// These are the system's own button styles, so a pressed, disabled or
 /// high-contrast button looks the way the platform draws one.
 private struct ButtonLook: ViewModifier {
+    @Environment(\.perkTheme) private var theme
     let background: String?
     let color: Color?
     let radius: CGFloat?
@@ -289,15 +305,15 @@ private struct ButtonLook: ViewModifier {
         let shape: ButtonBorderShape = radius.map { .roundedRectangle(radius: $0) } ?? .automatic
         switch background {
         case "none":
-            content.buttonStyle(.borderless).tint(color)
+            content.buttonStyle(.borderless).tint(color ?? theme.color("accent"))
         case "accent":
             content.buttonStyle(.borderedProminent).buttonBorderShape(shape).foregroundIfSet(color)
         case "danger":
-            content.buttonStyle(.borderedProminent).buttonBorderShape(shape).tint(.red).foregroundIfSet(color)
+            content.buttonStyle(.borderedProminent).buttonBorderShape(shape).tint(theme.color("danger") ?? .red).foregroundIfSet(color)
         case "success":
-            content.buttonStyle(.borderedProminent).buttonBorderShape(shape).tint(.green).foregroundIfSet(color)
+            content.buttonStyle(.borderedProminent).buttonBorderShape(shape).tint(theme.color("success") ?? .green).foregroundIfSet(color)
         default:
-            content.buttonStyle(.bordered).buttonBorderShape(shape).tint(color)
+            content.buttonStyle(.bordered).buttonBorderShape(shape).tint(color ?? theme.color("accent"))
         }
     }
 }
@@ -309,8 +325,12 @@ struct FieldWidget: View {
 
     var body: some View {
         let value = w.attr("value") ?? ""
+        let error = w.attr("error") ?? ""
         field
-            .modifier(RestoreFocus(id: w.id))
+            .accessibilityHint(error)
+            .modifier(RestoreFocus(id: w.id, requested: w.has("focus")) { active in
+                if w.handles("focus") { session.send(id: w.id, event: "focus", value: String(active)) }
+            })
             .textFieldStyle(.roundedBorder)
             .disabled(w.has("disabled") || w.has("readonly"))
             .submitLabel(w.widget == "SearchField" ? .search : .return)
@@ -327,6 +347,7 @@ struct FieldWidget: View {
                     session.send(id: w.id, event: "input", value: now)
                 }
             }
+        if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
     }
 
     @ViewBuilder
@@ -480,6 +501,8 @@ struct PickerWidget: View {
     @State private var presenting = false
     @State private var reading = false
     @State private var upload = UploadState()
+    @State private var transfer: Task<Void, Never>?
+    @State private var transferID: UUID?
 
     var body: some View {
         let imageOnly = w.attr("accept") == "image/*"
@@ -493,13 +516,18 @@ struct PickerWidget: View {
             }
             if reading || upload.status == "uploading" { ProgressView().accessibilityLabel("Uploading") }
         }
-        .disabled(reading || session.posting)
+        .disabled(reading || session.posting || transfer != nil)
         .modifier(Styled(style: Style(w)))
+        .onDisappear { transfer?.cancel(); transferID = nil; transfer = nil }
         .fileImporter(isPresented: $presenting, allowedContentTypes: [imageOnly ? .image : .data],
                       allowsMultipleSelection: false) { result in
             guard case .success(let files) = result, let url = files.first else {
                 upload.finish(success: false)
                 report()
+                return
+            }
+            if w.has("stream") {
+                stream(url, imageOnly: imageOnly)
                 return
             }
             let limit = min(16777216, max(1, Int(w.attr("maxBytes") ?? "") ?? 1048576))
@@ -519,6 +547,36 @@ struct PickerWidget: View {
         } onCancellation: {
             upload.cancel()
             report()
+        }
+        if transfer != nil { Button("Cancel upload") { transfer?.cancel() } }
+    }
+
+    private func stream(_ url: URL, imageOnly: Bool) {
+        guard app.stack.last === session, transfer == nil else { return }
+        let id = UUID()
+        transferID = id
+        session.send(id: w.id, event: "status", value: "uploading")
+        transfer = Task {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            var status = "failed"
+            do {
+                let info = try url.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey])
+                if info.isRegularFile == true && (!imageOnly || info.contentType?.conforms(to: .image) == true) {
+                    status = try await app.client.streamUpload(w, source: url,
+                        mime: info.contentType?.preferredMIMEType ?? "application/octet-stream") { value in
+                        if transferID == id && app.stack.last === session {
+                            session.send(id: w.id, event: "progress", value: String(value))
+                        }
+                    }
+                }
+            } catch { status = "failed" }
+            guard transferID == id else { return }
+            transfer = nil
+            transferID = nil
+            if app.stack.last === session {
+                session.send(id: w.id, event: "status", value: Task.isCancelled ? "cancelled" : status)
+            }
         }
     }
 

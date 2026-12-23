@@ -95,6 +95,7 @@ internal class Style(val values: Map<String, Json>) {
     @Composable
     fun color(): Color? {
         val scheme = MaterialTheme.colorScheme
+        LocalPerkColors.current[word("color")]?.let { return it }
         return when (word("color")) {
             "primary" -> scheme.onSurface
             "secondary" -> scheme.onSurfaceVariant
@@ -110,6 +111,7 @@ internal class Style(val values: Map<String, Json>) {
     @Composable
     fun background(): Color? {
         val scheme = MaterialTheme.colorScheme
+        LocalPerkColors.current[word("background")]?.let { return it }
         return when (word("background")) {
             "surface" -> scheme.surfaceContainer
             "raised" -> scheme.surfaceContainerHigh

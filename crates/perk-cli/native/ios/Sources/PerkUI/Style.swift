@@ -2,6 +2,48 @@
 import PerkCore
 import SwiftUI
 
+/// App-provided controls can read the same palette as the built-in views.
+struct PerkTheme: Sendable {
+    var definition: JSON?
+    var dark = false
+    var scale: CGFloat = 1
+
+    func color(_ role: String?) -> Color? {
+        guard let role, let s = definition?[dark ? "dark" : "light"]?[role]?.string else { return nil }
+        let hex = String(s.dropFirst())
+        let full = hex.count == 3 ? hex.map { "\($0)\($0)" }.joined() : hex
+        guard let n = Int(full, radix: 16) else { return nil }
+        return Color(red: Double(n >> 16) / 255, green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
+    }
+
+    func font(_ role: String?, weight: String? = nil) -> Font? {
+        guard let role else { return nil }
+        let family = definition?["fonts"]?[role]?.string
+        let size = definition?["sizes"]?[role]?.number
+        guard family != nil || size != nil else { return nil }
+        let design: Font.Design = family == "serif" ? .serif : family == "monospace" ? .monospaced : .default
+        let style: Font.TextStyle = role == "title" ? .title : role == "heading" ? .headline : role == "caption" ? .footnote : .body
+        let font = size.map { Font.system(size: CGFloat($0) * scale, design: design) } ?? .system(style, design: design)
+        switch weight {
+        case "regular": return font.weight(.regular)
+        case "medium": return font.weight(.medium)
+        case "bold": return font.bold()
+        default: return role == "title" ? font.bold() : font
+        }
+    }
+}
+
+private struct ThemeKey: EnvironmentKey {
+    static let defaultValue = PerkTheme()
+}
+
+extension EnvironmentValues {
+    var perkTheme: PerkTheme {
+        get { self[ThemeKey.self] }
+        set { self[ThemeKey.self] = newValue }
+    }
+}
+
 extension Color {
     static func screenBackground(grouped: Bool) -> Color {
         #if os(macOS)
@@ -129,6 +171,7 @@ struct Style {
 /// background, applied in that order so the background covers the padding.
 /// `radius` rounds the background.
 struct Styled: ViewModifier {
+    @Environment(\.perkTheme) private var theme
     let style: Style
     /// Grow in a vertical container without being asked, as a list does.
     var growsByDefault = false
@@ -147,7 +190,7 @@ struct Styled: ViewModifier {
             .frame(maxWidth: style.number("max-width"))
             .frame(maxWidth: wide ? .infinity : nil, maxHeight: tall ? .infinity : nil, alignment: alignment)
             .background {
-                RoundedRectangle(cornerRadius: style.number("radius") ?? 0, style: .continuous).fill(style.background ?? .clear)
+                RoundedRectangle(cornerRadius: style.number("radius") ?? 0, style: .continuous).fill(theme.color(style.word("background")) ?? style.background ?? .clear)
             }
             .layoutValue(key: GrowKey.self, value: grow)
     }
@@ -167,13 +210,14 @@ struct Styled: ViewModifier {
 /// `role`, `weight`, `color` and `decoration`. Text inside the widget
 /// inherits them.
 struct TextStyle: ViewModifier {
+    @Environment(\.perkTheme) private var theme
     let style: Style
 
     func body(content: Content) -> some View {
         let decoration = style.word("decoration")
         return content
-            .fontIfSet(style.font)
-            .foregroundIfSet(style.color)
+            .fontIfSet(theme.font(style.word("role"), weight: style.word("weight")) ?? style.font)
+            .foregroundIfSet(theme.color(style.word("color")) ?? style.color)
             .strikethrough(decoration == "strikethrough")
             .underline(decoration == "underline")
     }
