@@ -19,6 +19,8 @@
 //! ```
 
 mod browser;
+mod module_assets;
+mod asset_cache;
 mod endpoints;
 mod worker;
 mod assets;
@@ -152,7 +154,7 @@ impl CompiledPage {
     /// Show a standalone page with production asset names and sizes. External
     /// dependencies are bundled only in a project build.
     pub fn browser_preview(&self) -> Option<(String, JsSizes)> {
-        self.js.as_ref().map(|js| browser::Browser::new(false).link(js, None))
+        self.js.as_ref().map(|js| browser::Browser::new(false).link(js, None, &Default::default()))
     }
 }
 
@@ -370,12 +372,64 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let mut summaries = Vec::new();
     let mut errors = String::new();
 
+    let types = resolvers::Resolvers::load(&cfg.crate_dir);
+    if cargo_directives {
+        for input in &types.inputs {
+            println!("cargo:rerun-if-changed={}", input.display());
+        }
+    }
+    let generate = |file: &route::PreparedPage| {
+        codegen::generate_probed(
+            &file.page, &opts, &file.params, file.markdown.as_ref(), &types,
+            testing.then_some(file.pattern.as_str()), registration.as_ref().map(|r| r.0.as_str()),
+        )
+    };
+    // Direct page checks skip the configured module command.
+    let build = &file_config.build;
+    let command = build.module_command.as_deref().filter(|_| cargo_directives);
+    let mut processed = module_assets::Modules::default();
+    let mut web = std::collections::BTreeMap::new();
+    let mut cache = if cargo_directives && (command.is_some() || cfg.tailwind.is_some()) {
+        Some(asset_cache::Cache::open(cfg, &build.asset_inputs)?)
+    } else { None };
+    if command.is_some() || cfg.tailwind.is_some() {
+        // Generate once, before app-wide CSS, so layout and component calls
+        // participate in scanning even when they occur on the last route.
+        for file in prepared.pages.iter().filter(|p| p.client != native::Client::Native) {
+            let page = generate(file);
+            let changes = match page.as_ref().ok().and_then(|p| p.js.as_ref()) {
+                Some(js) => processed.collect(js, &cfg.crate_dir, command.is_some())
+                    .map_err(|e| format!("src/routes/{}: {e}", file.display))?,
+                None => vec![],
+            };
+            web.insert(&file.rel, (page, changes));
+        }
+        if let (Some(args), Some(cache)) = (command, &mut cache) {
+            processed.build(cfg, args, cache)?;
+        }
+        for (page, changes) in web.values_mut() {
+            if let Ok(page) = page && let Some(js) = &mut page.js {
+                processed.link(js, std::mem::take(changes));
+            }
+        }
+        if cargo_directives {
+            for path in processed.sources.iter().chain(&build.asset_inputs) {
+                println!("cargo:rerun-if-changed={}", cfg.crate_dir.join(path).display());
+            }
+        }
+        assets.extend(processed.bundles.into_iter().map(|(name, js)| (name, "text/javascript; charset=utf-8", js)));
+    }
+
     // App-wide stylesheets, linked from every page before its own `<style>`.
     let mut global_css: Vec<String> = Vec::new();
     let mut global_css_bytes = 0;
     if let Some(tw) = &cfg.tailwind {
-        let css = tw.run(&cfg.crate_dir)?;
+        let css = match &mut cache {
+            Some(cache) => tw.cached(&cfg.crate_dir, &processed.sources, cache)?,
+            None => tw.run_with_sources(&cfg.crate_dir, &processed.sources)?,
+        };
         let name = format!("tailwind.{}.css", hash(&css));
+        processed.outputs.insert("tailwind".into(), format!("assets/{name}"));
         global_css_bytes += css.len();
         global_css.push(format!("/_perk/assets/{name}"));
         assets.push((name, "text/css; charset=utf-8", css));
@@ -392,12 +446,6 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         }
     }
     let mut declarations = typescript::PRELUDE.to_owned();
-    let types = resolvers::Resolvers::load(&cfg.crate_dir);
-    if cargo_directives {
-        for input in &types.inputs {
-            println!("cargo:rerun-if-changed={}", input.display());
-        }
-    }
     let mut layout_sheets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut not_found = "None".to_owned();
     let mut error_page_render = "None".to_owned();
@@ -464,7 +512,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
             pending.push(PendingNative { layouts: file.layouts.clone(), stem, pattern: file.pattern.clone(), params: file.params.clone(), optional: file.optional.clone(), has_data: page.has_data, paired: false, document: page.document });
             continue;
         }
-        let page = match codegen::generate_probed(&file.page, &opts, &file.params, file.markdown.as_ref(), &types, testing.then_some(file.pattern.as_str()), registration.as_ref().map(|r| r.0.as_str())) {
+        let page = match web.remove(&file.rel).map(|(page, _)| page).unwrap_or_else(|| generate(file)) {
             Ok(p) => p,
             Err(d) => {
                 errors.push_str(&route::render_diag(&prepared.spans, &d));
@@ -505,7 +553,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         let entry = page.js.map(|js| operations.link(js, cfg.static_output, cfg.dev)
             .map_err(|e| format!("src/routes/{display}: {e}"))).transpose()?;
         let js_url = entry.as_ref().map(|js| {
-            let (js, report) = browser.link(js, Some(&cfg.crate_dir));
+            let (js, report) = browser.link(js, Some(&cfg.crate_dir), &processed.outputs);
             sizes = report;
             let name = format!("{stem}.{}.js", hash(&js));
             assets.push((name.clone(), "text/javascript; charset=utf-8", js));
@@ -617,6 +665,13 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let endpoints = endpoints::compile(cfg, &prepared, &public, &mut modules, cargo_directives)?;
     let mut public_bytes = 0u64;
     let mut public_out = String::new();
+    if command.is_some() || cfg.tailwind.is_some() {
+        let json = serde_json::to_string_pretty(&processed.outputs).map_err(|e| e.to_string())?;
+        fs::write(cfg.out_dir.join("asset-manifest.json"), &json).map_err(|e| e.to_string())?;
+        let _ = writeln!(public_out,
+            r#"            ::perk::PublicFile {{ path: "/_perk/asset-manifest.json", content_type: "application/json", body: include_bytes!(concat!(env!("OUT_DIR"), "/asset-manifest.json")), etag: {:?} }},"#,
+            hash(&json));
+    }
     if registration.is_some() {
         if public.iter().any(|(url, _)| url == "/perk-sw.js") || summaries.iter().any(|r| r.path == "/perk-sw.js") {
             return Err("service_worker reserves /perk-sw.js".into());
@@ -681,6 +736,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
         let json = serde_json::to_vec(&points).map_err(|e| e.to_string())?;
         fs::write(cfg.out_dir.join("perk-test.json"), json).map_err(|e| e.to_string())?;
     }
+    if let Some(cache) = cache { cache.save()?; }
     Ok(summaries)
 }
 

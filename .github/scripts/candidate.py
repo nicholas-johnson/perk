@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINES = ("v0.11.0", "v0.12.0", "v0.13.0")
+BASELINES = ("v0.11.0", "v0.12.0", "v0.13.0", "v0.14.0")
 APPS = {"todos": "todos", "account-demo": "account-demo", "navigation": "navigation-demo"}
 
 

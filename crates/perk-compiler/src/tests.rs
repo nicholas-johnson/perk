@@ -1340,7 +1340,7 @@ fn enhance_only_links_forms_for_opted_in_post_forms() {
     let bare = compile_page(r#"<form method="post" use:enhance><button>Save</button></form>"#, &OPTS).unwrap();
     assert!(bare.rust.contains("data-perk-enhance") && bare.rust.contains("_csrf"));
     let mut browser = browser::Browser::new(false);
-    let (entry, sizes) = browser.link(&bare.js.unwrap(), None);
+    let (entry, sizes) = browser.link(&bare.js.unwrap(), None, &Default::default());
     assert!(entry.contains("./forms.") && sizes.forms > 0);
     assert_eq!(sizes.total(), sizes.page + sizes.forms);
     assert_eq!(browser.assets().count(), 1);

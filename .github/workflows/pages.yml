@@ -100,6 +100,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install packaged CLI and upgrade released examples
         run: python3 .github/scripts/candidate.py
+      - name: Test optional browser module builds
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund esbuild@0.28.2 tailwindcss@4.3.5 @tailwindcss/cli@4.3.5
+          python3 .github/scripts/module-assets.py "$RUNNER_TEMP/tools/node_modules"
 
   redis:
     runs-on: ubuntu-24.04

@@ -1,11 +1,11 @@
 ---
 title: Compatibility and upgrades
-description: The Perk 1.0 compatibility policy, how to upgrade from 0.11, 0.12 or 0.13 and how to roll back a server with installed native clients.
+description: The Perk 1.0 compatibility policy, how to upgrade from 0.11, 0.12, 0.13 or 0.14 and how to roll back a server with installed native clients.
 section: Project
 order: 705
 ---
 
-Perk is still on 0.x. The 1.0 freeze covers the application interfaces below. Until 1.0, patch releases preserve the documented interfaces of their minor line. A new 0.x minor can require migration. The current upgrade checks start from 0.11, 0.12 and 0.13. These are migration paths, with no promise of ongoing fixes to those old branches.
+Perk is still on 0.x. The 1.0 freeze covers the application interfaces below. Until 1.0, patch releases preserve the documented interfaces of their minor line. A new 0.x minor can require migration. The current upgrade checks start from 0.11, 0.12, 0.13 and 0.14. These are migration paths, with no promise of ongoing fixes to those old branches.
 
 ## What stays compatible
 
@@ -28,25 +28,25 @@ The compiler playground integration, internal development event stream and gener
 
 Before removing a stable interface, publish its replacement, the first deprecated version and the earliest removal version in the upgrade guide. Add a diagnostic where practical, mark deprecated Rust items with `#[deprecated]` and keep a test for the old spelling. Allow at least one minor release with both paths before removal in a major release. For a security fix that requires immediate action, document the affected versions, mitigation, deployment order and rollback limits with the fix.
 
-## Upgrade from 0.11, 0.12 or 0.13
+## Upgrade from 0.11, 0.12, 0.13 or 0.14
 
 1. Commit your application, `Cargo.lock` and configuration. Record the deployed server and native app versions. Back up persistent sessions and application data. Run the existing tests first.
 2. Install the matching CLI and update the direct dependencies together. Keep your feature flags. Treat `perk-test` as a separate dependency only if your project uses it directly.
 
 ```sh
-cargo install perk-cli --version 0.14.0 --locked
+cargo install perk-cli --version 0.15.0 --locked
 perk --version
 ```
 
 ```toml title=Cargo.toml
 [dependencies]
-perk = "0.14"
+perk = "0.15"
 
 [build-dependencies]
-perk-compiler = "0.14"
+perk-compiler = "0.15"
 ```
 
-Use the same 0.14 line for direct dependencies on `perk-config`, `perk-markdown` and `perk-test`. Earlier projects can have a 0.1 test runner. Review the [0.12 changes](/docs/perk-0-12/) if starting on 0.11, the [0.13 changes](/docs/perk-0-13/) if starting before 0.13 and the [0.14 changes](/docs/perk-0-14/). The Todos and Account Demo migrations require no template or resolver edits.
+Use the same 0.15 line for direct dependencies on `perk-config`, `perk-markdown` and `perk-test`. Earlier projects can have a 0.1 test runner. Review the [0.12 changes](/docs/perk-0-12/) if starting on 0.11, the [0.13 changes](/docs/perk-0-13/) if starting before 0.13, the [0.14 changes](/docs/perk-0-14/) if starting before 0.14 and the [0.15 changes](/docs/perk-0-15/). The Todos and Account Demo migrations require no template or resolver edits.
 
 3. Resolve the updated requirements once and review the lockfile diff. Commit the new lockfile. Reproduce the build in a clean checkout with the locked commands.
 

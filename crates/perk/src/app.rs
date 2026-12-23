@@ -1263,7 +1263,7 @@ impl<S: Send + Sync + 'static> App<S> {
                     let etag = format!("\"{}\"", file.etag);
                     let res = Response::builder()
                         .header(header::CONTENT_TYPE, file.content_type)
-                        .header(header::CACHE_CONTROL, if crate::dev::enabled() || file.path == "/perk-sw.js" { "no-cache" }
+                        .header(header::CACHE_CONTROL, if crate::dev::enabled() || matches!(file.path, "/perk-sw.js" | "/_perk/asset-manifest.json") { "no-cache" }
                             else if file.path.starts_with("/_perk/assets/") { "public, max-age=31536000, immutable" }
                             else { "public, max-age=3600" })
                         .header(header::ETAG, &etag);

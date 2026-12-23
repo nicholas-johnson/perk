@@ -31,7 +31,7 @@ Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/
 
 ## Towards 1.0
 
-Perk 0.14 adds Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](../site/src/routes/docs/compatibility.md) and tests upgrades and rollback. P23 remains a proposal from Fictionite.
+Perk 0.15 adds optional module bundling and incremental asset builds. Perk 0.14 added Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](../site/src/routes/docs/compatibility.md) and tests upgrades and rollback. P23 and P23.1 ship [optional browser module processing](p23-asset-processing.md) in 0.15.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ Perk 0.14 adds Mac build diagnostics, HTTP service tests and upgrade checks. Per
 | [P21](p21-persistent-layout-lifecycle.md) | Persistent layout lifecycle | Keep layout effects alive across compatible visits and dispose of them on removal or identity change. |
 | [P22](p22-browser-module-lifecycle.md) | Browser module lifecycle | Mount browser modules on demand and clean up across navigation and document restoration. |
 | [P23](p23-asset-processing.md) | Optional asset processing | Discover browser modules and integrate external build tools with rebuilds and fingerprinted assets. |
+| [P23.1](p23-asset-processing.md#p231--incremental-asset-builds) | Incremental asset builds | Reuse unchanged bundles, batch esbuild entries and skip redundant Tailwind runs. |
 
 ## Parallel work
 

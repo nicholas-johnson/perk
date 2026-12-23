@@ -78,6 +78,39 @@ impl Tailwind {
     /// Runs the CLI with `crate_dir` as its working directory and returns
     /// the generated CSS.
     pub fn run(&self, crate_dir: &Path) -> Result<String, String> {
+        self.run_with_sources(crate_dir, &Default::default())
+    }
+
+    pub(crate) fn cached(
+        &self,
+        root: &Path,
+        sources: &std::collections::BTreeSet<PathBuf>,
+        cache: &mut crate::asset_cache::Cache,
+    ) -> Result<String, String> {
+        // A custom stylesheet can import arbitrary CSS, plugins and source globs.
+        // Rebuild it rather than guessing whether its inputs changed.
+        let cli = self.cli.clone().or_else(|| Self::find_cli(root));
+        let mut inputs = cache.common.clone();
+        if self.input_file(root).is_some() || !cli.is_some_and(|p| inputs.tool(root, &p)) {
+            return self.run_with_sources(root, sources);
+        }
+        inputs.add([self.minify as u8]);
+        for dir in ["src/routes", "src/lib"] {
+            inputs.tree(&root.join(dir))?;
+        }
+        for source in sources {
+            inputs.tree(&root.join(source))?;
+        }
+        let key = inputs.finish();
+        if let Some(css) = cache.get("tailwind", &key) {
+            return Ok(css);
+        }
+        let css = self.run_with_sources(root, sources)?;
+        cache.put("tailwind", key, &css);
+        Ok(css)
+    }
+
+    pub(crate) fn run_with_sources(&self, crate_dir: &Path, sources: &std::collections::BTreeSet<PathBuf>) -> Result<String, String> {
         let cli = self.cli.clone().or_else(|| Self::find_cli(crate_dir)).ok_or_else(|| {
             format!(
                 "error: Tailwind is on, but no Tailwind CLI was found\n  = help: install the standalone CLI \
@@ -89,19 +122,28 @@ impl Tailwind {
         let input = self.input_file(crate_dir);
         let mut cmd = Command::new(&cli);
         cmd.current_dir(crate_dir).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let stdin_input = input.is_none() || !sources.is_empty();
         match &input {
-            Some(p) => cmd.arg("--input").arg(p).stdin(Stdio::null()),
-            None => cmd.args(["--input", "-"]).stdin(Stdio::piped()),
+            Some(p) if !stdin_input => cmd.arg("--input").arg(p).stdin(Stdio::null()),
+            _ => cmd.args(["--input", "-"]).stdin(Stdio::piped()),
         };
         if self.minify {
             cmd.arg("--minify");
         }
         let mut child = cmd.spawn().map_err(|e| format!("error: running {}: {e}\n", cli.display()))?;
-        if input.is_none() {
+        if stdin_input {
             // Dropping the handle afterwards closes stdin so the CLI starts.
             let mut stdin = child.stdin.take().expect("stdin is piped");
-            let import = bundled_import(&cli).unwrap_or_else(|| "tailwindcss".to_owned());
-            stdin.write_all(default_input(&import, crate_dir).as_bytes()).map_err(|e| format!("error: writing to Tailwind: {e}\n"))?;
+            // Import custom CSS from its own location to preserve relative imports.
+            let mut css = match input {
+                Some(path) => format!("@import {};\n", css_string(&path.to_string_lossy().replace('\\', "/"))),
+                None => default_input(&bundled_import(&cli).unwrap_or_else(|| "tailwindcss".to_owned()), crate_dir),
+            };
+            for source in sources {
+                let name = format!("./{}", source.to_string_lossy().replace('\\', "/"));
+                css.push_str(&format!("@source {};\n", css_string(&name)));
+            }
+            stdin.write_all(css.as_bytes()).map_err(|e| format!("error: writing to Tailwind: {e}\n"))?;
         }
         let out = child.wait_with_output().map_err(|e| format!("error: running {}: {e}\n", cli.display()))?;
         if !out.status.success() {

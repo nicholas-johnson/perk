@@ -69,7 +69,12 @@ impl Browser {
         ])
     }
 
-    pub fn link(&mut self, js: &str, project: Option<&Path>) -> (String, JsSizes) {
+    pub fn link(
+        &mut self,
+        js: &str,
+        project: Option<&Path>,
+        outputs: &std::collections::BTreeMap<String, String>,
+    ) -> (String, JsSizes) {
         let mut sizes = JsSizes::default();
         let mut history = 0;
         let mut layout = 0;
@@ -105,6 +110,10 @@ impl Browser {
         }
         sizes.navigation += history + layout;
         sizes.lifecycle += modules;
+        // A page can also import a bare package. Its second bundling pass
+        // must leave our already emitted sibling files in place.
+        imports.extend(outputs.values().filter_map(|path| path.strip_prefix("assets/"))
+            .filter(|file| file.ends_with(".js") && linked.contains(*file)));
         let entry = match project {
             Some(dir) => super::bundle_browser(&linked, &imports, dir),
             None => linked,

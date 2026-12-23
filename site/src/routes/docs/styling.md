@@ -183,3 +183,54 @@ A `.native.perk` file's `<style>` is not this CSS. A selector is a widget, or a 
 - Selectors are scoped to the file that wrote them, with `data-perk`. `:global`, `<style global>`, and `css_scope = false` opt out.
 - `.perk-loading` and `.perk-error` mark client-loading states. Style them with `:global`.
 - A layout's CSS is copied into each page's sheet, still scoped to the layout. A stylesheet shared by URL is not available yet.
+
+## Browser module assets
+
+Available since Perk 0.15. By default, `useModule("./widget.js")` loads `public/widget.js` directly. Enable Tailwind to scan the module for utility classes. Add a module command to bundle it and give the output a content-based filename. Either option works on its own.
+
+Install the tools in the application directory if you use both.
+
+```sh
+npm install -D tailwindcss@4 @tailwindcss/cli@4 esbuild
+```
+
+```toml title=perk.toml
+[build]
+tailwind = true
+module_command = ["./node_modules/.bin/esbuild", "{entry}", "--bundle", "--format=esm", "--minify"]
+```
+
+Add `useModule("./widget.js")` to a page or layout script. Create the two files below.
+
+```js title=public/widget.js
+import { accent } from "../src/accent.js";
+
+export function mount({ root }) {
+  const heading = root.querySelector("h1");
+  heading?.classList.add(accent);
+  return () => heading?.classList.remove(accent);
+}
+```
+
+```js title=src/accent.js
+export const accent = "text-blue-700";
+```
+
+Run `perk dev`, edit the class in `src/accent.js` and save. Tailwind receives the newly discovered files as sources, including when you supply a custom input stylesheet. Use complete class names. The compiled CSS is linked from every page. The widget still loads only when its [mount condition](/docs/state-and-events/#browser-modules) matches.
+
+### How the build works
+
+- Perk resolves literal `useModule` paths against `public/`. Local page script imports such as `import { label } from "./src/label.ts"` resolve from the crate root. Use explicit file extensions for entries. Perk follows local imports, re-exports and literal dynamic imports, including cycles.
+- The command runs in the app directory without a shell. Perk batches changed entries for the esbuild command above. Custom commands receive one entry at a time. Perk replaces the separate `{entry}` argument with a crate-relative filename and sets `PERK_DEV` to `1` during development and `0` otherwise. Write one self-contained UTF-8 ES module to stdout and diagnostics to stderr. A failed tool stops the build. Only configure tools you trust.
+- Computed paths, remote URLs and URLs containing queries or fragments keep their runtime behaviour. Package resolution inside a bundle belongs to the tool. Add extra files or directories such as a plugin configuration to `asset_inputs = ["tools", "package-lock.json"]` under `[build]`. Keep watched inputs inside the project, outside hidden directories, `node_modules`, `dist` and `target`.
+- `perk build` writes `_perk/asset-manifest.json` when either option is enabled. Its keys are source paths such as `public/widget.js` and `src/label.ts`, plus `tailwind` for the stylesheet. Resolve values such as `assets/module.12345678.js` relative to the manifest URL. The Rust server embeds the same files. Original files in `public/` remain public. Keep private code and secrets out of browser inputs.
+
+Running the server and serving a static export need neither Node nor the build tools.
+
+### Incremental builds
+
+Perk keeps the last successful asset build in Cargo’s output directory. Each bundle depends on its entry and the local files it imports. Editing a shared file rebuilds all its importers. Adding a class to a template reruns Tailwind without rebundling unchanged modules. Editing an unrelated public file reruns neither tool with the default stylesheet.
+
+The cache also tracks development versus production mode, the command and executable, common package and TypeScript configuration files, lockfiles and `asset_inputs`. List files that a custom command reads indirectly in `asset_inputs`. Keep the tool deterministic. After changing an undeclared environment variable or a globally installed plugin, run `cargo clean -p your-app` to force a fresh build.
+
+Perk reruns the bundler for entries with dependencies it cannot fully trace, including package imports and computed dynamic imports. A custom Tailwind stylesheet can introduce its own plugins, imports and source globs, so Perk reruns Tailwind for that stylesheet whenever the build script runs.

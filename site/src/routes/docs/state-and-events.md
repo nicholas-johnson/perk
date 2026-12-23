@@ -234,7 +234,7 @@ Use `useModule` in a page or layout script to load behaviour only where the corr
 </script>
 ```
 
-Put the file in `public/reader-comments.js`. Relative module URLs resolve from the application root, including a deployment base path. A leading slash starts at the origin root. Use a trusted same-origin URL. Perk loads the file directly as an ES module.
+Put the file in `public/reader-comments.js`. Relative module URLs resolve from the application root, including a deployment base path. A leading slash starts at the origin root. Use a trusted same-origin URL. Perk loads the file directly as an ES module by default. See [browser module assets](/docs/styling/#browser-module-assets) for optional bundling and Tailwind scanning.
 
 ```js
 export function mount({ root, signal, navigate }) {

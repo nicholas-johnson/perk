@@ -57,9 +57,13 @@ android_key_alias = "upload"         # the key's name in that keystore
 | `css_scope` | `true` | Scope each `<style>` block to the file that wrote it. See [Styling](/docs/styling/#turning-scoping-off). |
 | `tailwind` | `false` | Generate one app-wide [Tailwind](/docs/styling/) stylesheet. `Build::new().tailwind()` in `build.rs` turns it on too. |
 | `tailwind_input` | `src/tailwind.css` if it exists | Tailwind's input stylesheet, relative to the crate root. Without one, the build imports all of Tailwind and scans `src/routes` and `src/lib`. |
+| `module_command` | absent | Optional [browser module bundler](/docs/styling/#browser-module-assets). Supply an executable and arguments with a separate `{entry}` placeholder. |
+| `asset_inputs` | `[]` | Extra files or directories that should rerun the configured asset tools when changed. |
 | `dist` | `dist` | Where `perk build` (and the app's own `build`) writes prerendered pages and assets. |
 | `output` | `"server"` | `"static"` prerenders every page and makes anything that needs a server an error. See [A static site](/docs/prerendering/#a-static-site). |
 | `base` | absent | How `App::build` writes root paths such as `/guide` and `/_perk/assets/…`. Absent leaves them, which is what `perk serve` uses. `"/docs"` prefixes them. `""` makes each URL relative to its page, so one `dist/` works at `/` and in a subdirectory. See [Deployment](/docs/deployment/#optional-export-static-files). |
+
+Perk 0.15 adds `module_command` and `asset_inputs`. Existing TOML files need no edits. If you construct `perk_config::BuildConfig` with a Rust struct literal, include `..Default::default()` or set the two new fields to `None` and `vec![]` respectively.
 
 `build.rs` reruns when the file changes. Options set in code with `perk_compiler::Build` win over the file.
 

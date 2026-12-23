@@ -114,6 +114,12 @@ pub struct BuildConfig {
     /// `src/tailwind.css` if it exists, and otherwise all of Tailwind.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tailwind_input: Option<PathBuf>,
+    /// Argument vector for bundling literal useModule entries into ESM on stdout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module_command: Option<Vec<String>>,
+    /// Additional crate-relative inputs for asset tools, such as plugin configuration.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub asset_inputs: Vec<PathBuf>,
     /// Where `perk build` writes the prerendered site. Default: `dist`.
     pub dist: PathBuf,
     /// What the app builds to. Default: a server.
@@ -128,7 +134,7 @@ pub struct BuildConfig {
 
 impl Default for BuildConfig {
     fn default() -> Self {
-        Self { service_worker: false, css_scope: true, tailwind: false, tailwind_input: None, dist: "dist".into(), output: Output::Server, base: None }
+        Self { service_worker: false, css_scope: true, tailwind: false, tailwind_input: None, module_command: None, asset_inputs: vec![], dist: "dist".into(), output: Output::Server, base: None }
     }
 }
 
@@ -511,6 +517,12 @@ impl Config {
             let at = line_of_key(text, key).map_or_else(|| origin.to_owned(), |l| format!("{origin}:{l}"));
             return Err(ConfigError { origin: at, message });
         }
+        if let Some(args) = &self.build.module_command
+            && (args.first().is_none_or(|s| s.trim().is_empty() || s == "{entry}") || !args[1..].iter().any(|s| s == "{entry}"))
+        {
+            let at = line_of_key(text, "module_command").map_or_else(|| origin.to_owned(), |l| format!("{origin}:{l}"));
+            return Err(ConfigError { origin: at, message: "`module_command` needs an executable and a `{entry}` argument".into() });
+        }
         if let Some(base) = &self.build.base
             && !valid_base(base)
         {
@@ -697,6 +709,16 @@ mod tests {
 
     fn parse(text: &str) -> Result<Config, ConfigError> {
         Config::parse(text, "perk.toml")
+    }
+
+    #[test]
+    fn module_command_requires_an_executable_and_entry() {
+        for args in ["[]", "['']", "['esbuild']", "['{entry}', '{entry}']"] {
+            let error = parse(&format!("[build]\nmodule_command = {args}")).unwrap_err();
+            assert!(error.message.contains("module_command"));
+        }
+        let config = parse("[build]\nmodule_command = ['esbuild', '{entry}']\nasset_inputs = ['tools']").unwrap();
+        assert_eq!(config.build.asset_inputs, [PathBuf::from("tools")]);
     }
 
     #[test]
