@@ -1,0 +1,16 @@
+<script>
+  import { original } from "$sources";
+  let phase = $state("loading");
+  let draft = $state("");
+  let result = $state({ status: "idle" });
+</script>
+<Stack>
+  <Text>Editor {record} · {phase}</Text>
+  <TextField label={"Draft " + record} bind:value={draft} />
+  <DataSource source={original} load="client" args={{ id: record }} status="phase" let:item>
+    <Button onclick={() => draft = item.paragraph.original_text}>Restore original</Button>
+    <Button refresh="original">Refresh {record}</Button>
+    <Button command="/demo/suggest" fields={{ id: record, draft }} result="result">Save {record}</Button>
+    <Text>{result.status}</Text>
+  </DataSource>
+</Stack>

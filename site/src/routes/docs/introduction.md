@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: What Perk is, the idea behind it, who it is for, and what you can build in 0.16.
+description: What Perk is, the idea behind it, who it is for, and what you can build in 0.17.
 section: Start here
 order: 101
 ---
@@ -71,11 +71,11 @@ Perk is aimed at teams who:
 
 It is probably not what you want today if you need a large single-page application, a rich component library, or a mature ecosystem. See the [FAQ](/docs/faq/) for more on fit.
 
-## Status: v0.16
+## Status: v0.17
 
-This is version 0.16. Version 0.3 was the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
+This is version 0.17. Version 0.3 was the **first milestone** of a [design proposal](/docs/design/) written in November 2026. It is real, tested code, and it is deliberately narrow. The milestone's goal was to prove the core model end to end on two pages: a static article and a personalised account page.
 
-[Perk 0.16](/docs/perk-0-16/) adds named themes, typed native controls, profile checks, JSON actions and streaming uploads for iOS and Android.
+[Perk 0.17](/docs/perk-0-17/) adds independent native editors, dependent reads, adjustable polling and CLI tools for inspecting and replaying screens.
 
 What works today:
 
@@ -89,7 +89,7 @@ What works today:
 See [Pages and routes](/docs/pages-and-routes/) for layouts, path segments and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. What is still open is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
-> Until 1.0, a minor release may change the API. Patch releases in the 0.16 series preserve it.
+> Until 1.0, a minor release may change the API. Patch releases in the 0.17 series preserve it.
 
 ## Where to go next
 

@@ -46,6 +46,10 @@ public final class ScreenSession: Identifiable {
     private var entries: [DataEntry] = []
     /// Server sources that arrived and have not met their `<DataSource>` yet.
     private var arrived: [String: JSON] = [:]
+    // Each reader owns its cache and timing. Initial reads of identical
+    // arguments in this session may subscribe to the same transport task.
+    private var readers: [String: (ticket: UUID, request: SourceRequest, share: Bool)] = [:]
+    private var periods: [String: Int] = [:]
     private var inFlight: [String: Task<Void, Never>] = [:]
     /// Counts loads, so an answer to an earlier load is dropped.
     private var generation = 0
@@ -57,32 +61,40 @@ public final class ScreenSession: Identifiable {
     func stopPolling() {
         for task in polling.values { task.cancel() }
         polling.removeAll()
+        periods.removeAll()
     }
 
     private func schedule(_ requests: [SourceRequest]) {
         if let app, app.pollingSuspended || app.stack.last !== self { return }
-        let live = Set(requests.map(key))
-        for k in polling.keys where !live.contains(k) { polling.removeValue(forKey: k)?.cancel() }
+        let prior = periods
+        // An unavailable result can make a poll expression return null.
+        // Only a paused, loaded instance should refresh on resume.
+        periods = Dictionary(requests.map { (key($0), $0.poll ?? (has($0) ? 0 : -1)) }, uniquingKeysWith: { first, _ in first })
+        for k in polling.keys where periods[k] != prior[k] { polling.removeValue(forKey: k)?.cancel() }
         for request in requests {
             let k = key(request)
             guard let seconds = request.poll, seconds > 0, polling[k] == nil else { continue }
             polling[k] = Task { [weak self] in
+                var resume = prior[k] == 0
                 while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                    if !resume {
+                        do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                    }
+                    resume = false
                     guard let self, !Task.isCancelled, !self.paused else { return }
-                    if self.inFlight[k] == nil { self.refresh(source: request.name) }
+                    if self.inFlight[k] == nil { self.refresh(source: request.instance) }
                 }
             }
         }
     }
 
     public func refresh(source: String) {
-        let request = resolved.sources.first { $0.name == source }
+        let request = resolved.sources.first { $0.instance == source }
         arrived.removeValue(forKey: source)
         entries.removeAll { $0.source == source && ($0.args != request?.args || request?.hideStale == true) }
         guard let request else { rebuild(); return }
         let k = key(request)
-        inFlight.removeValue(forKey: k)?.cancel()
+        detach(k)
         if paused { entries.removeAll { $0.source == source } }
         else {
             refreshing.insert(k)
@@ -233,7 +245,7 @@ public final class ScreenSession: Identifiable {
 
     private func fetch(resetState: Bool, quiet: Bool) async {
         if quiet && !resetState && resolved.sources.contains(where: { $0.hideStale || $0.status != nil || $0.poll != nil }) {
-            for request in resolved.sources { refresh(source: request.name) }
+            for request in resolved.sources { refresh(source: request.instance) }
             let pending = Array(inFlight.values)
             for request in pending { await request.value }
             return
@@ -317,9 +329,10 @@ public final class ScreenSession: Identifiable {
     public func submit(_ widget: ResolvedWidget) async {
         guard !posting, !paused, let action = widget.attr("command"), let name = widget.attr("result"),
               let body = widget.attrs["body"] else { return }
+        let mount = screen?.mounts[name]
         screen?.set(name, .obj(["status": .str("submitting")]))
         rebuild()
-        guard let result = await command(action, body: body) else { return }
+        guard let result = await command(action, body: body), mount == screen?.mounts[name] else { return }
         screen?.set(name, Val(json: result))
         if result["status"]?.string == "success", let source = widget.attr("invalidate") {
             refresh(source: source)
@@ -336,11 +349,11 @@ public final class ScreenSession: Identifiable {
     }
 
     private func has(_ request: SourceRequest) -> Bool {
-        entries.contains { sameText($0.source, request.name) && $0.args == request.args }
+        entries.contains { sameText($0.source, request.instance) && $0.args == request.args }
     }
 
     private func key(_ request: SourceRequest) -> String {
-        request.name + "?" + Routes.formEncode(request.args.map { Field($0.name, $0.text ?? "\u{0}") })
+        Routes.formEncode([Field("instance",request.instance)] + request.args.map { Field($0.name, $0.text.map { "+" + $0 } ?? "-") })
     }
 
     private func keep(_ entry: DataEntry) {
@@ -372,7 +385,7 @@ public final class ScreenSession: Identifiable {
             resolved = Resolved()
             return
         }
-        var next = screen.resolve(entries, width: windowWidth)
+        var next = screen.mounted(entries, width: windowWidth)
         // A server source's answer belongs to the arguments its
         // `<DataSource>` has when it is first reached. One source can sit
         // inside another, so this repeats until nothing new is reached.
@@ -380,16 +393,17 @@ public final class ScreenSession: Identifiable {
             let reached = next.sources.filter { arrived[$0.name] != nil && !has($0) }
             if reached.isEmpty { break }
             for request in reached {
-                if let value = arrived.removeValue(forKey: request.name) {
-                    keep(DataEntry(source: request.name, args: request.args, loaded: .value(Val(json: value))))
+                if let value = arrived[request.name] {
+                    keep(DataEntry(source: request.instance, args: request.args, loaded: .value(Val(json: value))))
                 }
             }
-            next = screen.resolve(entries, width: windowWidth)
+            for request in reached { arrived.removeValue(forKey: request.name) }
+            next = screen.mounted(entries, width: windowWidth)
         }
         var updated = hasInitialFields && screen.initialise(next)
         for request in next.sources {
             guard let name = request.status else { continue }
-            let entry = entries.first { $0.source == request.name && $0.args == request.args }
+            let entry = entries.first { $0.source == request.instance && $0.args == request.args }
             let status: String
             if refreshing.contains(key(request)) { status = entry == nil ? "loading" : "stale" }
             else if case .value = entry?.loaded { status = "fresh" }
@@ -402,7 +416,7 @@ public final class ScreenSession: Identifiable {
         }
         if updated {
             self.screen = screen
-            next = screen.resolve(entries, width: windowWidth)
+            next = screen.mounted(entries, width: windowWidth)
         }
         let changes = reconcile(next.tree, client: client)
         if !changes.isEmpty {
@@ -410,34 +424,42 @@ public final class ScreenSession: Identifiable {
             for (id, value) in changes {
                 _ = restored.dispatch(next, id: id, event: "input", value: value)
             }
-            self.screen = restored
-            next = restored.resolve(entries, width: windowWidth)
+            next = restored.mounted(entries, width: windowWidth)
+            screen = restored
         }
+        self.screen = screen
+        let live = Set(next.sources.map(\.instance))
+        entries.removeAll { ($0.source.contains("@") || $0.source.contains("[")) && !live.contains($0.source) }
         resolved = next
         guard phase == .ready, !paused else { return }
         cancelExcept(Set(next.sources.map(key)))
         schedule(next.sources)
         for request in next.sources where !has(request) && inFlight[key(request)] == nil {
-            fetch(request)
+            fetch(request, share: true)
         }
+    }
+
+    private func detach(_ k: String) {
+        readers.removeValue(forKey: k)
+        if let task = inFlight.removeValue(forKey: k), !inFlight.values.contains(task) { task.cancel() }
     }
 
     private func cancelExcept(_ live: Set<String>) {
         for k in inFlight.keys where !live.contains(k) {
-            inFlight.removeValue(forKey: k)?.cancel()
+            detach(k)
             refreshing.remove(k)
         }
     }
 
     /// Request one continuation while keeping existing keyed rows on screen.
     public func more(_ name: String) {
-        let requests = resolved.sources.filter { $0.name == name }
+        let requests = resolved.sources.filter { $0.instance == name }
         guard !paused, requests.count == 1, let request = requests.first, inFlight[key(request)] == nil,
               let entry = entries.first(where: { $0.source == name && $0.args == request.args }),
               case .value(let previous) = entry.loaded,
               case .str(let cursor) = previous.get("next"), !cursor.isEmpty else { return }
         let args = request.args + [Pair("cursor", cursor)]
-        fetch(request, continuation: SourceRequest(name: name, load: request.load, args: args), previous: previous)
+        fetch(request, continuation: SourceRequest(name: request.name, load: request.load, args: args), previous: previous)
     }
 
     static func mergePage(_ previous: Val, _ page: Val) -> Val? {
@@ -454,15 +476,33 @@ public final class ScreenSession: Identifiable {
         return .obj(fields)
     }
 
-    private func fetch(_ request: SourceRequest, continuation: SourceRequest? = nil, previous: Val? = nil) {
+    private func fetch(_ request: SourceRequest, continuation: SourceRequest? = nil, previous: Val? = nil, share: Bool = false) {
         let k = key(request)
         let mine = generation
+        if share, let peer = readers.first(where: {
+            $0.value.share && $0.value.request.name == request.name && $0.value.request.args == request.args
+        }) {
+            readers[k] = (peer.value.ticket, request, true)
+            inFlight[k] = inFlight[peer.key]
+            return
+        }
+        let ticket = UUID()
+        readers[k] = (ticket, request, share)
         inFlight[k] = Task {
             let result = await client.data(path: path, query: query, source: continuation ?? request)
             guard !Task.isCancelled, mine == generation else { return }
-            inFlight.removeValue(forKey: k)
-            if refreshing.remove(k) != nil {
-                entries.removeAll { $0.source == request.name && $0.args == request.args }
+            let recipients = readers.filter { $0.value.ticket == ticket }
+            for (key, reader) in recipients {
+                inFlight.removeValue(forKey: key)
+                readers.removeValue(forKey: key)
+                if refreshing.remove(key) != nil {
+                    entries.removeAll { $0.source == reader.request.instance && $0.args == reader.request.args }
+                }
+            }
+            @MainActor func deliver(_ loaded: Loaded) {
+                for reader in recipients.values {
+                    keep(DataEntry(source: reader.request.instance, args: reader.request.args, loaded: loaded))
+                }
             }
             if let previous {
                 if case .failure(let failure) = result, let app, app.handle(failure, from: self) { return }
@@ -471,17 +511,17 @@ public final class ScreenSession: Identifiable {
                     app?.alert = "Could not load more. Try again."
                     return
                 }
-                entries.removeAll { $0.source == request.name && $0.args == request.args }
-                keep(DataEntry(source: request.name, args: request.args, loaded: .value(merged)))
+                entries.removeAll { $0.source == request.instance && $0.args == request.args }
+                keep(DataEntry(source: request.instance, args: request.args, loaded: .value(merged)))
                 rebuild()
                 return
             }
             switch result {
             case .success(let values):
                 if let value = values[request.name] {
-                    keep(DataEntry(source: request.name, args: request.args, loaded: .value(Val(json: value))))
+                    deliver(.value(Val(json: value)))
                 } else {
-                    keep(DataEntry(source: request.name, args: request.args, loaded: .failed("The server sent no data for this part of the screen.")))
+                    deliver(.failed("The server sent no data for this part of the screen."))
                 }
             case .failure(let failure):
                 if case .notFound = failure {
@@ -489,7 +529,7 @@ public final class ScreenSession: Identifiable {
                     return
                 }
                 if let app, app.handle(failure, from: self) { return }
-                keep(DataEntry(source: request.name, args: request.args, loaded: .failed(failure.text)))
+                deliver(.failed(failure.text))
             }
             rebuild()
         }

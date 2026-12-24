@@ -214,7 +214,7 @@ impl Gen<'_> {
         if self.parallel {
             out.push_str(r#"out.push_str(&format!("<template data-perk-slot=\"{}\"></template>", __sections.len()));"#);
         }
-        self.use_source(source, Load::Server, args, *pos, scope)?;
+        self.use_source(source, Load::Server, args, *pos, scope, false)?;
         // The streaming endpoint does not opt deferred fields into __data.json.
         self.streams.insert(source.clone(), self.args_fn(source)?);
         self.uses.remove(source);

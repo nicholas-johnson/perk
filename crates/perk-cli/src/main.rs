@@ -29,7 +29,7 @@ Commands:
   routes            list the app's routes, how each is served, and its JS and CSS
   build [dir]       prerender the app into a directory (default: dist)
   serve [addr]      run a release build of the app
-  native <command>  run and build native apps for macOS, iOS and Android
+  native <command>  inspect, replay, run and build native apps for macOS, iOS and Android
 
 Run `perk <command> --help` for a command's options.
 ";

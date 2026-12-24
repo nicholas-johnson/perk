@@ -17,10 +17,20 @@ public struct Scope {
         self.bindings = bindings
     }
 
+    func slot(_ name: String) -> String {
+        bindings.last { $0.0 == "@" + name }?.1.text ?? name
+    }
+
+    func instance(_ name: String) -> String {
+        let parts = name.split(separator: "#")
+        guard parts.count == 2, let depth = Int(parts[1]) else { return name }
+        return String(parts[0]) + bindings.filter { $0.0 == "#" }.prefix(depth).map { "[\($0.1.text)]" }.joined()
+    }
+
     func lookup(_ name: String) -> Val {
         if let found = bindings.last(where: { $0.0 == name }) { return found.1 }
         if let param = params[name] { return .str(param) }
-        return state[name] ?? .undefined
+        return state[slot(name)] ?? state[name] ?? .undefined
     }
 }
 
@@ -116,8 +126,9 @@ public enum Evaluate {
     /// `handler` is `{"set","op","expr","param"}` from a document. `value` is
     /// what the event passes: the text of a `<TextField>`, and nothing for a press.
     public static func assign(_ handler: JSON, _ scope: Scope, value: String?) -> (name: String, value: Val)? {
-        guard let name = handler["set"]?.string, let op = handler["op"]?.string else { return nil }
-        let current = scope.state[name] ?? .undefined
+        guard let base = handler["set"]?.string, let op = handler["op"]?.string else { return nil }
+        let name = scope.slot(base)
+        let current = scope.lookup(base)
         var inner = scope
         if let param = handler["param"]?.string, let value {
             let input: Val

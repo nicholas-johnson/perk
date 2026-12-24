@@ -65,11 +65,11 @@ pub use tailwind::{TAILWIND_ENV, Tailwind};
 const RUNTIME_JS: &str = include_str!("runtime.js");
 
 /// Every native screen of the app, as one JSON file under the output
-/// directory: `{"v":1,"screens":[{"path","params","optional","document"}],"not_found"}`.
+/// directory: `{"v":2,"screens":[{"path","params","optional","document"}],"not_found"}`.
 /// `perk native` puts it inside the phone app.
 pub const NATIVE_SCREENS: &str = "perk_native/screens.json";
 
-/// The schema version of [`NATIVE_SCREENS`] and of each screen's document.
+/// The highest supported schema version of [`NATIVE_SCREENS`] and of each screen's document.
 pub use native::{DOCUMENT_VERSION as NATIVE_VERSION, NativeContract, NativeType};
 
 /// The browser runtime. Lines between `// dev:start` and `// dev:end` are
@@ -465,6 +465,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     }
     let mut pending: Vec<PendingNative> = Vec::new();
     let mut native_not_found_document: Option<String> = None;
+    let mut native_version = 1;
 
     // Groups and layout resets can put the two views in different directories.
     // Compile all native views before associating them by public pattern.
@@ -504,6 +505,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
                 "/// Compiled from `src/routes/{display}`.\n#[allow(unused, unused_mut, non_snake_case, non_upper_case_globals, clippy::all)]\npub mod native_{stem} {{\n{}{params_impl}}}\n",
                 page.rust
             );
+            if page.plan.requires_v2 { native_version = native::DOCUMENT_VERSION; }
             if file.not_found {
                 native_not_found = format!("Some(native_{stem}::DOCUMENT)");
                 native_not_found_document = Some(page.document);
@@ -657,7 +659,7 @@ fn compile_inner(cfg: &Config, cargo_directives: bool) -> Result<Vec<RouteSummar
     let names = |list: &[String]| list.iter().map(|n| native::jstr(n)).collect::<Vec<_>>().join(",");
     let screen_list: Vec<String> =
         pending.iter().map(|n| format!("{{\"path\":{},\"params\":[{}],\"optional\":[{}],\"document\":{}}}", native::jstr(&n.pattern), names(&n.params), names(&n.optional), n.document)).collect();
-    let screens_json = format!("{{\"v\":{},\"screens\":[{}],\"not_found\":{}}}\n", native::DOCUMENT_VERSION, screen_list.join(","), native_not_found_document.as_deref().unwrap_or("null"));
+    let screens_json = format!("{{\"v\":{},\"screens\":[{}],\"not_found\":{}}}\n", native_version, screen_list.join(","), native_not_found_document.as_deref().unwrap_or("null"));
     fs::write(&screens_path, screens_json).map_err(|e| e.to_string())?;
 
     // `public/`: copied as it is, at the same paths.

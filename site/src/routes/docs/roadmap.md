@@ -1,11 +1,11 @@
 ---
 title: Roadmap
-description: Shared native controls, profiles and uploads in Perk 0.16, implementation milestones and current limits.
+description: Independent native editors, dependent reads and replay in Perk 0.17, implementation milestones and current limits.
 section: Project
 order: 702
 ---
 
-**Perk 0.16 adds shared native controls, themes, profile checks and streaming uploads.** See the [upgrade guide](/docs/perk-0-16/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
+**Perk 0.17 gives each native editor its own state and adds inspection and replay.** See the [upgrade guide](/docs/perk-0-17/), [current capabilities](#what-exists-today) and [known limits](#known-limits-in-what-exists).
 
 **Perk 0.7 completed P0 through P3.** Try [derived values and bindings](/docs/state-and-events/#derived-values-and-bindings), [editable keyed lists](/docs/blocks-and-updates/#editing-server-records) and [progressive forms](/tutorials/profile-form/). The [JavaScript budget](/docs/performance/#javascript-per-route) shows what each route sends.
 
@@ -109,7 +109,7 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 
 ## What exists today
 
-| Area | Available in 0.16 |
+| Area | Available in 0.17 |
 | --- | --- |
 | Pages | `.perk` files under `src/routes`, file-path routing, `index.perk`, nested directories, `layout.perk`, several `[param]` segments, a rest segment (`[...path]`, one or more segments, must be last), and optional segments (`[[slug]]`, a missing name is `""`). A `.md` file is a page too: front matter and rendered Markdown in the layout's slot, with `page` and `pages` for that directory. A `.native.perk` file is the phone screen for the same path |
 | Components | `import Name from "$lib/….perk"` (or a relative `.perk` path), inlined into the page or layout, with required props, one default `<slot />`, and named slots (`<slot name="title" />`, filled by `slot="title"`). The first use on a page keeps its `$state` names; later uses on that page get their own. A top-level `let name = "…"` is a default prop. An event on the tag lands on the root element unless consumed as a callback prop. Typed `$props()`, prop aliases, rest forwarding, known-field spreads and local snippets are supported. A prop passed as a path can be read by field (`user={data.author}`, then `{user.name}`) |
@@ -128,9 +128,9 @@ Keep arbitrary JavaScript loaders, npm execution during SSR, browser-only applic
 | Styling | One hashed stylesheet per page, scoped to the file that wrote it. `:global` and `perk.toml` `[build] css_scope = false` opt out |
 | Developer tools | [Template checks](/docs/cli/#perk-check) with optional TypeScript, accessibility warnings, [prop rename and references](/docs/cli/#perk-lsp), projected types, browser tests and coverage |
 
-## Perk 0.16 and beyond
+## Perk 0.17 and beyond
 
-Perk 0.16 adds shared native controls, profile checks and streaming uploads. Perk 0.15 added optional module bundling and incremental asset builds. Perk 0.14 added Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](/docs/compatibility/) and tests upgrades and rollback. P23 and P23.1 ship [optional browser module processing](/docs/styling/#browser-module-assets) in 0.15.
+Perk 0.17 adds native component state, independent and dependent reads, expression timers and offline replay. Perk 0.16 added shared native controls, profile checks and streaming uploads. Perk 0.15 added optional module bundling and incremental asset builds. Perk 0.14 added Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](/docs/compatibility/) and tests upgrades and rollback. P23 and P23.1 ship [optional browser module processing](/docs/styling/#browser-module-assets) in 0.15.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -149,6 +149,10 @@ Perk 0.16 adds shared native controls, profile checks and streaming uploads. Per
 | [P22](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p22-browser-module-lifecycle.md) | Browser module lifecycle | Mount browser modules on demand and clean up across navigation and document restoration. |
 | [P23](https://github.com/nicholas-johnson/perk/blob/main/roadmap/p23-asset-processing.md) | Optional asset processing | Discover browser modules and integrate external build tools with rebuilds and fingerprinted assets. |
 | [P23.1](/docs/styling/#incremental-builds) | Incremental asset builds | Reuse unchanged bundles, batch esbuild entries and skip redundant Tailwind runs. |
+
+## Native composition in Perk 0.17
+
+P33–P37 cover [scoped component state, dependent reads and dynamic polling](/docs/native-screens/#independent-and-dependent-reads). [Inspection and replay](/docs/cli/#inspect-and-replay-native-screens) show how an interaction changes the screen and which fields reach it.
 
 ## Native screens in Perk 0.16
 

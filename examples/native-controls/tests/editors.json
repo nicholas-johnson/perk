@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {"expect":{"requests":2,"pending":2,"values":["","","",""]}},
+    {"reply":1,"after":5,"value":{"paragraph":{"original_text":"Original A"}}},
+    {"reply":2,"value":{"paragraph":{"original_text":"Original B"}}},
+    {"event":"click","label":"Restore original","index":0},
+    {"event":"input","label":"Draft B","index":1,"value":"Row B"},
+    {"event":"click","label":"Save B","index":1,"result":{"status":"success"}},
+    {"event":"click","label":"Reorder"},
+    {"advance":5},
+    {"expect":{"values":["","Original B","Row B",""],"pending":0}},
+    {"event":"click","label":"Refresh B","index":1},
+    {"reply":3,"after":2,"value":{"paragraph":{"original_text":"Obsolete"}}},
+    {"event":"click","label":"Remove B"},
+    {"event":"click","label":"Reset order"},
+    {"advance":2},
+    {"expect":{"values":["","Original B","",""],"requests":4,"pending":1}},
+    {"reply":4,"value":{"paragraph":{"original_text":"New B"}}},
+    {"event":"click","label":"Restore original","index":3},
+    {"expect":{"values":["","Original B","","New B"],"pending":0}}
+  ]
+}

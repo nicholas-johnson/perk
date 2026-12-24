@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-TAG = "v0.12.0"
+TAGS = ("v0.12.0", "v0.16.0")
 
 
 def exercise(server, client, state, action, minimum="1.0"):
@@ -24,11 +24,11 @@ def exercise(server, client, state, action, minimum="1.0"):
             process.wait(timeout=10)
 
 
-def main(work):
+def main(work, tag):
     old = work / "previous"
     old.mkdir()
     subprocess.run(["tar", "-x", "-C", old], check=True,
-                   input=subprocess.check_output(["git", "archive", TAG], cwd=ROOT))
+                   input=subprocess.check_output(["git", "archive", tag], cwd=ROOT))
     core = old / "crates/perk-cli/native/ios/Sources/PerkCore"
     client = work / "installed-client"
     subprocess.run(["xcrun", "swiftc", "-whole-module-optimization", "-parse-as-library", "-D", "PERK_WEB",
@@ -36,7 +36,7 @@ def main(work):
                     "-o", client], check=True)
     # Separate build trees prevent Cargo from reusing an example from the other revision.
     for directory, label in [(old, "old-server"), (ROOT, "candidate")]:
-        target = ROOT / "target" / "compatibility" / label
+        target = ROOT / "target" / "compatibility" / (tag if label == "old-server" else label)
         subprocess.run(["cargo", "build", "--locked", "-p", "account-demo", "--target-dir", target],
                        env=dict(os.environ, CARGO_PROFILE_DEV_DEBUG="0"), cwd=directory, check=True)
         shutil.copy2(target / "debug/account-demo", work / label)
@@ -51,5 +51,6 @@ def main(work):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="perk-rollback-") as directory:
-        main(Path(directory).resolve())
+    for tag in TAGS:
+        with tempfile.TemporaryDirectory(prefix="perk-rollback-") as directory:
+            main(Path(directory).resolve(), tag)

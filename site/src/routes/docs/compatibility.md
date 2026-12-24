@@ -1,11 +1,11 @@
 ---
 title: Compatibility and upgrades
-description: The Perk 1.0 compatibility policy, how to upgrade from 0.11, 0.12, 0.13, 0.14 or 0.15 and how to roll back a server with installed native clients.
+description: The Perk 1.0 compatibility policy, how to upgrade from 0.11, 0.12, 0.13, 0.14, 0.15 or 0.16 and how to roll back a server with installed native clients.
 section: Project
 order: 705
 ---
 
-Perk is still on 0.x. The 1.0 freeze covers the application interfaces below. Until 1.0, patch releases preserve the documented interfaces of their minor line. A new 0.x minor can require migration. The current upgrade checks start from 0.11, 0.12, 0.13, 0.14 and 0.15. These are migration paths, with no promise of ongoing fixes to those old branches.
+Perk is still on 0.x. The 1.0 freeze covers the application interfaces below. Until 1.0, patch releases preserve the documented interfaces of their minor line. A new 0.x minor can require migration. The current upgrade checks start from 0.11, 0.12, 0.13, 0.14, 0.15 and 0.16. These are migration paths, with no promise of ongoing fixes to those old branches.
 
 ## What stays compatible
 
@@ -28,25 +28,25 @@ The compiler playground integration, internal development event stream and gener
 
 Before removing a stable interface, publish its replacement, the first deprecated version and the earliest removal version in the upgrade guide. Add a diagnostic where practical, mark deprecated Rust items with `#[deprecated]` and keep a test for the old spelling. Allow at least one minor release with both paths before removal in a major release. For a security fix that requires immediate action, document the affected versions, mitigation, deployment order and rollback limits with the fix.
 
-## Upgrade from 0.11, 0.12, 0.13, 0.14 or 0.15
+## Upgrade from 0.11, 0.12, 0.13, 0.14, 0.15 or 0.16
 
 1. Commit your application, `Cargo.lock` and configuration. Record the deployed server and native app versions. Back up persistent sessions and application data. Run the existing tests first.
 2. Install the matching CLI and update the direct dependencies together. Keep your feature flags. Treat `perk-test` as a separate dependency only if your project uses it directly.
 
 ```sh
-cargo install perk-cli --version 0.16.0 --locked
+cargo install perk-cli --version 0.17.0 --locked
 perk --version
 ```
 
 ```toml title=Cargo.toml
 [dependencies]
-perk = "0.16"
+perk = "0.17"
 
 [build-dependencies]
-perk-compiler = "0.16"
+perk-compiler = "0.17"
 ```
 
-Use the same 0.16 line for direct dependencies on `perk-config`, `perk-markdown` and `perk-test`. Earlier projects can have a 0.1 test runner. Review the [0.12 changes](/docs/perk-0-12/) if starting on 0.11, the [0.13 changes](/docs/perk-0-13/) if starting before 0.13, the [0.14 changes](/docs/perk-0-14/) if starting before 0.14, the [0.15 changes](/docs/perk-0-15/) if starting before 0.15 and the [0.16 changes](/docs/perk-0-16/). The Todos and Account Demo migrations require no template or resolver edits.
+Use the same 0.17 line for direct dependencies on `perk-config`, `perk-markdown` and `perk-test`. Earlier projects can have a 0.1 test runner. Review the [0.12 changes](/docs/perk-0-12/) if starting on 0.11, the [0.13 changes](/docs/perk-0-13/) if starting before 0.13, the [0.14 changes](/docs/perk-0-14/) if starting before 0.14, the [0.15 changes](/docs/perk-0-15/) if starting before 0.15, the [0.16 changes](/docs/perk-0-16/) if starting before 0.16 and the [0.17 projection changes](/docs/perk-0-17/). The Todos and Account Demo migrations require no template or resolver edits.
 
 3. Resolve the updated requirements once and review the lockfile diff. Commit the new lockfile. Reproduce the build in a clean checkout with the locked commands.
 
@@ -63,6 +63,8 @@ cargo build --release --locked
 ## Installed clients and rollback
 
 The Perk package version, the app's `[native] version` and the bundled screen document version are independent. A native app carries its own screens and evaluator. The server sends projected data. Removing a field from the current template can remove it from that projection even while installed apps still read it.
+
+For a 0.16 migration, [compare the native projections](/docs/perk-0-17/#upgrade-from-0-16) before deploying. Check for missing siblings and key changes where the old handler selected an entire record. Save the new `perk native inspect --json` report with each release so future comparisons include template changes.
 
 1. Deploy an additive server change first. Test an old client against it. Keep old actions and projections working while releasing the new app. Use a separate versioned endpoint when a response cannot serve both clients.
 2. Exercise the previous server against any data written by the new one. For an incompatible schema change, retain a compatible writer or plan a restore before deploying. Check that logout and revocation survive rollback. Restoring an old session snapshot can revive a revoked credential.

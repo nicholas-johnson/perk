@@ -110,7 +110,7 @@ class AppModelTest {
                 mapOf(
                     "v" to Json.Num(1.0),
                     "screens" to Json.Arr(
-                        listOf(screen("/", "counter"), screen("/requests", "requests"), screen("/todos", "todos"), screen("/search", "search"), screen("/blog/{slug}", "blog post", listOf("slug")), screen("/login", "counter")),
+                        listOf(screen("/", "counter"), screen("/requests", "requests"), screen("/editors", "editors"), screen("/dependent", "dependent poll"), screen("/todos", "todos"), screen("/search", "search"), screen("/blog/{slug}", "blog post", listOf("slug")), screen("/login", "counter")),
                     ),
                     "not_found" to Json.Null,
                 ),
@@ -138,6 +138,83 @@ class AppModelTest {
             is ResolvedNode.Loading -> listOf("loading ${node.source}")
             is ResolvedNode.Failed -> listOf("failed: ${node.message}")
         }
+    }
+
+    @Test fun independentEditorsAndLateCommand() = runTest {
+        val server = FakeServer()
+        val app = app(server)
+        server.answer = { request ->
+            if (request.method == "POST") 200 to """{"status":"success"}"""
+            else 200 to """{"s":{"original":{"paragraph":{"original_text":"Hello"}}}}"""
+        }
+        app.open("/editors", app.stack.last())
+        runCurrent()
+        val page = app.stack.last()
+        fun buttons(attribute: String) = widgets(page.tree, "Button").filter { it.attr(attribute) != null }
+        fun click(label: String) = page.send(widgets(page.tree, "Button").single { label in texts(it.children) }.id, "click")
+        assertEquals(2, server.requests.count { "__only=original" in it.url })
+        assertEquals(4, texts(page.tree).count { it.endsWith("fresh") })
+        page.send(widgets(page.tree, "TextField").last().id, "input", "Edited")
+        page.submit(buttons("command").last())
+        runCurrent()
+        assertEquals(1, texts(page.tree).count { it == "success" })
+        val payload = Json.parse(server.requests.last().body!!.decodeToString())
+        assertEquals("Edited", payload["draft"]?.string)
+        assertEquals("B", payload["id"]?.string)
+        page.refresh(buttons("refresh").last().attr("refresh")!!)
+        assertEquals(1, texts(page.tree).count { "stale" in it })
+        runCurrent()
+        assertEquals(2, server.requests.count { "id=B" in it.url })
+        assertEquals(listOf("", "", "", "Edited"), widgets(page.tree, "TextField").map { it.attr("value") })
+        page.submit(buttons("command").last())
+        click("Remove B")
+        click("Reset order")
+        runCurrent()
+        assertEquals(4, texts(page.tree).count { it == "idle" })
+        assertEquals("", widgets(page.tree, "TextField").last().attr("value"))
+        app.close()
+    }
+
+    @Test fun rescheduleDependentPoll() = runTest {
+        val server = FakeServer()
+        val app = app(server)
+        var id = "1"
+        var result = """{"title":"Title","live":true}"""
+        server.answer = { request ->
+            if ("__only=chapter" in request.url) 200 to """{"s":{"chapter":$result}}"""
+            else 200 to """{"s":{"book":{"id":"$id"}}}"""
+        }
+        app.open("/dependent", app.stack.last())
+        runCurrent()
+        val page = app.stack.last()
+        fun toggle() = page.send(widgets(page.tree, "Button").single().id, "click")
+        fun reads() = server.requests.count { "__only=chapter" in it.url }
+        assertEquals(1, reads())
+        result = """{"title":"Quiet"}"""
+        advanceTimeBy(3001)
+        assertEquals(2, reads())
+        result = """{"title":"Over","closed":true}"""
+        advanceTimeBy(8000)
+        assertEquals(3, reads())
+        advanceTimeBy(29998)
+        assertEquals(3, reads())
+        advanceTimeBy(2)
+        assertEquals(4, reads())
+        toggle()
+        advanceTimeBy(60000)
+        assertEquals(4, reads())
+        toggle()
+        runCurrent()
+        assertEquals(5, reads())
+        page.refresh("book")
+        runCurrent()
+        assertEquals(5, reads())
+        id = "2"
+        page.refresh("book")
+        runCurrent()
+        assertEquals(6, reads())
+        assertTrue("id=2" in server.requests.last().url)
+        app.close()
     }
 
     @Test fun privateFormRefreshAndPolling() = runTest {

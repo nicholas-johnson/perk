@@ -5,7 +5,7 @@ section: Server
 order: 403
 ---
 
-Perk's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.16 leaves for you to fill.
+Perk's security defaults are designed so that the obvious way to write a page is also the safe one. Most of them need no code from you: you cannot forget a CSRF field the compiler writes, or an escape the renderer always applies. This page explains each protection, the reasoning behind it, and the gaps v0.17 leaves for you to fill.
 
 ## At a glance
 
@@ -154,7 +154,7 @@ Error pages and JSON errors show only `Error::public_message()`. For `Upstream` 
 
 ## What is not covered
 
-These are your responsibility in v0.16, or not available yet:
+These are your responsibility in v0.17, or not available yet:
 
 - **Passwords and identity providers.** The session stores the id from `ctx.login`. Verifying a password or completing an identity-provider flow is the action's job. See [Authentication](#authentication). The demo signs in without a password.
 - **Authorization beyond "signed in".** `require_user` only says someone is signed in. Whether that user may see a record is your resolver's job. A resolver may receive the route's parameters, which are caller-controlled, so do not treat them as proof of access. Upstream calls must still be scoped to `user.id`.

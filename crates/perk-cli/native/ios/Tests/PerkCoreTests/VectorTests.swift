@@ -105,7 +105,14 @@ final class VectorTests: XCTestCase {
     func json(_ resolved: Resolved) -> JSON {
         .object([
             "tree": .array(resolved.tree.map(json)),
-            "sources": .array(resolved.sources.map { .object(["name": .string($0.name), "load": .string($0.load), "args": json($0.args)]) }),
+            "sources": .array(resolved.sources.map { r in
+                var o: [String: JSON] = ["name": .string(r.name), "load": .string(r.load), "args": json(r.args)]
+                if r.instance != r.name { o["instance"] = .string(r.instance) }
+                if let s = r.status { o["status"] = .string(s) }
+                if let p = r.poll { o["poll"] = .number(Double(p)) }
+                if r.hideStale { o["hideStale"] = .bool(true) }
+                return .object(o)
+            }),
         ])
     }
 
@@ -220,7 +227,7 @@ final class VectorTests: XCTestCase {
             for (k, v) in c["params"]?.object ?? [:] { params[k] = v.string ?? "" }
             var screen = try Screen(document: c["document"] ?? .null, params: params)
             var data: [DataEntry] = []
-            var resolved = screen.resolve(data)
+            var resolved = screen.mounted(data)
             for (n, step) in (c["steps"]?.array ?? []).enumerated() {
                 let label = "\(name), step \(n) (\(step["do"]?.string ?? "?"))"
                 switch step["do"]?.string {
@@ -241,7 +248,7 @@ final class VectorTests: XCTestCase {
                 default:
                     XCTFail("\(label): unknown step")
                 }
-                resolved = screen.resolve(data)
+                resolved = screen.mounted(data)
                 let state = JSON.object(screen.state.mapValues(toTagged))
                 XCTAssertTrue(same(state, step["state"] ?? .null), "\(label): state is \(state), expected \(String(describing: step["state"]))")
                 let got = json(resolved)
@@ -314,9 +321,9 @@ final class VectorTests: XCTestCase {
     }
 
     func testADocumentFromAnotherVersionIsRefused() throws {
-        let newer = try JSON.parse(#"{"v":2,"state":{},"style":[],"tree":[]}"#)
+        let newer = try JSON.parse(#"{"v":3,"state":{},"style":[],"tree":[]}"#)
         XCTAssertThrowsError(try Screen(document: newer, params: [:])) { error in
-            XCTAssertTrue("\(error)".contains("version 2"), "\(error)")
+            XCTAssertTrue("\(error)".contains("version 3"), "\(error)")
         }
         let unversioned = try JSON.parse(#"{"state":{},"tree":[]}"#)
         XCTAssertThrowsError(try Screen(document: unversioned, params: [:]))

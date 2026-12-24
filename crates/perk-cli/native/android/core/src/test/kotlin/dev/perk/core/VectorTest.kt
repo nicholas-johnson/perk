@@ -95,7 +95,14 @@ class VectorTest {
     private fun json(resolved: Resolved): Json = Json.Obj(
         mapOf(
             "tree" to Json.Arr(resolved.tree.map { json(it) }),
-            "sources" to Json.Arr(resolved.sources.map { Json.Obj(mapOf("name" to Json.Str(it.name), "load" to Json.Str(it.load), "args" to argsJson(it.args))) }),
+            "sources" to Json.Arr(resolved.sources.map { r ->
+                val o = mutableMapOf("name" to Json.Str(r.name), "load" to Json.Str(r.load), "args" to argsJson(r.args))
+                if (r.instance != r.name) o["instance"] = Json.Str(r.instance)
+                r.status?.let { o["status"] = Json.Str(it) }
+                r.poll?.let { o["poll"] = Json.Num(it.toDouble()) }
+                if (r.hideStale) o["hideStale"] = Json.Bool(true)
+                Json.Obj(o)
+            }),
         ),
     )
 
@@ -283,8 +290,8 @@ class VectorTest {
 
     @Test
     fun aDocumentFromAnotherVersionIsRefused() {
-        val error = assertFailsWith<ScreenError> { Screen(Json.parse("""{"v":2,"state":{},"style":[],"tree":[]}"""), emptyMap()) }
-        assertTrue(error.message!!.contains("version 2"), error.message)
+        val error = assertFailsWith<ScreenError> { Screen(Json.parse("""{"v":3,"state":{},"style":[],"tree":[]}"""), emptyMap()) }
+        assertTrue(error.message!!.contains("version 3"), error.message)
         assertFailsWith<ScreenError> { Screen(Json.parse("""{"state":{},"tree":[]}"""), emptyMap()) }
     }
 

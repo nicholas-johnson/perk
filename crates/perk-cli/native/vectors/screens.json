@@ -3,6 +3,4113 @@
     {
       "document": {
         "state": {
+          "__perkC0_draft": {
+            "lit": ""
+          },
+          "__perkC0_phase": {
+            "lit": "loading"
+          },
+          "__perkC0_result": {
+            "obj": [
+              {
+                "key": "status",
+                "value": {
+                  "lit": "idle"
+                }
+              }
+            ]
+          },
+          "__perkC1_draft": {
+            "lit": ""
+          },
+          "__perkC1_phase": {
+            "lit": "loading"
+          },
+          "__perkC1_result": {
+            "obj": [
+              {
+                "key": "status",
+                "value": {
+                  "lit": "idle"
+                }
+              }
+            ]
+          },
+          "__perkC2_draft": {
+            "lit": ""
+          },
+          "__perkC2_phase": {
+            "lit": "loading"
+          },
+          "__perkC2_result": {
+            "obj": [
+              {
+                "key": "status",
+                "value": {
+                  "lit": "idle"
+                }
+              }
+            ]
+          },
+          "both": {
+            "list": [
+              {
+                "lit": "A"
+              },
+              {
+                "lit": "B"
+              }
+            ]
+          },
+          "reversed": {
+            "list": [
+              {
+                "lit": "B"
+              },
+              {
+                "lit": "A"
+              }
+            ]
+          },
+          "rows": {
+            "list": [
+              {
+                "lit": "A"
+              },
+              {
+                "lit": "B"
+              }
+            ]
+          },
+          "single": {
+            "list": [
+              {
+                "lit": "A"
+              }
+            ]
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {
+              "title": {
+                "lit": "Editors"
+              }
+            },
+            "children": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor "
+                              },
+                              {
+                                "expr": {
+                                  "lit": "A"
+                                }
+                              },
+                              {
+                                "text": " · "
+                              },
+                              {
+                                "expr": {
+                                  "path": [
+                                    "__perkC0_phase"
+                                  ]
+                                }
+                              }
+                            ],
+                            "on": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": {
+                                "left": {
+                                  "lit": "Draft "
+                                },
+                                "op": "+",
+                                "right": {
+                                  "lit": "A"
+                                }
+                              },
+                              "value": {
+                                "path": [
+                                  "__perkC0_draft"
+                                ]
+                              }
+                            },
+                            "children": [],
+                            "on": {
+                              "input": {
+                                "expr": {
+                                  "path": [
+                                    "__perkInput"
+                                  ]
+                                },
+                                "op": "=",
+                                "param": "__perkInput",
+                                "set": "__perkC0_draft"
+                              }
+                            },
+                            "widget": "TextField"
+                          },
+                          {
+                            "args": [
+                              {
+                                "name": "id",
+                                "value": {
+                                  "lit": "A"
+                                }
+                              }
+                            ],
+                            "bind": "item",
+                            "children": [
+                              {
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "text": "Restore original"
+                                  }
+                                ],
+                                "on": {
+                                  "click": {
+                                    "expr": {
+                                      "path": [
+                                        "item",
+                                        "paragraph",
+                                        "original_text"
+                                      ]
+                                    },
+                                    "op": "=",
+                                    "set": "__perkC0_draft"
+                                  }
+                                },
+                                "widget": "Button"
+                              },
+                              {
+                                "attrs": {
+                                  "refresh": {
+                                    "lit": "original@9"
+                                  }
+                                },
+                                "children": [
+                                  {
+                                    "text": "Refresh "
+                                  },
+                                  {
+                                    "expr": {
+                                      "lit": "A"
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Button"
+                              },
+                              {
+                                "attrs": {
+                                  "command": {
+                                    "lit": "/demo/suggest"
+                                  },
+                                  "result": {
+                                    "lit": "__perkC0_result"
+                                  }
+                                },
+                                "children": [
+                                  {
+                                    "text": "Save "
+                                  },
+                                  {
+                                    "expr": {
+                                      "lit": "A"
+                                    }
+                                  }
+                                ],
+                                "fields": [
+                                  {
+                                    "name": "id",
+                                    "value": {
+                                      "lit": "A"
+                                    }
+                                  },
+                                  {
+                                    "name": "draft",
+                                    "value": {
+                                      "path": [
+                                        "__perkC0_draft"
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Button"
+                              },
+                              {
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "expr": {
+                                      "path": [
+                                        "__perkC0_result",
+                                        "status"
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Text"
+                              }
+                            ],
+                            "instance": "original@9",
+                            "load": "client",
+                            "source": "original",
+                            "status": "__perkC0_phase"
+                          }
+                        ],
+                        "on": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "scope": [
+                      "__perkC0_draft",
+                      "__perkC0_phase",
+                      "__perkC0_result"
+                    ]
+                  },
+                  {
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor "
+                              },
+                              {
+                                "expr": {
+                                  "lit": "B"
+                                }
+                              },
+                              {
+                                "text": " · "
+                              },
+                              {
+                                "expr": {
+                                  "path": [
+                                    "__perkC1_phase"
+                                  ]
+                                }
+                              }
+                            ],
+                            "on": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": {
+                                "left": {
+                                  "lit": "Draft "
+                                },
+                                "op": "+",
+                                "right": {
+                                  "lit": "B"
+                                }
+                              },
+                              "value": {
+                                "path": [
+                                  "__perkC1_draft"
+                                ]
+                              }
+                            },
+                            "children": [],
+                            "on": {
+                              "input": {
+                                "expr": {
+                                  "path": [
+                                    "__perkInput"
+                                  ]
+                                },
+                                "op": "=",
+                                "param": "__perkInput",
+                                "set": "__perkC1_draft"
+                              }
+                            },
+                            "widget": "TextField"
+                          },
+                          {
+                            "args": [
+                              {
+                                "name": "id",
+                                "value": {
+                                  "lit": "B"
+                                }
+                              }
+                            ],
+                            "bind": "item",
+                            "children": [
+                              {
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "text": "Restore original"
+                                  }
+                                ],
+                                "on": {
+                                  "click": {
+                                    "expr": {
+                                      "path": [
+                                        "item",
+                                        "paragraph",
+                                        "original_text"
+                                      ]
+                                    },
+                                    "op": "=",
+                                    "set": "__perkC1_draft"
+                                  }
+                                },
+                                "widget": "Button"
+                              },
+                              {
+                                "attrs": {
+                                  "refresh": {
+                                    "lit": "original@23"
+                                  }
+                                },
+                                "children": [
+                                  {
+                                    "text": "Refresh "
+                                  },
+                                  {
+                                    "expr": {
+                                      "lit": "B"
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Button"
+                              },
+                              {
+                                "attrs": {
+                                  "command": {
+                                    "lit": "/demo/suggest"
+                                  },
+                                  "result": {
+                                    "lit": "__perkC1_result"
+                                  }
+                                },
+                                "children": [
+                                  {
+                                    "text": "Save "
+                                  },
+                                  {
+                                    "expr": {
+                                      "lit": "B"
+                                    }
+                                  }
+                                ],
+                                "fields": [
+                                  {
+                                    "name": "id",
+                                    "value": {
+                                      "lit": "B"
+                                    }
+                                  },
+                                  {
+                                    "name": "draft",
+                                    "value": {
+                                      "path": [
+                                        "__perkC1_draft"
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Button"
+                              },
+                              {
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "expr": {
+                                      "path": [
+                                        "__perkC1_result",
+                                        "status"
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Text"
+                              }
+                            ],
+                            "instance": "original@23",
+                            "load": "client",
+                            "source": "original",
+                            "status": "__perkC1_phase"
+                          }
+                        ],
+                        "on": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "scope": [
+                      "__perkC1_draft",
+                      "__perkC1_phase",
+                      "__perkC1_result"
+                    ]
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Reorder"
+                      }
+                    ],
+                    "on": {
+                      "click": {
+                        "expr": {
+                          "path": [
+                            "reversed"
+                          ]
+                        },
+                        "op": "=",
+                        "set": "rows"
+                      }
+                    },
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Remove B"
+                      }
+                    ],
+                    "on": {
+                      "click": {
+                        "expr": {
+                          "path": [
+                            "single"
+                          ]
+                        },
+                        "op": "=",
+                        "set": "rows"
+                      }
+                    },
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Reset order"
+                      }
+                    ],
+                    "on": {
+                      "click": {
+                        "expr": {
+                          "path": [
+                            "both"
+                          ]
+                        },
+                        "op": "=",
+                        "set": "rows"
+                      }
+                    },
+                    "widget": "Button"
+                  },
+                  {
+                    "body": [
+                      {
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "text": "Editor "
+                                  },
+                                  {
+                                    "expr": {
+                                      "path": [
+                                        "id"
+                                      ]
+                                    }
+                                  },
+                                  {
+                                    "text": " · "
+                                  },
+                                  {
+                                    "expr": {
+                                      "path": [
+                                        "__perkC2_phase"
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Text"
+                              },
+                              {
+                                "attrs": {
+                                  "label": {
+                                    "left": {
+                                      "lit": "Draft "
+                                    },
+                                    "op": "+",
+                                    "right": {
+                                      "path": [
+                                        "id"
+                                      ]
+                                    }
+                                  },
+                                  "value": {
+                                    "path": [
+                                      "__perkC2_draft"
+                                    ]
+                                  }
+                                },
+                                "children": [],
+                                "on": {
+                                  "input": {
+                                    "expr": {
+                                      "path": [
+                                        "__perkInput"
+                                      ]
+                                    },
+                                    "op": "=",
+                                    "param": "__perkInput",
+                                    "set": "__perkC2_draft"
+                                  }
+                                },
+                                "widget": "TextField"
+                              },
+                              {
+                                "args": [
+                                  {
+                                    "name": "id",
+                                    "value": {
+                                      "path": [
+                                        "id"
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "bind": "item",
+                                "children": [
+                                  {
+                                    "attrs": {},
+                                    "children": [
+                                      {
+                                        "text": "Restore original"
+                                      }
+                                    ],
+                                    "on": {
+                                      "click": {
+                                        "expr": {
+                                          "path": [
+                                            "item",
+                                            "paragraph",
+                                            "original_text"
+                                          ]
+                                        },
+                                        "op": "=",
+                                        "set": "__perkC2_draft"
+                                      }
+                                    },
+                                    "widget": "Button"
+                                  },
+                                  {
+                                    "attrs": {
+                                      "refresh": {
+                                        "lit": "original@41#1"
+                                      }
+                                    },
+                                    "children": [
+                                      {
+                                        "text": "Refresh "
+                                      },
+                                      {
+                                        "expr": {
+                                          "path": [
+                                            "id"
+                                          ]
+                                        }
+                                      }
+                                    ],
+                                    "on": {},
+                                    "widget": "Button"
+                                  },
+                                  {
+                                    "attrs": {
+                                      "command": {
+                                        "lit": "/demo/suggest"
+                                      },
+                                      "result": {
+                                        "lit": "__perkC2_result"
+                                      }
+                                    },
+                                    "children": [
+                                      {
+                                        "text": "Save "
+                                      },
+                                      {
+                                        "expr": {
+                                          "path": [
+                                            "id"
+                                          ]
+                                        }
+                                      }
+                                    ],
+                                    "fields": [
+                                      {
+                                        "name": "id",
+                                        "value": {
+                                          "path": [
+                                            "id"
+                                          ]
+                                        }
+                                      },
+                                      {
+                                        "name": "draft",
+                                        "value": {
+                                          "path": [
+                                            "__perkC2_draft"
+                                          ]
+                                        }
+                                      }
+                                    ],
+                                    "on": {},
+                                    "widget": "Button"
+                                  },
+                                  {
+                                    "attrs": {},
+                                    "children": [
+                                      {
+                                        "expr": {
+                                          "path": [
+                                            "__perkC2_result",
+                                            "status"
+                                          ]
+                                        }
+                                      }
+                                    ],
+                                    "on": {},
+                                    "widget": "Text"
+                                  }
+                                ],
+                                "instance": "original@41#1",
+                                "load": "client",
+                                "source": "original",
+                                "status": "__perkC2_phase"
+                              }
+                            ],
+                            "on": {},
+                            "widget": "Stack"
+                          }
+                        ],
+                        "scope": [
+                          "__perkC2_draft",
+                          "__perkC2_phase",
+                          "__perkC2_result"
+                        ]
+                      }
+                    ],
+                    "each": {
+                      "path": [
+                        "rows"
+                      ]
+                    },
+                    "index": null,
+                    "item": "id",
+                    "key": {
+                      "path": [
+                        "id"
+                      ]
+                    }
+                  }
+                ],
+                "on": {},
+                "widget": "List"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 2
+      },
+      "name": "editors",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@41[B]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[B].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.1.0.2",
+                            "loading": "original@23"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.5[B].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[B].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[B].0.0.2",
+                            "loading": "original@41[B]"
+                          }
+                        ],
+                        "id": "0.0.5[B].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "A",
+              "B"
+            ],
+            "single": [
+              "A"
+            ]
+          }
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.0.0.0.1",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@41[B]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[B].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": "A draft"
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.1.0.2",
+                            "loading": "original@23"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.5[B].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[B].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[B].0.0.2",
+                            "loading": "original@41[B]"
+                          }
+                        ],
+                        "id": "0.0.5[B].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_draft@0.0.0": "A draft",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "A",
+              "B"
+            ],
+            "single": [
+              "A"
+            ]
+          },
+          "value": "A draft"
+        },
+        {
+          "data": [
+            {
+              "args": [
+                [
+                  "id",
+                  "B"
+                ]
+              ],
+              "source": "original@23",
+              "value": {
+                "paragraph": {
+                  "original_text": "Initial B"
+                }
+              }
+            }
+          ],
+          "do": "data",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@41[B]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[B].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": "A draft"
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Restore original"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.0",
+                            "on": [
+                              "click"
+                            ],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "refresh": "original@23"
+                            },
+                            "children": [
+                              {
+                                "text": "Refresh B"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.1",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "body": {
+                                "draft": "",
+                                "id": "B"
+                              },
+                              "command": "/demo/suggest",
+                              "result": "__perkC1_result@0.0.1"
+                            },
+                            "children": [
+                              {
+                                "text": "Save B"
+                              }
+                            ],
+                            "fields": [
+                              [
+                                "id",
+                                "B"
+                              ],
+                              [
+                                "draft",
+                                ""
+                              ]
+                            ],
+                            "id": "0.0.1.0.2.2",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "idle"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.3",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.5[B].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[B].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[B].0.0.2",
+                            "loading": "original@41[B]"
+                          }
+                        ],
+                        "id": "0.0.5[B].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_draft@0.0.0": "A draft",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "A",
+              "B"
+            ],
+            "single": [
+              "A"
+            ]
+          }
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.0.1.0.2.0",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@41[B]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[B].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": "A draft"
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": "Initial B"
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Restore original"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.0",
+                            "on": [
+                              "click"
+                            ],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "refresh": "original@23"
+                            },
+                            "children": [
+                              {
+                                "text": "Refresh B"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.1",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "body": {
+                                "draft": "Initial B",
+                                "id": "B"
+                              },
+                              "command": "/demo/suggest",
+                              "result": "__perkC1_result@0.0.1"
+                            },
+                            "children": [
+                              {
+                                "text": "Save B"
+                              }
+                            ],
+                            "fields": [
+                              [
+                                "id",
+                                "B"
+                              ],
+                              [
+                                "draft",
+                                "Initial B"
+                              ]
+                            ],
+                            "id": "0.0.1.0.2.2",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "idle"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.3",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.5[B].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[B].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[B].0.0.2",
+                            "loading": "original@41[B]"
+                          }
+                        ],
+                        "id": "0.0.5[B].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_draft@0.0.0": "A draft",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_draft@0.0.1": "Initial B",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "A",
+              "B"
+            ],
+            "single": [
+              "A"
+            ]
+          }
+        },
+        {
+          "do": "event",
+          "event": "input",
+          "id": "0.0.5[B].0.0.1",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@41[B]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[B].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": "A draft"
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": "Initial B"
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Restore original"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.0",
+                            "on": [
+                              "click"
+                            ],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "refresh": "original@23"
+                            },
+                            "children": [
+                              {
+                                "text": "Refresh B"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.1",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "body": {
+                                "draft": "Initial B",
+                                "id": "B"
+                              },
+                              "command": "/demo/suggest",
+                              "result": "__perkC1_result@0.0.1"
+                            },
+                            "children": [
+                              {
+                                "text": "Save B"
+                              }
+                            ],
+                            "fields": [
+                              [
+                                "id",
+                                "B"
+                              ],
+                              [
+                                "draft",
+                                "Initial B"
+                              ]
+                            ],
+                            "id": "0.0.1.0.2.2",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "idle"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.3",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.5[B].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": "B draft"
+                            },
+                            "children": [],
+                            "id": "0.0.5[B].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[B].0.0.2",
+                            "loading": "original@41[B]"
+                          }
+                        ],
+                        "id": "0.0.5[B].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_draft@0.0.0": "A draft",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_draft@0.0.1": "Initial B",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_draft@0.0.5[B].0": "B draft",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "A",
+              "B"
+            ],
+            "single": [
+              "A"
+            ]
+          },
+          "value": "B draft"
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.0.2",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@41[B]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[B].0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": "A draft"
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": "Initial B"
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Restore original"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.0",
+                            "on": [
+                              "click"
+                            ],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "refresh": "original@23"
+                            },
+                            "children": [
+                              {
+                                "text": "Refresh B"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.1",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "body": {
+                                "draft": "Initial B",
+                                "id": "B"
+                              },
+                              "command": "/demo/suggest",
+                              "result": "__perkC1_result@0.0.1"
+                            },
+                            "children": [
+                              {
+                                "text": "Save B"
+                              }
+                            ],
+                            "fields": [
+                              [
+                                "id",
+                                "B"
+                              ],
+                              [
+                                "draft",
+                                "Initial B"
+                              ]
+                            ],
+                            "id": "0.0.1.0.2.2",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "idle"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.3",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.5[B].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": "B draft"
+                            },
+                            "children": [],
+                            "id": "0.0.5[B].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[B].0.0.2",
+                            "loading": "original@41[B]"
+                          }
+                        ],
+                        "id": "0.0.5[B].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_draft@0.0.0": "A draft",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_draft@0.0.1": "Initial B",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_draft@0.0.5[B].0": "B draft",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "B",
+              "A"
+            ],
+            "single": [
+              "A"
+            ]
+          }
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.0.3",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": "A draft"
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": "Initial B"
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Restore original"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.0",
+                            "on": [
+                              "click"
+                            ],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "refresh": "original@23"
+                            },
+                            "children": [
+                              {
+                                "text": "Refresh B"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.1",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "body": {
+                                "draft": "Initial B",
+                                "id": "B"
+                              },
+                              "command": "/demo/suggest",
+                              "result": "__perkC1_result@0.0.1"
+                            },
+                            "children": [
+                              {
+                                "text": "Save B"
+                              }
+                            ],
+                            "fields": [
+                              [
+                                "id",
+                                "B"
+                              ],
+                              [
+                                "draft",
+                                "Initial B"
+                              ]
+                            ],
+                            "id": "0.0.1.0.2.2",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "idle"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.3",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_draft@0.0.0": "A draft",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_draft@0.0.1": "Initial B",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "A"
+            ],
+            "single": [
+              "A"
+            ]
+          }
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.0.4",
+          "resolved": {
+            "sources": [
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@9",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC0_phase@0.0.0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@23",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC1_phase@0.0.1"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "A"
+                  ]
+                ],
+                "instance": "original@41[A]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[A].0"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "B"
+                  ]
+                ],
+                "instance": "original@41[B]",
+                "load": "client",
+                "name": "original",
+                "status": "__perkC2_phase@0.0.5[B].0"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {
+                  "title": "Editors"
+                },
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": "A draft"
+                            },
+                            "children": [],
+                            "id": "0.0.0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.0.0.2",
+                            "loading": "original@9"
+                          }
+                        ],
+                        "id": "0.0.0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.1.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": "Initial B"
+                            },
+                            "children": [],
+                            "id": "0.0.1.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Restore original"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.0",
+                            "on": [
+                              "click"
+                            ],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "refresh": "original@23"
+                            },
+                            "children": [
+                              {
+                                "text": "Refresh B"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.1",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {
+                              "body": {
+                                "draft": "Initial B",
+                                "id": "B"
+                              },
+                              "command": "/demo/suggest",
+                              "result": "__perkC1_result@0.0.1"
+                            },
+                            "children": [
+                              {
+                                "text": "Save B"
+                              }
+                            ],
+                            "fields": [
+                              [
+                                "id",
+                                "B"
+                              ],
+                              [
+                                "draft",
+                                "Initial B"
+                              ]
+                            ],
+                            "id": "0.0.1.0.2.2",
+                            "on": [],
+                            "style": {},
+                            "widget": "Button"
+                          },
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "idle"
+                              }
+                            ],
+                            "id": "0.0.1.0.2.3",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          }
+                        ],
+                        "id": "0.0.1.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reorder"
+                          }
+                        ],
+                        "id": "0.0.2",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Remove B"
+                          }
+                        ],
+                        "id": "0.0.3",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "text": "Reset order"
+                          }
+                        ],
+                        "id": "0.0.4",
+                        "on": [
+                          "click"
+                        ],
+                        "style": {},
+                        "widget": "Button"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor A · loading"
+                              }
+                            ],
+                            "id": "0.0.5[A].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft A",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[A].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[A].0.0.2",
+                            "loading": "original@41[A]"
+                          }
+                        ],
+                        "id": "0.0.5[A].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      },
+                      {
+                        "attrs": {},
+                        "children": [
+                          {
+                            "attrs": {},
+                            "children": [
+                              {
+                                "text": "Editor B · loading"
+                              }
+                            ],
+                            "id": "0.0.5[B].0.0.0",
+                            "on": [],
+                            "style": {},
+                            "widget": "Text"
+                          },
+                          {
+                            "attrs": {
+                              "label": "Draft B",
+                              "value": ""
+                            },
+                            "children": [],
+                            "id": "0.0.5[B].0.0.1",
+                            "on": [
+                              "input"
+                            ],
+                            "style": {},
+                            "widget": "TextField"
+                          },
+                          {
+                            "id": "0.0.5[B].0.0.2",
+                            "loading": "original@41[B]"
+                          }
+                        ],
+                        "id": "0.0.5[B].0.0",
+                        "on": [],
+                        "style": {},
+                        "widget": "Stack"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "List"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "__perkC0_draft": "",
+            "__perkC0_draft@0.0.0": "A draft",
+            "__perkC0_phase": "loading",
+            "__perkC0_result": {
+              "status": "idle"
+            },
+            "__perkC1_draft": "",
+            "__perkC1_draft@0.0.1": "Initial B",
+            "__perkC1_phase": "loading",
+            "__perkC1_result": {
+              "status": "idle"
+            },
+            "__perkC2_draft": "",
+            "__perkC2_phase": "loading",
+            "__perkC2_result": {
+              "status": "idle"
+            },
+            "both": [
+              "A",
+              "B"
+            ],
+            "reversed": [
+              "B",
+              "A"
+            ],
+            "rows": [
+              "A",
+              "B"
+            ],
+            "single": [
+              "A"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
+          "muted": {
+            "bool": false
+          }
+        },
+        "style": [],
+        "tree": [
+          {
+            "attrs": {},
+            "children": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "text": "Mute"
+                  }
+                ],
+                "on": {
+                  "click": {
+                    "expr": {
+                      "not": {
+                        "path": [
+                          "muted"
+                        ]
+                      }
+                    },
+                    "op": "=",
+                    "set": "muted"
+                  }
+                },
+                "widget": "Button"
+              },
+              {
+                "args": [],
+                "bind": "b",
+                "children": [
+                  {
+                    "text": " "
+                  },
+                  {
+                    "if": [
+                      {
+                        "then": [
+                          {
+                            "text": " "
+                          },
+                          {
+                            "args": [
+                              {
+                                "name": "id",
+                                "value": {
+                                  "path": [
+                                    "b",
+                                    "id"
+                                  ]
+                                }
+                              }
+                            ],
+                            "bind": "c",
+                            "children": [
+                              {
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "expr": {
+                                      "path": [
+                                        "c",
+                                        "title"
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "on": {},
+                                "widget": "Text"
+                              }
+                            ],
+                            "load": "client",
+                            "poll": {
+                              "no": {
+                                "no": {
+                                  "no": {
+                                    "num": 8
+                                  },
+                                  "test": {
+                                    "path": [
+                                      "c",
+                                      "live"
+                                    ]
+                                  },
+                                  "yes": {
+                                    "num": 3
+                                  }
+                                },
+                                "test": {
+                                  "path": [
+                                    "c",
+                                    "closed"
+                                  ]
+                                },
+                                "yes": {
+                                  "num": 30
+                                }
+                              },
+                              "test": {
+                                "left": {
+                                  "path": [
+                                    "muted"
+                                  ]
+                                },
+                                "op": "||",
+                                "right": {
+                                  "not": {
+                                    "path": [
+                                      "c",
+                                      "title"
+                                    ]
+                                  }
+                                }
+                              },
+                              "yes": {
+                                "null": true
+                              }
+                            },
+                            "source": "chapter"
+                          },
+                          {
+                            "text": " "
+                          }
+                        ],
+                        "when": {
+                          "path": [
+                            "b",
+                            "id"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "text": " "
+                  }
+                ],
+                "load": "server",
+                "source": "book"
+              }
+            ],
+            "on": {},
+            "widget": "Screen"
+          }
+        ],
+        "v": 2
+      },
+      "name": "dependent poll",
+      "params": {},
+      "steps": [
+        {
+          "do": "open",
+          "resolved": {
+            "sources": [
+              {
+                "args": [],
+                "load": "server",
+                "name": "book"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Mute"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "id": "0.1",
+                    "loading": "book"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "muted": false
+          }
+        },
+        {
+          "data": [
+            {
+              "args": [],
+              "source": "book",
+              "value": {
+                "id": "1"
+              }
+            }
+          ],
+          "do": "data",
+          "resolved": {
+            "sources": [
+              {
+                "args": [],
+                "load": "server",
+                "name": "book"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "1"
+                  ]
+                ],
+                "load": "client",
+                "name": "chapter"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Mute"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "id": "0.1.1:0.1",
+                    "loading": "chapter"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "muted": false
+          }
+        },
+        {
+          "data": [
+            {
+              "args": [],
+              "source": "book",
+              "value": {
+                "id": "1"
+              }
+            },
+            {
+              "args": [
+                [
+                  "id",
+                  "1"
+                ]
+              ],
+              "source": "chapter",
+              "value": {
+                "live": true,
+                "title": "Intro"
+              }
+            }
+          ],
+          "do": "data",
+          "resolved": {
+            "sources": [
+              {
+                "args": [],
+                "load": "server",
+                "name": "book"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "1"
+                  ]
+                ],
+                "load": "client",
+                "name": "chapter",
+                "poll": 3
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Mute"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Intro"
+                      }
+                    ],
+                    "id": "0.1.1:0.1.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "muted": false
+          }
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.0",
+          "resolved": {
+            "sources": [
+              {
+                "args": [],
+                "load": "server",
+                "name": "book"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "1"
+                  ]
+                ],
+                "load": "client",
+                "name": "chapter"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Mute"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Intro"
+                      }
+                    ],
+                    "id": "0.1.1:0.1.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "muted": true
+          }
+        },
+        {
+          "do": "event",
+          "event": "click",
+          "id": "0.0",
+          "resolved": {
+            "sources": [
+              {
+                "args": [],
+                "load": "server",
+                "name": "book"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "1"
+                  ]
+                ],
+                "load": "client",
+                "name": "chapter",
+                "poll": 3
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Mute"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Intro"
+                      }
+                    ],
+                    "id": "0.1.1:0.1.0",
+                    "on": [],
+                    "style": {},
+                    "widget": "Text"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "muted": false
+          }
+        },
+        {
+          "data": [
+            {
+              "args": [],
+              "source": "book",
+              "value": {
+                "id": "2"
+              }
+            }
+          ],
+          "do": "data",
+          "resolved": {
+            "sources": [
+              {
+                "args": [],
+                "load": "server",
+                "name": "book"
+              },
+              {
+                "args": [
+                  [
+                    "id",
+                    "2"
+                  ]
+                ],
+                "load": "client",
+                "name": "chapter"
+              }
+            ],
+            "tree": [
+              {
+                "attrs": {},
+                "children": [
+                  {
+                    "attrs": {},
+                    "children": [
+                      {
+                        "text": "Mute"
+                      }
+                    ],
+                    "id": "0.0",
+                    "on": [
+                      "click"
+                    ],
+                    "style": {},
+                    "widget": "Button"
+                  },
+                  {
+                    "id": "0.1.1:0.1",
+                    "loading": "chapter"
+                  }
+                ],
+                "id": "0",
+                "on": [],
+                "style": {},
+                "widget": "Screen"
+              }
+            ]
+          },
+          "state": {
+            "muted": false
+          }
+        }
+      ]
+    },
+    {
+      "document": {
+        "state": {
           "choices": {
             "list": [
               {
@@ -894,8 +5001,11 @@
             "sources": [
               {
                 "args": [],
+                "hideStale": true,
                 "load": "client",
-                "name": "balance"
+                "name": "balance",
+                "poll": 10,
+                "status": "status"
               },
               {
                 "args": [],

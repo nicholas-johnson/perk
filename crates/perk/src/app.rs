@@ -73,11 +73,6 @@ pub struct Route<S> {
     pub css_bytes: usize,
 }
 
-/// The schema version of a native document and of `screens.json`. The
-/// compiler writes it into every document, and a phone app refuses one it
-/// was not built for.
-const NATIVE_VERSION: u32 = 1;
-
 /// A phone screen compiled from `.native.perk`. The document is the widget
 /// tree, initial state and style as JSON. It is not HTML.
 pub struct Screen {
@@ -589,7 +584,15 @@ impl<S: Send + Sync + 'static> App<S> {
             .iter()
             .map(|s| format!("{{\"path\":{},\"params\":{},\"optional\":{},\"document\":{}}}", serde_json::Value::from(s.path), names(s.params), names(s.optional), s.document))
             .collect();
-        format!("{{\"v\":{NATIVE_VERSION},\"screens\":[{}],\"not_found\":{}}}\n", screens.join(","), self.manifest.native_not_found.unwrap_or("null"))
+        // A dev reload advertises the same version as the installed bundle,
+        // including when only the not-found page needs the newer schema.
+        #[derive(serde::Deserialize)]
+        struct Header { v: u32 }
+        let version = self.manifest.screens.iter().map(|s| s.document)
+            .chain(self.manifest.native_not_found)
+            .filter_map(|doc| serde_json::from_str::<Header>(doc).ok())
+            .map(|header| header.v).max().unwrap_or(1);
+        format!("{{\"v\":{version},\"screens\":[{}],\"not_found\":{}}}\n", screens.join(","), self.manifest.native_not_found.unwrap_or("null"))
     }
 
     /// Replaces the in-memory session store. [`SessionStore::persistent`](crate::SessionStore::persistent)

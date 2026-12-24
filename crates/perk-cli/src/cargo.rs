@@ -46,7 +46,7 @@ pub fn apps(wanted: Option<&str>) -> Result<Vec<Workspace>, String> {
         .iter()
         .filter(|p| match wanted {
             Some(name) => p["name"] == name,
-            None => has_bin(p) && uses_perk(p),
+            None => p["name"] != "perk-cli" && has_bin(p) && uses_perk(p),
         })
         .map(|p| Workspace {
             root: PathBuf::from(s(&meta["workspace_root"])),

@@ -34,7 +34,9 @@ Inside a checkout of the repository you can also run it without installing, as `
 | `perk routes` | Lists every route, which clients it has, how it is served, and the JavaScript and CSS it ships. |
 | `perk build [dir]` | Runs the app's own `build` command from a release build. |
 | `perk serve [addr]` | Runs the app's own `serve` command from a release build. |
-| `perk native <command>` | Builds [native screens](/docs/native-screens/) for [macOS](/docs/macos/), iOS and Android: `doctor`, `run` and `build`. |
+| `perk native inspect` | Shows the widget catalogue or [a route’s data and state bindings](#inspect-and-replay-native-screens). |
+| `perk native replay` | Runs a [local interaction fixture](#inspect-and-replay-native-screens) with synthetic responses and a controllable clock. |
+| `perk native <command>` | Use `doctor`, `run` and `build` for [native screens](/docs/native-screens/) on [macOS](/docs/macos/), iOS and Android. |
 
 `perk --help` lists them, and `perk <command> --help` shows a command's options. Every command that acts on an app takes `-p <package>`. Without it, the command uses the only binary package in the workspace that depends on `perk`, or the one whose directory you are in.
 
@@ -96,7 +98,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.16.x writes `perk = "0.16"` and `perk-compiler = "0.16"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.17.x writes `perk = "0.17"` and `perk-compiler = "0.17"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -218,6 +220,44 @@ perk serve 0.0.0.0:8080
 ```
 
 These build the app with `--release` and run its own `build [dir]` and `serve [addr]` commands. Without an argument, the directory is `[build] dist` and the address is `[server] addr` from [`perk.toml`](/docs/configuration/) (after `PERK_SERVER_ADDR`), defaulting to `dist` and `127.0.0.1:3000`. Pass `--debug` to skip the release profile. They work with any app whose `main` has those two commands, which includes apps made by `perk new` and the account demo.
+
+### Inspect and replay native screens
+
+```sh
+perk native inspect --widgets --json
+perk native inspect /editors --json > before.json
+perk native inspect /editors --compare before.json --json
+perk native replay /editors tests/editors.json --json
+```
+
+Run in the app directory or add `-p package`. The widget catalogue lists built-in attributes and events. Route inspection reports file locations, component paths, writable targets, dependencies, argument expressions, timers and the reason for each projected field. It warns about per-row requests and whole records with conflicting nested spellings. The report contains template literals. Keep examples synthetic.
+
+Use `--compare 0.16` to isolate the effect of the new projection rules on the current source. To include template changes, save `--baseline-0.16 --json` on the released source and compare that report on the new checkout. The diff lists added and removed fields and argument contracts, newly selected whole values and possible key changes. Review the diff before updating a server used by installed clients.
+
+Replay reads a JSON object with optional `width` and a `steps` array. It never sends HTTP requests or submits commands. Start with an empty array to see widget IDs, labels and initial request tickets. The trace starts at time zero and shows changed and removed state, active instances, pending tickets, new reads, ignored replies and resolved controls after each step.
+
+```json
+{
+  "steps": [
+    {"reply": 2, "after": 3, "value": {"paragraph": {"original_text": "Hello"}}},
+    {"event": "input", "label": "Draft A", "index": 0, "value": "My edit"},
+    {"advance": 3},
+    {"expect": {"requests": 2, "pending": 1, "values": ["My edit", "", "", ""]}}
+  ]
+}
+```
+
+| Step | Behaviour |
+| --- | --- |
+| `reply` | Give a ticket a JSON `value` or an `error` string. Optional `after` schedules delivery in seconds. Each initial server source has its own fixture ticket even when the real client batches them. |
+| `event` | Use `id` or `label` with a zero-based `index` for repeated labels. Send a string `value` for text input. A command click takes a synthetic `result` object. |
+| `advance` | Move the clock forward by whole seconds, delivering scheduled replies and running due polls. |
+| `refresh` | Request the source instance named by the trace. |
+| `foreground` | Suspend polling with `false` and resume with `true`. |
+| `expect` | Check cumulative `requests`, distinct `pending` tickets, ordered text field `values`, all widget `labels` or the complete `state`. A mismatch exits unsuccessfully and names the step. |
+
+Replay exercises local assignments, reads and timers. Use the platform tests for native actions, scrolling, keyboard focus and the operating system lifecycle.
+
 
 ### perk native
 

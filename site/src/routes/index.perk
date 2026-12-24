@@ -10,7 +10,7 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div class="hero-intro">
-  <a class="badge" href="/docs/perk-0-16/"><b>v0.16</b> What’s new →</a>
+  <a class="badge" href="/docs/perk-0-17/"><b>v0.17</b> What’s new →</a>
   <h1>Svelte-style pages.<br><span class="r">Rendered in Rust.</span></h1>
   <p class="sub">Serve HTML with just enough JavaScript. Add SwiftUI and Jetpack Compose screens on the same routes.</p>
 </div>
@@ -77,11 +77,11 @@ perk dev</code></pre>
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.16</p><h2 id="release-title">Share more of each phone screen</h2><p>Define a theme, load a record and handle edits in one template. SwiftUI and Compose draw the controls on each phone.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.17</p><h2 id="release-title">Two editors, two independent drafts</h2><p>Use one component for every record. Edit a suggestion, move the row and keep the draft with its author.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/native-screens/#support-files-and-typed-values"><span class="num">Native views</span><h3>Pass a list of choices</h3><p>Declare records and lists once. Perk generates matching Swift and Kotlin types for properties and events.</p></a>
-  <a class="card" href="/docs/native-screens/#profiles-commands-and-refresh"><span class="num">Profiles</span><h3>Keep drafts private</h3><p>Preserve edits during refresh. Switch profiles to clear private screens and discard late replies.</p></a>
-  <a class="card" href="/docs/native-screens/#streaming-uploads"><span class="num">Uploads</span><h3>Send a large document</h3><p>Show progress, let the user cancel and read the file in chunks on the server.</p></a>
+  <a class="card" href="/docs/perk-0-17/#reuse-a-native-editor"><span class="num">Components</span><h3>Keep edits separate</h3><p>Each editor owns its text, loading status and save result. Reordering a keyed list preserves each draft.</p></a>
+  <a class="card" href="/docs/native-screens/#independent-and-dependent-reads"><span class="num">Data</span><h3>Load a related record</h3><p>Use the featured chapter ID from a book to load that chapter. Pause polling when the reader asks.</p></a>
+  <a class="card" href="/docs/cli/#inspect-and-replay-native-screens"><span class="num">CLI</span><h3>Replay a late reply</h3><p>See which fields the app needs. Deliver results out of order and check what changed without starting a simulator.</p></a>
 </div>
 </section>
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The document schema this runtime reads.
-public let documentVersion = 1
+public let documentVersion = 2
 
 /// Each appearance gets a fresh mount. An SDK may retain its last callback
 /// even after cancellation. Never forward it to a later view at the same id.
@@ -64,12 +64,15 @@ public struct SourceRequest: Equatable, Sendable {
     public let load: String
     public let args: [Pair]
 
+    /// Local owner. Only name and arguments go over HTTP.
+    public var instance: String
     public var poll: Int?
     public var hideStale = false
     public var status: String?
 
     public init(name: String, load: String, args: [Pair]) {
         self.name = name
+        self.instance = name
         self.load = load
         self.args = args
     }
@@ -126,6 +129,8 @@ public struct Resolved: Sendable {
     /// Every `<DataSource>` the tree reached, sorted by name.
     public var sources: [SourceRequest] = []
     var handlers: [String: Bound] = [:]
+    var active: Set<String> = []
+    var suspended: [String] = []
 
     public init() {}
 }
@@ -177,7 +182,7 @@ public struct Screen {
     /// initial value.
     public init(document: JSON, params: [String: String]) throws {
         let v = document["v"]?.number
-        if v != Double(documentVersion) {
+        if v != 1 && v != Double(documentVersion) {
             let found = v.map { Val.numberToString($0) } ?? "none"
             throw ScreenError(description: "this screen is document version \(found), and this runtime reads version \(documentVersion)")
         }
@@ -207,13 +212,30 @@ public struct Screen {
     }
 
     private var records: [String: String] = [:]
+    private(set) var mounts: [String: UUID] = [:]
+
+    /// Keep drafts while a source is hidden during refresh. Removal ends the
+    /// mount even when a later row has exactly the same key.
+    mutating func mounted(_ data: [DataEntry], width: Int = 0) -> Resolved {
+        let next = resolve(data, width: width)
+        for key in mounts.keys where !next.active.contains(key) {
+            let path = key.drop(while: { $0 != "@" }).dropFirst()
+            if next.suspended.contains(where: { path.hasPrefix($0) }) { continue }
+            mounts.removeValue(forKey: key)
+            state.removeValue(forKey: key)
+            records.removeValue(forKey: key)
+        }
+        for key in next.active where mounts[key] == nil { mounts[key] = UUID() }
+        return next
+    }
 
     mutating func initialise(_ resolved: Resolved) -> Bool {
         var changed = false
         func visit(_ nodes: [ResolvedNode]) {
             for case .widget(let widget) in nodes {
                 if widget.widget == "TextField", let record = widget.attr("record"), !record.isEmpty,
-                   let name = resolved.handlers[widget.id + " input"]?.handler["set"]?.string,
+                   let bound = resolved.handlers[widget.id + " input"], let base = bound.handler["set"]?.string,
+                   case let name = Scope(state: state, params: params, bindings: bound.bindings).slot(base),
                    records[name] != record {
                     records[name] = record
                     set(name, .str(widget.attr("initial") ?? ""))
@@ -227,7 +249,7 @@ public struct Screen {
     }
 
     mutating func set(_ name: String, _ value: Val) {
-        if state[name] != nil { state[name] = value }
+        if state[name] != nil || mounts[name] != nil { state[name] = value }
     }
 
     /// Runs the handler for `event` on the widget `id` of `resolved`.
@@ -304,7 +326,16 @@ private struct Resolver {
     }
 
     private mutating func node(_ node: JSON, _ bindings: inout [(String, Val)], _ path: String, _ out: inout [Piece]) {
-        if let t = node["text"]?.string {
+        if let locals = node["scope"]?.array {
+            let depth = bindings.count
+            for name in locals.compactMap(\.string) {
+                let key = name + "@" + path
+                self.out.active.insert(key)
+                bindings.append(("@" + name, .str(key)))
+            }
+            nodes(node["children"], &bindings, path, &out)
+            bindings.removeLast(bindings.count - depth)
+        } else if let t = node["text"]?.string {
             out.append(.text(t))
         } else if let expr = node["expr"] {
             out.append(.text(eval(expr, bindings).text))
@@ -319,6 +350,7 @@ private struct Resolver {
         } else if let list = node["each"] {
             guard case .list(let items) = eval(list, bindings) else { return }
             let depth = bindings.count
+            var seen = Set<String>()
             for (n, item) in items.enumerated() {
                 bindings.append((node["item"]?.string ?? "", item))
                 if let index = node["index"]?.string {
@@ -328,28 +360,45 @@ private struct Resolver {
                 if let k = node["key"], !k.isNull {
                     key = eval(k, bindings).text
                 }
+                key = key.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "[", with: "%5B").replacingOccurrences(of: "]", with: "%5D")
+                guard !key.isEmpty, seen.insert(key).inserted else {
+                    out.append(.text(key.isEmpty ? "Missing row key" : "Duplicate row key: " + key))
+                    bindings.removeLast(bindings.count - depth)
+                    continue
+                }
+                bindings.append(("#", .str(key)))
                 nodes(node["body"], &bindings, "\(path)[\(key)]", &out)
                 bindings.removeLast(bindings.count - depth)
             }
         } else if let source = node["source"]?.string {
             let args = pairs(node["args"], bindings)
-            if !self.out.sources.contains(where: { sameText($0.name, source) }) {
-                var request = SourceRequest(name: source, load: node["load"]?.string ?? "server", args: args)
-                request.poll = node["poll"]?.number.flatMap { Int(exactly: $0) }
-                request.hideStale = node["hideStale"]?.bool == true
-                request.status = node["status"]?.string
-                self.out.sources.append(request)
+            let scope = Scope(state: screen.state, params: screen.params, bindings: bindings)
+            let target = scope.instance(node["instance"]?.string ?? source)
+            let loaded = data.first { sameText($0.source, target) && $0.args == args }?.loaded
+            let current: Val
+            if case .value(let v) = loaded { current = v } else { current = .undefined }
+            bindings.append((node["bind"]?.string ?? "data", current))
+            var request = SourceRequest(name: source, load: node["load"]?.string ?? "server", args: args)
+            request.instance = target
+            request.hideStale = node["hideStale"]?.bool == true
+            request.status = node["status"]?.string.map(scope.slot)
+            if let poll = node["poll"] {
+                let value = poll.number.map(Val.num) ?? eval(poll, bindings)
+                if case .num(let n) = value, let seconds = Int(exactly: n), (1...86400).contains(seconds) {
+                    request.poll = seconds
+                }
             }
-            switch data.first(where: { sameText($0.source, source) && $0.args == args })?.loaded {
-            case .value(let v):
-                bindings.append((node["bind"]?.string ?? "data", v))
-                nodes(node["children"], &bindings, path, &out)
-                bindings.removeLast()
+            self.out.sources.append(request)
+            switch loaded {
+            case .value: nodes(node["children"], &bindings, path, &out)
             case .failed(let message):
-                out.append(.node(.failed(source: source, message: message, id: path)))
+                self.out.suspended.append(path + ".")
+                out.append(.node(.failed(source: target, message: message, id: path)))
             case nil:
-                out.append(.node(.loading(source: source, id: path)))
+                self.out.suspended.append(path + ".")
+                out.append(.node(.loading(source: target, id: path)))
             }
+            bindings.removeLast()
         } else if let widget = node["widget"]?.string {
             out.append(.node(.widget(self.widget(widget, node, &bindings, path))))
         }
@@ -400,6 +449,12 @@ private struct Resolver {
             }
         }
 
+        let scope = Scope(state: screen.state, params: screen.params, bindings: bindings)
+        for key in ["refresh", "invalidate", "more", "result"] {
+            if let value = attrs[key]?.string {
+                attrs[key] = .string(key == "result" ? scope.slot(value) : scope.instance(value))
+            }
+        }
         for (key, schema) in node["propTypes"]?.object ?? [:] {
             if let invalid = schema.invalidPath(attrs[key], key) {
                 attrs["invalidProperty"] = .string(invalid)

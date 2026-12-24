@@ -1,7 +1,7 @@
 package dev.perk.core
 
 /** The document schema this runtime reads. */
-const val DOCUMENT_VERSION = 1
+const val DOCUMENT_VERSION = 2
 
 /** One mount per composition. Check on the UI thread when delivering SDK events. */
 internal class NativeMount {
@@ -42,6 +42,7 @@ data class SourceRequest(
     val poll: Int? = null,
     val hideStale: Boolean = false,
     val status: String? = null,
+    val instance: String = name,
 )
 
 sealed class ResolvedNode {
@@ -139,13 +140,15 @@ class Screen(val document: Json, val params: Map<String, String>) {
         private set
 
     private val records = mutableMapOf<String, String>()
+    internal val mounts = mutableMapOf<String, Any>()
 
     internal fun initialise(resolved: Resolved): Boolean {
         var changed = false
         fun visit(nodes: List<ResolvedNode>) {
             for (w in nodes.filterIsInstance<ResolvedNode.Widget>()) {
                 val record = w.attr("record")
-                val name = resolved.handlers[w.id + " input"]?.handler?.get("set")?.string
+                val bound = resolved.handlers[w.id + " input"]
+                val name = bound?.handler?.get("set")?.string?.let { Scope(state, params, bound.bindings).slot(it) }
                 if (w.widget == "TextField" && !record.isNullOrEmpty() && name != null && records[name] != record) {
                     records[name] = record
                     set(name, Val.Str(w.attr("initial").orEmpty()))
@@ -159,12 +162,12 @@ class Screen(val document: Json, val params: Map<String, String>) {
     }
 
     internal fun set(name: String, value: Val) {
-        if (name in state) state = state + (name to value)
+        if (name in state || name in mounts) state = state + (name to value)
     }
 
     init {
         val v = document["v"]?.number
-        if (v != DOCUMENT_VERSION.toDouble()) {
+        if (v != 1.0 && v != DOCUMENT_VERSION.toDouble()) {
             val found = v?.let { Val.numberToString(it) } ?: "none"
             throw ScreenError("this screen is document version $found, and this runtime reads version $DOCUMENT_VERSION")
         }
@@ -184,6 +187,13 @@ class Screen(val document: Json, val params: Map<String, String>) {
             "medium" to Val.Bool(width in mediumWidth until expandedWidth), "expanded" to Val.Bool(width >= expandedWidth)
         ))
         val tree = r.children(document["tree"], arrayListOf("viewport" to viewport), "")
+        for (key in mounts.keys - r.active) {
+            if (r.suspended.any { key.substringAfter('@').startsWith(it) }) continue
+            mounts.remove(key)
+            records.remove(key)
+            state = state - key
+        }
+        for (key in r.active) if (key !in mounts) mounts[key] = Any()
         return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers)
     }
 
@@ -225,6 +235,8 @@ private sealed class Piece {
 
 private class Resolver(val screen: Screen, val data: List<DataEntry>, val width: Int) {
     val sources = ArrayList<SourceRequest>()
+    val active = mutableSetOf<String>()
+    val suspended = mutableListOf<String>()
     val handlers = HashMap<String, Bound>()
 
     fun eval(expr: Json?, bindings: List<Pair<String, Val>>): Val = Evaluate.eval(expr, Scope(screen.state, screen.params, bindings))
@@ -273,7 +285,17 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         val list = node["each"]
         val source = node["source"]?.string
         val widget = node["widget"]?.string
-        if (text != null) {
+        val locals = node["scope"]?.array
+        if (locals != null) {
+            val depth = bindings.size
+            for (name in locals.mapNotNull { it.string }) {
+                val key = "$name@$path"
+                active.add(key)
+                bindings.add("@$name" to Val.Str(key))
+            }
+            nodes(node["children"], bindings, path, out)
+            while (bindings.size > depth) bindings.removeAt(bindings.size - 1)
+        } else if (text != null) {
             out.add(Piece.Text(text))
         } else if (expr != null) {
             out.add(Piece.Text(eval(expr, bindings).text))
@@ -288,29 +310,36 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         } else if (list != null) {
             val items = (eval(list, bindings) as? Val.Arr)?.items ?: return
             val depth = bindings.size
+            val seen = mutableSetOf<String>()
             for ((n, item) in items.withIndex()) {
                 bindings.add((node["item"]?.string ?: "") to item)
                 node["index"]?.string?.let { bindings.add(it to Val.Num(n.toDouble())) }
                 val k = node["key"]
-                val key = if (k != null && !k.isNull) eval(k, bindings).text else "$n"
-                nodes(node["body"], bindings, "$path[$key]", out)
+                val key = (if (k != null && !k.isNull) eval(k, bindings).text else "$n")
+                    .replace("%", "%25").replace("[", "%5B").replace("]", "%5D")
+                bindings.add("#" to Val.Str(key))
+                if (key.isEmpty()) out.add(Piece.Text("Missing row key"))
+                else if (seen.add(key)) nodes(node["body"], bindings, "$path[$key]", out)
+                else out.add(Piece.Text("Duplicate row key: $key"))
                 while (bindings.size > depth) bindings.removeAt(bindings.size - 1)
             }
         } else if (source != null) {
             val args = pairs(node["args"], bindings)
-            if (sources.none { it.name == source }) {
-                sources.add(SourceRequest(source, node["load"]?.string ?: "server", args,
-                    node["poll"]?.number?.toInt(), node["hideStale"]?.bool == true, node["status"]?.string))
+            val scope = Scope(screen.state, screen.params, bindings)
+            val target = scope.instance(node["instance"]?.string ?: source)
+            val loaded = data.firstOrNull { it.source == target && it.args == args }?.loaded
+            bindings.add((node["bind"]?.string ?: "data") to ((loaded as? Loaded.Value)?.value ?: Val.Undefined))
+            val period = node["poll"]?.let { it.number ?: (eval(it, bindings) as? Val.Num)?.value }
+            val poll = period?.takeIf { it in 1.0..86400.0 && it % 1.0 == 0.0 }?.toInt()
+            sources.add(SourceRequest(source, node["load"]?.string ?: "server", args, poll,
+                node["hideStale"]?.bool == true, node["status"]?.string?.let(scope::slot), target))
+            if (loaded !is Loaded.Value) suspended.add("$path.")
+            when (loaded) {
+                is Loaded.Value -> nodes(node["children"], bindings, path, out)
+                is Loaded.Failed -> out.add(Piece.Node(ResolvedNode.Failed(target, loaded.message, path)))
+                null -> out.add(Piece.Node(ResolvedNode.Loading(target, path)))
             }
-            when (val loaded = data.firstOrNull { it.source == source && it.args == args }?.loaded) {
-                is Loaded.Value -> {
-                    bindings.add((node["bind"]?.string ?: "data") to loaded.value)
-                    nodes(node["children"], bindings, path, out)
-                    bindings.removeAt(bindings.size - 1)
-                }
-                is Loaded.Failed -> out.add(Piece.Node(ResolvedNode.Failed(source, loaded.message, path)))
-                null -> out.add(Piece.Node(ResolvedNode.Loading(source, path)))
-            }
+            bindings.removeAt(bindings.size - 1)
         } else if (widget != null) {
             out.add(Piece.Node(widget(widget, node, bindings, path)))
         }
@@ -389,6 +418,10 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         }
         // A form has no way to send `null`, so such a field is left out.
         val fields = if (node["fields"] != null) pairs(node["fields"], bindings).filter { it.text != null } else null
+        val scope = Scope(screen.state, screen.params, bindings)
+        for (key in listOf("refresh", "invalidate", "more", "result")) {
+            attrs[key]?.string?.let { attrs[key] = Json.Str(if (key == "result") scope.slot(it) else scope.instance(it)) }
+        }
         val children = children(node["children"], bindings, path)
         return ResolvedNode.Widget(widget, path, attrs, style, on, fields, children)
     }

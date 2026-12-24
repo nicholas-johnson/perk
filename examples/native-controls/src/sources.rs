@@ -56,3 +56,15 @@ pub fn receipt(ctx: Ctx, body: Value, spend: bool) -> Result<Value, Error> {
     }
     Ok(json!({"status":"success", "data":{"operation":"sample", "credits":0}}))
 }
+
+#[derive(serde::Deserialize)]
+pub struct OriginalArgs {
+    id: String,
+}
+
+pub async fn original(_: &Ctx, args: OriginalArgs) -> Result<Value, Error> {
+    Ok(json!({"paragraph": {
+        "original_text": format!("Original {}", args.id),
+        "unused_note": "omitted by the native projection"
+    }}))
+}

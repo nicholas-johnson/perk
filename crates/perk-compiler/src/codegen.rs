@@ -95,7 +95,7 @@ pub(crate) struct Shape {
 
 impl Shape {
     /// Records a read of `path`; the value at its end is read whole.
-    fn read(&mut self, path: &[String]) {
+    pub(crate) fn read(&mut self, path: &[String]) {
         if self.whole {
             return;
         }
@@ -109,7 +109,7 @@ impl Shape {
     }
 
     /// Records that `path` exists (it is iterated) without reading it whole.
-    fn touch(&mut self, path: &[String]) {
+    pub(crate) fn touch(&mut self, path: &[String]) {
         if path.is_empty() {
             self.iterated = true;
         }
@@ -180,6 +180,7 @@ impl Shape {
 
 /// How one source is loaded on a page: where, and with which `args`.
 struct SourceUse {
+    native_client: bool,
     args: Vec<(String, Expr)>,
     /// `args` with positions removed, to compare two uses.
     canon: String,
@@ -556,6 +557,7 @@ pub(crate) fn generate_probed(page: &PageFile, opts: &Options, params: &[String]
 /// The phone screen: a state struct, a widget document, and the data
 /// endpoint projected to what that screen reads. No HTML and no JavaScript.
 pub struct NativeOutput {
+    pub plan: crate::native::plan::Plan,
     pub rust: String,
     pub has_data: bool,
     /// The screen's document, as JSON. Also `DOCUMENT` in `rust`.
@@ -563,7 +565,7 @@ pub struct NativeOutput {
 }
 
 pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String], breakpoints: perk_config::NativeBreakpoints) -> Result<NativeOutput, Diag> {
-    crate::native::check_view(page, params)?;
+    let handlers = crate::native::check_view(page, params)?;
     let script = match &page.script {
         Some((src, pos)) => script::parse(src, *pos)?,
         None => Script::default(),
@@ -616,14 +618,13 @@ pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String]
     // data, so the web's rules about what the browser can see do not apply.
     g.native_nodes(&nodes, &scope)?;
 
-    let mut data_shapes = BTreeMap::new();
-    reads(&nodes, &mut params.iter().map(|p| (p.clone(), None)).collect(), &mut data_shapes);
-    let document = crate::native::document(&nodes, &script.state, page.style.as_deref(), breakpoints)?;
-    let rust = g.native_module(&script.state, &document, &data_shapes)?;
-    Ok(NativeOutput { rust, has_data: !g.uses.is_empty(), document })
+    let plan = crate::native::plan::resolve(&mut nodes, &handlers)?;
+    let document = crate::native::document(&plan, &handlers, &nodes, &script.state, page.style.as_deref(), breakpoints)?;
+    let rust = g.native_module(&script.state, &document, &plan.shapes)?;
+    Ok(NativeOutput { plan, rust, has_data: !g.uses.is_empty(), document })
 }
 
-fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Result<(), Diag> {
+pub(crate) fn resolve_sources(nodes: &mut [Node], imports: &[script::SourceImport]) -> Result<(), Diag> {
     for node in nodes {
         match node {
             Node::Text(_) | Node::Expr { .. } | Node::Slot { .. } | Node::Html(_) => {}
@@ -938,9 +939,9 @@ impl Gen<'_> {
     }
 
     /// Checks a `<DataSource args>` and records it. Arguments can read
-    /// literals and route parameters, and for a client load, `$state`. Every
-    /// use of a source on one page must pass the same arguments.
-    fn use_source(&mut self, source: &str, load: Load, args: &[(String, Expr)], pos: usize, scope: &Scope) -> Result<(), Diag> {
+    /// literals and route parameters. Native client loads can also use state,
+    /// enclosing data and row bindings, with distinct arguments per instance.
+    fn use_source(&mut self, source: &str, load: Load, args: &[(String, Expr)], pos: usize, scope: &Scope, native_client: bool) -> Result<(), Diag> {
         self.check_source(source, pos)?;
         for (_, e) in args {
             let mut paths = Vec::new();
@@ -954,6 +955,7 @@ impl Gen<'_> {
                     continue;
                 }
                 match lookup(scope, root) {
+                    Some(Binding::Loop | Binding::Index | Binding::StateItem | Binding::ServerSource(_) | Binding::ClientSource(_)) if native_client => {}
                     Some(Binding::Param) if segs.is_empty() => {}
                     Some(Binding::Param) => return Err(Diag::new(at, "a route parameter is a string and has no fields")),
                     _ => {
@@ -963,11 +965,25 @@ impl Gen<'_> {
             }
         }
         let c = canon(args);
-        match self.uses.get(source) {
+        // A phone sends evaluated arguments with each __only request. Preserve
+        // shared literal/route defaults, but never bake a sibling's values or
+        // client-only bindings into the server argument builder.
+        let defaults = || args.iter().filter(|(_,e)| !native_client || e.roots().iter().all(|n|
+            self.is_state(n, scope) || matches!(lookup(scope, n), Some(Binding::Param))
+        )).cloned().collect::<Vec<_>>();
+        let common = defaults();
+        match self.uses.get_mut(source) {
+            Some(prev) if native_client && prev.native_client => {
+                // A later server use must agree with *all* client uses,
+                // even if it happens to match the first one.
+                if prev.canon != c { prev.canon.clear(); }
+                prev.args.retain(|a| common.iter().any(|b| canon(std::slice::from_ref(a)) == canon(std::slice::from_ref(b))));
+                Ok(())
+            }
             Some(prev) if prev.canon != c => Err(Diag::new(pos, format!("`{source}` is loaded twice on this page with different `args`")).help("a page loads each source once; give both `<DataSource>`s the same `args`, or split the source")),
-            Some(_) => Ok(()),
+            Some(prev) => { prev.native_client = false; Ok(()) }
             None => {
-                self.uses.insert(source.to_owned(), SourceUse { args: args.to_vec(), canon: c });
+                self.uses.insert(source.to_owned(), SourceUse { native_client, args: common, canon: c });
                 Ok(())
             }
         }
@@ -1249,8 +1265,8 @@ impl Gen<'_> {
                     self.native_nodes(body, &inner)?;
                 }
                 Node::Source { views, pos, .. } if views.stream => return Err(Diag::new(*pos, "native screens cannot stream HTML")),
-                Node::Source { source, load, bind, body, pos, args, .. } => {
-                    self.use_source(source, *load, args, *pos, scope)?;
+                Node::Source { source, load, bind, body, pos, args, views, .. } => {
+                    self.use_source(source, *load, args, *pos, scope, *load == Load::Client)?;
                     let binding = match load {
                         Load::Server => {
                             if !self.server_sources.contains(source) {
@@ -1265,6 +1281,9 @@ impl Gen<'_> {
                     };
                     let mut inner = scope.clone();
                     inner.push((bind.clone(), binding));
+                    if let Some(interval) = &views.interval {
+                        self.rs_val(interval, &inner)?;
+                    }
                     self.native_nodes(body, &inner)?;
                 }
             }
@@ -1410,7 +1429,7 @@ impl Gen<'_> {
                 for key in &views.depends {
                     self.dependencies.entry(key.clone()).or_default().insert(source.clone());
                 }
-                self.use_source(source, Load::Server, args, *pos, scope)?;
+                self.use_source(source, Load::Server, args, *pos, scope, false)?;
                 if !self.server_sources.contains(source) {
                     self.server_sources.push(source.clone());
                 }
@@ -2025,7 +2044,7 @@ impl Gen<'_> {
                 for key in &views.depends {
                     self.dependencies.entry(key.clone()).or_default().insert(source.clone());
                 }
-                self.use_source(source, Load::Client, args, *pos, scope)?;
+                self.use_source(source, Load::Client, args, *pos, scope, false)?;
                 self.client_sources.insert(source.clone());
                 // Arguments that read `$state` are sent by the browser, so the
                 // block loads again when that state changes.

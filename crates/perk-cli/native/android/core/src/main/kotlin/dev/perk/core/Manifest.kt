@@ -20,7 +20,7 @@ class Manifest(json: Json) {
     val notFound: Json?
 
     init {
-        if (json["v"]?.number != DOCUMENT_VERSION.toDouble()) {
+        if (json["v"]?.number != 1.0 && json["v"]?.number != DOCUMENT_VERSION.toDouble()) {
             throw ConfigError("screens.json is for another version of the Perk runtime. Build the app again with `perk native`.")
         }
         val routes = ArrayList<Route>()

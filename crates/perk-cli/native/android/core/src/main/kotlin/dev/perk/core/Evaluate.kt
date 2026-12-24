@@ -13,10 +13,17 @@ class Scope(
     val params: Map<String, String>,
     val bindings: List<Pair<String, Val>> = emptyList(),
 ) {
+    fun slot(name: String) = bindings.lastOrNull { it.first == "@$name" }?.second?.text ?: name
+
+    fun instance(name: String): String {
+        val depth = name.substringAfter('#', "").toIntOrNull() ?: return name
+        return name.substringBefore('#') + bindings.filter { it.first == "#" }.take(depth).joinToString("") { "[" + it.second.text + "]" }
+    }
+
     fun lookup(name: String): Val {
         bindings.lastOrNull { it.first == name }?.let { return it.second }
         params[name]?.let { return Val.Str(it) }
-        return state[name] ?: Val.Undefined
+        return state[slot(name)] ?: state[name] ?: Val.Undefined
     }
 }
 
@@ -104,7 +111,7 @@ object Evaluate {
     fun assign(handler: Json, scope: Scope, value: String?): Pair<String, Val>? {
         val name = handler["set"]?.string ?: return null
         val op = handler["op"]?.string ?: return null
-        val current = scope.state[name] ?: Val.Undefined
+        val current = scope.lookup(name)
         val param = handler["param"]?.string
         val inner = if (param != null && value != null) {
             val schema = handler["inputType"]
@@ -131,6 +138,6 @@ object Evaluate {
             "--" -> Val.Num(current.number - 1)
             else -> return null
         }
-        return name to next
+        return scope.slot(name) to next
     }
 }

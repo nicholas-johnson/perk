@@ -18,7 +18,7 @@ public struct Manifest: Sendable {
     public let notFound: JSON?
 
     public init(json: JSON) throws {
-        guard json["v"]?.number == Double(documentVersion) else {
+        guard json["v"]?.number == 1 || json["v"]?.number == Double(documentVersion) else {
             throw ConfigError("screens.json is for another version of the Perk runtime. Build the app again with `perk native`.")
         }
         var routes: [Route] = []

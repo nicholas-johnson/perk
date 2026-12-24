@@ -363,10 +363,6 @@ pub(crate) fn prepare_files(routes_dir: &Path, css_scope: bool, render_markdown:
         let layouts = layouts.iter().map(|l| l.rel.to_string_lossy().replace('\\', "/")).collect();
         let not_found = f.route_rel == Path::new("404.perk");
         if f.client == Client::Native {
-            if let Err(d) = native::check_view(&page, &names) {
-                errors.push_str(&render_diag(&spans, &d));
-                continue;
-            }
             pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layouts, layout_css, not_found, error_page, markdown: None });
         } else {
             pages.push(PreparedPage { display: f.display.clone(), rel: f.rel.clone(), pattern, params: names, optional, page, client: f.client, layouts, layout_css, not_found, error_page, markdown });
@@ -567,6 +563,22 @@ fn scope_for(parsed: &[Parsed], ids: &[usize], page: &Parsed) -> Scope {
         (markdown::Item { fields }, Vec::new())
     };
     Scope { page: item, headings, pages }
+}
+
+/// Resolve one screen without compiling unrelated pages or running an app build.
+pub(crate) fn native_match(root: &Path, path: &str) -> Result<(PathBuf, BTreeMap<String,String>),String> {
+    let mut files = Vec::new();
+    collect(root, root, &mut files).map_err(|e|e.to_string())?;
+    files.into_iter().filter(|f| native::is_native_file(f) && !f.ends_with("layout.native.perk"))
+        .filter_map(|f| {
+            let (pattern,params) = route_pattern(&native::route_rel(&f)).ok()?;
+            let optional: Vec<_> = params.iter().filter(|p| p.kind == ParamKind::Optional).map(|p|p.name.as_str()).collect();
+            let (score,pairs) = perk_config::routing::match_path(&pattern,&optional,path)?;
+            let mut args:BTreeMap<_,_> = pairs.into_iter().collect();
+            for key in optional {args.entry(key.to_string()).or_default();}
+            Some((score,(f,args)))
+        }).max_by_key(|(score,_)|score.clone()).map(|(_,v)|v)
+        .ok_or_else(||format!("no native screen matches {path}"))
 }
 
 fn collect(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -811,6 +823,7 @@ fn check_state(layouts: &[&Parsed], page: &Parsed, components: &Set, markdown: b
                 let Some(nested) = components.by_path.get(path) else {
                     continue;
                 };
+                if f.client == Client::Native { continue; }
                 for name in &nested.state {
                     if let Some(prev) = seen.get(name) {
                         let pos = nested.src.find(&format!("let {name}")).unwrap_or(0);
@@ -1252,7 +1265,8 @@ fn shift_nodes(nodes: &mut [Node], delta: usize) {
                 *pos += delta;
                 shift_nodes(body, delta);
             }
-            Node::Source { body, pos, args, .. } => {
+            Node::Source { body, pos, args, views, .. } => {
+                if let Some(e) = &mut views.interval { shift_expr(e, delta); }
                 *pos += delta;
                 for (_, e) in args {
                     shift_expr(e, delta);

@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 mod accessibility;
+mod inspection;
+pub use inspection::{NativeInspection, inspect_native, native_baseline_016, native_widgets};
 mod check;
 pub use check::TemplateChecker;
 pub mod virtual_ts;
@@ -144,7 +146,7 @@ fn analyze(root: &Path, path: &Path, buffers: &Buffers) -> BTreeMap<String, code
                     .map(|p| projections = p.projections)
             }
             native::Client::Native => {
-                codegen::generate_native(&page.page, &opts, &page.params, Default::default()).map(|_| ())
+                codegen::generate_native(&page.page, &opts, &page.params, Default::default()).map(|p| projections = p.plan.shapes)
             }
         };
         if let Err(d) = result {

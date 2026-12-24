@@ -528,7 +528,41 @@ fn screens() {
     let q_rust_2: &[(&str, Option<&str>)] = &[("q", Some("rust")), ("page", Some("2")), ("kind", Some("post"))];
     let picks = json!({ "items": [{ "id": "a", "text": "Ada" }, { "id": "b", "text": "Bea 😀" }] });
 
+    let editors = editor_screens();
+    let double = document(&editors, "/editors");
+    let requests = Screen::open(double,&BTreeMap::new()).unwrap().resolve(&[]).sources;
+    let loaded_b = loaded(requests[1]["instance"].as_str().unwrap(), &[("id",Some("B"))],
+        json!({"paragraph":{"original_text":"Initial B"}}));
+    let nested = compile("dependent-poll", &[("index.native.perk".into(),r#"
+        <script>import { book, chapter } from "$sources"; let muted = $state(false);</script>
+        <Screen>
+          <Button onclick={() => muted = !muted}>Mute</Button>
+          <DataSource source={book} load="server" let:b>
+            {#if b.id}
+              <DataSource source={chapter} load="client" args={{ id: b.id }} let:c
+                poll={muted || !c.title ? null : c.closed ? 30 : c.live ? 3 : 8}>
+                <Text>{c.title}</Text>
+              </DataSource>
+            {/if}
+          </DataSource>
+        </Screen>"#.into())]);
     let cases = vec![
+        run("editors",double,&[],vec![
+            Step::Event(&[0,0,0,1],"input",Some("A draft")),
+            Step::Data(vec![loaded_b]),
+            Step::Event(&[0,0,1,2],"click",None),
+            Step::Event(&[0,0,6,1],"input",Some("B draft")),
+            Step::Event(&[0,0,2],"click",None),
+            Step::Event(&[0,0,3],"click",None),
+            Step::Event(&[0,0,4],"click",None),
+        ]),
+        run("dependent poll",document(&nested,"/"),&[],vec![
+            Step::Data(vec![loaded("book",&[],json!({"id":"1"}))]),
+            Step::Data(vec![loaded("book",&[],json!({"id":"1"})),loaded("chapter",&[("id",Some("1"))],json!({"live":true,"title":"Intro"}))]),
+            Step::Event(&[0,0],"click",None),
+            Step::Event(&[0,0],"click",None),
+            Step::Data(vec![loaded("book",&[],json!({"id":"2"}))]),
+        ]),
         run("controls", document(&compiled, "/controls"), &[], vec![
             Step::Event(&[0, 0], "input", Some("true")),
             Step::Event(&[0, 1], "input", Some("3")),
@@ -991,11 +1025,55 @@ fn grant_is_resolved_from_the_server_only() {
     assert!(!bundle.to_string().contains(grant));
     let node = &doc["tree"][0]["children"][0]["children"][0];
     assert_eq!(node["attrs"]["grant"], json!({"path":["data","grant"]}));
-    let screen = Screen::open(doc, &BTreeMap::new()).unwrap();
+    let mut screen = Screen::open(doc, &BTreeMap::new()).unwrap();
     assert!(!screen.resolve(&[]).to_json().to_string().contains("WebView"));
     let view = screen.resolve(&[loaded("launch", &[], json!({"grant":grant}))]);
     let attrs = &view.tree[0]["children"][0]["attrs"];
     assert_eq!(attrs["grant"], grant);
     assert_eq!(attrs["exchange"], "https://embed.example.org/launch");
     assert_eq!(attrs["src"], "https://embed.example.org/document");
+}
+
+fn editor_screens() -> Value {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-controls/src");
+    compile("two-editors", &["editors", "../lib/Editor"].map(|name| {
+        let file = format!("{name}.native.perk");
+        let src = std::fs::read_to_string(dir.join("routes").join(&file)).unwrap();
+        (file, src)
+    }))
+}
+
+#[test]
+fn two_editors() {
+    let screens = editor_screens();
+    let doc = document(&screens, "/editors");
+    let mut screen = Screen::open(doc, &BTreeMap::new()).unwrap();
+    let mut r = screen.resolve(&[]);
+    assert_eq!(r.sources.len(), 4);
+    for (index, text) in [(0,"first"), (1,"second"), (6,"local B")] {
+        let id = widget_id(&r.tree, &[0,0,index,1]);
+        assert!(screen.dispatch(&r, &id, "input", Some(text)));
+        r = screen.resolve(&[]);
+    }
+    let drafts = |r: &perk_native_spec::Resolved| {
+        r.tree[0]["children"][0]["children"].as_array().unwrap().iter()
+            .filter(|n| n["widget"] == "Stack")
+            .map(|n| n["children"][1]["attrs"]["value"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(drafts(&r), ["first","second","","local B"]);
+    let mut prepended = screen.clone();
+    prepended.state.insert("rows".into(), from_json(&json!(["C", "A", "B"])));
+    assert_eq!(drafts(&prepended.resolve(&[])), ["first", "second", "", "", "local B"]);
+    prepended.state.insert("rows".into(), from_json(&json!(["A", "A", ""])));
+    let invalid = prepended.resolve(&[]);
+    assert_eq!(invalid.sources.len(), 3);
+    let rendered = invalid.to_json().to_string();
+    assert!(rendered.contains("Duplicate row key: A") && rendered.contains("Missing row key"));
+    for (button, expected) in [(2,vec!["first","second","local B",""]), (3,vec!["first","second",""]), (4,vec!["first","second","",""])] {
+        let id = widget_id(&r.tree, &[0,0,button]);
+        assert!(screen.dispatch(&r, &id, "click", None));
+        r = screen.resolve(&[]);
+        assert_eq!(drafts(&r), expected);
+    }
 }

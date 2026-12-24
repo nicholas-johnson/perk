@@ -35,6 +35,10 @@ async fn main() {
             ctx.insert("active", id)?;
             Ok(perk::Redirect::to("/profile"))
         })
+        .command("/demo/suggest", |_, body| async move {
+            // Echo synthetic values without persisting drafts.
+            Ok(serde_json::json!({"status":"success", "data":{"id":body["id"],"draft":body["draft"]}}))
+        })
         .command("/demo/spend", |ctx, body| async move {
             sources::receipt(ctx, body, true)
         })
@@ -102,4 +106,24 @@ async fn receive_photo(
         return Err(perk::Error::BadRequest("Choose an image".into()));
     }
     Ok(perk::Redirect::to("/media"))
+}
+
+#[tokio::test]
+async fn editor_arguments_and_handler_projection_reach_the_server() {
+    use axum::{body::{Body, to_bytes}, http::Request};
+    use tower::ServiceExt;
+
+    let app = perk::App::new(generated::manifest(), AppState::default());
+    assert_eq!(app.native_screens(), include_str!(concat!(env!("OUT_DIR"), "/perk_native/screens.json")));
+    let router = app.into_router().await.unwrap();
+    for id in ["A", "B"] {
+        let request = Request::get(format!("/editors/__data.json?__client=native&__only=original&id={id}"))
+            .header("host", "localhost")
+            .header("perk-client", "native")
+            .body(Body::empty()).unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["s"], serde_json::json!({"original":{"paragraph":{"original_text":format!("Original {id}")}}}));
+    }
 }

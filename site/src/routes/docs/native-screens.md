@@ -565,6 +565,41 @@ The web handoff payload keeps using the web template's reads. A field the phone 
 
 A prerendered route's static `__data.json` is the web shape, and only when the query has no `__only`. `__client=native` always runs live. A phone-only screen that loads a source gets an endpoint and no HTML route. A screen that loads nothing has no endpoint. A screen that loads a source cannot be part of a `[build] output = "static"` site, for the same reason a client load cannot: it needs the server.
 
+### Independent and dependent reads
+
+A native component gets its own local `$state` at every call site. Inside an `{#each}`, give the row a stable key such as `(item.id)`. Reordering a row or refreshing its data preserves its draft. Removing it discards its local state and detaches its outstanding reads. Reinserting that key starts a new editor. Duplicate keys are reported on screen. Leave state in the parent only when it really is shared.
+
+Two client loads can use one resolver with different arguments. Equivalent initial reads on one screen can share a request. Status, retry, refresh, pagination and command invalidation belong to each instance. A button inside a source can still use its name. Give siblings distinct aliases when a button outside their bodies needs to choose.
+
+```perk partial
+<DataSource source={chapter} as="left" load="client" args={{ id: "A" }} let:a>
+  <Text>{a.title}</Text>
+</DataSource>
+<DataSource source={chapter} as="right" load="client" args={{ id: "B" }} let:b>
+  <Text>{b.title}</Text>
+</DataSource>
+<Button refresh="right">Refresh B</Button>
+```
+
+The alias is local to the screen. The server still sees `__only=chapter` and returns `s.chapter`. Each resolver has one projection per route that includes fields needed by all its uses. Distinct arguments require client loads. The initial server batch still loads each resolver once.
+
+```perk partial
+<DataSource source={book} load="server" let:story>
+  {#if story.featuredChapterId}
+    <DataSource source={chapter} load="client" let:item
+      args={{ id: story.featuredChapterId }}
+      poll={muted ? null : item.closed ? 30 : item.live ? 3 : 8}>
+      <Text>{item.title}</Text>
+    </DataSource>
+  {/if}
+</DataSource>
+```
+
+Declare `muted` as boolean state. The child starts only when the ID is present. A different ID detaches the old request. A response for the old ID cannot replace the new result. Fields read only in an argument, a timer or an assignment count towards the projection. Loading once per distinct row argument can be expensive. Prefer a batched resolver for long lists.
+
+Polling accepts a literal or an expression. An interval is 1–86400 whole seconds. `null` pauses the timer without suppressing the initial load. The result is initially unavailable, so provide a fallback such as `8`. Changing the interval replaces the timer. Resuming after a pause asks for a fresh result. A timer skips ticks while its request is pending. Keep writes such as renewing a lease in a separate command.
+
+
 ## The same session
 
 Sign-in is one action. The browser posts the form with the cookie, the origin check and the CSRF token, and gets a `303`. The phone names itself and posts the same fields:
@@ -626,7 +661,7 @@ Declare `state`, `note`, `focused`, `operation` and `result` as writable `$state
 
 Choose and persist a unique operation ID before a spend. Keep another spend disabled while the outcome is pending or unknown. Offer a separate `command="/receipt"` with the same ID and profile. Store a durable receipt atomically with the debit, deduplicate on the server, and check the balance at commit. The [native-controls example](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls) uses a single synthetic operation per profile with in-memory receipts.
 
-`refresh` and `invalidate` name a source on this screen. `status` tracks `loading`, `fresh`, `stale` during a refresh with visible cached data, or `failed`. `hideStale` removes the source’s contents during refresh and after failure, keeping the spend button unavailable until a fresh balance arrives. `poll` takes 1–86400 seconds and pauses when the screen is covered or the app is in the background.
+`refresh` and `invalidate` name a source on this screen. `status` tracks `loading`, `fresh`, `stale` during a refresh with visible cached data, or `failed`. `hideStale` removes the source’s contents during refresh and after failure, keeping the spend button unavailable until a fresh balance arrives. `poll` takes a [literal or expression](#independent-and-dependent-reads) in seconds and pauses when the screen is covered or the app is in the background.
 
 ## What the app does
 

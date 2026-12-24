@@ -55,6 +55,7 @@ impl Gen<'_> {
                 self.uses.insert(
                     root.clone(),
                     SourceUse {
+                        native_client: false,
                         args: vec![],
                         canon: canon(&[]),
                     },

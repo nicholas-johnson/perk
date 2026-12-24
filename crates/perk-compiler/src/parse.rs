@@ -806,6 +806,11 @@ impl<'a> Parser<'a> {
                 (n, AttrValue::Bare) if n.starts_with("let:") => bind = n[4..].to_owned(),
                 ("hideStale", AttrValue::Bare) if self.native => views.hide_stale = true,
                 ("status", AttrValue::Static(v)) if self.native && is_ident(&v) => views.status = Some(v),
+                ("as", AttrValue::Static(v)) if self.native && is_ident(&v) => views.alias = Some(v),
+                ("poll", AttrValue::Parts(mut parts)) if self.native && parts.len() == 1 => {
+                    let Some(Part::Expr(e)) = parts.pop() else { return Err(Diag::new(pos, "poll needs an interval expression")); };
+                    views.interval = Some(e);
+                }
                 ("poll", AttrValue::Static(v)) if self.native => {
                     views.poll = Some(v.parse::<u32>().ok().filter(|s| (1..=86400).contains(s))
                         .ok_or_else(|| Diag::new(pos, "poll must be a whole number of seconds from 1 to 86400"))?);

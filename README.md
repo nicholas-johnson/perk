@@ -12,7 +12,7 @@ the interactive parts. Readers get HTML they can use before JavaScript runs.
 
 [Build your first page](https://perk-rs.com/tutorials/your-first-page/) · [Documentation](https://perk-rs.com/docs/) · [Examples](examples) · [Benchmarks](https://perk-rs.com/benchmark/) · [CLI on crates.io](https://crates.io/crates/perk-cli)
 
-**[New in 0.16](https://perk-rs.com/docs/perk-0-16/)** · Share native controls and themes across screens, protect profile data, handle JSON action results and stream large uploads.
+**[New in 0.17](site/src/routes/docs/perk-0-17.md)** · Reuse native editors, load related records, pause polling and replay screen interactions from the CLI.
 
 [Deploy the Hello example to Render](https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk) as a static site. Review the settings in Render before confirming.
 
@@ -49,6 +49,8 @@ a static site with a `public/` directory and a GitHub Pages workflow.
 | `perk build [dir]` | Release build, then the app's own `build` (prerender into `dist/`) |
 | `perk serve [addr]` | Release build, then the app's own `serve` |
 | `perk native run macos` | Opens a local SwiftUI debug app on macOS 14 or newer |
+| `perk native inspect /editors --json` | Shows source instances, writable state, timers and projected fields |
+| `perk native replay /editors tests/editors.json` | Runs an offline [interaction fixture](examples/native-controls/tests/editors.json) |
 | `perk native build macos` | Builds and verifies an ad hoc signed release `.app` for local use |
 | `perk native run ios` | Builds the `.native.perk` screens into an iOS or Android app and opens it; `native build` makes the file a store takes |
 
@@ -461,7 +463,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.16", features = ["redis"] }
+perk = { version = "0.17", features = ["redis"] }
 ```
 
 ```rust
@@ -569,7 +571,7 @@ appear in document order even with JavaScript disabled.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.16 versions of the CLI, compiler and runtime. See the [compatibility and upgrade guide](site/src/routes/docs/compatibility.md) before deploying a new version.
+Use matching 0.17 versions of the CLI, compiler and runtime. See the [compatibility and upgrade guide](site/src/routes/docs/compatibility.md) before deploying a new version.
 
 ### Components
 

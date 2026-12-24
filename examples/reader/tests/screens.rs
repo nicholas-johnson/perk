@@ -92,7 +92,7 @@ async fn login(app: &Router) -> String {
     reply["token"].as_str().unwrap().into()
 }
 
-async fn load(app: &Router, path: &str, screen: &Screen, token: &str) -> Vec<DataEntry> {
+async fn load(app: &Router, path: &str, screen: &mut Screen, token: &str) -> Vec<DataEntry> {
     let data = request(app, &data_url(path, &[], None), token, &[]).await;
     screen
         .resolve(&[])
@@ -125,9 +125,9 @@ async fn catalogue_to_chapter_preserves_strings_and_limits_the_preview() {
         ("preview", 1),
     ] {
         let path = format!("/chapter/{slug}");
-        let screen = follow("/work", &path);
+        let mut screen = follow("/work", &path);
         assert_eq!(screen.params["slug"], slug);
-        let data = load(&app, &path, &screen, "").await;
+        let data = load(&app, &path, &mut screen, "").await;
         let view = screen.resolve(&data);
         let attrs = web(&view, "body");
         assert_eq!(attrs["value-restore"], "");
@@ -166,7 +166,7 @@ async fn local_anchor_wins_over_saved_position_including_backward_edits() {
     .await;
     let path = "/chapter/coast";
     let mut screen = follow("/work", path);
-    let data = load(&app, path, &screen, &token).await;
+    let data = load(&app, path, &mut screen, &token).await;
     let view = screen.resolve(&data);
     assert_eq!(web(&view, "body")["value-restore"], saved);
     let pref = widget(&view, "Preference", "key", "coast");
@@ -189,7 +189,7 @@ async fn editor_opens_empty_and_saved_drafts_and_tracks_acknowledgements() {
     let app = reader::app().into_router().await.unwrap();
     let token = login(&app).await;
     let mut screen = follow("/work", "/editor");
-    let empty = load(&app, "/editor", &screen, &token).await;
+    let empty = load(&app, "/editor", &mut screen, &token).await;
     assert_eq!(web(&screen.resolve(&empty), "editor")["value-open"], "");
     let saved = json!({"text":"One\nعربي & <text>","revision":"r1"}).to_string();
     request(
@@ -199,7 +199,7 @@ async fn editor_opens_empty_and_saved_drafts_and_tracks_acknowledgements() {
         &[("key", "draft"), ("value", &saved), ("write_id", "r1")],
     )
     .await;
-    let data = load(&app, "/editor", &screen, &token).await;
+    let data = load(&app, "/editor", &mut screen, &token).await;
     let view = screen.resolve(&data);
     assert_eq!(web(&view, "editor")["value-open"], saved);
     assert_eq!(web(&view, "editor")["guard"], "confirm");

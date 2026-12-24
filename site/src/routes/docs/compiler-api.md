@@ -9,10 +9,16 @@ order: 603
 
 ```toml
 [build-dependencies]
-perk-compiler = "0.16"
+perk-compiler = "0.17"
 ```
 
 The crate exposes three functions for builds (`build_script`, `compile`, `runtime_js`), one for compiling a single page in isolation (`compile_page`), and the types they use.
+
+## Inspect a native route
+
+The `perk_compiler::tooling` module exposes the analysis used by [`perk native inspect`](/docs/cli/#inspect-and-replay-native-screens). Pass an app directory containing `src/routes` and a concrete local path to `inspect_native(root, path)`. The returned `NativeInspection` holds a JSON `report`, the compiled `document` and the matched route `params`. Archive only the report. The compiler reads local source files without running resolvers.
+
+Use `native_widgets()` to read available widget attributes, bindings and events. Use `native_baseline_016(root, path)` on a 0.16 source checkout to reconstruct its field selection for an upgrade comparison.
 
 ## build_script
 

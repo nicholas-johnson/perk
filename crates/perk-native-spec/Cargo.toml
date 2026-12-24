@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-perk = { path = "../perk" }
+perk = { path = "../perk", features = ["native-eval"] }
 serde_json = "1"
 
 [dev-dependencies]

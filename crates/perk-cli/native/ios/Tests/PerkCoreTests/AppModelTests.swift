@@ -56,6 +56,7 @@ final class AppModelTests: XCTestCase {
                 screen("/", "counter"),
                 screen("/todos", "todos"),
                 screen("/requests", "requests"),
+                screen("/editors", "editors"),
                 screen("/search", "search"),
                 screen("/blog/{slug}", "blog post", params: ["slug"]),
                 screen("/login", "counter"),
@@ -336,6 +337,37 @@ final class AppModelTests: XCTestCase {
 }
 
 extension AppModelTests {
+    func testIndependentEditorsShareOnlyEquivalentReads() async throws {
+        let server = FakeServer()
+        let (app, _) = try app(server)
+        server.answer { request in
+            if request.method == "POST" { return (200, #"{"status":"success"}"#) }
+            let id = request.url.contains("id=A") ? "A" : "B"
+            return (200, #"{"s":{"original":{"paragraph":{"original_text":"Original \#(id)"}}}}"#)
+        }
+        app.open("/editors", from: app.stack[0])
+        await settle()
+        let page = try XCTUnwrap(app.stack.last)
+        XCTAssertEqual(server.requests.filter { $0.url.contains("__only=original") }.count, 2)
+        XCTAssertEqual(texts(page.resolved.tree).filter { $0.hasSuffix("fresh") }.count, 4)
+        func buttons(_ attribute: String) -> [ResolvedWidget] {
+            widgets(page.resolved.tree, named: "Button").filter { $0.attr(attribute) != nil }
+        }
+        let rowB = try XCTUnwrap(widgets(page.resolved.tree, named: "TextField").last)
+        page.send(id: rowB.id, event: "input", value: "Edited")
+        let save = try XCTUnwrap(buttons("command").last)
+        await page.submit(save)
+        XCTAssertEqual(texts(page.resolved.tree).filter { $0 == "success" }.count, 1)
+        let payload = try JSON.parse(XCTUnwrap(server.requests.last?.body))
+        XCTAssertEqual(payload["draft"]?.string, "Edited")
+        XCTAssertEqual(payload["id"]?.string, "B")
+        page.refresh(source: try XCTUnwrap(buttons("refresh").last?.attr("refresh")))
+        XCTAssertEqual(texts(page.resolved.tree).filter { $0.contains("stale") }.count, 1)
+        await settle()
+        XCTAssertEqual(server.requests.filter { $0.url.contains("id=B") }.count, 2)
+        XCTAssertEqual(widgets(page.resolved.tree, named: "TextField").map { $0.attr("value") }, ["", "", "", "Edited"])
+    }
+
     func testPrivateRefreshFormAndCommands() async throws {
         let server = FakeServer()
         let (app, tokens) = try app(server, token: "same")

@@ -203,7 +203,15 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
             Ok(s) => {
                 let names = s.state.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
                 let defaults = s.defaults.iter().cloned().collect::<BTreeMap<_, _>>();
-                (script::without_components(body), names, s.state, defaults, s.components)
+                let body = if crate::native::is_native_file(&path) {
+                    // Local declarations are instantiated at the call site, before substituting props.
+                    let mut imports = String::new();
+                    for import in &s.source_imports {
+                        imports.push_str(&format!("import {{ {} as {} }} from \"$sources\";\n", import.name, import.local));
+                    }
+                    imports + &s.rest
+                } else { script::without_components(body) };
+                (body, names, s.state, defaults, s.components)
             }
             Err(d) => return Err(d.render(&display, &src)),
         },
@@ -378,7 +386,7 @@ fn instance_names(imports: &[CompImport], set: &Set, prelude: &str) -> BTreeSet<
         let Some(comp) = set.by_path.get(&import.path) else { continue };
         for path in &comp.chain {
             if let Some(nested) = set.by_path.get(path) {
-                names.extend(nested.state.iter().cloned());
+                if !crate::native::is_native_file(path) { names.extend(nested.state.iter().cloned()); }
             }
         }
     }
@@ -661,6 +669,17 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     let provided = provided.into_iter().map(|(k, v)| (local(k), v)).collect();
     let callbacks = callbacks.into_iter().map(|(k, v)| (local(k), v)).collect();
     let mut nodes = comp.nodes.clone();
+    let native = crate::native::is_native_file(&comp.path);
+    let mut locals = BTreeMap::new();
+    if native {
+        let site: u32 = set.uses.borrow().values().sum();
+        for (key, init) in &comp.state_init {
+            let name = format!("__perkC{site}_{key}");
+            locals.insert(key.clone(), name.clone());
+            writeln_script(&mut set.scripts.borrow_mut(), &format!("let {name} = $state({});\n", expr_source(init)));
+        }
+        rename_nodes(&mut nodes, &locals, &mut Vec::new());
+    }
     if let Err(d) = subst_nodes(&mut nodes, &provided, &callbacks, &comp.protected, &mut Vec::new()) {
         diags.push(d);
     }
@@ -697,7 +716,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
         *n += 1;
         nth
     };
-    if nth > 0 {
+    if !native && nth > 0 {
         let mut map = BTreeMap::new();
         for (state_name, init) in &comp.state_init {
             let renamed = format!("__{state_name}_{nth}");
@@ -717,7 +736,17 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             diags.push(Diag::new(pos, format!("`<{name}>` needs an element to carry `slot`")).help("the `slot` attribute is placed on the component's root element"));
         }
     }
-    if crate::testing::enabled() && !crate::native::is_native_file(&comp.path) {
+    if native {
+        // Compiler-only boundary. Never put a synthetic widget in the UI tree.
+        let attrs = locals.into_iter().map(|(name, root)| Attr {
+            name, pos, value: AttrValue::Parts(vec![Part::Expr(Expr::Path { root, segs: vec![], pos })])
+        }).collect();
+        nodes = vec![Node::Element(crate::parse::Element {
+            id: 0, tag: format!("\0{name}"), attrs, children: nodes,
+            pos, void: false, scope: crate::parse::ScopeMark::Plain,
+        })];
+    }
+    if crate::testing::enabled() && !native {
         nodes.insert(0, Node::Text(format!("\0perk-test-component:{}", comp.display)));
         nodes.push(Node::Text("\0perk-test-component:".into()));
     }
@@ -763,6 +792,12 @@ fn rename_nodes(nodes: &mut [Node], map: &BTreeMap<String, String>, bound: &mut 
             Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Expr { expr, .. } => rename_expr(expr, map, bound),
             Node::Element(e) => {
+                if e.tag == "Button" {
+                    for a in &mut e.attrs {
+                        if a.name == "result" && let AttrValue::Static(name) = &mut a.value
+                            && let Some(to) = map.get(name) { *name = to.clone(); }
+                    }
+                }
                 rename_attrs(&mut e.attrs, map, bound);
                 rename_nodes(&mut e.children, map, bound);
             }
@@ -788,12 +823,14 @@ fn rename_nodes(nodes: &mut [Node], map: &BTreeMap<String, String>, bound: &mut 
                 rename_nodes(body, map, bound);
                 bound.truncate(n);
             }
-            Node::Source { args, bind, body, .. } => {
+            Node::Source { args, bind, body, views, .. } => {
+                if let Some(name) = &mut views.status && let Some(to) = map.get(name) { *name = to.clone(); }
                 for (_, e) in args {
                     rename_expr(e, map, bound);
                 }
                 let n = bound.len();
                 bound.push(bind.clone());
+                if let Some(e) = &mut views.interval { rename_expr(e, map, bound); }
                 rename_nodes(body, map, bound);
                 bound.truncate(n);
             }
@@ -866,6 +903,18 @@ fn meaningful(nodes: &[Node]) -> bool {
 
 pub(crate) fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, callbacks: &BTreeMap<String,String>, protected: &BTreeSet<String>, bound: &mut Vec<String>) -> Result<(), Diag> {
     for n in nodes {
+        // Native status and result carry names. Forward writable props
+        // through nested components just like bind:value.
+        let forward = |name: &mut String| {
+            if let Some(Expr::Path { root, segs, .. }) = props.get(name) && segs.is_empty() {
+                *name = root.clone();
+            }
+        };
+        if let Node::Element(e) = n && e.tag == "Button" {
+            for a in &mut e.attrs {
+                if a.name == "result" && let AttrValue::Static(name) = &mut a.value { forward(name); }
+            }
+        }
         match n {
             Node::Text(_) | Node::Slot { .. } | Node::Html(_) => {}
             Node::Expr { expr, .. } => subst_expr(expr, props, protected, bound)?,
@@ -912,12 +961,14 @@ pub(crate) fn subst_nodes(nodes: &mut [Node], props: &BTreeMap<String, Expr>, ca
                 subst_nodes(body, props, callbacks, protected, bound)?;
                 bound.truncate(n);
             }
-            Node::Source { body, bind, args, .. } => {
+            Node::Source { body, bind, args, views, .. } => {
+                if let Some(name) = &mut views.status { forward(name); }
                 for (_, e) in args.iter_mut() {
                     subst_expr(e, props, protected, bound)?;
                 }
                 let n = bound.len();
                 bound.push(bind.clone());
+                if let Some(e) = &mut views.interval { subst_expr(e, props, protected, bound)?; }
                 subst_nodes(body, props, callbacks, protected, bound)?;
                 bound.truncate(n);
             }
@@ -1126,12 +1177,13 @@ fn collect(nodes: &[Node], state: &BTreeSet<String>, bound: &mut Vec<String>, pr
                 collect(body, state, bound, props, handlers);
                 bound.truncate(n);
             }
-            Node::Source { bind, body, args, .. } => {
+            Node::Source { bind, body, args, views, .. } => {
                 for (_, e) in args {
                     expr_roots(e, state, bound, props);
                 }
                 let n = bound.len();
                 bound.push(bind.clone());
+                if let Some(e) = &views.interval { expr_roots(e, state, bound, props); }
                 collect(body, state, bound, props, handlers);
                 bound.truncate(n);
             }

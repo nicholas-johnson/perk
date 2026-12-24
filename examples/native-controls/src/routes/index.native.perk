@@ -10,6 +10,7 @@
       <Button href="/shared">Open current profile</Button>
       <Button href="/library">Responsive library</Button>
       <Button href="/catalogue">Explore controls</Button>
+      <Button href="/editors">Independent editors</Button>
       <Button href="/offline">Offline guide</Button>
       <Button href="/views">Specialised views</Button>
       <Button href="/media">Media</Button>

@@ -11,6 +11,17 @@ cargo run -p perk-cli -- native run android -p native-controls
 
 The [screen](src/routes/index.native.perk) declares the contract once. Perk generates `PerkAccuracy` for [SwiftUI](native/ios/Accuracy.swift) and [Compose](native/android/Accuracy.kt). The implementation requests permission on demand, handles denial and cancels pending work on removal or backgrounding. The example needs no web document or third-party SDK.
 
+## Independent editors
+
+Open **Independent editors**. Tap **Restore original** in B and then **Save B**. B should show **Original B** and **success** while A remains empty and **idle**. Edit the last B in the list and tap **Reorder**. The draft travels with the row. Tap **Remove B** and **Reset order**. The new row starts empty. The command simply echoes the submitted demo values.
+
+The [screen](src/routes/editors.native.perk) uses one [component](src/lib/Editor.native.perk) four times. From the repository root, inspect it and run the [offline scenario](tests/editors.json) with no device or server.
+
+```sh
+cargo run -p perk-cli -- native inspect /editors -p native-controls --json
+cargo run -p perk-cli -- native replay /editors examples/native-controls/tests/editors.json -p native-controls --json
+```
+
 ## Credit demo
 
 1. Tap **Start a credit demo**, **Use A**, then **Open current profile**. This creates a demo session and selects profile A. Starting again creates a new session.

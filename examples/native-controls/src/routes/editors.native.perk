@@ -1,0 +1,19 @@
+<script>
+  import Editor from "$lib/Editor.native.perk";
+  let rows = $state(["A", "B"]);
+  let reversed = $state(["B", "A"]);
+  let single = $state(["A"]);
+  let both = $state(["A", "B"]);
+</script>
+<Screen title="Editors">
+  <List>
+    <Editor record="A" />
+    <Editor record="B" />
+    <Button onclick={() => rows = reversed}>Reorder</Button>
+    <Button onclick={() => rows = single}>Remove B</Button>
+    <Button onclick={() => rows = both}>Reset order</Button>
+    {#each rows as id (id)}
+      <Editor record={id} />
+    {/each}
+  </List>
+</Screen>

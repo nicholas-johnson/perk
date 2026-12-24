@@ -14,8 +14,10 @@ mod android;
 mod delivery;
 mod extensions;
 mod files;
+mod inspect;
 mod ios;
 mod macos;
+mod replay;
 mod web;
 
 use std::io::{BufRead, BufReader};
@@ -35,6 +37,9 @@ usage: perk native <command> [options]
 Builds the app's `.native.perk` screens into an app for iOS, Android or macOS.
 SwiftUI and Jetpack Compose own navigation. Embedded web content is opt-in.
 
+  perk native inspect <route> [--compare report.json|0.16 | --baseline-0.16] [--json] [-p package]
+  perk native inspect --widgets [--json]
+  perk native replay <route> <scenario.json> [--json] [-p package]
   perk native doctor               check which platforms this machine can build
   perk native run macos            open a debug app on this Mac and start `perk dev`
   perk native run ios|android      build a debug app, open it in a simulator
@@ -84,6 +89,7 @@ struct Options {
 pub fn main(args: Vec<String>) -> Result<(), CliError> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
+        Some(cmd @ ("inspect" | "replay")) => inspect::main(cmd, args),
         Some("doctor") => doctor(args.collect()),
         Some("run") => go(Mode::Run, args.collect()),
         Some("build") => go(Mode::Build, args.collect()),

@@ -18,6 +18,8 @@ use crate::script;
 mod extension;
 pub use extension::{NativeContract, NativeType};
 mod controls;
+pub(crate) mod plan;
+type Handlers = std::collections::BTreeMap<(usize, String), Vec<Assign>>;
 mod input;
 mod preference;
 mod webview;
@@ -151,14 +153,17 @@ fn split_ident(s: &str) -> Option<(String, &str)> {
     Some((s[..end].to_owned(), &s[end..]))
 }
 
+fn widget_binding(tag: &str) -> Option<(&'static str, &'static str)> {
+    if controls::presentation(tag) { Some(("bind:open", "open")) }
+    else if matches!(tag, "TextField" | "Preference") || controls::input_type(tag).is_some() {
+        Some(("bind:value", "value"))
+    } else { None }
+}
+
 /// Use the normal value attribute and edit action on both platforms. The
 /// assignment checker subsequently verifies that the target is writable state.
 pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos: usize) -> Result<(), Diag> {
-    if !matches!(tag,"TextField" | "Preference") && controls::input_type(tag).is_none() {
-        return Ok(());
-    }
-    let property = if controls::presentation(tag) { "open" } else { "value" };
-    let binding = if property == "open" { "bind:open" } else { "bind:value" };
+    let Some((binding, property)) = widget_binding(tag) else { return Ok(()) };
     let Some(index) = attrs.iter().position(|a| a.name == binding) else { return Ok(()) };
     if attrs.iter().enumerate().any(|(i, a)| i != index && (a.name == binding || a.name == property || a.name == "oninput")) {
         return Err(Diag::new(pos, format!("`{binding}` already sets `{property}` and `oninput` on `<{tag}>`")));
@@ -187,7 +192,7 @@ pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos:
 ///
 /// `params` are the route's `[name]` segments. `state` is every `$state`
 /// name in the composed script.
-pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
+pub fn check_view(page: &PageFile, params: &[String]) -> Result<Handlers, Diag> {
     if page.prerender.is_some() {
         let pos = page.module_script.as_ref().map_or(0, |(_, p)| *p);
         return Err(Diag::new(pos, "`prerender` is a web view setting").help("a `.native.perk` file is a phone screen; it is not rendered to HTML"));
@@ -223,7 +228,7 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<(), Diag> {
             return Err(Diag::new(pos, format!("this screen has no DataSource named {name}")));
         }
     }
-    Ok(())
+    Ok(checks.handlers)
 }
 
 /// What a widget may hold between its tags.
@@ -322,6 +327,19 @@ pub const FIELD_KINDS: &[&str] = &["text", "email", "number", "password", "url"]
 /// Widgets that cannot sit inside a `<Button>`: a press has one target.
 const NOT_IN_BUTTON: &[&str] = &["Button", "FilePicker", "List", "NativeView", "Scroll", "TextField", "WebView"];
 
+pub(crate) fn catalogue() -> serde_json::Value {
+    let mut entries = serde_json::Map::new();
+    for w in SPECS {
+        let mut attributes = w.attrs.to_vec();
+        if let Some((binding, _)) = widget_binding(w.name) { attributes.push(binding); }
+        entries.insert(w.name.into(), serde_json::json!({
+            "attributes": attributes, "events": w.events,
+            "content":match w.content {Content::None=>"none",Content::Text=>"text",Content::Any=>"widgets"}
+        }));
+    }
+    serde_json::Value::Object(entries)
+}
+
 fn spec(tag: &str) -> Option<&'static Widget> {
     SPECS.iter().find(|w| w.name == tag)
 }
@@ -349,6 +367,7 @@ fn is_blank(nodes: &[Node]) -> bool {
 fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
     for n in nodes {
         let found = match n {
+            Node::Element(e) if e.tag.starts_with('\0') => first_widget(&e.children),
             Node::Element(e) => Some(e),
             Node::If { branches, els, .. } => branches.iter().find_map(|(_, body)| first_widget(body)).or_else(|| els.as_ref().and_then(|body| first_widget(body))),
             Node::Each { body, .. } | Node::Source { body, .. } => first_widget(body),
@@ -364,7 +383,7 @@ fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
 /// Checks one widget against its closed attribute set.
 ///
 /// `inside` names the widgets around it, outermost first.
-fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[String], inside: &[&'static str]) -> Result<&'static Widget, Diag> {
+fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[String], inside: &[&'static str], handlers: &mut Handlers) -> Result<&'static Widget, Diag> {
     let Some(w) = spec(&e.tag) else {
         return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("use a native widget such as Screen, Stack, Text, Button or Picker, or import a .native.perk component"));
     };
@@ -431,14 +450,14 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                 return Err(Diag::new(*pos, format!("`<{tag}>` has no `{name}` event")).help(help));
             }
             let steps = handler_steps(js, *pos)?;
-            let mut assignments = steps.iter().map(|s| check_assign(s, *pos, state, known));
-            let assign = assignments.next().unwrap()?;
-            for step in assignments { step?; }
+            let assignments = steps.iter().map(|s| check_assign(s, *pos, state, known)).collect::<Result<Vec<_>, _>>()?;
+            let assign = &assignments[0];
             if !matches!(tag, "NativeView" | "WebView") && matches!(name, "onclick" | "onlongpress" | "onconfirm" | "oncancel" | "onsubmit" | "onplay" | "onpause" | "onended" | "onerror")
                 && let Some(param) = &assign.param
             {
                 return Err(Diag::new(*pos, format!("`{name}` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. `oninput` passes the text in a field"));
             }
+            handlers.insert((e.id, a.name.clone()), assignments);
             continue;
         }
         if !(w.attrs.contains(&name) || tag == "WebView" && name.starts_with("value-")
@@ -547,6 +566,7 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
 
 #[derive(Default)]
 struct ScreenChecks {
+    handlers: Handlers,
     views: webview::Views,
     sources: std::collections::BTreeSet<String>,
     targets: Vec<(String, usize)>,
@@ -569,7 +589,11 @@ fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, insid
             }
             Node::Use { .. } => {}
             Node::Element(e) => {
-                let w = check_widget(e, state, known, inside)?;
+                if e.tag.starts_with('\0') {
+                    walk(&e.children, state, known, inside, checks, pager)?;
+                    continue;
+                }
+                let w = check_widget(e, state, known, inside, &mut checks.handlers)?;
                 if w.name == "Button" && let Some(attr) = e.attrs.iter().find(|a| a.name == "more") {
                     if pager.is_none() || static_value(&attr.value).as_deref() != pager {
                         return Err(Diag::new(e.pos, "`more` must name the enclosing client DataSource and leave its cursor argument to the runtime"));
@@ -612,12 +636,13 @@ fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, insid
                 known.truncate(n);
             }
             Node::Source { bind, body, source, args, load, views: options, pos, .. } => {
-                checks.sources.insert(source.clone());
+                let target = options.alias.as_deref().unwrap_or(source);
+                checks.sources.insert(target.to_owned());
                 if let Some(status) = &options.status && !state.iter().any(|(name, _)| name == status) {
                     return Err(Diag::new(*pos, "status must name a writable $state variable"));
                 }
                 let pager = (matches!(load, crate::parse::Load::Client) && !args.iter().any(|(name, _)| name == "cursor"))
-                    .then_some(source.as_str());
+                    .then_some(target);
                 let n = known.len();
                 known.push(bind.clone());
                 checks.views.sources.push((bind.clone(), *load));
@@ -962,10 +987,10 @@ fn static_value(v: &AttrValue) -> Option<String> {
 
 /// The schema version of a native document and of `screens.json`. A phone
 /// runtime refuses a version it does not know.
-pub const DOCUMENT_VERSION: u32 = 1;
+pub const DOCUMENT_VERSION: u32 = 2;
 
 /// The widget tree, initial state and style, as one JSON document.
-pub fn document(nodes: &[Node], state: &[(String, Expr)], style: Option<&str>, breakpoints: NativeBreakpoints) -> Result<String, Diag> {
+pub fn document(plan: &plan::Plan, handlers: &Handlers, nodes: &[Node], state: &[(String, Expr)], style: Option<&str>, breakpoints: NativeBreakpoints) -> Result<String, Diag> {
     let mut fields = Vec::new();
     for (name, expr) in state {
         fields.push(format!("{}:{}", jstr(name), expr_json(expr)));
@@ -975,13 +1000,14 @@ pub fn document(nodes: &[Node], state: &[(String, Expr)], style: Option<&str>, b
         None => Vec::new(),
     };
     let rules: Vec<String> = rules.iter().map(style_json).collect();
-    let tree = nodes_json(nodes, true)?;
+    let tree = nodes_json(handlers, nodes, true)?;
+    let version = if plan.requires_v2 { DOCUMENT_VERSION } else { 1 };
     let thresholds = if breakpoints == NativeBreakpoints::default() {
         String::new()
     } else {
         format!("\"breakpoints\":{{\"medium\":{},\"expanded\":{}}},", breakpoints.medium, breakpoints.expanded)
     };
-    Ok(format!("{{\"v\":{DOCUMENT_VERSION},{thresholds}\"state\":{{{}}},\"style\":[{}],\"tree\":{tree}}}", fields.join(","), rules.join(",")))
+    Ok(format!("{{\"v\":{version},{thresholds}\"state\":{{{}}},\"style\":[{}],\"tree\":{tree}}}", fields.join(","), rules.join(",")))
 }
 
 fn style_json(rule: &StyleRule) -> String {
@@ -1080,7 +1106,7 @@ fn decode_entities(text: &str) -> String {
 /// `edges` is true for a widget's own children, where space at either end
 /// is only file layout. The body of an `{#if}` or `{#each}` keeps its ends:
 /// they may separate words once the body is placed among its neighbours.
-fn nodes_json(nodes: &[Node], edges: bool) -> Result<String, Diag> {
+fn nodes_json(handlers: &Handlers, nodes: &[Node], edges: bool) -> Result<String, Diag> {
     let mut parts = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
         if let Node::Text(t) = n {
@@ -1098,7 +1124,7 @@ fn nodes_json(nodes: &[Node], edges: bool) -> Result<String, Diag> {
             parts.push(format!("{{\"text\":{}}}", jstr(&text)));
             continue;
         }
-        if let Some(part) = node_json(n)? {
+        if let Some(part) = node_json(handlers, n)? {
             parts.push(part);
         }
     }
@@ -1112,7 +1138,7 @@ fn handler_json(assign: &Assign, ty: Option<NativeType>) -> String {
     format!("{{\"set\":{},\"op\":{},\"expr\":{expr}{param}{ty}}}", jstr(&assign.name), jstr(assign.op))
 }
 
-fn node_json(n: &Node) -> Result<Option<String>, Diag> {
+fn node_json(handlers: &Handlers, n: &Node) -> Result<Option<String>, Diag> {
     Ok(match n {
         Node::Text(_) | Node::Html(_) => None,
         Node::Expr { expr, raw: false, .. } => Some(format!("{{\"expr\":{}}}", expr_json(expr))),
@@ -1121,6 +1147,11 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
         }
         Node::Slot { .. } | Node::Use { .. } => None,
         Node::Element(e) => {
+            if e.tag.starts_with('\0') {
+                let locals = plan::locals(e);
+                let children = nodes_json(handlers, &e.children, true)?;
+                return Ok(Some(format!("{{\"scope\":{},\"children\":{children}}}", serde_json::json!(locals))));
+            }
             let mut attrs = Vec::new();
             let contract = extension::contract(e)?;
             let mut types = String::new();
@@ -1134,8 +1165,8 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
             let mut fields = String::new();
             for a in &e.attrs {
                 match &a.value {
-                    AttrValue::Handler { js, pos } => {
-                        let steps = handler_steps(js, *pos)?;
+                    AttrValue::Handler { .. } => {
+                        let steps = &handlers[&(e.id, a.name.clone())];
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
                         let ty = contract.as_ref().and_then(|c| c.events.get(event)).cloned()
                             .or_else(|| match (e.tag.as_str(), event) {
@@ -1146,7 +1177,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                             });
                         let mut handlers = Vec::new();
                         for step in steps {
-                            handlers.push(handler_json(&parse_handler(&step, *pos)?, ty.clone()));
+                            handlers.push(handler_json(step, ty.clone()));
                         }
                         let handler = if handlers.len() == 1 { handlers.pop().unwrap() }
                             else { format!("{{\"steps\":[{}]}}", handlers.join(",")) };
@@ -1163,16 +1194,16 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                     }
                 }
             }
-            let children = nodes_json(&e.children, true)?;
+            let children = nodes_json(handlers, &e.children, true)?;
             Some(format!("{{\"widget\":{},\"attrs\":{{{}}},\"on\":{{{}}}{fields}{types},\"children\":{children}}}", jstr(&e.tag), attrs.join(","), on.join(",")))
         }
         Node::If { branches, els, .. } => {
             let mut arms = Vec::new();
             for (cond, body) in branches {
-                arms.push(format!("{{\"when\":{},\"then\":{}}}", expr_json(cond), nodes_json(body, false)?));
+                arms.push(format!("{{\"when\":{},\"then\":{}}}", expr_json(cond), nodes_json(handlers, body, false)?));
             }
             let else_json = match els {
-                Some(body) => format!(",\"else\":{}", nodes_json(body, false)?),
+                Some(body) => format!(",\"else\":{}", nodes_json(handlers, body, false)?),
                 None => String::new(),
             };
             Some(format!("{{\"if\":[{}]{else_json}}}", arms.join(",")))
@@ -1180,7 +1211,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
         Node::Each { expr, item, index, key, body, .. } => {
             let index = index.as_ref().map(|i| jstr(i)).unwrap_or_else(|| "null".into());
             let key = key.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
-            Some(format!("{{\"each\":{},\"item\":{},\"index\":{index},\"key\":{key},\"body\":{}}}", expr_json(expr), jstr(item), nodes_json(body, false)?))
+            Some(format!("{{\"each\":{},\"item\":{},\"index\":{index},\"key\":{key},\"body\":{}}}", expr_json(expr), jstr(item), nodes_json(handlers, body, false)?))
         }
         Node::Source { source, load, bind, args, body, views, pos, .. } => {
             if !views.depends.is_empty() || views.pending.is_some() || views.failure.is_some() {
@@ -1195,6 +1226,8 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                 arg_fields.push(format!("{{\"name\":{},\"value\":{}}}", jstr(name), expr_json(expr)));
             }
             let mut options = String::new();
+            if let Some(target) = &views.instance { options.push_str(&format!(",\"instance\":{}", jstr(target))); }
+            if let Some(e) = &views.interval { options.push_str(&format!(",\"poll\":{}", expr_json(e))); }
             if views.hide_stale { options.push_str(",\"hideStale\":true"); }
             if let Some(poll) = views.poll { options.push_str(&format!(",\"poll\":{poll}")); }
             if let Some(status) = &views.status { options.push_str(&format!(",\"status\":{}", jstr(status))); }
@@ -1204,7 +1237,7 @@ fn node_json(n: &Node) -> Result<Option<String>, Diag> {
                 jstr(load),
                 jstr(bind),
                 arg_fields.join(","),
-                nodes_json(body, false)?
+                nodes_json(handlers, body, false)?
             ))
         }
     })

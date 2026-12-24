@@ -5,6 +5,9 @@ use super::*;
 #[derive(Debug, Clone, Default)]
 pub struct SourceViews {
     pub poll: Option<u32>,
+    pub interval: Option<Expr>,
+    pub alias: Option<String>,
+    pub instance: Option<String>,
     pub hide_stale: bool,
     pub status: Option<String>,
     pub stream: bool,

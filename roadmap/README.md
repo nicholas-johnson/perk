@@ -31,7 +31,7 @@ Perk 0.9 ships P6 through P10 together with [Perk Test](../site/src/routes/docs/
 
 ## Towards 1.0
 
-Perk 0.16 adds shared native controls, profile checks and streaming uploads. Perk 0.15 added optional module bundling and incremental asset builds. Perk 0.14 added Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](../site/src/routes/docs/compatibility.md) and tests upgrades and rollback. P23 and P23.1 ship [optional browser module processing](p23-asset-processing.md) in 0.15.
+Perk 0.17 adds native component state, independent and dependent reads, expression timers and offline replay. Perk 0.16 added shared native controls, profile checks and streaming uploads. Perk 0.15 added optional module bundling and incremental asset builds. Perk 0.14 added Mac build diagnostics, HTTP service tests and upgrade checks. Perk 0.13 added a seek slider, programmatic seeking and playback events to native Audio. Perk 0.12 added keyboard navigation and locally signed macOS builds (P17c and P17d) and conditional browser modules (P22). Perk 0.11 introduced offline text, purchases, responsive layouts, the macOS preview, typed request state, route guards and persistent layout subscriptions. Physical device, tablet and store checks remain open. P17.1 adds automated production checks. Manual screen reader checks remain open. P18 defines the [compatibility policy](../site/src/routes/docs/compatibility.md) and tests upgrades and rollback. P23 and P23.1 ship [optional browser module processing](p23-asset-processing.md) in 0.15.
 
 | Priority | Milestone | Work |
 | --- | --- | --- |
@@ -66,6 +66,10 @@ Fictionite proposed these changes to [share more code across phone screens](nati
 | [P30](p30-native-view-values.md) | Records and lists in `NativeView` | Generate Swift and Kotlin types for structured properties and events. |
 | [P31](p31-native-site-navigation.md) | Cross-site navigation | Open a route on an allowed site after checking unsaved edits and preserve the saved home. |
 | [P32](p32-native-uploads.md) | Streaming native uploads | Upload large files with bounded memory, progress and cancellation. |
+
+## Native composition in Perk 0.17
+
+[Native composition (P33–P37)](native-composition.md) follows Fictionite’s migration to 0.16. The first test puts two copies of the same editor on a screen. Each copy loads a different record and keeps its own draft, loading status and save result. The [upgrade guide](../site/src/routes/docs/perk-0-17.md) covers field selection, keyed state, independent and dependent reads, dynamic polling and ways to inspect and replay a screen without a device.
 
 ## Parallel work
 
