@@ -1,0 +1,925 @@
+Imagine you open your account page and it says, “Hello, Alice.”
+
+Here's a slightly odd question. Who said hello?
+
+Did the server know your name, send you an empty box, send you a program to fill the box, and then wait for the program to come back and ask what your name was?
+
+Or did it just say, “Hello, Alice”?
+
+Open the original response from the Perk account demo and you can find the greeting. It's there in the HTML. If the connection drops before the JavaScript arrives, you still know whose account you're looking at.
+
+Now click Edit profile once the page is ready. A text field opens with Alice's name already in it. You can mess around with the spelling, change your mind, hit Cancel. The server doesn't need to hear about any of that.
+
+Then click Show recent activity. Now we do go back to the server. You've asked a new question.
+
+That's Perk in about thirty seconds. It's a web framework where you write a component that looks a lot like Svelte. A compiler turns the template into Rust that can render the page, and generates JavaScript for the work the browser needs to do.
+
+And you can explain why each trip across the network happened in terms of something Alice actually wanted.
+
+
+
+When I write a web page, I've got two audiences in mind.
+
+There's the person who's going to open it on their phone. And there's the poor soul who's going to open it in a text editor in six months' time and try to work out why the Save button is grey.
+
+Quite often that's me.
+
+For the person in the editor, I want the rule for disabling Save right there on the button. I want to see the name you're typing, the name we already have, and the comparison between the two. I want the styles close enough that I can see what a disabled button looks like.
+
+For the person on the phone, the organisation of my source code is of absolutely no interest. They want to know whether their name's been changed.
+
+Perk gives the compiler a job in between those two people. Let me organise my work around the feature. Then work out which bits of that feature the visitor actually needs to download and run.
+
+I like that arrangement. I can have quite a sophisticated set of tools for making a very ordinary page. And the person reading it gets a very ordinary page.
+
+
+
+If you tell somebody you're using a Rust web framework, then show them a Perk component, a perfectly reasonable question is, “Where's the Rust?”
+
+Because I'm looking at a heading. A bit of CSS. There's a click handler up there, and that's JavaScript. Have you opened the right file?
+
+Yes. The Rust is in two places.
+
+There's the Rust you write. Say you need the current user's account. You write a function that checks who's asking, talks to your service and returns the information you want the page to use.
+
+Then there's the Rust you get. You write a heading with the person's name in braces. Perk generates the Rust that writes the opening tag, puts the name into the document as escaped text and closes the heading.
+
+When you build the application, that code goes through the Rust compiler along with yours.
+
+So if you want to change a heading to a paragraph, you change a heading to a paragraph. You don't have to sit there building strings in Rust.
+
+And when somebody visits the page, you don't have to start up a JavaScript engine on the server to find out what a paragraph looks like.
+
+
+
+Which of these do you think needs JavaScript?
+
+A little counter with a plus button. Or a to-do application where I can add tasks, complete them, filter them, delete individual ones and clear everything I've finished.
+
+In the Perk examples, it's the counter.
+
+The counter has a very particular promise. I press plus, that number changes right here, and we leave the server out of it.
+
+The to-do list makes a different promise. Send the change to Rust and show me the list as it stands after that change. The browser already knows how to submit a form. It already knows how to follow a link to show me the completed items.
+
+There is a cost. I'm making a trip to the server when I tick something off. On a slow connection, I'd feel that. And this particular demo keeps the list in memory, so if you stop the server, there goes your shopping.
+
+But look how much you can do with the things a browser turns up knowing how to do.
+
+Counting features is a terrible way of guessing how much code needs to run on somebody else's machine. Ask where the answer to each click lives.
+
+
+
+Here's a design exercise. You've got a beautiful article. Ten thousand people are going to read it. At the bottom there's a little button that says, “Was this useful?”
+
+What would you be willing to make all ten thousand people download for the benefit of the forty people who press it?
+
+Those are made-up numbers. But that's a real decision you make every time you put a little bit of software into a document.
+
+With Perk, I can start with the article. Build it ahead of time. Serve the file. I can make the feedback link take you to a separate page. Or, with a server handling the submission, I can give you a form. Maybe I really want the button to change in place and let you undo your vote. Fine. Now I've got a reason to add some browser behaviour.
+
+Then I run Perk routes and look at the difference.
+
+I think that's a much more interesting design meeting. Somebody can say, “Actually, undo matters, because people hit the wrong one on mobile.” Great. Let's spend some bytes on undo.
+
+I want to be able to point at the thing we bought.
+
+
+
+Perk lets you write a web page in one dot perk file. You can put your markup, your script and your styles together.
+
+Rust can turn that page into HTML ahead of time, or when a request comes in. If something needs to change while you're looking at it, the compiler can generate the JavaScript to do that.
+
+You can build a site out of static files. You can run a Rust application with sessions and forms. You can have a public article and a private account page in the same project.
+
+And if you want to understand the whole idea, try this. Write a page with a heading. Look at what it ships. Give it a button that changes the heading. Look again.
+
+That difference is where Perk gets interesting.
+
+
+
+There are three different moments in the life of a Perk page. Once you separate them, some fairly complicated engineering becomes quite easy to follow.
+
+Freeze everything when the developer hits Build. Nobody's visiting the website. There is no Alice. We can still work out that this is an account page, there's a heading, it needs a display name, and the edit button is going to change something. We can write the machinery for doing all of that in advance.
+
+Now freeze it when a request comes in. We've got a session. We can find out who Alice is. We can fill in the heading. We can send a document down the wire.
+
+Third moment. Alice has had the page open for ten minutes and she's just pressed Edit.
+
+Only now do we find out that she wants to change her name. And by this point the server that produced that document could have been replaced in a deployment. The browser has enough information to open that editor on its own.
+
+Build time, request time, interaction time.
+
+A lot of what looks like magic in Perk is a decision about how early you can know something. You can know the shape of a greeting months before you know the name. You can know the name long before you know whether anybody wants to edit it.
+
+
+
+Let's follow a file called account dot perk into a running application.
+
+It starts in the routes directory. The app has a little Rust build script. Cargo runs that script as part of building the project, and the script calls the Perk compiler.
+
+The compiler finds the routes. It reads the page, works out which pieces are markup, which are script, which are styles. It follows the components you've imported and fits the page into its surrounding layouts.
+
+What it has now is a tree. Think of a list with an item inside it, a button inside the item and a bit of text inside the button. The compiler knows who contains whom.
+
+That's useful because it can ask questions across files. Does this little button buried in a component use a value that came from the page? Could that value change? What would have to update if it did?
+
+Out comes a generated Rust file. Part of that file is a manifest, essentially a directory of what the app knows how to serve. Here are the routes. Here are the assets. Here's how to get to the data sources.
+
+The application brings that manifest together with its own state, things like a connection to a database, and builds a router using Axum.
+
+So when a request comes in for slash account, the work of finding the file and understanding the template is already finished. We've got a Rust function we can call.
+
+
+
+Take the sentence, “You've clicked three times.”
+
+Imagine writing that in Perk with the number in braces. The number comes from a piece of state called count.
+
+The compiler gets to read that sentence twice, with two very different questions in mind.
+
+First time through, what's the HTML if somebody opens this page right now? Well, if count starts at zero, Rust can write “You've clicked zero times.” Perfectly good sentence.
+
+Second time through, which part of this sentence could change over the next hour?
+
+The number.
+
+That number can become what Perk calls a block. It's a piece of the template the browser knows how to update. And the generated code knows that this particular block depends on count.
+
+Now put a hundred paragraphs above that sentence. A biography. A recipe. Your entire terms and conditions, if you're feeling cruel.
+
+Changing count still has the same relationship to the sentence. The hundred paragraphs haven't suddenly acquired a dependency on my button.
+
+That's the payoff from looking at the template while we're building the app. We get to ask what could change while we can still see exactly how the page was written.
+
+
+
+One of my favourite things to look for in the source of a Perk page is a pair of HTML comments.
+
+You'll see a tiny marker, the number zero, and another marker. The person looking at the page sees zero.
+
+Why would a compiler go to the trouble of leaving little comments in your HTML?
+
+Well, say you've got six counters, and they're all at zero. The browser can't exactly go looking for a zero and hope it's found the right one.
+
+Those markers give the running code a place to pick up the work the server did. It can walk through the document, find the boundaries and connect them with the update code for that block. The zero that's already there can stay there.
+
+When I click, a simple text update can go straight to the text. If I'm opening an entire form, we've got a different job. Now we're working out which elements to keep, which ones to add and which ones to remove.
+
+There's a practical consequence here. If you bring in another library that rearranges the insides of that region, you've got two bits of software that both think they own the same piece of the document.
+
+Those comments look disposable. They're part of the agreement between the server and the browser.
+
+
+
+I click once, and three things change. The number goes up. A button becomes available. A little message below the counter changes its wording.
+
+How many click handlers did I have to write?
+
+In the Perk Hello example, the Increase button has one job. Add one to count.
+
+The page listens for clicks using event delegation. That means a listener higher up can work out which control you pressed and find the handler for it. You can insert a button later and still use that arrangement.
+
+The handler changes state. Perk schedules an update. If the handler changes several values together, that gives the browser code a chance to deal with them in one batch.
+
+Then it follows the dependencies. The output reads count directly. The Decrease button cares whether we're at zero. The message has a special case for one, because “that's one” sounds rather better than “that's one clicks.”
+
+I like the division of labour there. The handler says what happened. The template says what the world should look like given the new number.
+
+If I add a fourth thing tomorrow, say a warning at ten, I can put the rule next to the warning. I don't have to remember every way a number can get to ten.
+
+
+
+When somebody says a framework compiles, my next question is always, “What am I going to find on the other side?”
+
+In a Perk project there are a few different places to look.
+
+In Cargo's build output there's a file called Perk underscore generated dot R S. That's where you can look at the Rust the compiler wrote for your application. That code gets compiled into the program.
+
+Then you've got the things a browser can ask for. Stylesheets. A page module where there's interaction. Shared JavaScript for the features you're using. The asset names include a fingerprint of the content, so a changed file gets a different name.
+
+Run Perk build and look in the dist directory. That's where you'll find the pages you've chosen to render ahead of time, along with assets. A prerendered page with a data source can have a JSON file beside it as well.
+
+Now, if you upload that folder to a static host, who's going to look up Alice's session and change her display name?
+
+Nobody. That part needs the running application. Perk serve is the command to try the release server.
+
+That's the deployment question I want people to ask before they pick a host. When the next visitor arrives, is there any work left for my Rust program to do?
+
+
+
+If you've got Rust and Cargo installed, here's how I'd spend my first ten minutes with Perk.
+
+In the terminal, type Cargo install perk dash C L I. Once that's installed, type Perk new and give the project a name. I'll call mine workshop.
+
+Take the app starter, keep the Rust server, leave Tailwind off for this first run. Change into the workshop directory and run Perk dev.
+
+Now resist the temptation to delete everything. There are three little experiments sitting in this project.
+
+Open the home page. Find the words “This page” in the index template and change them. Save. Watch the browser.
+
+Open the counter. Keep pressing plus until you get to five. There's a line of text that only turns up at five. Go and find the five in the template. Change it to two.
+
+Then visit Hello. This time, if you go looking for the message in the markup, you'll find a reference to some data. Follow it back to the Rust file called sources.
+
+That's your first tour. Some words we could settle when we built the site. Some words that depend on what you've been clicking. Some words that come from a Rust function when you ask for the page.
+
+Now you can delete the bits you don't need. You've seen where they live.
+
+
+
+There are two things people mean when they talk about templates in Perk. One is the project you get when you start. The other is the markup you work on every day.
+
+Let's do the project first.
+
+Say I've got a folder full of essays and I want to publish one every Friday. I'd start with the blog. There's a sample post called First Light. I can copy that file, write the next piece, link it from the index and build the site. The output is a directory I can publish on a static host.
+
+Say I've got a little internal tool. People come in, see their projects, tick a box to narrow down the list. The dashboard starter shows that split beautifully. Rust checks the session and supplies the sample projects. The checkbox works locally.
+
+Please do look at the sign-in before you put anything private behind it. Anyone can enter that demo account. You supply the real identity check and the rules for which records each person can see.
+
+If I'm still working out what the product is, I'll start with the app. It gives me a few different kinds of pages to pull apart. There's a static option there too.
+
+Pick the starter whose assumptions you're happiest to inherit. Changing the colour of the navigation is easy. Discovering your host can't run your application is a fairly substantial Friday afternoon.
+
+
+
+Here's how to read a Perk template, even if you've never seen one.
+
+I'm looking at the recent activity section of an account page. The first line I care about says, in effect, “If show activity is true.”
+
+So there's a decision about whether this section exists.
+
+Inside that, there's a heading and a Refresh button. Then there's a tag called DataSource. It names activity, says to load it on the client and gives the result a local name, data.
+
+Inside that, there's an each block. For each item in the list, give me a paragraph containing its description. And there's an else tucked into that loop. If there aren't any items, print “No recent activity.”
+
+Now back out to the original if. What's the alternative to showing this whole thing?
+
+A button that says, “Show recent activity.”
+
+You can hear the user experience in the nesting. There's a difference between never having asked for activity and having asked and discovered there's none.
+
+And there's a third possibility. We asked, and the service fell over. Perk's client loader has an error and retry path for that.
+
+Three situations that could all look like a blank rectangle. Reading the template out loud is a surprisingly good way of spotting whether you've given each one its own answer.
+
+
+
+Imagine a little order form. A widget costs twelve pounds. Tick the discount box and it's ten. I want three.
+
+There's a tempting way to build this where you keep a variable for the total and diligently update it whenever you think something important has happened.
+
+Then somebody puts a Reset button on the form. You click it and get one full-price widget for thirty pounds.
+
+In the Perk quantity example, the things I can change get declared as state. Quantity is state. Whether the box is ticked is state.
+
+The unit price is derived. It follows from the checkbox. The total is derived as well. It follows from the quantity and the unit price.
+
+Bind the number field to the quantity. Bind the checkbox to that yes or no value. Now Reset can deal with the inputs and the arithmetic still holds.
+
+There's even a little decision hiding in the moment when I delete the three to type a four. For a moment there's no number in that box. This example treats that as zero for the calculation.
+
+That's the sort of thing I want to see in a template review. Somebody actually thought about the half second between two perfectly valid numbers.
+
+
+
+Open the Card component in a new Perk app. It's almost comically small.
+
+There's a section, a heading that takes a title, and a slot. The slot is a gap where the person using the card can put whatever belongs inside it.
+
+Now look at the home page. One card explains the page. Another has a link to a counter. The card knows how to draw the box. It's completely ignorant of the fact that there's a counter anywhere on the website.
+
+That's a good little component.
+
+Perk can bring that component into the page while it's compiling. The styles can be scoped to the component, so the rules for that box don't have to become rules for every section somebody adds later.
+
+And the same idea works one level up. Put a layout in a routes folder. Give it your navigation and a slot for the page. The pages underneath can share the arrangement.
+
+My rule of thumb is to finish the sentence, “If I change this, I expect all of these places to change together.”
+
+If I can finish that sentence confidently, I've probably found a component. If all I've noticed is that two things happen to be blue today, I might leave them alone.
+
+
+
+You're halfway through editing the title of a record. Somebody inserts a new record at the top of the list.
+
+Which row are you editing now?
+
+You might say, “Well, obviously, the same one.” But if the only thing the program knows about your input is that it was the third box down, we've got a problem. Your record's now fourth.
+
+In Perk's editable records example, the loop has a key. Each row has an ID. When the order changes, Perk can match the row by that identity and keep the existing input attached to the record.
+
+Try the opposite idea as well. There's a note field in that example inside a key block. Hit Reset note and the code changes the key on purpose. That tells Perk to give you a fresh piece of the page.
+
+Both of those are decisions about memory. Hold on to this thing even when it moves. Throw this other thing away even though it's in exactly the same place.
+
+When you get that right, nobody in the world is going to write in and thank you for the magnificent behaviour of their cursor.
+
+When you get it wrong, they might save a change against the wrong customer.
+
+
+
+Let's trace the word Alice backwards from the top of a Perk page.
+
+The heading reads a field called display name. That field belongs to a view. A view, here, is just the shape of the information a Rust function has agreed to give the page.
+
+The function is called a resolver. And one of the first things the account resolver does is ask the request context for the signed-in user.
+
+Why go to all that trouble? Why don't we have the browser send us the ID of the account it wants?
+
+Well, I'm quite happy for you to tell me you'd like page two of your activity. I'm considerably less keen to accept your word for it that you're Alice.
+
+So the resolver gets the identity from the session, uses that identity to look up the record and turns the result into the view.
+
+In the demo there's a pretend accounts service behind that call. It even has a delay built in, so you can see what it costs to go and ask. You could replace that part with a real service. The heading would still be reading display name.
+
+That's a useful point to put a boundary. The person designing the page gets to ask, “What do I know about the current account?” The person looking after the service can change how we find out.
+
+
+
+There's an email address in the Rust account view in Perk's demo. Go looking for it in the data sent to the web page and you won't find it.
+
+That's deliberate. And the interesting bit is how it goes missing.
+
+Think about three sets of information.
+
+First, everything the accounts service knows about Alice. Then, the much smaller thing the resolver returns. In this case, a display name and an email address.
+
+Finally, what does the page actually read?
+
+The greeting reads the display name. The editor needs the display name. Cancel needs to know what to put back. Nobody's using the email.
+
+Perk can follow those field reads and leave the email out of the page data. When the editor starts, the bit of data handed over with the HTML has the name it needs.
+
+Now here's the code review I'd really pay attention to. Somebody changes a piece of code that read one field so it now takes the whole object. Perk can end up sending the whole view. Or somebody adds a little email label in a shared layout and suddenly the page does read the email.
+
+So keep the view appropriate for the person who's allowed to receive it. Enforce that in Rust.
+
+The compiler can see what you used. It can't decide what Alice was entitled to know.
+
+
+
+If you've been looking at a Perk page and thinking, “Hang on, why is there JSON inside the HTML and also a URL where I can get JSON?” here's the distinction.
+
+The little parcel inside the page is for getting started. We call it the handoff.
+
+Suppose the heading says “Hello, Alice” and it's only ever going to sit there. The browser already has the letters. There's no particular reason to give it a second copy of that name just to display the heading.
+
+Now add an editor that opens later and needs to fill in a field. That's a reason for the browser to have the name as data. It can come across in the handoff, ready for that first click.
+
+The URL alongside the page has a different job. It's a way to ask the server for data. You'll see it ending in double underscore data dot JSON. It can return the fields the page uses, including fields that only went into the initial HTML.
+
+When I open recent activity, the request can specify just activity. Rust runs that resolver with the session on the request.
+
+So if you're trying to find out what information a page makes available, look in both places. Checking the little bit of JSON inside the document only answers half the question.
+
+
+
+Perk has a lovely experiment in the streaming example. Somebody's opened a book, added a bookmark and saved a note. Getting those three bits of activity takes half a second, because the example deliberately makes you wait.
+
+Where would you like to put that half second?
+
+First option. Wait on the server. Send the page with the list already in it. Very straightforward. The heading waits too.
+
+Second option. Send the heading. Have the browser come back for the list. Now you can see what page you're on while the request is in flight. We're using JavaScript and making a separate request.
+
+Third option. Start sending the HTML, get as far as the list and leave the connection open. When the list is ready, carry on writing HTML. That's ordered streaming. You can get the heading early, and the list can arrive without a browser script. The footer behind it has to wait its turn.
+
+Fourth option. Suppose you've got several sections and one takes eighty milliseconds. You'd quite like to see that one while the slow one is still thinking. Parallel streaming gives those sections places in the page and uses browser code to put the results in place as they're ready.
+
+Same book. Same bookmark. Same half second.
+
+Which version would I choose? Tell me whether the reader came here for the list or whether it's a sidebar next to the chapter they're trying to read.
+
+
+
+There's a slightly terrifying moment in streaming a web page. It's the moment you start sending it.
+
+Until then, you can change your mind. If the visitor's signed out, send them to the login page. If the article doesn't exist, send a four oh four.
+
+Once you've sent the status and started sending the body, you can't call the first few bytes back and have another go.
+
+That's why it's worth looking at the protected streaming example in Perk. There's an access check that runs as a server load, before the slow activity gets streamed.
+
+It looks a bit peculiar in the template. There's a data source with nothing to display inside it. What did we load it for?
+
+For the right to carry on.
+
+And then there's a separate decision for a late failure. If activity is unavailable after we've started the page, there's a piece of fallback content we can show where the list would have gone.
+
+So when you're designing a streamed page, draw a line across a piece of paper. Above the line, write everything that could change whether we ought to send this page at all. Below it, write the things we can live without.
+
+That's a pretty good first pass at the architecture.
+
+
+
+In the Perk account demo, Cancel does two little things. Put the original name back in the draft. Close the editor.
+
+You need both. Just close the editor and the next time Alice opens it, there's that ridiculous name she typed in to see how long the field was.
+
+Save is a much bigger commitment. We're asking a different machine to remember something.
+
+The form posts to a Rust action. The framework checks the request and the form token. The application checks the user and the proposed name. On success, the action can send the browser back to the account page, where the greeting comes from the saved record.
+
+Now do a slightly meaner test. Open the separate profile page in the demo, type Alice Smith and make the save request fail.
+
+There's a browser test that does precisely this. It makes the action return a five oh three, then goes looking for Alice Smith in the input.
+
+I love the fact that the test cares about those eleven characters.
+
+The server couldn't keep its end of the bargain. The least the page can do is let Alice keep the work she's just done.
+
+
+
+Here's a job I'd give a coding agent in Perk. I'll give you the actual wording.
+
+“Open the account demo. Add a character count beside the display name while I'm editing it. Use the draft that's already there. Keep the saved greeting as it is until I save. If I cancel and reopen the editor, the count should match the original name. Show me a browser test that types a longer name and proves there were no requests while I was typing.”
+
+That's the whole brief.
+
+Notice how much of the architecture I've just specified without giving it a single line of code.
+
+There are two versions of the name. They have different lifetimes. There's a particular moment when one is allowed to replace the other. And the network has absolutely no business being involved in counting the letters as I type.
+
+An agent with access to the project can open the template, find the existing binding, make the change, run the checks and drive a browser.
+
+Where's the AI in the finished page?
+
+In this example, nowhere. There's a number next to an input. You could turn the agent off, take the machine it ran on and drop it in the sea, and that number would carry on working.
+
+Please don't do that to your laptop.
+
+
+
+If a coding agent keeps writing almost-correct code for a framework, try giving it a neighbour.
+
+By which I mean, show it the nearest working example of the thing you want.
+
+Perk has a very particular trap here. The syntax looks familiar. If you've seen Svelte, your eye can get a long way through a Perk file without stopping. A model can get a long way through writing one for exactly the same reason.
+
+And then it reaches for a facility that exists in the other framework.
+
+So if I'm asking for a little quantity calculator, I'll point it at the quantity editor in the test pages. If I want it to keep track of an input while I reorder a list, I'll give it the editable records example. If I want a form that works with scripts switched off, I'll give it the to-do list.
+
+Then I'll ask it to tell me which part of the example it's going to reuse and which part is different.
+
+Listen to the answer. If it says it's going to copy the way the quantity editor saves orders, we've caught something. That Save button puts a value into local state. Refresh the page and you're going to have a fairly unhappy customer.
+
+A working example tells the agent how to do something. You still need to tell it how long an order ought to exist.
+
+
+
+There's a funny exchange you can have with an AI coding assistant. You ask, “Are you sure that's valid?” And you get a longer, more beautifully written version of the same mistake.
+
+With Perk, there are several much more interesting places to send that question.
+
+Perk check can read the templates and tell you where something went wrong. Ask for JSON and the agent gets a file, a location, a severity, a message and sometimes a suggestion. It can go straight back to the expression it just wrote.
+
+Perk types can print TypeScript declarations for the routes, the data exposed to those pages and the replies from actions. Now there's something concrete to consult when the agent thinks a field exists.
+
+Perk routes can tell you whether that page is still static and what it's going to ship to a browser.
+
+And then there's Cargo. The template checker can be happy while you've still got a Rust function that won't compile. So build the app and run the Rust tests too.
+
+What I want in the agent's final answer is wonderfully boring. Which checks did you run? What failed the first time? What changed? Which part haven't you been able to verify?
+
+That last answer is particularly valuable. It tells me where to spend my next five minutes.
+
+
+
+Imagine asking an agent to fix a button, and then giving it a way to actually press the button.
+
+Perk Test has an MCP server. MCP stands for Model Context Protocol. All you need to know for this example is that a compatible coding assistant can use a set of tools supplied by the project.
+
+You configure the client to start Perk test M C P in the app directory. The client and the tool talk through standard input and output.
+
+Let's use the Hello example. Have the agent open the home page and take a snapshot. Find the button whose accessible name is Increase. Start recording. Click it. Check that the count says one.
+
+Now save that interaction as a YAML test called increase.
+
+There's a small but important change of ownership there. A minute ago the knowledge of how to check that button was sitting in a conversation. Now it's a file in the project. The next person can read it, run it, disagree with it, improve it.
+
+A practical detail. The recorder saves the values you type. Use a test account and fake information.
+
+And read the test before you keep it. If it presses Increase and then checks that the Increase button is still there, technically we've learnt something. We haven't learnt a great deal about arithmetic.
+
+
+
+Here's a test I'd love to see more agents write.
+
+Open the Hello example in Perk. There's a heading that says “Hello, world.” Type Nick into the box. The heading should now say “Hello, Nick.”
+
+So far, very easy to demonstrate. Here's the screenshot. Looks great.
+
+Now look at what the test in the project actually checks.
+
+Was “Hello, world” in the HTML that came from the server? Did the browser agree with that first render? Once we started tracking, did typing Nick make any requests? Did the page reload? Were there any errors?
+
+You could build a version of this feature that sends a request for N, another one for I, another one for C and another one for K. On a fast local machine the final screenshot might be identical.
+
+And now we've invented a system for transmitting people's half-typed names to a server.
+
+This is why I like asking agents for tests of things that shouldn't happen. A surprising amount of good engineering is an absence. No extra request. No lost draft. No second read. No private field in the response.
+
+You need a way to see an absence.
+
+
+
+If an agent's written a test for a new feature, one of my favourite follow-ups is, “Show me that test failing for the reason we care about.”
+
+Say we're working on Cancel in the Perk account editor.
+
+The agent writes a test. Opens the editor. Types a different name. Presses Cancel. Checks that the form disappears.
+
+Lovely. Let's imagine I take out the line that puts the old name back. Does the test go red?
+
+No. The form still disappears.
+
+We've just found a gap between two meanings of Cancel. The agent tested whether I could get out of the editor. I was asking whether I could abandon a change.
+
+Add one more click. Open the editor again. Read the value in the field.
+
+Now we have a test that can tell those two implementations apart. In an isolated working copy, you can try it against the broken behaviour, put the fix in and run it again.
+
+Perk's coverage report can help you find branches nobody ever exercised. But both versions of that first test could hit the Cancel handler.
+
+A coverage report can tell you the door opened. You still have to check what was in the room.
+
+
+
+Suppose tomorrow morning a coding agent could implement any Perk page you asked for, perfectly, in ten seconds.
+
+You're still going to have a long meeting about the word Refresh.
+
+I'm editing a record. I've got half a paragraph of unsaved changes. Somebody else has updated the record. I press Refresh. What happens?
+
+Do I lose my work? Do I keep my version and get a warning? Do we try to merge the two? Do we let me see what's changed before I decide?
+
+Perk has an editor example with two separate buttons. One refreshes the source while preserving edits. The other explicitly discards edits and resets from the source.
+
+An agent can find those two mechanisms. It can wire them up. It can write a beautiful test demonstrating either outcome.
+
+Which button should be big and blue?
+
+That's a question about how people use your product, how expensive mistakes are and whose time you value. There's no compiler diagnostic for getting that wrong.
+
+The better the agent gets at implementation, the more clearly you hear the questions you used to be able to put off until after lunch.
+
+
+
+I ran Perk routes against the account demo. Let me give you three lines from the report.
+
+The article. Zero bytes of JavaScript.
+
+The login page. Also zero.
+
+The account page. Twelve thousand five hundred and seventy-six bytes of JavaScript, with a gzip estimate of just over five thousand three hundred bytes.
+
+Those are the figures from this particular build. There's no promise that your application will come out at five K. But look at what we can learn from those first two zeroes.
+
+One of those routes is static. We could have built that article yesterday. The other is served on request and gives you a way to sign in. Completely different jobs on the server. Exactly the same amount of page JavaScript.
+
+And that bigger number breaks down. There's code for the account page itself, there's shared runtime code and there's a loader for getting data in the browser.
+
+These are cold visit figures. They don't tell you how much of that code somebody already has cached. They certainly don't include the photograph you just put at the top of the page.
+
+What they give you is an excellent question for a pull request. Yesterday the login page said zero. Today it doesn't. What did we add?
+
+
+
+Suppose it takes a quarter of a second to get a price back from a supplier. And suppose it takes one millisecond to turn the answer into HTML.
+
+Now I come along with an absolutely miraculous piece of engineering. I've made the HTML part instantaneous.
+
+How long are we waiting?
+
+A quarter of a second.
+
+I like Rust for this job. I like having a compiled function I can call to produce a page. I also like the fact that Perk can send a Server Timing header that separates time spent getting the data from time spent rendering it.
+
+Open the network tools, pick the document and look at those timings. If most of the time is in sources, we can go and look at the supplier. Are we asking twice? Are we fetching information nobody reads? Can the customer start doing something useful before that price is available?
+
+If rendering is expensive, great, we've learnt something different. Let's look at how many rows we've decided to print and what we're doing for each row.
+
+A fast renderer matters when you're paying for that millisecond a million times. The customer waiting for one price and the engineer paying for a million pages have two perfectly good reasons to care about different numbers.
+
+
+
+Imagine you're in a restaurant. You ask the waiter for a glass of water. They go away, get the water, come back. Only then do you mention that you'd also quite like a menu.
+
+There's an extraordinary amount of software that orders dinner like that.
+
+In Perk, say a page has two independent server loads. One gets a list of products. The other gets the shop's opening hours. Perk can start those reads together.
+
+If one takes a hundred milliseconds and the other takes two hundred, in a simple case you're waiting something closer to two hundred than three hundred. That's an illustration, assuming they really can proceed together.
+
+There's another saving. If both the heading and the footer use the same server source, we can read it once for that request and use the answer twice.
+
+But give two different resolvers different names and have them both call the same service behind the scenes, and you can still end up doing the work twice. The compiler doesn't know what's happening inside your service.
+
+And if I need the result of the first call to work out what to ask in the second, well, now I've got a real dependency.
+
+You can have the water and the menu together. You probably want to see the menu before you order the soup.
+
+
+
+Perk had a bug involving infinity. Which sounds much grander than it was.
+
+A Rust function could return a floating point value like infinity, or that peculiar value called “not a number.” The Rust renderer could put a representation of it on the page.
+
+Then we needed to give the same data to the browser.
+
+How do we send it? JSON.
+
+How do you write infinity as a number in JSON?
+
+You can't.
+
+In this path, what arrived on the other side was null. So now the two versions of the page could disagree, even though they'd started with the same result from the same function.
+
+Perk has tests that take the real browser rendering code, run it in Node and compare the output with what Rust produced. That comparison caught the discrepancy. For those non-finite fields coming from the server, Rust now treats them as null too. There's a little test page that keeps the case around.
+
+What I find interesting is where you'd have had to look to spot it. You could spend all day reading the Rust function. You could spend all day reading the JavaScript. The important thing happened on the journey between them.
+
+Sometimes the third programming language in your application is the format the first two use to talk.
+
+
+
+Here's something about Perk that might annoy you on your first afternoon.
+
+You've got a lovely JavaScript function that formats a date. You put it in braces in a heading. The compiler complains.
+
+And you think, “Hang on, I've just written a JavaScript function in a click handler and you were perfectly happy with that.”
+
+Fair question.
+
+When you click, we know there's a browser there to run the code. When we're making the first version of the heading, there might be a Rust process building a website on a machine that has never met you.
+
+Which time zone should it use? Which language? If it's just after midnight in one place and just before midnight in another, which day was yesterday?
+
+Perk keeps the shared expression language small. You can read fields, do arithmetic, compare values, choose between alternatives. For a formatted date that belongs in the original heading, one answer is to make the formatting decision in the Rust resolver and return the label.
+
+If the whole point is to show the time in the visitor's own time zone, that's useful information too. Now you know there's a job for the browser.
+
+That compiler error has just made you decide whose Tuesday it is.
+
+
+
+Would I use Perk for everything? No. Here's the project that would make me sit down and do a little experiment first.
+
+Imagine an audio editing tool in a browser. There's a huge timeline, keyboard shortcuts, drag selection, a pile of existing JavaScript libraries and people who want to carry on working on a train with no signal.
+
+Most of the difficult work in that product starts after the page arrives.
+
+I can see a lovely role for Perk in the public site, the account area and the project list. For the editor itself, I'd take the hardest interaction, build a thin version of it and see what happens. Who owns the elements on screen? What happens when we leave and come back? How much work are we doing every time the pointer moves?
+
+And I'd look at the team. If nobody wants to own a Rust service, that's a real cost. The compiler has rules to learn. A familiar-looking template can still have unfamiliar limits.
+
+For a publishing site with accounts, forms, lists and little bits of rich interaction, I can point to where Perk earns its keep almost immediately.
+
+Choose the awkwardest five minutes of your product and prototype those. Every framework can do your About page.
+
+
+
+Think about the most casual relationship you can have with a website.
+
+Somebody sends you a link. You tap it because you want to know what time the swimming pool closes. You're standing in a car park. It's raining. You've got a child in a swimming costume.
+
+You have absolutely no intention of becoming a user of the leisure centre's digital experience.
+
+You want to see the number six.
+
+I think the web is at its best when it's incredibly generous to that person. Here's a link. Here's an answer. You can read it, send it to somebody else, go away and get on with your life.
+
+That's part of the appeal of Perk for me. There's room in the same application for the person who runs the leisure centre and spends eight hours a day in the booking system, and the person standing in the rain.
+
+Give the staff member keyboard shortcuts. Give them a calendar that updates as they move things around. Spend a considerable amount of engineering time making their day easier.
+
+And let me put the opening hours in the first handful of HTML the parent receives.
+
+Both of those people are customers. Only one of them came here to use software.
+
+
+
+Here's a tiny detail in the Perk to-do example that I'd happily spend an entire design meeting discussing.
+
+Click the filter for completed tasks. Look at the address. There's a little question mark, then show equals done.
+
+That choice has consequences. I can refresh. I can bookmark that view. I can go Back. And if I copy the address into a different browser, I'm taking the idea of “show me completed tasks” with me. The tasks themselves belong to the session.
+
+Now imagine we put absolutely everything in the address. The sentence I'm halfway through typing. The contents of a private note. Terrible idea.
+
+Or imagine we keep absolutely everything in a JavaScript variable. Now I can't even give you a link to page three of the search results.
+
+So when somebody says, “Where should I put my state?” I like to ask them to imagine copying the URL into a message.
+
+What would you expect the other person to see? What would you be horrified if they saw? What would you like to find if you opened it yourself next Thursday?
+
+The web has several different kinds of memory. A link is the one you can give to somebody else.
+
+
+
+What should a website and a phone app have in common?
+
+For a start, I'd quite like them to agree about my name.
+
+Perk lets you put a file called account dot native dot perk alongside account dot perk. Same public route, two views. The web version can use headings and forms. The phone screen can use a stack, a text field and a native button.
+
+The phone screen has a more restricted language. The compiler checks it and produces a description of the widgets and state. On iOS there's SwiftUI. On Android there's Jetpack Compose. You write that portable screen once for the two phone platforms.
+
+Now follow the Save button. In the account example it goes back to the same profile action. The account information comes from the same Rust resolver. Each view can ask for the fields it actually shows.
+
+Look closely and you'll even see different editing decisions. On the web you press Edit to reveal the form. On the phone screen there's a field sitting there with the current name as a placeholder.
+
+I think that's a rather nice definition of consistency. The interfaces can disagree about where to put your thumb. They really ought to agree about who you are and what happens when you press Save.
+
+
+
+Say I'm reading a book on my phone. I'm on page forty-seven. I make the text twice as big.
+
+Where am I now?
+
+Forty-seven has become an absolutely useless piece of information. Half the words have moved.
+
+There's a reader example in Perk called Field Notes. One of the things you can try is changing the type size, changing how the chapter is displayed, leaving it and coming back. The example can restore your place using the paragraph. There's even a book with missing paragraph identifiers so you can try the fallback to paragraph position.
+
+That example also does something I find quite refreshing. On the phone you get native navigation and controls. And inside that, for the body of the chapter, there's an embedded HTML document.
+
+We've spent a very long time teaching browsers how to lay out paragraphs. Seems a shame to waste it.
+
+And buried in this apparently technical decision is a question about meaning. What was I really asking the software to remember? A number the layout engine came up with on Tuesday? Or the bit of the story where I fell asleep?
+
+If you store the right thing, you can change almost everything around it and still take me back to where I was.
+
+
+
+The thing I like about the original Perk design proposal is that you can disagree with it by running a test.
+
+It starts out with a public article and a private account page. Then it makes some promises.
+
+Build the article. Can I find a static file? Did any JavaScript come along for the ride?
+
+Sign in. Can I find my name in the raw response? How many times did we have to ask the accounts service for it?
+
+Open recent activity. Whose activity did I get? Try it again as somebody else. Try going straight to the data address as well.
+
+Change the name through a form. Does the next page know about the change?
+
+Those ideas made it into the acceptance tests in the account demo. You can open the file. There's a pretend upstream service with counters so you can ask how many times it was called. There are separate browser checks for what happens once the page is live.
+
+That's a habit I'd steal for any software project. Take the grandest paragraph in your proposal and try to turn it into a handful of observations a stranger could make.
+
+If we say the framework respects the reader's time, where would we look to find out whether we kept our word?
+
+
+
+There's a point in learning any framework when the lovely simple example stops working and you find out what sort of relationship you're going to have with the thing.
+
+Can I follow it down a level?
+
+In Perk I can start with a template in the documentation. For a compiled sample I can look at the generated Rust and JavaScript underneath. If I change something in my own project, I can look at the route report. I can open the original response. I can find the comment markers. I can watch a request go out for activity and read what comes back.
+
+Even the documentation has a stake in this. The site build runs the Perk compiler over the Perk examples. If a sample stops compiling, the build can fail.
+
+That doesn't prove every example is good advice. But it does give the manual and the tool a regular opportunity to disagree in private, before they embarrass one another in front of a beginner.
+
+And this matters even more when an agent wrote the first version of your page. You might be meeting your own code for the first time during review.
+
+I want the short route to a working page. I also want a route from the working page back to an explanation.
+
+
+
+There's quite a lot of machinery behind a Perk page. A parser. A compiler. A way of representing values so two languages can agree. A router. A browser runtime. A test runner. And that's before you get anywhere near a phone.
+
+So there's a fair question. If you care so much about simplicity, why have you got all this stuff?
+
+Because I think it matters who has to deal with the complexity, and how often.
+
+If a compiler author works out once how to spot which bits of a page depend on a counter, every person writing a counter can benefit. If the work happens when we build the site, we can keep some of it off the visitor's phone altogether.
+
+The danger is that we make the compiler so clever nobody can explain the result. That's why I keep coming back to the output.
+
+Can I open the file? Can I tell you where the name came from? Can I tell you why we made that request? Can I show you what happens if it fails?
+
+And then, once we've answered all those questions, can we get the whole lot out of the way?
+
+Because Alice has been trying to change her surname for the best part of an hour now, and I think we ought to let her.
+
+
+
+Here's a little party trick for web developers. Open an account page, find your name, then view the original page source and see if you can still find it.
+
+Those two searches are asking different questions. What does the page look like now? And what did the server actually send me?
+
+On the Perk account demo I can find the greeting in both. The lovely thing about that second search is that it's very difficult to impress it with a loading spinner.
+
+
+
+I can delete the JavaScript from a Perk website and still give you a back button, a way to open three articles at once, keyboard navigation between links and the ability to send an exact page to a friend.
+
+The browser brought all of that with it.
+
+Before I ask a coding agent to build a new navigation system, I want to know which of those features it plans to give back.
+
+
+
+“Can we make the dashboard faster?”
+
+Possibly. Which bit are you waiting for?
+
+“There's a number at the top that tells me whether I've got any orders. I open the page twenty times a day to look at that number.”
+
+Now we've got somewhere. In Perk I can make that number part of the first response and let the order history arrive later.
+
+We've just discovered that the dashboard, for this particular person, is one number surrounded by a website.
+
+
+
+Go and look at the Perk account page. There's a display name on the server and a display name in the browser editor.
+
+Find me the bit of application code that asks for the name again when the editor opens.
+
+You can spend quite a long time looking for that line. The compiler worked out the editor would need the value and sent it across with the page.
+
+Sometimes the best way to explain a framework is to go looking for a job you used to have.
+
+
+
+Here's a change that looks harmless. Yesterday you passed a person's display name into a handler. Today you pass in the whole person.
+
+In Perk that can change what gets serialised into the page.
+
+Same button. Same label. Same screenshot. Potentially quite a different parcel of information going over the network.
+
+That's why, when I review a change to a template, I sometimes open the response and have a look at what else came along.
+
+
+
+If you're building something with accounts, please give your coding agent two imaginary people to work with.
+
+With one person, you can show that Alice can see Alice's orders. With two, you can start asking whether Bob can see them too.
+
+Perk's account demo takes that question all the way down to the data response.
+
+It's amazing how many perfectly convincing demos you can give of a broken permissions system if you've only got one customer.
+
+
+
+People hear “static site” and imagine a page that sits there like a photograph.
+
+Open the Perk Hello example. Type your name. Click the counter. Reset it.
+
+That page can be rendered ahead of time. We knew enough to make the file before you turned up. We had absolutely no idea what you were going to type.
+
+Static tells you when we made the document. It leaves quite a lot of room for what you do with it afterwards.
+
+
+
+Zero JavaScript. Wonderful. Now tick twenty things off a to-do list over a slow connection, one request at a time.
+
+Still happy?
+
+Perk's to-do demo is a lovely demonstration of what plain forms can do. It's also a really good way to start a conversation about where you'd add JavaScript.
+
+I'd start with the bit you're about to do twenty times.
+
+
+
+A button that says “Saved” is making a fairly serious claim for a little blue rectangle.
+
+Does it mean you've clicked? Does it mean we've sent a request? Has the server accepted the change? Could I open this on another machine and find it?
+
+When I ask an agent to build a save flow in Perk, I like to finish the brief with “Now load the record again.”
+
+That's when we find out whether the button was telling the truth.
+
+
+
+If an agent writes a thousand lines of code in a minute, when exactly were you planning to learn what they do?
+
+I like to start with the questions I can answer from outside the code. What came down in the HTML? What did we send to the browser? What request did that click make?
+
+Perk gives you ways to inspect all three.
+
+You can delegate a lot of typing. You're still the person who has to decide whether the result makes sense.
+
+
+
+Try this on the Perk account demo. Let the page finish loading. Turn the Wi-Fi off, assuming the server's on another machine.
+
+Open the editor. Type a name. Cancel. All local.
+
+Now try to load recent activity for the first time. Suddenly that connection matters.
+
+You've just drawn a diagram of the architecture using one switch.
+
+
+
+What does Perk do?
+
+You write down what a web page should look like and what should happen when somebody touches it. Perk works out how to make the first version in Rust and generates the JavaScript for the parts that need to respond in the browser.
+
+And sometimes it looks at the whole thing and goes, “Actually, we're finished. Here's the page.”
+
+I think that's my favourite outcome.
