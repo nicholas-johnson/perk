@@ -19,11 +19,16 @@ chmod +x "$MAESTRO_BIN"
 case "$platform" in
     android)
         export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+        # Keep avdmanager and emulator on the same SDK preferences directory.
+        export ANDROID_USER_HOME="$tools/.android"
+        export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+        mkdir -p "$ANDROID_AVD_HOME"
         # Grant the runner user access to hardware acceleration for this VM.
         sudo chown "$(id -u)" /dev/kvm
         image="system-images;android-36;google_apis;x86_64"
         sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "$image"
-        echo no | avdmanager create avd -n perk -k "$image" --device pixel_6
+        echo no | avdmanager create avd -n perk -k "$image" --device pixel_6 --path "$ANDROID_AVD_HOME/perk.avd"
+        emulator -list-avds | grep -Fx perk
         export ANDROID_SERIAL=emulator-5554
         mkdir -p target
         emulator -avd perk -port 5554 -accel on -no-window -no-audio -no-boot-anim \
@@ -31,7 +36,10 @@ case "$platform" in
         emulator_pid=$!
         trap 'adb -s "$ANDROID_SERIAL" emu kill || true' EXIT
         for ((i=0; i<150; i++)); do
-            kill -0 "$emulator_pid"
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+                tail -50 target/emulator.log
+                exit 1
+            fi
             if [[ $(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; then
                 break
             fi
