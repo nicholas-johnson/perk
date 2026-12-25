@@ -39,6 +39,14 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
     private val drafts get() = store["drafts"]?.array.orEmpty()
     private val pausedFiles get() = store["paused"]?.array.orEmpty().toSet()
     private fun asset(id:String) = home.resolve(digest(site,owner,id)+".blob")
+    suspend fun attachment(id: String): ByteArray? {
+        val handle = Json.Str(id)
+        if (!accessible || (handle !in drafts && rows().none { handle in it["attachments"]?.array.orEmpty() })) return null
+        val file = asset(id)
+        val data = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() }
+        return data?.takeIf { accessible && asset(id) == file }
+    }
+
     suspend fun capture(bytes:ByteArray):String? = writer.withLock {
         if (!accessible || bytes.isEmpty() || bytes.size>16777216) return null
         val id = UUID.randomUUID().toString()

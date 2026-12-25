@@ -4,6 +4,7 @@
   let draft = $state("")
   let selected = $state("")
   let expected = $state(0)
+  let predecessor = $state("")
   let editing = $state("")
   let message = $state("")
   let filter = $state("all")
@@ -25,28 +26,33 @@
     if (result.status !== "success") message = "Could not save on this device."
   }
 
-  function edit(id: string, title: string, revision: number) {
+  function edit(id: string, title: string, revision: number, pendingOp: string) {
+    predecessor = pendingOp
     expected = revision
     selected = id
     editing = title
   }
 
   async function rename() {
-    const title = titleFor(editing)
+    const id = selected
+    const submitted = editing
+    const revision = expected
+    const pendingOp = predecessor
+    const title = titleFor(submitted)
     if (title === "") return
-    const result = await $put("tasks", { id: selected, title, revision: expected })
-    if (result.status === "success") selected = ""
+    const result = await $put("tasks", { id, title, revision, pendingOp })
+    if (result.status === "success" && id === selected && submitted === editing && revision === expected) selected = ""
   }
 
-  async function finish(id: string, done: boolean, revision: number) {
-    await $put("tasks", { id, done, revision })
+  async function finish(id: string, done: boolean, revision: number, pendingOp: string) {
+    await $put("tasks", { id, done, revision, pendingOp })
   }
 
-  async function star(id: string, starred: boolean, revision: number) {
-    await $put("tasks", { id, starred, revision })
+  async function star(id: string, starred: boolean, revision: number, pendingOp: string) {
+    await $put("tasks", { id, starred, revision, pendingOp })
   }
 
-  async function remove(id: string, revision: number) { await $delete("tasks", id, revision) }
+  async function remove(id: string, revision: number, pendingOp: string) { await $delete("tasks", id, revision, pendingOp) }
   async function review(id: string, choice: string) { await $resolve("tasks", id, choice) }
   async function leave() { await $lock() }
   async function share(title: string) { await $share(title) }
@@ -87,7 +93,7 @@
             <Text>On server: {change.conflict?.title ?? "Deleted"}</Text>
             <Text>Local: {change.patch?.title ?? "See list below"}</Text>
             <Button onclick={() => review(change.op, "server")}>Use server</Button>
-            {#if change.conflict?.deleted}
+            {#if !change.conflict || change.conflict.deleted}
               <Button onclick={() => review(change.op, "new")}>Save as new</Button>
             {:else}
               <Button onclick={() => review(change.op, "retry")}>Apply my edit</Button>
@@ -99,11 +105,11 @@
           <Stack>
             <Text selectable>{task.title} {task.pending ? "· pending" : ""}</Text>
             <Row adaptive>
-              <Button onclick={() => finish(task.id, !task.done, task.revision)}>{task.done ? "Reopen" : "Done"}</Button>
-              <Button onclick={() => star(task.id, !task.starred, task.revision)}>{task.starred ? "Unstar" : "Star"}</Button>
-              <Button onclick={() => edit(task.id, task.title, task.revision)}>Edit</Button>
+              <Button onclick={() => finish(task.id, !task.done, task.revision, task.pendingOp ?? "")}>{task.done ? "Reopen" : "Done"}</Button>
+              <Button onclick={() => star(task.id, !task.starred, task.revision, task.pendingOp ?? "")}>{task.starred ? "Unstar" : "Star"}</Button>
+              <Button onclick={() => edit(task.id, task.title, task.revision, task.pendingOp ?? "")}>Edit</Button>
               <Button onclick={() => share(task.title)}>Share</Button>
-              <Button onclick={() => remove(task.id, task.revision)}>Delete</Button>
+              <Button onclick={() => remove(task.id, task.revision, task.pendingOp ?? "")}>Delete</Button>
             </Row>
           </Stack>
           {/if}

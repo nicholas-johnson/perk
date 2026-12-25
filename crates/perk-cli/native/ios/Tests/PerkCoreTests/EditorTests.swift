@@ -41,6 +41,12 @@ private struct ReviewReply:Transport {
             if scenario=="post" {
                 _ = await model.post(action:"/toggle",fields:[],from:front())
                 XCTAssertFalse(model.confirmingLeave)
+                model.open("/",from:front())
+                XCTAssertEqual(model.stack.count,2)
+                XCTAssertFalse(model.confirmingLeave)
+                try await Task.sleep(for:.milliseconds(50))
+                model.pop(to:1)
+                XCTAssertTrue(model.confirmingLeave)
                 continue
             }
             tap("Save")

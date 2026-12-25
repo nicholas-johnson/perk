@@ -31,9 +31,9 @@ class ScreenSession internal constructor(
     /** Optional confirmation before navigating away from a live control. */
     var confirmLeave: ((() -> Unit) -> Unit)? = null
 
-    fun beforeLeaving(proceed: () -> Unit) {
+    fun beforeLeaving(discarding: Boolean = true, proceed: () -> Unit) {
         val root = view.value.resolved.tree.firstOrNull() as? ResolvedNode.Widget
-        if (root?.has("confirmLeave") == true && app != null) {
+        if (discarding && root?.has("confirmLeave") == true && app != null) {
             app.askBeforeLeaving {
                 if (app.view.value.stack.lastOrNull() === this) confirmLeave?.invoke(proceed) ?: proceed()
             }
@@ -369,6 +369,11 @@ class ScreenSession internal constructor(
     private fun blocked(failure: Failure) {
         if (failure === Failure.Unauthorized) app?.lockDevice()
         else app?.handle(failure, this)
+    }
+
+    internal suspend fun attachment(name: String, id: String): ByteArray? {
+        val store = collections[name] ?: return null
+        return store.attachment(id)?.takeIf { collections[name] === store }
     }
 
     internal suspend fun capture(file:SelectedFile,w:ResolvedNode.Widget):Boolean {

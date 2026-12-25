@@ -291,7 +291,7 @@ widgets! {
     "FilePicker" => ["collection", "accept", "action", "class", "fields", "label", "maxBytes", "name", "stream"], ["onfile", "onstatus", "onprogress"], None;
     "Grid" => ["class", "columns", "minColumnWidth"], [], Any;
     "Icon" => ["class", "name", "label"], [], None;
-    "Image" => ["alt", "class", "src"], [], None;
+    "Image" => ["alt", "class", "collection", "src"], [], None;
     "List" => ["class"], [], Any;
     "Menu" => ["class", "label"], [], Any;
     "Map" => ["class","label","latitude","longitude","zoom","markers","tiles","attribution"], ["onselect"], None;
@@ -612,11 +612,11 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
         }
         _ => {}
     }
-    if matches!(tag,"Camera"|"PhotoPicker"|"FilePicker") && has("collection") {
+    if matches!(tag,"Camera"|"PhotoPicker"|"FilePicker"|"Image") && has("collection") {
         let name=e.attrs.iter().find(|a|a.name=="collection").and_then(|a|static_value(&a.value)).unwrap_or_default();
         if !handlers.storage.get("collection").into_iter()
             .chain(handlers.storage.get("collections").and_then(|v|v.as_array()).into_iter().flatten())
-            .any(|v|v["name"]==name){return Err(Diag::new(e.pos,"file picker needs a declared collection"))}
+            .any(|v|v["name"]==name){return Err(Diag::new(e.pos,"expected a declared collection for this file"))}
     }
     controls::check(e, state, inside)?;
     Ok(w)

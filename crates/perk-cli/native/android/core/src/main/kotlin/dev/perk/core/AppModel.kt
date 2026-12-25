@@ -128,7 +128,7 @@ class AppModel(
     fun selectTab(index: Int) {
         if (index !in navigation.tabs.indices || index == state.value.tab) return
         val source = stack.last()
-        source.beforeLeaving {
+        source.beforeLeaving(discarding = false) {
             if (stack.lastOrNull() !== source) return@beforeLeaving
             parked[state.value.tab] = stack
             val previous = parked.remove(index)
@@ -321,7 +321,7 @@ class AppModel(
             is Target.Screen -> {
                 val at = stack.indexOf(from)
                 if (at < 0) return
-                from.beforeLeaving {
+                from.beforeLeaving(discarding = false) {
                     if (stack.lastOrNull() !== from) return@beforeLeaving
                     val next = session(target)
                     stack = stack.take(at + 1) + next
@@ -407,7 +407,8 @@ class AppModel(
                 val target = Routes.target(manifest.routes, from.path, redirect ?: "")
                 if (target is Target.Screen && target.path == from.path && target.query == from.query)
                     from.reload(resetState = false)
-                else from.beforeLeaving { follow(redirect, from) }
+                else if(target is Target.Screen) from.beforeLeaving { follow(redirect, from) }
+                else follow(redirect, from)
             }
             is Answer.Failed -> if (!handle(answer.failure, from)) state.value = state.value.copy(alert = answer.failure.text)
         }
@@ -428,7 +429,12 @@ class AppModel(
             if (!acceptReply(from)) return@launch
             done(answer is Answer.Ok)
             when (answer) {
-                is Answer.Ok -> answer.value.redirect?.let { redirect -> from.beforeLeaving { follow(redirect, from) } }
+                is Answer.Ok -> answer.value.redirect?.let { redirect ->
+                    val target=Routes.target(manifest.routes,from.path,redirect)
+                    if (target is Target.Screen && (target.path != from.path || target.query != from.query))
+                        from.beforeLeaving { follow(redirect,from) }
+                    else follow(redirect,from)
+                }
                 is Answer.Failed -> if (!handle(answer.failure, from)) state.value = state.value.copy(alert = answer.failure.text)
             }
         }

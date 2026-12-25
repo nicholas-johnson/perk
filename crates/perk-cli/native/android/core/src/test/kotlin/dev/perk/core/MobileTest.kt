@@ -86,6 +86,11 @@ class MobileTest {
             c.edit("put",listOf(name,Json.Obj(mapOf("id" to id,"attachments" to files))))
             val saved=open()
             assertEquals(files,saved.pending()?.get("patch")?.get("attachments"))
+            val last=requireNotNull(files.array?.last()?.string)
+            assertContentEquals(byteArrayOf(3),saved.attachment(last))
+            client.tokens.token="other"
+            assertNull(saved.attachment(last))
+            client.tokens.token="a"
             saved.edit("cancelTransfer",listOf(name,id))
             val paused=open()
             assertNull(paused.pending())

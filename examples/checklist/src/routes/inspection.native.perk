@@ -35,13 +35,19 @@
     {#if message}<Text>{message}</Text>{/if}
     <List>
       {#each sync.files as file (file)}
-        <Button onclick={() => discard(file)}>Discard {file}</Button>
+        <Stack>
+          <Image collection="reports" src={file} alt="Draft photo" />
+          <Button onclick={() => discard(file)}>Discard photo</Button>
+        </Stack>
       {/each}
       {#each reports as report (report.id)}
         {#if report.attachments}
           <Stack>
             <Text>{report.title} · {report.pending ? "queued" : report.fileStatus}</Text>
             {#if report.pending}
+              {#each report.attachments as photo (photo)}
+                <Image collection="reports" src={photo} alt="Queued photo" />
+              {/each}
               <Row>
                 <Button onclick={() => pause(report.id)}>Pause</Button>
                 <Button onclick={() => retry(report.id)}>Retry</Button>

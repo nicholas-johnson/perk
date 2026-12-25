@@ -491,8 +491,16 @@ private fun ImageWidget(w: ResolvedNode.Widget) {
     val app = LocalApp.current
     val style = Style(w)
     val alt = w.attr("alt") ?: ""
-    val url = app.client.url(w.attr("src") ?: "")
-    val bitmap by produceState<ImageBitmap?>(null, url) { value = Images.load(url)?.asImageBitmap() }
+    val session = LocalSession.current
+    val source = w.attr("src").orEmpty()
+    val collection = w.attr("collection")
+    val bitmap by produceState<ImageBitmap?>(null, session, collection, source) {
+        value = null
+        value = if (collection == null) Images.load(app.client.url(source))?.asImageBitmap()
+        else session.attachment(collection, source)?.let { bytes ->
+            withContext(Dispatchers.IO) { Images.decode(bytes)?.asImageBitmap() }
+        }
+    }
     val width = style.number("width")
     val height = style.number("height")
     var modifier = Modifier.styled(style).clip(RoundedCornerShape((style.number("radius") ?: 0f).dp))

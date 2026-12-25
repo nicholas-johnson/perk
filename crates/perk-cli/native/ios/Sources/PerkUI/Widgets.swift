@@ -2,6 +2,7 @@
 import PerkCore
 import SwiftUI
 import UniformTypeIdentifiers
+import ImageIO
 
 extension ResolvedNode {
     /// A stable name for this node among its siblings, so SwiftUI keeps a
@@ -483,6 +484,36 @@ struct FieldWidget: View {
     }
 }
 
+private struct AttachmentImage: View {
+    let name: String
+    let handle: String
+    @Environment(ScreenSession.self) private var session
+    @State private var thumbnail: CGImage?
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+            } else { Image(systemName: "photo").foregroundStyle(.tertiary) }
+        }
+        .privacySensitive()
+        .task(id: [name, handle]) {
+            thumbnail = nil
+            guard let data = await session.attachment(name, id: handle) else { return }
+            let image = await Task.detached(priority: .utility) { () -> CGImage? in
+                guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 1024
+                ]
+                return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+            }.value
+            if !Task.isCancelled { thumbnail = image }
+        }
+    }
+}
+
 struct ImageWidget: View {
     let w: ResolvedWidget
     @Environment(AppModel.self) private var app
@@ -490,15 +521,21 @@ struct ImageWidget: View {
     var body: some View {
         let style = Style(w)
         let alt = w.attr("alt") ?? ""
-        AsyncImage(url: URL(string: app.client.url(w.attr("src") ?? ""))) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().scaledToFit()
-            case .failure:
-                Image(systemName: "photo")
-                    .foregroundStyle(.tertiary)
-            default:
-                Color.clear
+        Group {
+            if let collection = w.attr("collection") {
+                AttachmentImage(name: collection, handle: w.attr("src") ?? "")
+            } else {
+                AsyncImage(url: URL(string: app.client.url(w.attr("src") ?? ""))) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFit()
+                    case .failure:
+                        Image(systemName: "photo")
+                            .foregroundStyle(.tertiary)
+                    default:
+                        Color.clear
+                    }
+                }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: style.number("radius") ?? 0, style: .continuous))

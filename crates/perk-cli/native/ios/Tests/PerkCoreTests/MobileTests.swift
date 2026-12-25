@@ -89,6 +89,12 @@ import XCTest
         XCTAssertEqual(result["status"],.string("success"))
         let saved=try open()
         XCTAssertEqual(saved.pending?["patch"]?["attachments"],.array(files))
+        let bytes=await saved.attachment(try XCTUnwrap(files.last?.string))
+        XCTAssertEqual(bytes,Data([3]))
+        client.tokens.token="other"
+        let blocked=await saved.attachment(try XCTUnwrap(files.last?.string))
+        XCTAssertNil(blocked)
+        client.tokens.token="a"
         _=await saved.edit("cancelTransfer",[.string("reports"),.string("r")])
         let paused=try open()
         XCTAssertNil(paused.pending)

@@ -91,7 +91,7 @@ public final class AppModel {
 
     public func select(_ tab: Int) {
         guard config.platform.tabs.indices.contains(tab), tab != selected else { return }
-        if let current = stack.last, let check = current.leaveGuard {
+        if let current = stack.last, let check = current.beforeLeaving {
             check { [weak self, weak current] in
                 guard let self, let current, self.stack.last === current else { return }
                 self.selectNow(tab)
@@ -266,7 +266,7 @@ public final class AppModel {
             if config.platform.push != nil { requestNotifications?() }
             return
         }
-        if let check = session.leaveGuard {
+        if let check = session.beforeLeaving {
             check { [weak self, weak session] in
                 guard let self, let session, self.stack.last === session else { return }
                 self.openNow(href, from: session)
@@ -412,6 +412,10 @@ public final class AppModel {
             if case .screen(_, let path, _, let query) = Routes.target(manifest.routes, current: session.path, href: redirect ?? ""),
                sameText(path,session.path), query == session.query {
                 session.reload(resetState:false)
+                return true
+            }
+            guard case .screen = Routes.target(manifest.routes, current:session.path, href:redirect ?? "") else {
+                follow(redirect,from:session)
                 return true
             }
             if let check = session.leaveGuard {

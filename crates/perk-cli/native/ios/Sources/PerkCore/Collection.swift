@@ -25,6 +25,16 @@ final class LocalCollection {
   private func asset(_ id: String) -> URL {
     home.appendingPathComponent(PreferenceKey.digest(site + ":" + owner + ":" + id) + ".blob")
   }
+  func attachment(_ id: String) async -> Data? {
+    guard accessible, drafts.contains(.string(id)) || rows().contains(where: {
+      $0["attachments"]?.array?.contains(.string(id)) == true
+    }) else { return nil }
+    let url = asset(id)
+    let data = await Task.detached(priority: .utility) { try? Data(contentsOf: url) }.value
+    guard accessible, asset(id) == url else { return nil }
+    return data
+  }
+
   func capture(_ bytes: Data) async -> String? {
     await acquire()
     defer { release() }

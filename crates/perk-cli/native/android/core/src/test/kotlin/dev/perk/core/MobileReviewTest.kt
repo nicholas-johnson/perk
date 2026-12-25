@@ -30,6 +30,12 @@ class MobileReviewTest {
                 if(scenario=="post"){
                     m.post("/toggle",emptyList(),page(m))
                     assertFalse(m.view.value.confirmingLeave)
+                    m.open("/",page(m))
+                    assertEquals(2,m.view.value.stack.size)
+                    assertFalse(m.view.value.confirmingLeave)
+                    ready(m)
+                    m.pop(1)
+                    assertTrue(m.view.value.confirmingLeave)
                     continue
                 }
                 tap(m,"Save")

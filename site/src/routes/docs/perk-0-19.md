@@ -29,7 +29,7 @@ Open Rename on device A. Rename the same task on device B, then save on A. The l
 | Preserve an edit as a new record after deletion | `await $resolve("tasks", op, "new")` |
 | Mark received activity as read | `await $read("tasks")` |
 
-Omitting a revision means create at revision zero. A queued row exposes `pending` and `pendingOp`. To depend on a prior edit, pass its `pendingOp` to the next put along with the captured revision. An unrelated refresh never authorizes an overwrite. Use the operation ID from `sync.conflicts`, even if multiple operations affect one record.
+Omitting a revision means create at revision zero. A queued row exposes `pending` and `pendingOp`. To depend on a prior edit, pass its `pendingOp` to the next put along with the captured revision. For a delete, pass that operation ID as the optional fourth argument. An unrelated refresh never authorizes an overwrite. Use the operation ID from `sync.conflicts`, even if multiple operations affect one record.
 
 The server can declare `.independent(&["done", "starred"])`. Both sides must touch only declared fields and their field sets must be disjoint. Deletes, reviewed retries and overlaps require an exact revision. Always validate the merged record on the server.
 
@@ -66,7 +66,7 @@ The [conversation screen](https://github.com/nicholas-johnson/perk/blob/v0.19.0/
 
 ## Attachments
 
-Use `collection="reports"` on a `Camera`, `PhotoPicker` or `FilePicker` with a label and name. The alternative `action` uploads directly. Capture copies up to 16 MiB per file to private app storage before emitting `onfile`. Use `sync.files` for unsubmitted handles. Save a report with `await $put("reports", { title, attachments: sync.files })` and any other required fields. Bind the title to a `Preference` to recover it before submission.
+Use `collection="reports"` on a `Camera`, `PhotoPicker` or `FilePicker` with a label and name. The alternative `action` uploads directly. Capture copies up to 16 MiB per file to private app storage before emitting `onfile`. Use `sync.files` for unsubmitted handles. Show an offline preview with `<Image collection="reports" src={handle} alt="Inspection photo" />`. Save a report with `await $put("reports", { title, attachments: sync.files })` and any other required fields. Bind the title to a `Preference` to recover it before submission.
 
 - The default policy stages every file before committing the record. The server must enable attachments, for example `.attachments(16 * 1024 * 1024, false)`. A repeated chunk verifies the existing bytes and resumes at the server offset.
 - To expose incomplete reports, enable the second argument on the server and set `publication="early"` on the screen. Other devices can see `fileStatus` as `pending`, `failed` or `ready`. A reported upload error identifies `failedFile`. Disconnected devices cannot report failures until they reconnect. Completion checks the reservation and file handles. It preserves newer text and cannot restore removed files.
@@ -100,7 +100,7 @@ async function save() {
 }
 ```
 
-Functions accept scalar, record and list values. Bind helper results to a local `const`. Component instances have separate state. The compiler checks literal operation targets, known event types, declared response fields and picker label counts. Use `busy="saving"` on an action button with a boolean initialized to false. A button's explicit `key` groups duplicate submissions, including commands. Use distinct keys for independent rows. Dismissing a mounted editor invalidates its callbacks. A committed operation can still finish.
+Functions accept scalar, record and list values. Bind helper results to a local `const`. Component instances have separate state. The compiler checks literal operation targets, known event types, declared response fields and picker label counts. Use `busy="saving"` on an action button with a boolean initialized to false. A button's explicit `key` groups duplicate submissions, including commands. Use distinct keys for independent rows. Opening another screen or switching tabs preserves the draft. A native leave prompt applies when the editor would be discarded. Dismissing a mounted editor invalidates its callbacks. A committed operation can still finish.
 
 ## Maps and directions
 

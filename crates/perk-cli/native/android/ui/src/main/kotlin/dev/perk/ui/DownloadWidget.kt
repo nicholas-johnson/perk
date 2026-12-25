@@ -3,7 +3,6 @@ package dev.perk.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -67,13 +66,7 @@ private fun DownloadControls(w: Widget, label: String, file: Transfer) {
                         }
                     }
                     "open" -> {
-                        val image = withContext(Dispatchers.IO) { file.imageData()?.let {
-                            val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
-                            BitmapFactory.decodeByteArray(it,0,it.size,bounds)
-                            bounds.inJustDecodeBounds=false
-                            while(maxOf(bounds.outWidth,bounds.outHeight)/bounds.inSampleSize.coerceAtLeast(1)>2048) bounds.inSampleSize=bounds.inSampleSize.coerceAtLeast(1)*2
-                            BitmapFactory.decodeByteArray(it,0,it.size,bounds)
-                        }}
+                        val image = withContext(Dispatchers.IO) { file.imageData()?.let(Images::decode) }
                         val text = if(image==null) withContext(Dispatchers.IO) { file.preview() } else ""
                         if (current()) {photo=image;preview=text}
                     }

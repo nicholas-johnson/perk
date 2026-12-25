@@ -121,6 +121,14 @@ internal object Images {
     /** The most bytes read for one picture. */
     private const val LARGEST = 16 * 1024 * 1024
 
+    fun decode(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > LONGEST) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
     suspend fun load(url: String): Bitmap? {
         cache.get(url)?.let { return it }
         val bitmap = withContext(Dispatchers.IO) {
@@ -141,11 +149,7 @@ internal object Images {
                         }
                         out.toByteArray()
                     }
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > LONGEST) sample *= 2
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                    decode(bytes)
                 } finally {
                     connection.disconnect()
                 }

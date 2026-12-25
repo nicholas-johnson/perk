@@ -340,6 +340,12 @@ public final class ScreenSession: Identifiable {
         }, changed: { [weak app] in app?.transferChanged(); app?.stack.last?.rebuild() })
     }
 
+    public func attachment(_ name: String, id: String) async -> Data? {
+        guard let store = collections[name] else { return nil }
+        let data = await store.attachment(id)
+        return collections[name] === store ? data : nil
+    }
+
     public func capture(_ upload:Upload, for widget:ResolvedWidget) async -> Bool {
         guard let name=widget.attr("collection"), let store=collections[name],
               let id=await store.capture(upload.data), collections[name] === store else {return false}

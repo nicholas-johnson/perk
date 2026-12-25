@@ -271,6 +271,10 @@ impl<'a> Parser<'a> {
             }
             args.push(encode(&e));
         }
+        if name == "$delete" && self.take(",") {
+            let pending = self.expr(&[")"], false, "string")?;
+            args.push(encode(&pending));
+        }
         let mut op = json!({"effect":&name[1..],"args":args});
         if matches!(name, "$command" | "$native") && self.take(",") {
             let Expr::Str(contract) = self.expr(&[")"], false, "string")? else {
