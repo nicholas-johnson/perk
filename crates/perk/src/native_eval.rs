@@ -487,22 +487,45 @@ impl Screen {
                 } else {
                     eval(&bound.handler["args"][i], &Scope {state:&updated, params:&self.params, bindings:bound.bindings.clone()})
                 };
-                if !matches!((ty,&arg),("boolean",Val::Bool(_))|("string",Val::Str(_))|("number",Val::Num(_))) { return false; }
+                if !matches!((ty,&arg),("boolean",Val::Bool(_))|("string",Val::Str(_))|("number",Val::Num(_))|("object",Val::Obj(_))|("list",Val::List(_))) { return false; }
                 locals.push((label.into(),arg));
             }
             let mut replies = results.iter();
             let mut stack = vec![(steps.as_slice(),locals.len())];
-            while let Some((body,depth)) = stack.pop() {
+            let mut calls: Vec<(usize,usize,Option<&str>)>=vec![];
+            while !stack.is_empty() || !calls.is_empty() {
+                if calls.last().is_some_and(|(limit,_,_)|*limit==stack.len()) {
+                    locals.truncate(calls.pop().unwrap().1);
+                    continue
+                }
+                let Some((body,depth))=stack.pop() else {return false};
                 let Some((step,rest)) = body.split_first() else { locals.truncate(depth); continue };
                 let scope = Scope {state:&updated, params:&self.params, bindings:locals.clone()};
                 stack.push((rest,depth));
-                if step.get("return").is_some() { break; }
+                if step.get("return").is_some() {
+                    let Some((limit,base,slot))=calls.pop() else { break };
+                    stack.truncate(limit);
+                    locals.truncate(base);
+                    if let Some(key)=slot {locals.push((key.into(),eval(&step["value"],&scope)));}
+                    continue
+                }
+                if let Some(name)=step["call"].as_str(){
+                    if calls.len()>=32{return false}
+                    let fun=&self.document["functions"][name];
+                    calls.push((stack.len(),locals.len(),step["let"].as_str()));
+                    for (i,p) in fun["params"].as_array().into_iter().flatten().enumerate(){
+                        locals.push((p["name"].as_str().unwrap_or("").into(),eval(&step["args"][i],&scope)));
+                    }
+                    let Some(body)=fun["steps"].as_array() else{return false};
+                    stack.push((body,locals.len()));
+                    continue
+                }
                 if let Some(test) = step.get("if") {
                     let branch = if eval(test,&scope).truthy() {"then"} else {"else"};
                     if let Some(body) = step[branch].as_array() { stack.push((body,locals.len())) }
                     continue;
                 }
-                let result = if step.get("effect").is_some() {
+                let result = if let Some(e)=step.get("trim"){text(eval(e,&scope).to_text().trim())} else if step.get("effect").is_some() {
                     let Some(reply) = replies.next() else { return false };
                     if !reply["status"].is_string() || reply["status"] == "success" &&
                         step.get("resultType").is_some_and(|t|invalid_path(t,&reply["data"],"data".into()).is_some()) {

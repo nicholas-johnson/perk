@@ -35,6 +35,7 @@ pub struct Component {
     pub src: String,
     pub nodes: Vec<Node>,
     pub script_body: String,
+    native_functions: String,
     pub style: Option<String>,
     pub style_global: bool,
     pub style_at: Option<usize>,
@@ -199,6 +200,7 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
         crate::composition::extract_props(body, *pos).map_err(|d| d.render(&display, &src))?
     } else { Default::default() };
     let parse_script = if crate::native::is_native_file(&path) { script::parse_native } else { script::parse };
+    let mut native_functions = String::new();
     let (script_body, state, state_init, mut defaults, imports) = match &page.script {
         Some((body, pos)) => match parse_script(body, *pos) {
             Ok(s) => {
@@ -210,7 +212,8 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
                     for import in &s.source_imports {
                         imports.push_str(&format!("import {{ {} as {} }} from \"$sources\";\n", import.name, import.local));
                     }
-                    imports + &s.rest
+                    native_functions = s.rest.clone();
+                    imports
                 } else { script::without_components(body) };
                 (body, names, s.state, defaults, s.components)
             }
@@ -253,6 +256,7 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
             src,
             nodes: page.nodes,
             script_body,
+            native_functions,
             style: page.style,
             style_global: page.style_global,
             style_at: page.style_at,
@@ -681,7 +685,30 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             locals.insert(key.clone(), name.clone());
             writeln_script(&mut set.scripts.borrow_mut(), &format!("let {name} = $state({});\n", expr_source(init)));
         }
-        rename_nodes(&mut nodes, &locals, &mut Vec::new());
+        let mut symbols = locals.clone();
+        let body = &comp.native_functions;
+        if !body.trim().is_empty() {
+            let ts = script::tokenize(body, true).unwrap_or_default();
+            let words: Vec<_> = ts.iter().map(|t| &body[t.start..t.end]).collect();
+            for pair in words.windows(2) {
+                if pair[0]=="function" {
+                    symbols.insert(pair[1].into(),format!("__perkF{site}_{}",pair[1]));
+                }
+            }
+            let mut script=body.clone();
+            for (i,t) in ts.iter().enumerate().rev() {
+                let Some(name)=symbols.get(words[i]) else {continue};
+                let prev=i.checked_sub(1).map(|j|words[j]).unwrap_or("");
+                let next=words.get(i+1).copied().unwrap_or("");
+                if matches!(prev,"."|"?.") || next==":" {continue}
+                let replacement=if matches!(prev,"{"|",") && matches!(next,","|"}"){
+                    format!("{}: {name}",words[i])
+                } else {name.clone()};
+                script.replace_range(t.start..t.end,&replacement);
+            }
+            writeln_script(&mut set.scripts.borrow_mut(), &format!("{script}\n"));
+        }
+        rename_nodes(&mut nodes, &symbols, &mut Vec::new());
     }
     if let Err(d) = subst_nodes(&mut nodes, &provided, &callbacks, &comp.protected, &mut Vec::new()) {
         diags.push(d);

@@ -37,7 +37,7 @@ async fn main() {
         .command("/sync", |ctx, req| async move {
             let owner = ctx.require_user()?.id;
             ctx.tasks.wait(&owner, &req).await;
-            if ctx.require_user()?.id != owner {
+            if ctx.revalidate_user()?.id != owner {
                 return Err(perk::Error::Forbidden);
             }
             ctx.tasks.sync(&owner, &req, |r| {

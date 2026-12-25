@@ -98,18 +98,17 @@ class ScreenSession internal constructor(
     private val polling = mutableMapOf<String, Job>()
     private val refreshing = mutableSetOf<String>()
 
-    private var collection: LocalCollection? = null
+    private val collections = mutableMapOf<String,LocalCollection>()
     val listPositions = mutableMapOf<String, Pair<String, Int>>()
     private var sharedLoaded = false
 
     internal fun suspendScreen() {
         stopPolling()
-        if (document?.get("storage")?.get("collection") != null) rebuild()
+        if (document?.get("storage") != null) rebuild()
     }
 
     internal fun stopPolling() {
-        collection?.stop()
-        collection = null
+        collections.clear()
         sharedLoaded = false
         polling.values.forEach { it.cancel() }
         polling.clear()
@@ -267,7 +266,7 @@ class ScreenSession internal constructor(
     }
 
     internal fun clearPrivateState() {
-        collection?.lock()
+        collections.values.forEach { it.lock() }
         deactivate()
         confirmLeave = null
         defaults.clear()
@@ -366,11 +365,12 @@ class ScreenSession internal constructor(
         val target = args.firstOrNull()?.string.orEmpty()
         return when (effect) {
             "lock" -> { model.lockDevice(); null }
-            "put", "delete", "resolve", "sync", "read" -> {
-                val local = collection ?: return outcome("locked")
-                val result = local.edit(effect, args)
+            "put", "delete", "resolve", "sync", "read", "query" -> {
+                val local = collections[target] ?: return outcome("locked")
+                val result = local.edit(effect, listOf(Json.Str(local.name)) + args.drop(1))
+                if (effect == "query") return result
                 rebuild()
-                local.connect(true, ::blocked) { rebuild() }
+                local.connect(true, { model.view.value.stack.lastOrNull()?.blocked(it) }) { model.view.value.stack.lastOrNull()?.rebuild() }
                 result
             }
             "command" -> when (val answer = client.command(target, args.getOrNull(1) ?: return outcome("invalid"))) {
@@ -385,19 +385,19 @@ class ScreenSession internal constructor(
     }
 
     private fun invoke(program: ActionProgram, source: Screen) {
-        if (paused || !running.add(program.key)) return
         val epoch = client.generation
         val token = client.tokens.token
-        val current = generation
         val mounts = program.inputs.filter { it.first.startsWith("@") }.associate { it.second.text to source.mounts[it.second.text] }
+        val key = program.key + mounts.values.joinToString { System.identityHashCode(it).toString() }
+        if (paused || !running.add(key)) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 program.run(read = {
-                    source.takeIf { !paused && screen === source && current == generation &&
+                    source.takeIf { !paused && screen === source &&
                         client.generation == epoch && token == client.tokens.token &&
                         mounts.all { (k, v) -> source.mounts[k] === v } }
-                }, write = { name, next -> source.set(name, next); rebuild() }, effect = ::perform)
-            } finally { running.remove(program.key) }
+                }, write = { name, next -> source.set(name, next); rebuild(setOf(name)) }, effect = ::perform)
+            } finally { running.remove(key) }
         }
     }
 
@@ -428,11 +428,12 @@ class ScreenSession internal constructor(
         }
     }
 
-    suspend fun command(path: String, body: Json): Json? {
+    suspend fun command(path: String, body: Json, key: String? = null): Json? {
         if (phase != Phase.Ready || paused || posting) return null
         val epoch = client.generation
-        posting = true
-        val answer = try { client.command(path, body) } finally { posting = false }
+        val operation = key ?: (path + body.encoded())
+        if (!running.add(operation)) return null
+        val answer = try { client.command(path, body) } finally { running.remove(operation) }
         if (answer is Answer.Failed && answer.failure === Failure.Unauthorized) {
             app?.handle(answer.failure, this)
             return null
@@ -451,11 +452,13 @@ class ScreenSession internal constructor(
         val name = widget.attr("result") ?: return
         val body = widget.attrs["body"] ?: return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val mount = screen?.mounts?.get(name)
+            val slot = widget.attr("\$owner") ?: name
+            val mount = screen?.mounts?.get(slot)
+            val key = widget.attr("key")?.let { "$path:$it" }
             screen?.set(name, Val.Obj(mapOf("status" to Val.Str("submitting"))))
             rebuild()
-            val result = command(path, body) ?: return@launch
-            if (mount !== screen?.mounts?.get(name)) return@launch
+            val result = command(path, body, key) ?: return@launch
+            if (mount !== screen?.mounts?.get(slot)) return@launch
             screen?.set(name, Val.of(result))
             val source = widget.attr("invalidate")
             if (source != null && result["status"]?.string == "success") refresh(source) else rebuild()
@@ -582,15 +585,21 @@ class ScreenSession internal constructor(
         }
         val storage = document?.get("storage")
         if (storage != null && !paused && app != null && app.view.value.stack.lastOrNull() === this) {
-            storage["collection"]?.let { spec ->
+            for (spec in storage["collections"]?.array ?: listOfNotNull(storage["collection"])) {
+                val name = spec["name"]?.string ?: continue
+                val path = spec["path"]?.string.orEmpty()
                 val home = app.collectionHome
-                if (collection == null && !app.pollingSuspended && !client.tokens.token.isNullOrEmpty() && home != null) {
-                    collection = LocalCollection(spec, client, home, scope)
-                    collection?.connect(blocked = ::blocked) { rebuild() }
+                val key = digest(client.server,client.linkHost.orEmpty(),client.profile.orEmpty(),
+                    if (path.isEmpty()) "local" else client.tokens.token.orEmpty(),path,spec["id"]?.string ?: name)
+                if (collections[name] == null && !app.pollingSuspended && (path.isEmpty() || !client.tokens.token.isNullOrEmpty()) && home != null) {
+                    val local = app.collections.getOrPut(key) { LocalCollection(spec,client,home,scope) }
+                    collections[name] = local
+                    val model = app
+                    local.connect(blocked = { model.view.value.stack.lastOrNull()?.blocked(it) }) { model.view.value.stack.lastOrNull()?.rebuild() }
                 }
-                val local = collection
-                if (local != null) local.apply(s) else {
-                    s.set(spec["name"]?.string.orEmpty(), Val.Arr(emptyList()))
+                val local = collections[name]
+                if (local != null) { if (changed.isEmpty()) local.apply(s,spec) } else {
+                    s.set(name, Val.Arr(emptyList()))
                     s.set(spec["status"]?.string.orEmpty(), Val.Obj(mapOf("locked" to Val.Bool(true))))
                 }
             }
@@ -602,7 +611,7 @@ class ScreenSession internal constructor(
             }
             sharedLoaded = true
         }
-        val previous = if (storage == null && changed.isNotEmpty()) state.value.resolved else null
+        val previous = if (changed.isNotEmpty()) state.value.resolved else null
         var next = s.resolve(entries, windowWidth, previous, changed)
         // A server source's answer belongs to the arguments its
         // `<DataSource>` has when it is first reached. One source can sit

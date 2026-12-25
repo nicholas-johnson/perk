@@ -239,6 +239,17 @@ impl<S> RequestContext<S> {
         slots.get(index).and_then(|s| s.as_ref()).and_then(|(_, d)| d.user_id.clone()).map(|id| User { id })
     }
 
+    /// Re-read the primary session after a long poll. Recheck application
+    /// permissions (and require_profile where applicable) separately.
+    pub fn revalidate_user(&self) -> Result<User, Error> {
+        let user = self.require_user()?;
+        let key = self.inner.slots.lock().unwrap()[0].as_ref().map(|s| s.0.clone()).ok_or(Error::Unauthorized)?;
+        if self.inner.store.load(&key).and_then(|data| data.user_id).as_ref() != Some(&user.id) {
+            return Err(Error::Unauthorized);
+        }
+        Ok(user)
+    }
+
     pub fn require_user(&self) -> Result<User, Error> {
         if self.inner.build_time {
             return Err(Error::Internal(

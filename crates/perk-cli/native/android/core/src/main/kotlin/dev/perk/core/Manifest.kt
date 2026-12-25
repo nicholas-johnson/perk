@@ -68,7 +68,7 @@ class AppConfig(
         }
         val scheme = uri?.scheme?.lowercase()
         val host = uri?.host?.lowercase()
-        if (scheme == null || host.isNullOrEmpty()) {
+        if (this.server.isNotEmpty() && (scheme == null || host.isNullOrEmpty())) {
             throw ConfigError("`[native] server` in perk.toml is `${this.server}`, which is not a URL. Write it as `https://example.com`.")
         }
         // A phone on a network it does not control must not send a session
@@ -76,7 +76,7 @@ class AppConfig(
         // machine it was built on: `10.0.2.2` is that machine, as the
         // Android emulator sees it.
         val local = host in listOf("localhost", "127.0.0.1", "[::1]", "::1", "10.0.2.2")
-        if (!(scheme == "https" || (scheme == "http" && dev && local))) {
+        if (this.server.isNotEmpty() && !(scheme == "https" || (scheme == "http" && dev && local))) {
             throw ConfigError("`[native] server` in perk.toml is `${this.server}`. A release build only talks to an `https://` server.")
         }
     }
@@ -115,8 +115,8 @@ class AppConfig(
          * file says.
          */
         fun of(json: Json, allowDev: Boolean = true): AppConfig {
-            val server = json["server"]?.string
-            if (server.isNullOrEmpty()) {
+            val server = json["server"]?.string.orEmpty()
+            if (server.isEmpty() && json["local"]?.bool != true) {
                 throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
             }
             return AppConfig(

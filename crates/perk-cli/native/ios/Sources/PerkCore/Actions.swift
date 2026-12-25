@@ -26,7 +26,7 @@ struct ActionProgram {
                 arg = Evaluate.eval(args[i], scope)
             }
             switch (type, arg) {
-            case ("boolean", .bool), ("string", .str), ("number", .num): break
+            case ("boolean", .bool), ("string", .str), ("number", .num), ("object",.obj), ("list",.list): break
             default: return nil
             }
             inputs.append((label, arg))
@@ -41,7 +41,14 @@ struct ActionProgram {
              effect: (String, [JSON]) async -> JSON?) async {
         var locals = arguments
         var stack = [(steps, 0, arguments.count)]
-        while let (body, i, depth) = stack.popLast() {
+        var calls = [(limit:Int, depth:Int, slot:String?)]()
+        while !stack.isEmpty || !calls.isEmpty {
+            if let frame = calls.last, frame.limit == stack.count {
+                calls.removeLast()
+                locals.removeLast(locals.count-frame.depth)
+                continue
+            }
+            guard let (body, i, depth) = stack.popLast() else { return }
             if i >= body.count {
                 locals.removeLast(locals.count - depth)
                 continue
@@ -51,8 +58,24 @@ struct ActionProgram {
             let op = body[i]
             stack.append((body, i + 1, depth))
             var result = Val.undefined
-            if op["return"] != nil { return }
-            if let test = op["if"] {
+            if op["return"] != nil {
+                guard let frame = calls.popLast() else { return }
+                stack.removeLast(stack.count-frame.limit)
+                locals.removeLast(locals.count-frame.depth)
+                if let slot = frame.slot { locals.append((slot,Evaluate.eval(op["value"],scope))) }
+                continue
+            }
+            if let name = op["call"]?.string, let f = s.document["functions"]?[name] {
+                guard calls.count < 32 else { return }
+                calls.append((stack.count,locals.count,op["let"]?.string))
+                for (p,arg) in zip(f["params"]?.array ?? [],op["args"]?.array ?? []) {
+                    locals.append((p["name"]?.string ?? "",Evaluate.eval(arg,scope)))
+                }
+                stack.append((f["steps"]?.array ?? [],0,locals.count))
+                continue
+            } else if let e = op["trim"] {
+                result = .str(Evaluate.eval(e,scope).text.trimmingCharacters(in:.whitespacesAndNewlines))
+            } else if let test = op["if"] {
                 let branch = Evaluate.eval(test, scope).truthy ? "then" : "else"
                 stack.append((op[branch]?.array ?? [], 0, locals.count))
             } else if let name = op["effect"]?.string {

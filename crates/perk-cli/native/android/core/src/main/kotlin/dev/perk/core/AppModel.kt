@@ -56,6 +56,7 @@ class AppModel(
 
     internal val downloads = installationDirectory?.let { Downloads(java.io.File(it, "perk-downloads"), client) }
     internal val collectionHome = installationDirectory?.resolve("perk-collections")
+    internal val collections = mutableMapOf<String,LocalCollection>()
     internal val shared = mutableMapOf<String, Val>()
     internal val saves = Preferences(client, preferences, scope)
 
@@ -158,6 +159,8 @@ class AppModel(
     internal fun lockDevice() {
         client.tokens.token = null
         client.profile = null
+        collections.values.forEach { it.lock() }
+        collections.clear()
         shared.clear()
         (stack + parked.values.flatten()).forEach { it.clearPrivateState() }
         reconcileAccount()
@@ -333,6 +336,7 @@ class AppModel(
         private set
     fun suspendPolling() {
         pollingSuspended = true
+        collections.values.forEach { it.stop() }
         stack.lastOrNull()?.suspendScreen()
     }
 
@@ -373,7 +377,10 @@ class AppModel(
                 val destination = intended?.takeIf { it.first == from.id && client.tokens.token != null }?.second
                 if (destination != null) intended = null
                 val redirect = answer.value.redirect ?: destination
-                from.beforeLeaving { follow(redirect, from) }
+                val target = Routes.target(manifest.routes, from.path, redirect ?: "")
+                if (target is Target.Screen && target.path == from.path && target.query == from.query)
+                    from.reload(resetState = false)
+                else from.beforeLeaving { follow(redirect, from) }
             }
             is Answer.Failed -> if (!handle(answer.failure, from)) state.value = state.value.copy(alert = answer.failure.text)
         }

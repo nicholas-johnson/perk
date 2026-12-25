@@ -46,6 +46,8 @@ struct Parser<'a> {
     ts: Vec<script::Tok>,
     i: usize,
     vars: Types,
+    result: String,
+    schemas: BTreeMap<String, Value>,
 }
 
 impl<'a> Parser<'a> {
@@ -56,6 +58,8 @@ impl<'a> Parser<'a> {
             ts: script::tokenize(src, true).map_err(|(n, m)| Diag::new(base + n, m))?,
             i: 0,
             vars,
+            result: "void".into(),
+            schemas: BTreeMap::new(),
         })
     }
     fn word(&self) -> &'a str {
@@ -121,6 +125,34 @@ impl<'a> Parser<'a> {
                 ));
             }
         }
+        fn fields(v: &Value, schemas: &BTreeMap<String, Value>, pos: usize) -> Result<(), Diag> {
+            if let Some(p) = v["path"].as_array()
+                && p.len() > 2
+                && p[1] == "data"
+                && let Some(schema) = p[0].as_str().and_then(|n| schemas.get(n))
+                && let Some(field) = p[2].as_str()
+                && schema.get(field).is_none()
+            {
+                return Err(Diag::new(pos, format!("undeclared response field {field}")));
+            }
+            match v {
+                Value::Object(o) => {
+                    for t in o.values() {
+                        fields(t, schemas, pos)?
+                    }
+                }
+                Value::Array(xs) => {
+                    for t in xs {
+                        fields(t, schemas, pos)?
+                    }
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+        if !self.schemas.is_empty() {
+            fields(&encode(e), &self.schemas, pos)?
+        }
         let actual = kind(e, &self.vars);
         if !matches!(actual, "dynamic") && ty != "dynamic" && actual != ty {
             return Err(Diag::new(pos, format!("expected {ty}, got {actual}")));
@@ -152,15 +184,42 @@ impl<'a> Parser<'a> {
         self.validate(&e, ty, at)?;
         Ok(e)
     }
+    fn annotation(&mut self) -> Result<&'static str, Diag> {
+        let name = self.ident()?;
+        let ty = match name {
+            "string" => "string",
+            "number" => "number",
+            "boolean" => "boolean",
+            "object" | "record" => "object",
+            "list" => "list",
+            "void" => "void",
+            _ => {
+                return Err(Diag::new(
+                    self.pos(),
+                    "expected a scalar, object or list type",
+                ));
+            }
+        };
+        if self.take("[") {
+            self.need("]")?;
+            Ok("list")
+        } else {
+            Ok(ty)
+        }
+    }
     fn operation(&mut self) -> Result<Value, Diag> {
         let at = self.pos();
         let name = self.ident()?;
         let types: &[&str] = match name {
-            "$command" | "$native" | "$put" => &["string", "object"],
+            "$command" | "$native" | "$put" | "$query" => &["string", "object"],
             "$resolve" => &["string", "string", "string"],
-            "$delete" => &["string", "string"],
+            "$delete" => &["string", "string", "number"],
             "$copy" | "$share" | "$refresh" | "$navigate" | "$sync" | "$read" => &["string"],
-            "$location" | "$lock" | "$haptic" => &[],
+            "$location" | "$lock" | "$haptic" | "$biometric" | "$stopLocation" => &[],
+            "$directions" | "$notify" | "$startLocation" | "$playAudio" | "$audioControl" => {
+                &["object"]
+            }
+            "$cancelNotification" => &["string"],
             "$calendar" => &["object"],
             _ => return Err(Diag::new(at, format!("unknown native operation {name}"))),
         };
@@ -174,7 +233,15 @@ impl<'a> Parser<'a> {
             if i == 0
                 && matches!(
                     name,
-                    "$command" | "$native" | "$put" | "$delete" | "$sync" | "$resolve"
+                    "$command"
+                        | "$native"
+                        | "$put"
+                        | "$delete"
+                        | "$sync"
+                        | "$resolve"
+                        | "$read"
+                        | "$refresh"
+                        | "$query"
                 )
             {
                 let Expr::Str(s) = &e else {
@@ -226,8 +293,14 @@ impl<'a> Parser<'a> {
             return Ok(json!({"if":encode(&test),"then":yes,"else":no}));
         }
         if self.take("return") {
+            let ty = self.result.clone();
+            if ty == "void" {
+                self.take(";");
+                return Ok(json!({"return":true}));
+            }
+            let e = self.expr(&[";", "}"], true, &ty)?;
             self.take(";");
-            return Ok(json!({"return":true}));
+            return Ok(json!({"return":true,"value":encode(&e)}));
         }
         let local = if self.take("const") {
             let n = self.ident()?;
@@ -239,7 +312,38 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        let mut step = if self.take("await") {
+        let waiting = self.take("await");
+        if waiting && !async_fn {
+            return Err(Diag::new(at, "await requires an async function"));
+        }
+        let mut step = if !self.word().starts_with('$')
+            && self
+                .ts
+                .get(self.i + 1)
+                .is_some_and(|t| &self.src[t.start..t.end] == "(")
+        {
+            let helper = self.ident()?;
+            self.need("(")?;
+            let mut args = vec![];
+            let mut kinds = vec![];
+            while self.word() != ")" {
+                let e = self.expr(&[",", ")"], false, "dynamic")?;
+                kinds.push(kind(&e, &self.vars));
+                args.push(encode(&e));
+                if !self.take(",") {
+                    break;
+                }
+            }
+            self.need(")")?;
+            if let Some(n) = local {
+                self.vars.insert(n.into(), "dynamic".into());
+            }
+            if helper == "trim" && args.len() == 1 && matches!(kinds[0], "string" | "dynamic") {
+                json!({"trim":args[0]})
+            } else {
+                json!({"call":helper,"args":args,"types":kinds,"await":waiting})
+            }
+        } else if waiting {
             if !async_fn {
                 return Err(Diag::new(at, "await requires an async function"));
             }
@@ -260,6 +364,9 @@ impl<'a> Parser<'a> {
             serde_json::from_str(&handler_json(&a, None)).unwrap()
         };
         if let Some(n) = local {
+            if let Some(schema) = step.get("resultType") {
+                self.schemas.insert(n.into(), schema.clone());
+            }
             self.vars.entry(n.into()).or_insert("object".into());
             step["let"] = json!(n);
         }
@@ -318,10 +425,8 @@ pub(super) fn parse(
         while p.word() != ")" {
             let n = p.ident()?;
             p.need(":")?;
-            let t = p.ident()?;
-            if !matches!(t, "string" | "number" | "boolean")
-                || p.vars.insert(n.into(), t.into()).is_some()
-            {
+            let t = p.annotation()?;
+            if t == "void" || p.vars.insert(n.into(), t.into()).is_some() {
                 return Err(Diag::new(
                     p.pos(),
                     "expected a unique parameter typed string, number or boolean",
@@ -333,14 +438,121 @@ pub(super) fn parse(
             }
         }
         p.need(")")?;
+        p.result = if p.take(":") {
+            p.annotation()?.to_owned()
+        } else {
+            "void".into()
+        };
+        p.schemas.clear();
         if p.word() != "{" {
             return Err(Diag::new(p.pos(), "expected a function body"));
         }
         let steps = p.block(state, async_fn, 0)?;
-        functions.insert(name.into(), json!({"params":inputs,"steps":steps}));
+        if p.result != "void" && !returns(&steps) {
+            return Err(Diag::new(
+                p.pos(),
+                "typed function must return on all paths",
+            ));
+        }
+        functions.insert(
+            name.into(),
+            json!({"params":inputs,"steps":steps,"async":async_fn,"result":p.result}),
+        );
         p.vars = outer;
     }
+    fn returns(steps: &[Value]) -> bool {
+        steps.iter().any(|s| {
+            s.get("return").is_some()
+                || s["then"].as_array().is_some_and(|b| returns(b))
+                    && s["else"].as_array().is_some_and(|b| returns(b))
+        })
+    }
+    fn check(
+        steps: &Value,
+        f: &Functions,
+        seen: &mut Vec<String>,
+        pos: usize,
+        budget: &mut usize,
+    ) -> Result<(), Diag> {
+        for step in steps.as_array().into_iter().flatten() {
+            if *budget == 0 {
+                return Err(Diag::new(pos, "excessive native action expansion"));
+            }
+            *budget -= 1;
+            for arm in ["then", "else"] {
+                check(&step[arm], f, seen, pos, budget)?
+            }
+            if let Some(name) = step["call"].as_str() {
+                let function = f
+                    .get(name)
+                    .ok_or_else(|| Diag::new(pos, format!("unknown native helper {name}")))?;
+                if seen.len() >= 32 || seen.iter().any(|n| n == name) {
+                    return Err(Diag::new(pos, "recursive native helper call"));
+                }
+                let args = step["types"].as_array().unwrap();
+                let params = function["params"].as_array().unwrap();
+                if args.len() != params.len()
+                    || args
+                        .iter()
+                        .zip(params)
+                        .any(|(a, b)| a != "dynamic" && *a != b["type"])
+                    || step["await"] != function["async"]
+                    || step.get("let").is_some() && function["result"] == "void"
+                {
+                    return Err(Diag::new(
+                        pos,
+                        format!("invalid arguments, await or return type calling {name}"),
+                    ));
+                }
+                seen.push(name.into());
+                check(&function["steps"], f, seen, pos, budget)?;
+                seen.pop();
+            }
+        }
+        Ok(())
+    }
+    for (name, f) in &functions {
+        check(
+            &f["steps"],
+            &functions,
+            &mut vec![name.clone()],
+            base,
+            &mut 16384,
+        )?;
+    }
     Ok(functions)
+}
+
+pub(super) fn targets(
+    v: &Value,
+    stores: &[&str],
+    sources: &std::collections::BTreeSet<String>,
+) -> Result<(), Diag> {
+    if let Some(op) = v["effect"].as_str() {
+        let key = v["args"][0]["lit"].as_str().unwrap_or("");
+        if matches!(op, "put" | "delete" | "sync" | "read" | "resolve" | "query")
+            && !stores.contains(&key)
+        {
+            return Err(Diag::new(0, format!("unknown collection {key}")));
+        }
+        if op == "refresh" && !sources.contains(key) {
+            return Err(Diag::new(0, format!("unknown source {key}")));
+        }
+    }
+    match v {
+        Value::Array(a) => {
+            for x in a {
+                targets(x, stores, sources)?
+            }
+        }
+        Value::Object(o) => {
+            for x in o.values() {
+                targets(x, stores, sources)?
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 pub(super) fn call(

@@ -450,7 +450,15 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             attrs[key]?.string?.let { attrs[key] = Json.Str(if (key == "result" || key == "reset") scope.slot(it) else scope.instance(it)) }
         }
         val hidden = widget in setOf("Sheet", "Dialog", "Disclosure") && "open" !in attrs
+        val editor = !hidden && widget in setOf("Sheet", "Dialog", "Disclosure")
+        if (editor) {
+            val key = "\$editor@$path"
+            active.add(key)
+            bindings.add("@\$editor" to Val.Str(key))
+        }
+        if ("command" in attrs) bindings.lastOrNull { it.first == "@\$editor" }?.let { attrs["\$owner"] = it.second.json() }
         val children = if (hidden) emptyList() else children(node["children"], bindings, path)
+        if (editor) bindings.removeAt(bindings.lastIndex)
         return ResolvedNode.Widget(widget, path, attrs, style, on, fields, children)
     }
 }

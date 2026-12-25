@@ -149,6 +149,20 @@ pub struct Project {
     pub config: FileConfig,
 }
 
+fn needs_backend(v:&serde_json::Value)->bool {
+    match v {
+        serde_json::Value::Array(a)=>a.iter().any(needs_backend),
+        serde_json::Value::Object(m)=>{
+            v["effect"]=="command" || v["effect"]=="refresh" || v["source"].is_string()
+                || v["status"].is_string() && v["path"].as_str().is_some_and(|p|!p.is_empty())
+                || v["widget"].is_string() && (v["attrs"].get("action").is_some() || v["attrs"].get("command").is_some()
+                    || matches!(v["widget"].as_str(),Some("Download"|"Purchase"|"RestorePurchases")))
+                || m.values().any(needs_backend)
+        }
+        _=>false
+    }
+}
+
 impl Project {
     /// `perk.json`: what the runtime reads beside the screens.
     pub fn settings(&self, server: &str) -> String {
@@ -158,6 +172,7 @@ impl Project {
             "login_path": self.login_path,
             "dev": self.mode == Mode::Run,
         });
+        if server.is_empty() {settings.as_object_mut().unwrap().remove("server");settings["local"]=true.into();}
         if let Some(accent) = &self.accent {
             settings["accent"] = serde_json::Value::from(accent.as_str());
         }
@@ -184,6 +199,12 @@ impl Project {
     /// must be `https`.
     pub fn release_server(&self) -> Result<String, String> {
         let Some(server) = &self.config.native.server else {
+            let manifest:serde_json::Value=serde_json::from_str(&self.screens).map_err(|e|e.to_string())?;
+            let n=&self.config.native;
+            if manifest["screens"].as_array().is_some_and(|v|!v.is_empty()) && n.auth_start.is_none()
+                && n.push_action.is_none() && !n.installation_id && !needs_backend(&manifest) {
+                return Ok(String::new());
+            }
             return Err("`[native] server` is not set in perk.toml. It is where the released app finds your server, such as \"https://example.com\"".into());
         };
         if !server.starts_with("https://") {

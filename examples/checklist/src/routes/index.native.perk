@@ -3,6 +3,7 @@
   let sync = $state({ locked: true })
   let draft = $state("")
   let selected = $state("")
+  let expected = $state(0)
   let editing = $state("")
   let activity = $state(false)
   let message = $state("")
@@ -11,32 +12,42 @@
   let labels = $state(["All tasks", "To do", "Starred"])
   let words = $state({ en: { offline: "Offline" }, fr: { offline: "Hors connexion" } })
 
+  function titleFor(value: string): string {
+    const clean = trim(value)
+    message = clean === "" ? "Enter a title." : ""
+    return clean
+  }
   async function add() {
     const submitted = draft
-    const result = await $put("tasks", { title: submitted, done: false, starred: false })
+    const title = titleFor(submitted)
+    if (title === "") return
+    const result = await $put("tasks", { title, done: false, starred: false })
     if (result.status === "success" && draft === submitted) draft = ""
     if (result.status !== "success") message = "Could not save on this device."
   }
 
-  function edit(id: string, title: string) {
+  function edit(id: string, title: string, revision: number) {
+    expected = revision
     selected = id
     editing = title
   }
 
   async function rename() {
-    const result = await $put("tasks", { id: selected, title: editing })
+    const title = titleFor(editing)
+    if (title === "") return
+    const result = await $put("tasks", { id: selected, title, revision: expected })
     if (result.status === "success") selected = ""
   }
 
-  async function finish(id: string, done: boolean) {
-    await $put("tasks", { id, done })
+  async function finish(id: string, done: boolean, revision: number) {
+    await $put("tasks", { id, done, revision })
   }
 
-  async function star(id: string, starred: boolean) {
-    await $put("tasks", { id, starred })
+  async function star(id: string, starred: boolean, revision: number) {
+    await $put("tasks", { id, starred, revision })
   }
 
-  async function remove(id: string) { await $delete("tasks", id) }
+  async function remove(id: string, revision: number) { await $delete("tasks", id, revision) }
   async function review(id: string, choice: string) { await $resolve("tasks", id, choice) }
   async function leave() { await $lock() }
   async function read() { await $read("tasks") }
@@ -85,11 +96,11 @@
             {#if change.rejected}<Text>Rejected. Check the title and try again.</Text>{/if}
             <Text>On server: {change.conflict?.title ?? "Deleted"}</Text>
             <Text>Local: {change.patch?.title ?? "See list below"}</Text>
-            <Button onclick={() => review(change.id, "server")}>Use server</Button>
+            <Button onclick={() => review(change.op, "server")}>Use server</Button>
             {#if change.conflict?.deleted}
-              <Button onclick={() => review(change.id, "new")}>Save as new</Button>
+              <Button onclick={() => review(change.op, "new")}>Save as new</Button>
             {:else}
-              <Button onclick={() => review(change.id, "retry")}>Apply my edit</Button>
+              <Button onclick={() => review(change.op, "retry")}>Apply my edit</Button>
             {/if}
           </Stack>
         {/each}
@@ -98,11 +109,11 @@
           <Stack>
             <Text selectable>{task.title} {task.pending ? "· pending" : ""}</Text>
             <Row adaptive>
-              <Button onclick={() => finish(task.id, !task.done)}>{task.done ? "Reopen" : "Done"}</Button>
-              <Button onclick={() => star(task.id, !task.starred)}>{task.starred ? "Unstar" : "Star"}</Button>
-              <Button onclick={() => edit(task.id, task.title)}>Edit</Button>
+              <Button onclick={() => finish(task.id, !task.done, task.revision)}>{task.done ? "Reopen" : "Done"}</Button>
+              <Button onclick={() => star(task.id, !task.starred, task.revision)}>{task.starred ? "Unstar" : "Star"}</Button>
+              <Button onclick={() => edit(task.id, task.title, task.revision)}>Edit</Button>
               <Button onclick={() => share(task.title)}>Share</Button>
-              <Button onclick={() => remove(task.id)}>Delete</Button>
+              <Button onclick={() => remove(task.id, task.revision)}>Delete</Button>
             </Row>
           </Stack>
           {/if}

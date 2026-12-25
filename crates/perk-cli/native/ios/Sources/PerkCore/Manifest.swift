@@ -57,6 +57,11 @@ public struct AppConfig: Sendable {
     public init(server: String, version: String, loginPath: String = "/login", dev: Bool = false, platform: Platform = Platform()) throws {
         var server = server
         while server.hasSuffix("/") { server.removeLast() }
+        if server.isEmpty {
+            self.server = ""; self.version = version; self.loginPath = loginPath
+            self.dev = false; self.platform = platform
+            return
+        }
         guard let parts = URLComponents(string: server), let scheme = parts.scheme?.lowercased(), let host = parts.host, !host.isEmpty else {
             throw ConfigError("`[native] server` in perk.toml is `\(server)`, which is not a URL. Write it as `https://example.com`.")
         }
@@ -81,7 +86,8 @@ public struct AppConfig: Sendable {
     }
 
     init(json: JSON, allowDev: Bool = true, installationRoot: URL?) throws {
-        guard let server = json["server"]?.string, !server.isEmpty else {
+        let server = json["server"]?.string ?? ""
+        guard !server.isEmpty || json["local"]?.bool == true else {
             throw ConfigError("perk.json has no `server`. Set `[native] server` in perk.toml and build the app again.")
         }
         try self.init(server: server, version: json["version"]?.string ?? "0.0.0", loginPath: json["login_path"]?.string ?? "/login", dev: allowDev && (json["dev"]?.bool ?? false), platform: Platform(json))

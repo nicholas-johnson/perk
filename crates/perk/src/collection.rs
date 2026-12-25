@@ -4,10 +4,18 @@
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::PathBuf, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Board {
+    #[serde(default)]
+    epoch: u64,
     owner: String,
     cursor: u64,
     records: BTreeMap<String, Value>,
@@ -21,7 +29,8 @@ struct Board {
 pub struct Collection {
     file: PathBuf,
     boards: Mutex<BTreeMap<String, Board>>,
-    changed: tokio::sync::watch::Sender<u64>,
+    changed: Mutex<BTreeMap<String, tokio::sync::watch::Sender<u64>>>,
+    partitions: Option<Mutex<BTreeMap<String, Arc<Collection>>>>,
     retain: usize,
     lifetime: Option<Duration>,
     independent: Vec<String>,
@@ -63,11 +72,51 @@ impl Collection {
         Ok(Self {
             file,
             boards: Mutex::new(boards),
-            changed: tokio::sync::watch::channel(0).0,
+            changed: Mutex::default(),
+            partitions: None,
             retain,
             lifetime,
             independent: vec![],
         })
+    }
+
+    /// Atomically replace one owner's file per transaction. Open one shared
+    /// instance per directory. Unrelated owners never wait behind a file commit.
+    pub fn partitioned(
+        directory: impl Into<PathBuf>,
+        retain: usize,
+        lifetime: Option<Duration>,
+    ) -> Result<Self, Error> {
+        let file = directory.into();
+        fs::create_dir_all(&file).map_err(Error::internal)?;
+        Ok(Self {
+            file,
+            boards: Mutex::default(),
+            changed: Mutex::default(),
+            partitions: Some(Mutex::default()),
+            retain,
+            lifetime,
+            independent: vec![],
+        })
+    }
+
+    fn partition(&self, owner: &str) -> Result<Option<Arc<Self>>, Error> {
+        use sha2::{Digest, Sha256};
+        let Some(map) = &self.partitions else {
+            return Ok(None);
+        };
+        let mut map = map.lock().map_err(Error::internal)?;
+        if let Some(store) = map.get(owner) {
+            return Ok(Some(store.clone()));
+        }
+        let path = self
+            .file
+            .join(format!("{:x}.json", Sha256::digest(owner.as_bytes())));
+        let mut store = Self::open(path, self.retain, self.lifetime)?;
+        store.independent.clone_from(&self.independent);
+        let store = Arc::new(store);
+        map.insert(owner.into(), store.clone());
+        Ok(Some(store))
     }
 
     /// Automatic merge requires every field on both sides to be listed here.
@@ -82,7 +131,21 @@ impl Collection {
         if request["wait"] != true || !request["change"].is_null() {
             return;
         }
-        let mut signal = self.changed.subscribe();
+        if let Ok(Some(store)) = self.partition(owner) {
+            return store.wait_local(owner, request).await;
+        }
+        self.wait_local(owner, request).await
+    }
+
+    async fn wait_local(&self, owner: &str, request: &Value) {
+        let Ok(mut signal) = self.changed.lock().map(|mut channels| {
+            channels
+                .entry(owner.to_owned())
+                .or_insert_with(|| tokio::sync::watch::channel(0).0)
+                .subscribe()
+        }) else {
+            return;
+        };
         let caught_up = self.boards.lock().ok().is_some_and(|b| {
             b.get(owner).is_some_and(|s| {
                 sequence(&request["cursor"]) == Some(s.cursor) && request["owner"] == s.owner
@@ -103,7 +166,15 @@ impl Collection {
         if owner.is_empty() || !request.is_object() {
             return Err(bad());
         }
+        if let Some(store) = self.partition(owner)? {
+            return store.sync(owner, request, validate);
+        }
         let mut db = self.boards.lock().map_err(Error::internal)?;
+        if request["change"].is_null()
+            && let Some(board) = db.get(owner)
+        {
+            return Ok(self.response(board, request, false, None, false));
+        }
         let mut board = db.get(owner).cloned().unwrap_or_default();
         let first = board.owner.is_empty();
         if first {
@@ -128,6 +199,9 @@ impl Collection {
                 }
                 ack = Some(*revision);
                 merged = *combined;
+            } else if sequence(&change["epoch"]).unwrap_or(0) != board.epoch {
+                // Never apply an operation whose deduplication history was compacted.
+                conflict = true;
             } else {
                 let previous = board.records.get(id);
                 let revision = previous.and_then(|x| x["revision"].as_u64()).unwrap_or(0);
@@ -151,7 +225,8 @@ impl Collection {
                     }) {
                         return Err(bad());
                     }
-                    let merge = base > 0
+                    let merge = change["reviewed"] != true
+                        && base > 0
                         && base < revision
                         && fields.keys().all(|k| self.independent.contains(k))
                         && changes
@@ -193,6 +268,13 @@ impl Collection {
             }
         }
         if first || edited {
+            // Keep the latest receipt through a rollover so a lost ACK is safe.
+            if board.receipts.len() > self.retain.saturating_mul(2).max(256) {
+                board.epoch += 1;
+                board.receipts.retain(|id, _| change["op"] == *id);
+                board.records.retain(|_, r| r["deleted"] != true);
+                board.changes.retain(|id, _| board.records.contains_key(id));
+            }
             let mut transaction = db.clone();
             transaction.insert(owner.into(), board.clone());
             let tmp = self
@@ -209,8 +291,20 @@ impl Collection {
                 return Err(e);
             }
             *db = transaction;
-            self.changed.send_modify(|n| *n = n.wrapping_add(1));
+            if let Some(channel) = self.changed.lock().map_err(Error::internal)?.get(owner) {
+                channel.send_modify(|n| *n = n.wrapping_add(1));
+            }
         }
+        Ok(self.response(&board, request, conflict, ack, merged))
+    }
+    fn response(
+        &self,
+        board: &Board,
+        request: &Value,
+        conflict: bool,
+        ack: Option<u64>,
+        merged: bool,
+    ) -> Value {
         let since = sequence(&request["cursor"]).unwrap_or(0);
         let gap =
             since < board.cursor.saturating_sub(board.events.len() as u64) || since > board.cursor;
@@ -219,18 +313,70 @@ impl Collection {
             .iter()
             .filter(|e| gap || e["sequence"].as_u64().is_some_and(|n| n > since))
             .collect::<Vec<_>>();
-        Ok(
-            json!({"status":if conflict{"conflict"}else{"success"},"data":{
-                "owner":board.owner,"cursor":board.cursor,"gap":gap,"events":events,"ack":ack,"merged":merged,"retain":self.retain,
-                "lifetime":self.lifetime.map(|t|t.as_secs()),"records":board.records.values().collect::<Vec<_>>()
-            }}),
-        )
+        let snapshot = request["owner"] != board.owner
+            || gap
+            || request["delta"] != true
+            || request["epoch"] != board.epoch;
+        let mut reply = json!({"status":if conflict{"conflict"}else{"success"},"data":{
+            "owner":board.owner,"epoch":board.epoch,"cursor":board.cursor,"gap":gap,"events":events,"ack":ack,"merged":merged,"retain":self.retain,
+            "lifetime":self.lifetime.map(|t|t.as_secs()),"delta":!snapshot
+        }});
+        if snapshot {
+            reply["data"]["records"] = json!(board.records.values().collect::<Vec<_>>());
+        }
+        reply
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn isolated_delta_and_expired_retry() {
+        let path = std::env::temp_dir().join(crate::random_token());
+        let c = Collection::partitioned(&path, 1, None)
+            .unwrap()
+            .independent(&["a", "b"]);
+        let init = |key| c.sync(key, &json!({}), |_| true).unwrap()["data"]["owner"].clone();
+        let owner = init("red");
+        let blue = init("blue");
+        let poll = json!({"delta":true,"wait":true,"owner":owner,"cursor":0,"epoch":0});
+        let wait = c.wait("red", &poll);
+        tokio::pin!(wait);
+        tokio::select! {_=&mut wait=>panic!(),_=tokio::time::sleep(Duration::from_millis(2))=>{}}
+        c.sync(
+            "blue",
+            &json!({"owner":blue,"change":{"op":"b","id":"b","base":0,"patch":{"a":1}}}),
+            |_| true,
+        )
+        .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), &mut wait)
+                .await
+                .is_err()
+        );
+        let send = |i: u64, base: u64, patch: Value| {
+            c.sync("red",&json!({"owner":owner,"change":{"id":"x","op":i.to_string(),"base":base,"patch":patch,"reviewed":true}}),|_|true).unwrap()
+        };
+        let create = json!({"a":true});
+        send(1, 0, create.clone());
+        wait.await;
+        let delta = c.sync("red", &poll, |_| true).unwrap();
+        assert!(delta["data"].get("records").is_none());
+        assert_eq!(delta["data"]["events"][0]["sequence"], 1);
+        send(2, 1, json!({"b":true}));
+        assert_eq!(send(3, 1, create.clone())["status"], "conflict");
+        for n in 3..257 {
+            send(n, n - 1, create.clone());
+        }
+        send(257, 256, Value::Null);
+        assert_eq!(send(1, 0, create)["status"], "conflict");
+        assert_eq!(
+            c.sync("red", &json!({}), |_| true).unwrap()["data"]["records"],
+            json!([])
+        );
+        fs::remove_dir_all(path).unwrap();
+    }
     #[test]
     fn two_devices_receipts_conflicts_and_retention() {
         let file = std::env::temp_dir().join(format!("{}.json", crate::random_token()));

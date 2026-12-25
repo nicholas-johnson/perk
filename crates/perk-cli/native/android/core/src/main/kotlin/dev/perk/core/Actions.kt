@@ -29,7 +29,7 @@ internal class ActionProgram private constructor(
                     }
                 } else Evaluate.eval(h["args"]?.array?.getOrNull(i), scope)
                 if (!(type == "boolean" && arg is Val.Bool || type == "number" && arg is Val.Num ||
-                        type == "string" && arg is Val.Str)) return null
+                        type == "string" && arg is Val.Str || type == "object" && arg is Val.Obj || type == "list" && arg is Val.Arr)) return null
                 inputs.add(label to arg)
             }
             return ActionProgram(name, fn["steps"]?.array.orEmpty(), inputs)
@@ -39,6 +39,8 @@ internal class ActionProgram private constructor(
     suspend fun run(read: () -> Screen?, write: (String, Val) -> Unit,
                     effect: suspend (String, List<Json>) -> Json?) {
         val locals = inputs.toMutableList()
+        var returned: Val? = null
+        var nesting = 0
         suspend fun block(body: List<Json>): Boolean {
             val depth = locals.size
             for (op in body) {
@@ -46,7 +48,24 @@ internal class ActionProgram private constructor(
                 val scope = Scope(s.state, s.params, locals)
                 var result: Val = Val.Undefined
                 when {
-                    op["return"] != null -> return false
+                    op["return"] != null -> {
+                        returned = Evaluate.eval(op["value"], scope)
+                        return false
+                    }
+                    op["trim"] != null -> result = Val.Str(Evaluate.eval(op["trim"], scope).text.trim())
+                    op["call"] != null -> {
+                        val fn = s.document["functions"]?.get(op["call"]?.string ?: return false) ?: return false
+                        if (++nesting > 32) return false
+                        val start = locals.size
+                        val args = op["args"]?.array.orEmpty().map { Evaluate.eval(it, scope) }
+                        for ((p,arg) in fn["params"]?.array.orEmpty().zip(args)) locals.add((p["name"]?.string ?: return false) to arg)
+                        returned = null
+                        if (!block(fn["steps"]?.array.orEmpty()) && returned == null) return false
+                        result = returned ?: Val.Undefined
+                        returned = null
+                        locals.subList(start, locals.size).clear()
+                        nesting--
+                    }
                     op["if"] != null -> {
                         val branch = if (Evaluate.eval(op["if"], scope).truthy) "then" else "else"
                         if (!block(op[branch]?.array.orEmpty())) return false

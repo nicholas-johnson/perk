@@ -553,6 +553,14 @@ private struct Resolver {
             fields = pairs(node["fields"], bindings).filter { $0.text != nil }
         }
         let hidden = ["Sheet", "Dialog", "Disclosure"].contains(widget) && attrs["open"] == nil
+        let editor = !hidden && ["Sheet","Dialog","Disclosure"].contains(widget)
+        if editor {
+            let key = "$editor@" + path
+            self.out.active.insert(key)
+            bindings.append(("@$editor", .str(key)))
+        }
+        if attrs["command"] != nil, let owner = bindings.last(where: { $0.0 == "@$editor" }) { attrs["$owner"] = owner.1.json }
+        defer { if editor { bindings.removeLast() } }
         let children = hidden ? [] : self.children(node["children"], &bindings, path)
         return ResolvedWidget(widget: widget, id: path, attrs: attrs, style: style, on: on, fields: fields, children: children)
     }

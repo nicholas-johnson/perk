@@ -235,6 +235,10 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<Handlers, Diag> 
             return Err(Diag::new(pos, format!("this screen has no DataSource named {name}")));
         }
     }
+    let stores:Vec<_>=checks.handlers.storage.get("collection").into_iter()
+       .chain(checks.handlers.storage.get("collections").and_then(|v|v.as_array()).into_iter().flatten())
+       .filter_map(|v|v["name"].as_str()).collect();
+    for function in checks.handlers.functions.values() { actions::targets(&function["steps"],&stores,&checks.sources)?; }
     Ok(checks.handlers)
 }
 
@@ -274,7 +278,7 @@ widgets! {
         ["onstatus", "onplay", "onpause", "onended", "onerror", "ontimeupdate", "ondurationchange", "onseeked", "onprogress"], None;
     "Avatar" => ["class", "src", "alt"], [], None;
     "Badge" => ["class"], [], Text;
-    "Button" => ["confirmLeave", "command", "result", "invalidate", "refresh", "profile", "action", "reset", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
+    "Button" => ["key", "confirmLeave", "command", "result", "invalidate", "refresh", "profile", "action", "reset", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
     "Camera" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
     "Carousel" => ["class"], [], Any;
     "Checkbox" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
@@ -301,7 +305,7 @@ widgets! {
     "RestorePurchases" => ["class", "label", "product", "action"], ["onstatus"], None;
     "RadioGroup" => ["class", "label", "value", "disabled", "readonly", "options", "labels"], ["oninput"], None;
     "Row" => ["adaptive", "class", "href"], [], Any;
-    "Screen" => ["class", "title", "theme", "collection", "sync", "syncState", "live", "shared", "confirmLeave", "messages"], [], Any;
+    "Screen" => ["class", "title", "theme", "collection", "collections", "collectionId", "publication", "sync", "syncState", "live", "shared", "confirmLeave", "messages"], [], Any;
     "Scroll" => ["class", "horizontal"], [], Any;
     "SearchField" => ["class", "label", "value", "disabled", "readonly", "placeholder"], ["oninput", "onsubmit"], None;
     "Section" => ["class", "title"], [], Any;
@@ -457,6 +461,12 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                 return Err(Diag::new(*pos, format!("`<{tag}>` has no `{name}` event")).help(help));
             }
             if let Some((call, reads)) = actions::call(&handlers.functions, js, *pos, known, state, name)? {
+                if call["eventInput"]==true && name=="oninput" {
+                    let ty=controls::input_type(tag).unwrap_or(NativeType::String);
+                    if handlers.functions[call["run"].as_str().unwrap()]["params"][0]["type"]!=ty.tag(){
+                        return Err(Diag::new(*pos,format!("{tag} oninput expects a {} parameter",ty.tag())))
+                    }
+                }
                 handlers.calls.insert((e.id, a.name.clone()), call);
                 handlers.assignments.insert((e.id, a.name.clone()), reads);
                 continue;
@@ -483,6 +493,26 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
     match tag {
         "Screen" => {
             let text = |name: &str| e.attrs.iter().find(|a| a.name == name).and_then(|a| static_value(&a.value));
+            if let Some(names)=text("collections"){
+                let mut specs=vec![];
+                let mut used=std::collections::BTreeSet::new();
+                for declaration in names.split_whitespace(){
+                    let parts:Vec<_>=declaration.split(':').collect();
+                    let [name,status,id,rest @ ..]=parts.as_slice() else {
+                        return Err(Diag::new(e.pos,"use collections=\"items:status:stableId:/sync notes:local:notes\""))
+                    };
+                    let path=rest.first().copied().unwrap_or("");
+                    if !is_ident(id)|| !used.insert(*name) || !used.insert(*status) || rest.len()>1 ||
+                       !state.iter().any(|(n,x)| n==name && matches!(x,Expr::List(_))) ||
+                       !state.iter().any(|(n,x)| n==status && matches!(x,Expr::Obj(_))) ||
+                       !path.is_empty() && (!path.starts_with('/') || path.starts_with("//") || path.contains('\\')) {
+                        return Err(Diag::new(e.pos,"invalid collection binding, id or sync path"))
+                    }
+                    specs.push(serde_json::json!({"name":name,"status":status,"id":id,"path":path,"live":!path.is_empty()}));
+                }
+                if has("collection")||specs.is_empty(){return Err(Diag::new(e.pos,"use one collection declaration"))}
+                handlers.storage.insert("collections".into(),serde_json::json!(specs));
+            }
             if has("collection") || has("sync") || has("syncState") || has("live") {
                 let Some((name, status)) = text("collection").zip(text("syncState")) else {
                     return Err(Diag::new(e.pos, "collection and syncState must name local $state variables"));
@@ -491,10 +521,15 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                    !state.iter().any(|(n,v)| *n==status && matches!(v,Expr::Obj(_))) {
                     return Err(Diag::new(e.pos, "initialize collection with [] and syncState with {}"));
                 }
-                if !e.attrs.iter().any(|a| a.name == "sync" && input::local_action(&a.value)) {
+                if (has("sync") || has("live")) && !e.attrs.iter().any(|a| a.name == "sync" && input::local_action(&a.value)) {
                     return Err(Diag::new(e.pos, "sync needs a literal local command path"));
                 }
-                handlers.storage.insert("collection".into(), serde_json::json!({"name":name,"status":status,"path":text("sync"),"live":has("live")}));
+                let id=text("collectionId").unwrap_or_else(||name.clone());
+                let publication=text("publication").unwrap_or_else(||"complete".into());
+                if !is_ident(&id) || !matches!(publication.as_str(),"complete"|"early") {
+                    return Err(Diag::new(e.pos,"invalid collectionId or publication policy"))
+                }
+                handlers.storage.insert("collection".into(), serde_json::json!({"id":id,"name":name,"status":status,"path":text("sync").unwrap_or_default(),"live":has("live"),"publication":publication}));
             }
             if has("messages") {
                 let key = text("messages").unwrap_or_default();

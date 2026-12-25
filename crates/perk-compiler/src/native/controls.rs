@@ -162,6 +162,10 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
                 {
                     return Err(error("options must be a nonempty list of distinct strings"));
                 }
+                if let Some(labels)=get("labels").and_then(|a|known(a,state))
+                    && !matches!(labels,Expr::List(ref l) if l.len()==seen.len() && l.iter().all(|e|matches!(e,Expr::Str(_)))) {
+                    return Err(error("provide one label for every option"))
+                }
                 if let Some(Expr::Str(value)) = known(require("value")?, state)
                     && !seen.contains(&value)
                 {

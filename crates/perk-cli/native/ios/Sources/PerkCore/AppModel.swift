@@ -54,6 +54,7 @@ public final class AppModel {
 
     @ObservationIgnored public let client: Client
 
+    @ObservationIgnored var collections: [String: LocalCollection] = [:]
     @ObservationIgnored var shared: [String: Val] = [:]
     @ObservationIgnored lazy var preferences = Preferences(client)
     public func flushPreferences() { preferences.flush() }
@@ -100,6 +101,8 @@ public final class AppModel {
     func lockDevice() {
         client.changeProfile(nil)
         client.tokens.token = nil
+        collections.values.forEach { $0.lock() }
+        collections.removeAll()
         shared.removeAll()
         for old in stacks.values.joined() { old.closePrivateContent() }
         client.downloads.identityChanged()
@@ -298,6 +301,7 @@ public final class AppModel {
 
     public func suspendPolling() {
         pollingSuspended = true
+        collections.values.forEach { $0.stop() }
         stack.last?.suspend()
     }
 
@@ -361,6 +365,11 @@ public final class AppModel {
                     return true
                 }
                 resetHistory(keeping: session)
+            }
+            if case .screen(_, let path, _, let query) = Routes.target(manifest.routes, current: session.path, href: redirect ?? ""),
+               sameText(path,session.path), query == session.query {
+                session.reload(resetState:false)
+                return true
             }
             if let check = session.leaveGuard {
                 check { [weak self, weak session] in
