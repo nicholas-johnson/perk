@@ -1,0 +1,79 @@
+import Foundation
+
+/// One invocation. Locals and arguments belong to the invocation. State is read
+/// again after each suspension so a completion can detect subsequent edits.
+@MainActor
+struct ActionProgram {
+    let name: String
+    let steps: [JSON]
+    let arguments: [(String, Val)]
+    let key: String
+
+    init?(_ bound: Bound, source: Screen, value: String?) {
+        let h = bound.handler
+        guard let name = h["run"]?.string, let fn = source.document["functions"]?[name] else { return nil }
+        let scope = Scope(state: source.state, params: source.params, bindings: bound.bindings)
+        var inputs = bound.bindings.filter { $0.0.hasPrefix("@") || $0.0 == "#" }
+        for (i, p) in (fn["params"]?.array ?? []).enumerated() {
+            guard let label = p["name"]?.string, let type = p["type"]?.string else { return nil }
+            let arg: Val
+            if h["eventInput"]?.bool == true, let value {
+                if type == "boolean", let b = Bool(value) { arg = .bool(b) }
+                else if type == "number", let n = Double(value), n.isFinite { arg = .num(n) }
+                else { arg = .str(value) }
+            } else {
+                guard let args = h["args"]?.array, i < args.count else { return nil }
+                arg = Evaluate.eval(args[i], scope)
+            }
+            switch (type, arg) {
+            case ("boolean", .bool), ("string", .str), ("number", .num): break
+            default: return nil
+            }
+            inputs.append((label, arg))
+        }
+        self.name = name
+        steps = fn["steps"]?.array ?? []
+        arguments = inputs
+        key = name + (JSON.array(inputs.map { $0.1.json }).encoded ?? "")
+    }
+
+    func run(read: () -> Screen?, write: (String, Val) -> Void,
+             effect: (String, [JSON]) async -> JSON?) async {
+        var locals = arguments
+        var stack = [(steps, 0, arguments.count)]
+        while let (body, i, depth) = stack.popLast() {
+            if i >= body.count {
+                locals.removeLast(locals.count - depth)
+                continue
+            }
+            guard !Task.isCancelled, let s = read() else { return }
+            let scope = Scope(state: s.state, params: s.params, bindings: locals)
+            let op = body[i]
+            stack.append((body, i + 1, depth))
+            var result = Val.undefined
+            if op["return"] != nil { return }
+            if let test = op["if"] {
+                let branch = Evaluate.eval(test, scope).truthy ? "then" : "else"
+                stack.append((op[branch]?.array ?? [], 0, locals.count))
+            } else if let name = op["effect"]?.string {
+                let args = op["args"]?.array?.map { Evaluate.eval($0, scope).json } ?? []
+                guard let reply = await effect(name, args), read() != nil else { return }
+                if reply["status"]?.string == nil || (reply["status"]?.string == "success" &&
+                    op["resultType"]?.invalidPath(reply["data"], "data") != nil) {
+                    result = Val(json: .outcome("unknown"))
+                } else { result = Val(json: reply) }
+            } else if let expr = op["value"] {
+                result = Evaluate.eval(expr, scope)
+            } else if let (slot, value) = Evaluate.assign(op, scope, value: nil) {
+                write(slot, value)
+            } else { return }
+            if let n = op["let"]?.string { locals.append((n, result)) }
+        }
+    }
+}
+
+public extension JSON {
+    static func outcome(_ status: String, data: JSON = .null) -> JSON {
+        .object(["status": .string(status), "data": data])
+    }
+}

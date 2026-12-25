@@ -51,7 +51,7 @@ fn identifier(s: &str) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-fn fields(list: &str, record: bool) -> Result<BTreeMap<String, NativeType>, String> {
+pub(super) fn fields(list: &str, record: bool) -> Result<BTreeMap<String, NativeType>, String> {
     let mut fields = BTreeMap::new();
     if list.is_empty() {
         return Ok(fields);

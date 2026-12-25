@@ -20,6 +20,7 @@ mod host;
 pub mod js;
 #[cfg(feature = "native-eval")]
 pub mod native_eval;
+pub mod collection;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 mod session;

@@ -91,14 +91,14 @@ struct ScreenView: View {
         case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityLabel("Loading")
+                .accessibilityLabel(session.message("loading", "Loading"))
         case .failed(let message):
             ContentUnavailableView {
-                Label("Something went wrong", systemImage: "exclamationmark.triangle")
+                Label(session.message("error", "Something went wrong"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(message)
             } actions: {
-                Button("Retry") { session.retry() }
+                Button(session.message("retry", "Retry")) { session.retry() }
                     .buttonStyle(.borderedProminent)
             }
         case .notFound:

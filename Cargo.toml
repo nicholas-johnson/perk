@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/perk", "crates/perk-cli", "crates/perk-compiler", "crates/perk-config", "crates/perk-markdown", "crates/perk-native-spec", "crates/perk-test", "examples/account-demo", "examples/architecture", "examples/native-controls", "examples/reader", "examples/hello", "examples/navigation", "examples/streaming", "examples/test-pages", "examples/todos", "site"]
+members = ["crates/perk", "crates/perk-cli", "crates/perk-compiler", "crates/perk-config", "crates/perk-markdown", "crates/perk-native-spec", "crates/perk-test", "examples/account-demo", "examples/architecture", "examples/native-controls", "examples/reader", "examples/hello", "examples/navigation", "examples/streaming", "examples/test-pages", "examples/todos", "examples/checklist", "site"]
 
 [workspace.package]
 edition = "2024"
-version = "0.17.0"
+version = "0.18.0"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/nicholas-johnson/perk"
 homepage = "https://perk-rs.com"

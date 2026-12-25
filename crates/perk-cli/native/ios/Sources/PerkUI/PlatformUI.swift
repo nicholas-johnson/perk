@@ -8,11 +8,13 @@ import UserNotifications
 final class PlatformUI: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = PlatformUI()
     weak var app: AppModel?
+    private let actions = DeviceActions()
     private var browser: ASWebAuthenticationSession?
     private var pending: String?
 
     func install(_ app: AppModel) {
         self.app = app
+        app.deviceAction = { [actions] name, args in await actions.run(name, args) }
         if let pending {
             self.pending = nil
             app.deliver(pending)

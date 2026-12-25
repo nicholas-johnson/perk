@@ -5,7 +5,7 @@
 <Screen title="Search the logbook">
   <TextField label="Search entries" bind:value={term} />
   <List>
-    <DataSource source={entries} load="client" args={{ term }} let:data>
+    <DataSource source={entries} load="client" debounce="250" args={{ term }} let:data>
       {#each data.items as item (item.id)}
         <Row href="/chapter/journey?fragment={item.id}"><Text>{item.title}</Text></Row>
       {:else}

@@ -113,7 +113,7 @@ impl Plan {
                                 }
                             }
                             AttrValue::Handler { .. } => {
-                                for step in &handlers[&(e.id, attr.name.clone())] {
+                                for step in &handlers.assignments[&(e.id, attr.name.clone())] {
                                     let mut inner = ctx.clone();
                                     if let Some(name) = &step.param {
                                         inner.aliases.push((name.clone(), None));

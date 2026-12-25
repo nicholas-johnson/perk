@@ -26,7 +26,7 @@ struct Nodes: View {
         }
     }
 
-    private var keyed: [Keyed] {
+    fileprivate var keyed: [Keyed] {
         var seen: [String: Int] = [:]
         return nodes.indices.map { i in
             var key = nodes[i].key(i)
@@ -195,11 +195,88 @@ struct RowWidget: View {
 struct TextWidget: View {
     let w: ResolvedWidget
 
+    @Environment(ScreenSession.self) private var session
+    @Environment(\.locale) private var environmentLocale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var locale: Locale { w.attr("locale").map(Locale.init(identifier:)) ?? environmentLocale }
+
+    private func formatted() -> String {
+        let raw = text(of: w)
+        let fallback = w.attr("message").map { session.message($0, raw, locale: locale) } ?? raw
+        guard let n = Double(w.attr("value") ?? ""), n.isFinite else { return fallback }
+        let f = NumberFormatter()
+        f.locale = locale
+        f.numberStyle = .decimal
+        switch w.attr("format") {
+        case "date":
+            let d = DateFormatter()
+            d.locale = locale
+            d.dateStyle = .medium
+            return d.string(from: Date(timeIntervalSince1970: n / 1000))
+        case "plural":
+            let form = plural(abs(n), locale.language.languageCode?.identifier ?? "")
+            return (w.attr(form) ?? w.attr("other") ?? fallback)
+                .replacingOccurrences(of: "#", with: f.string(from: NSNumber(value: n)) ?? String(n))
+        case "currency": f.numberStyle = .currency; f.currencyCode = w.attr("currency")
+        case "number": break
+        default: return fallback
+        }
+        return f.string(from: NSNumber(value: n)) ?? fallback
+    }
+
+    private func plural(_ n: Double, _ language: String) -> String {
+        guard n.rounded() == n else { return "other" }
+        let two = Int(n.truncatingRemainder(dividingBy: 100)), one = two % 10
+        switch language {
+        case "ar":
+            if n == 0 { return "zero" }
+            if n == 1 { return "one" }
+            if n == 2 { return "two" }
+            if (3...10).contains(two) { return "few" }
+            return two >= 11 ? "many" : "other"
+        case "ru", "uk", "pl":
+            if language == "pl" ? n == 1 : one == 1 && two != 11 { return "one" }
+            return (2...4).contains(one) && !(12...14).contains(two) ? "few" : "many"
+        case "fr": return n <= 1 ? "one" : "other"
+        case "zh", "ja", "ko", "vi", "th", "id": return "other"
+        default: return n == 1 ? "one" : "other"
+        }
+    }
+
+    private func rendered(_ value: String) -> Text {
+        guard w.attr("format") == "rich" else { return Text(verbatim: value) }
+        var rich = AttributedString()
+        var start = value.startIndex
+        for match in value.matches(of: #/\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/#) {
+            rich += AttributedString(value[start..<match.range.lowerBound])
+            var span = AttributedString(String(match.1 ?? match.2 ?? ""))
+            span.inlinePresentationIntent = match.1 != nil ? .stronglyEmphasized : .emphasized
+            rich += span
+            start = match.range.upperBound
+        }
+        rich += AttributedString(value[start...])
+        return Text(rich)
+    }
+
+    @ViewBuilder private func label(_ value: String) -> some View {
+        if w.has("selectable") { rendered(value).textSelection(.enabled) }
+        else { rendered(value) }
+    }
+
     var body: some View {
         let style = Style(w)
-        Text(text(of: w))
-            .multilineTextAlignment(alignment(style))
-            .modifier(Styled(style: style))
+        let value = formatted()
+        Group {
+            if w.handles("tap") {
+                label(value).onTapGesture { session.send(id: w.id, event: "tap") }
+                    .accessibilityAddTraits(.isButton)
+            } else { label(value) }
+        }
+        .modifier(LongPressAction(w: w))
+        .multilineTextAlignment(alignment(style))
+        .modifier(Styled(style: style))
+        .animation(w.has("animate") && !reduceMotion ? .default : nil, value: value)
     }
 
     private func alignment(_ style: Style) -> TextAlignment {
@@ -281,7 +358,7 @@ struct ButtonWidget: View {
             session.more(source)
         } else if let action = w.attr("action") {
             let fields = w.fields ?? []
-            Task { await app.post(action: action, fields: fields, from: session) }
+            Task { await app.post(action: action, fields: fields, from: session, reset: w.attr("reset")) }
         }
     }
 }
@@ -441,6 +518,13 @@ extension EnvironmentValues {
     }
 }
 
+private struct RowFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, last in last })
+    }
+}
+
 struct ListWidget: View {
     let w: ResolvedWidget
     @Environment(ScreenSession.self) private var session
@@ -461,9 +545,34 @@ struct ListWidget: View {
         }
         .accessibilityElement(children: .contain)
         #else
-        List { rows }
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                List(Nodes(nodes: w.children).keyed) { item in
+                    NodeView(node: item.node)
+                        .environment(\.flexParent, FlexParent(vertical: true, stretch: true))
+                        .environment(\.inList, true)
+                        .background(GeometryReader { row in
+                            Color.clear.preference(key: RowFrames.self,
+                                value: [item.id: row.frame(in: .named(w.id))])
+                        })
+                }
+                .coordinateSpace(name: w.id)
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .onAppear {
+                    guard let saved = session.listPositions[w.id] else { return }
+                    let space = viewport.size.height - saved.height
+                    let y = abs(space) < 1 ? 0 : saved.offset / space
+                    proxy.scrollTo(saved.key, anchor: UnitPoint(x: 0.5, y: y))
+                }
+                .onPreferenceChange(RowFrames.self) { frames in
+                    let visible = frames.filter { $0.value.maxY > 0 && $0.value.minY < viewport.size.height }
+                    if let row = visible.min(by: { $0.value.minY < $1.value.minY }) {
+                        session.listPositions[w.id] = (row.key, Double(row.value.minY), Double(row.value.height))
+                    }
+                }
+            }
+        }
         #endif
     }
 

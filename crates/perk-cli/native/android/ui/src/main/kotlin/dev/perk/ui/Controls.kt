@@ -71,13 +71,15 @@ internal fun Control(w: Widget) {
         }
         "Picker", "RadioGroup", "SegmentedControl" -> {
             val options = w.attrs["options"]?.array.orEmpty().mapNotNull { it.string }
+            val labels = w.attrs["labels"]?.array.orEmpty().mapNotNull { it.string }.takeIf { it.size == options.size } ?: options
+            fun display(key: String) = labels.getOrNull(options.indexOf(key)) ?: key
             Column(m) {
                 Text(label, Modifier.semantics { heading() })
                 when (w.widget) {
                     "Picker" -> {
-                        ControlMenu(value.ifEmpty { label }, Modifier, enabled) { close ->
+                        ControlMenu(display(value).ifEmpty { label }, Modifier, enabled) { close ->
                             for (option in options) DropdownMenuItem(
-                                text = { Text(option) },
+                                text = { Text(display(option)) },
                                 modifier = Modifier.semantics { selected = option == value },
                                 onClick = { close(); input(option) },
                             )
@@ -89,12 +91,12 @@ internal fun Control(w: Widget) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(option == value, null, enabled = enabled)
-                            Text(option, Modifier.padding(start = 8.dp))
+                            Text(display(option), Modifier.padding(start = 8.dp))
                         }
                     }
                     else -> SingleChoiceSegmentedButtonRow(Modifier.horizontalScroll(rememberScrollState())) {
                         options.forEachIndexed { i, option ->
-                            SegmentedButton(option == value, { input(option) }, SegmentedButtonDefaults.itemShape(i, options.size), enabled = enabled) { Text(option) }
+                            SegmentedButton(option == value, { input(option) }, SegmentedButtonDefaults.itemShape(i, options.size), enabled = enabled) { Text(display(option)) }
                         }
                     }
                 }
@@ -281,9 +283,23 @@ private fun Presentation(w: Widget) {
     val session = LocalSession.current
     val message = w.attr("message").orEmpty()
     val title = w.attr("title")
+    var confirming by remember(w.id) { mutableStateOf(false) }
     fun close(event: String = "cancel") {
+        if (w.flag("confirmLeave") && !confirming) {
+            confirming = true
+            return
+        }
         if (w.handles(event)) session.send(w.id, event)
         session.send(w.id, "input", "false")
+    }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(session.message("discard", "Discard unsaved changes?")) },
+            confirmButton = { TextButton({ close() }) { Text(session.message("leave", "Discard and leave")) } },
+            dismissButton = { TextButton({ confirming = false }) { Text(session.message("stay", "Stay")) } }
+        )
+        return
     }
     when (w.widget) {
         "Toast", "Snackbar" -> {

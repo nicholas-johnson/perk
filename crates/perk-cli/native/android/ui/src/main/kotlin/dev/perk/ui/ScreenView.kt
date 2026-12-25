@@ -68,11 +68,17 @@ private fun ThemedScreen(session: ScreenSession, view: ScreenSession.View, root:
     val showBack = canGoBack || detail != null
     androidx.compose.runtime.LaunchedEffect(session, width) { session.resize(width) }
     val title = view.title
+    val tools = root?.children?.filterIsInstance<ResolvedNode.Widget>()?.filter { it.widget == "Toolbar" }.orEmpty()
     Scaffold(
         topBar = {
-            if (title != null || showBack) {
+            if (title != null || showBack || tools.isNotEmpty()) {
                 TopAppBar(
                     title = { Text(title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = {
+                        CompositionLocalProvider(LocalSession provides session, LocalPosting provides view.posting) {
+                            for (toolbar in tools) Nodes(toolbar.children)
+                        }
+                    },
                     navigationIcon = {
                         if (showBack) {
                             IconButton(onClick = back) { Icon(BackArrow, contentDescription = "Back") }
@@ -85,10 +91,10 @@ private fun ThemedScreen(session: ScreenSession, view: ScreenSession.View, root:
         Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner).imePadding()) {
             CompositionLocalProvider(LocalSession provides session, LocalPosting provides view.posting) {
                 when (val phase = view.phase) {
-                    ScreenSession.Phase.Loading -> Box(Modifier.fillMaxSize().semantics { contentDescription = "Loading" }, contentAlignment = Alignment.Center) {
+                    ScreenSession.Phase.Loading -> Box(Modifier.fillMaxSize().semantics { contentDescription = session.message("loading", "Loading") }, contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                    is ScreenSession.Phase.Failed -> Notice("Something went wrong", phase.message, "Retry") { session.retry() }
+                    is ScreenSession.Phase.Failed -> Notice(session.message("error", "Something went wrong"), phase.message, session.message("retry", "Retry")) { session.retry() }
                     ScreenSession.Phase.NotFound -> if (view.resolved.tree.isEmpty()) Notice("Not found", "This screen does not exist.") else ScreenBody(session, view)
                     ScreenSession.Phase.Ready -> ScreenBody(session, view)
                 }
@@ -132,7 +138,7 @@ private fun ScreenBody(session: ScreenSession, view: ScreenSession.View) {
             } ?: modifier
             Flex(vertical = true, gap = style.gap, align = align, justify = style.word("justify") ?: "start", modifier = frame.padding(style.padding)) {
                 CompositionLocalProvider(LocalVertical provides true) {
-                    Nodes(screen?.children ?: tree)
+                    Nodes(screen?.children?.filterNot { it is ResolvedNode.Widget && it.widget == "Toolbar" } ?: tree)
                 }
             }
         }

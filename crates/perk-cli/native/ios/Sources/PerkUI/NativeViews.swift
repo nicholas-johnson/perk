@@ -8,6 +8,10 @@ private func nativeList<T>(_ raw: JSON?, decode: (JSON?) -> T?) -> [T]? {
     return decoded.count == values.count ? decoded : nil
 }
 
+@MainActor func installCustomActions(_ app: AppModel) {
+    // App actions
+}
+
 // App input types
 
 /// One lifetime per mounted native view. An asynchronous callback kept by

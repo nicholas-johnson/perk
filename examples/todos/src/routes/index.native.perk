@@ -7,7 +7,7 @@
   <DataSource source={list} load="server" let:data>
     <Row class="add">
       <TextField bind:value={draft} placeholder="What needs doing?" label="New task" />
-      <Button class="add" action="/add" fields={{ text: draft }} disabled={draft === ""}>Add</Button>
+      <Button class="add" action="/add" reset="draft" fields={{ text: draft }} disabled={draft === ""}>Add</Button>
     </Row>
     {#if data.items.length === 0}
       <Text class="empty">{data.emptyLabel}</Text>

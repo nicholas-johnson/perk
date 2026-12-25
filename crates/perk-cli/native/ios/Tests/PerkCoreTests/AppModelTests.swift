@@ -162,7 +162,7 @@ final class AppModelTests: XCTestCase {
         let add = widgets(todos.resolved.tree, named: "Button")[0]
         XCTAssertEqual(add.attr("action"), "/add")
         XCTAssertFalse(add.has("disabled"))
-        await app.post(action: "/add", fields: add.fields ?? [], from: todos)
+        await app.post(action: "/add", fields: add.fields ?? [], from: todos, reset: "draft")
         await settle()
 
         let post = server.requests[1]

@@ -67,6 +67,7 @@ public struct SourceRequest: Equatable, Sendable {
     /// Local owner. Only name and arguments go over HTTP.
     public var instance: String
     public var poll: Int?
+    public var debounce = 0
     public var hideStale = false
     public var status: String?
 
@@ -81,6 +82,7 @@ public struct SourceRequest: Equatable, Sendable {
 /// A widget as it is drawn now.
 public struct ResolvedWidget: Sendable {
     /// `Button`, `Text`, and so on.
+    var listSources: Set<String> = []
     public let widget: String
     /// The widget's position in the document. It is the same from one
     /// resolve to the next, so a view keeps its focus and scroll position.
@@ -129,6 +131,8 @@ public struct Resolved: Sendable {
     /// Every `<DataSource>` the tree reached, sorted by name.
     public var sources: [SourceRequest] = []
     var handlers: [String: Bound] = [:]
+    var lists: [String: ResolvedWidget] = [:]
+    var reusedLists = 0
     var active: Set<String> = []
     var suspended: [String] = []
 
@@ -198,7 +202,11 @@ public struct Screen {
 
     /// The widget tree for the current state and the data loaded so far.
     public func resolve(_ data: [DataEntry], width: Int = 0) -> Resolved {
-        var resolver = Resolver(screen: self, data: data, width: width)
+        rendering(data, width: width, previous: nil, changed: [])
+    }
+
+    private func rendering(_ data: [DataEntry], width: Int, previous: Resolved?, changed: Set<String>) -> Resolved {
+        var resolver = Resolver(screen: self, data: data, width: width, previous: previous, changed: changed)
         let points = Double(width)
         let viewport = Val.obj([
             "width": .num(points), "compact": .bool(points < mediumWidth),
@@ -216,8 +224,8 @@ public struct Screen {
 
     /// Keep drafts while a source is hidden during refresh. Removal ends the
     /// mount even when a later row has exactly the same key.
-    mutating func mounted(_ data: [DataEntry], width: Int = 0) -> Resolved {
-        let next = resolve(data, width: width)
+    mutating func mounted(_ data: [DataEntry], width: Int = 0, previous: Resolved? = nil, changed: Set<String> = []) -> Resolved {
+        let next = rendering(data, width: width, previous: previous, changed: changed)
         for key in mounts.keys where !next.active.contains(key) {
             let path = key.drop(while: { $0 != "@" }).dropFirst()
             if next.suspended.contains(where: { path.hasPrefix($0) }) { continue }
@@ -276,7 +284,22 @@ private struct Resolver {
     let screen: Screen
     let data: [DataEntry]
     let width: Int
+    let previous: Resolved?
+    let changed: Set<String>
     var out = Resolved()
+
+    // Only an input-only pass can reuse a list. A source reply, viewport
+    // change or mount transition always gets a complete evaluation.
+    private func depends(_ node: JSON) -> Bool {
+        switch node {
+        case .object(let o):
+            if o["scope"] != nil { return true }
+            if let key = o["path"]?.array?.first?.string, changed.contains(key) { return true }
+            return o.values.contains(where: depends)
+        case .array(let a): return a.contains(where: depends)
+        default: return false
+        }
+    }
 
     func eval(_ expr: JSON?, _ bindings: [(String, Val)]) -> Val {
         Evaluate.eval(expr, Scope(state: screen.state, params: screen.params, bindings: bindings))
@@ -388,6 +411,7 @@ private struct Resolver {
                     request.poll = seconds
                 }
             }
+            request.debounce = Int(node["debounce"]?.number ?? 0)
             self.out.sources.append(request)
             switch loaded {
             case .value: nodes(node["children"], &bindings, path, &out)
@@ -400,7 +424,26 @@ private struct Resolver {
             }
             bindings.removeLast()
         } else if let widget = node["widget"]?.string {
-            out.append(.node(.widget(self.widget(widget, node, &bindings, path))))
+            let cacheable = widget == "List" && !bindings.contains { $0.0 == "#" || $0.0.hasPrefix("@") }
+            if cacheable, let previous, let prior = previous.lists[path], !depends(node),
+               self.out.sources.allSatisfy({ previous.sources.contains($0) }) {
+                self.out.reusedLists += 1
+                self.out.lists[path] = prior
+                for (id, handler) in previous.handlers where id.hasPrefix(path + ".") || id.hasPrefix(path + " ") {
+                    self.out.handlers[id] = handler
+                }
+                self.out.sources.append(contentsOf: previous.sources.filter { prior.listSources.contains($0.instance) })
+                self.out.suspended.append(contentsOf: previous.suspended.filter { $0.hasPrefix(path + ".") })
+                out.append(.node(.widget(prior)))
+                return
+            }
+            let count = self.out.sources.count
+            var resolved = self.widget(widget, node, &bindings, path)
+            if cacheable {
+                resolved.listSources = Set(self.out.sources.dropFirst(count).map(\.instance))
+                self.out.lists[path] = resolved
+            }
+            out.append(.node(.widget(resolved)))
         }
     }
 
@@ -421,7 +464,11 @@ private struct Resolver {
                 attrs[name] = .string(s)
             } else {
                 let v = eval(value, bindings)
-                if name == "options", case .list(let values) = v {
+                if widget == "Preference", name == "value" {
+                    attrs[name] = .string(v.text)
+                    continue
+                }
+                if (name == "options" || name == "labels"), case .list(let values) = v {
                     let strings = values.compactMap { item -> JSON? in
                         guard case .str(let text) = item else { return nil }
                         return .string(text)
@@ -450,9 +497,9 @@ private struct Resolver {
         }
 
         let scope = Scope(state: screen.state, params: screen.params, bindings: bindings)
-        for key in ["refresh", "invalidate", "more", "result"] {
+        for key in ["refresh", "invalidate", "more", "result", "reset"] {
             if let value = attrs[key]?.string {
-                attrs[key] = .string(key == "result" ? scope.slot(value) : scope.instance(value))
+                attrs[key] = .string((key == "result" || key == "reset") ? scope.slot(value) : scope.instance(value))
             }
         }
         for (key, schema) in node["propTypes"]?.object ?? [:] {
@@ -465,7 +512,7 @@ private struct Resolver {
         // Rules that name only the widget, then rules that name its class.
         let cls = attrs["class"]?.string
         var style: [String: JSON] = [:]
-        let rules = screen.document["style"]?.array ?? []
+        let rules = node["localStyle"]?.array ?? screen.document["style"]?.array ?? []
         for withClass in [false, true] {
             for rule in rules where rule["widget"]?.string == widget {
                 if (rule["minWidth"]?.number ?? 0) > Double(width) { continue }
@@ -505,7 +552,8 @@ private struct Resolver {
             // A form has no way to send `null`, so such a field is left out.
             fields = pairs(node["fields"], bindings).filter { $0.text != nil }
         }
-        let children = self.children(node["children"], &bindings, path)
+        let hidden = ["Sheet", "Dialog", "Disclosure"].contains(widget) && attrs["open"] == nil
+        let children = hidden ? [] : self.children(node["children"], &bindings, path)
         return ResolvedWidget(widget: widget, id: path, attrs: attrs, style: style, on: on, fields: fields, children: children)
     }
 }

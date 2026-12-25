@@ -9,6 +9,7 @@ use std::path::Path;
 pub(super) struct Web {
     pub enabled: bool,
     pub camera: bool,
+    pub location: bool,
     pub downloads: bool,
     pub store: bool,
     pub photo: bool,
@@ -23,8 +24,10 @@ impl Web {
             .map_err(|e| format!("reading screens.json: {e}"))?;
         for screen in screens["screens"].as_array().into_iter().flatten() {
             web.visit(&screen["document"]["tree"])?;
+            web.visit(&screen["document"]["functions"])?;
         }
         web.visit(&screens["not_found"]["tree"])?;
+        web.visit(&screens["not_found"]["functions"])?;
         if output.exists() {
             std::fs::remove_dir_all(output)
                 .map_err(|e| format!("clearing {}: {e}", output.display()))?;
@@ -60,6 +63,7 @@ impl Web {
     fn visit(&mut self, node: &Value) -> Result<(), String> {
         match node {
             Value::Object(map) => {
+                if node["effect"] == "location" { self.location = true; }
                 if map.contains_key("attrs") {
                     match node["widget"].as_str() {
                         Some("Camera") => { self.camera = true; self.photo = true; }

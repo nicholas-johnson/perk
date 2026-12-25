@@ -1,7 +1,15 @@
 <script>
   let status = $state("No reading yet")
   let metres = $state(0)
-  let visible = $state(true)
+  async function locate() {
+    const result = await $location()
+    if (result.status === "success") {
+      metres = result.data.accuracy
+      status = "Ready"
+    } else status = result.status
+  }
+  async function copy() { await $copy(status) }
+  async function feedback() { await $haptic() }
 </script>
 <Screen title="Location accuracy">
   <Scroll>
@@ -16,14 +24,11 @@
       <Button href="/media">Media</Button>
       <Text>Check how precise a single reading is. Coordinates stay on your device.</Text>
       <Row adaptive>
-        {#if visible}
-          <NativeView name="Accuracy" props="label:string" value-label="Check accuracy"
-            events="status:string,reading:number"
-            onstatus={(value) => status = value} onreading={(value) => metres = value} />
-        {/if}
-        <Button onclick={() => visible = !visible}>{visible ? "Hide control" : "Show control"}</Button>
+        <Button onclick={locate}>Check accuracy</Button>
+        <Button onclick={copy}>Copy status</Button>
+        <Button onclick={feedback}>Test haptic</Button>
       </Row>
-      <Text>{status}</Text>
+      <Text selectable animate>{status}</Text>
       {#if status === "Ready"}
         <Text>Within {metres} metres</Text>
       {/if}

@@ -198,8 +198,9 @@ fn load_one(loader: &mut Loader<'_>, from: &Path, import: &ComponentImport, reso
     let declared = if let Some((body, pos)) = &mut page.script {
         crate::composition::extract_props(body, *pos).map_err(|d| d.render(&display, &src))?
     } else { Default::default() };
+    let parse_script = if crate::native::is_native_file(&path) { script::parse_native } else { script::parse };
     let (script_body, state, state_init, mut defaults, imports) = match &page.script {
-        Some((body, pos)) => match script::parse(body, *pos) {
+        Some((body, pos)) => match parse_script(body, *pos) {
             Ok(s) => {
                 let names = s.state.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
                 let defaults = s.defaults.iter().cloned().collect::<BTreeMap<_, _>>();
@@ -343,6 +344,8 @@ impl Set {
             c.chain = chain;
             c.protected = protected;
             if crate::native::is_native_file(path) {
+                // Stamp before expansion so nested components and caller slots keep their own sheet.
+                crate::css::stamp(&mut c.nodes, Some(c.style.as_deref().unwrap_or("")));
                 if c.style_global {
                     diags.push(Diag::new(c.style_at.unwrap_or(0), "a native screen has no `<style global>`").help("write `Screen { padding: 16; }`. Selectors are a widget, or a widget and a class"));
                 } else if let Some(style) = &c.style {

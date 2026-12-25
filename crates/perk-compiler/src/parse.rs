@@ -811,6 +811,10 @@ impl<'a> Parser<'a> {
                     let Some(Part::Expr(e)) = parts.pop() else { return Err(Diag::new(pos, "poll needs an interval expression")); };
                     views.interval = Some(e);
                 }
+                ("debounce", AttrValue::Static(v)) if self.native => {
+                    views.debounce = Some(v.parse::<u32>().ok().filter(|ms| (1..=60000).contains(ms))
+                        .ok_or_else(|| Diag::new(pos, "debounce must be 1 to 60000 milliseconds"))?);
+                }
                 ("poll", AttrValue::Static(v)) if self.native => {
                     views.poll = Some(v.parse::<u32>().ok().filter(|s| (1..=86400).contains(s))
                         .ok_or_else(|| Diag::new(pos, "poll must be a whole number of seconds from 1 to 86400"))?);

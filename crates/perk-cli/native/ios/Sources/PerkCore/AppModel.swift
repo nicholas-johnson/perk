@@ -29,7 +29,24 @@ public final class AppModel {
     @ObservationIgnored private var signingIn: Authentication?
 
     /// A message for an alert, such as why an action failed.
+    @ObservationIgnored public var deviceAction: (String, [JSON]) async -> JSON = { _, _ in .outcome("unavailable") }
+    @ObservationIgnored public var nativeActions: [String: (JSON) async -> JSON] = [:]
     public var alert: String?
+    public var confirmingLeave = false
+    @ObservationIgnored private var pendingLeave: (() -> Void)?
+
+    func askBeforeLeaving(_ proceed: @escaping () -> Void) {
+        guard pendingLeave == nil else { return }
+        pendingLeave = proceed
+        confirmingLeave = true
+    }
+
+    public func answerLeave(_ allow: Bool) {
+        let pending = pendingLeave
+        pendingLeave = nil
+        confirmingLeave = false
+        if allow { pending?() }
+    }
     /// Set when the server refuses this build. The app then shows only this.
     public private(set) var updateRequired: String?
     /// Opens a URL outside the app. The view layer sets this.
@@ -37,6 +54,7 @@ public final class AppModel {
 
     @ObservationIgnored public let client: Client
 
+    @ObservationIgnored var shared: [String: Val] = [:]
     @ObservationIgnored lazy var preferences = Preferences(client)
     public func flushPreferences() { preferences.flush() }
 
@@ -58,15 +76,13 @@ public final class AppModel {
 
     public func select(_ tab: Int) {
         guard config.platform.tabs.indices.contains(tab), tab != selected else { return }
-        #if PERK_WEB
-        if let current = stack.last, let check = current.beforeLeaving {
+        if let current = stack.last, let check = current.leaveGuard {
             check { [weak self, weak current] in
                 guard let self, let current, self.stack.last === current else { return }
                 self.selectNow(tab)
             }
             return
         }
-        #endif
         selectNow(tab)
     }
 
@@ -79,6 +95,23 @@ public final class AppModel {
             stack = [session(for: config.platform.tabs[tab].path)]
             stack[0].start()
         }
+    }
+
+    func lockDevice() {
+        client.changeProfile(nil)
+        client.tokens.token = nil
+        shared.removeAll()
+        for old in stacks.values.joined() { old.closePrivateContent() }
+        client.downloads.identityChanged()
+        preferences.identityChanged()
+        notificationIdentityChanged?(false)
+        intended = nil
+        signingIn = nil
+        alert = nil
+        selected = 0
+        let root = session(for: config.platform.tabs.first?.path ?? "/")
+        stacks = [0: [root]]
+        root.start()
     }
 
     /// Replace every private screen even if the session token stays the same.
@@ -144,9 +177,7 @@ public final class AppModel {
                 self.stack[0].start()
             }
         }
-        #if PERK_WEB
-        if let check = current.beforeLeaving { check(proceed); return }
-        #endif
+        if let check = current.leaveGuard { check(proceed); return }
         proceed()
     }
 
@@ -215,15 +246,13 @@ public final class AppModel {
             if config.platform.push != nil { requestNotifications?() }
             return
         }
-        #if PERK_WEB
-        if let check = session.beforeLeaving {
+        if let check = session.leaveGuard {
             check { [weak self, weak session] in
                 guard let self, let session, self.stack.last === session else { return }
                 self.openNow(href, from: session)
             }
             return
         }
-        #endif
         openNow(href, from: session)
     }
 
@@ -248,15 +277,13 @@ public final class AppModel {
     /// The user went back, and `count` screens are left.
     public func pop(to count: Int) {
         guard count >= 1, count < stack.count else { return }
-        #if PERK_WEB
-        if let current = stack.last, let check = current.beforeLeaving {
+        if let current = stack.last, let check = current.leaveGuard {
             check { [weak self, weak current] in
                 guard let self, let current, self.stack.last === current else { return }
                 self.popNow(to: count)
             }
             return
         }
-        #endif
         popNow(to: count)
     }
 
@@ -264,28 +291,29 @@ public final class AppModel {
         preferences.flush()
         stack.removeSubrange(count...)
         // What the screen now in front shows may have changed while it was covered.
-        stack[count - 1].reload(resetState: false)
+        stack[count - 1].uncover()
     }
 
     public private(set) var pollingSuspended = false
 
     public func suspendPolling() {
         pollingSuspended = true
-        stack.last?.stopPolling()
+        stack.last?.suspend()
     }
 
     /// The app came back to the foreground.
     public func resume() {
         pollingSuspended = false
-        stack.last?.reload(resetState: false)
+        stack.last?.uncover()
     }
 
     /// Posts a `<Button action>` pressed on `session`, and follows the
     /// redirect the action answers with.
     @discardableResult
-    public func post(action: String, fields: [Pair], from session: ScreenSession, upload: Upload? = nil) async -> Bool {
+    public func post(action: String, fields: [Pair], from session: ScreenSession, upload: Upload? = nil, reset: String? = nil) async -> Bool {
         guard !session.posting, stack.last === session else { return false }
         let previous = client.tokens.token
+        let clear = session.resetAfterSave(reset)
         session.posting = true
         let result = await client.post(action: action, fields: fields.compactMap { pair in pair.text.map { Field(pair.name, $0) } }, upload: upload)
         preferences.identityChanged()
@@ -310,6 +338,7 @@ public final class AppModel {
         }
         switch result {
         case .success(let answer):
+            if !changed || previous == nil { clear() }
             let redirect = answer.redirect ?? (changed && client.tokens.token != nil ? intended : nil)
             if changed {
                 intended = nil
@@ -333,15 +362,13 @@ public final class AppModel {
                 }
                 resetHistory(keeping: session)
             }
-            #if PERK_WEB
-            if let check = session.beforeLeaving {
+            if let check = session.leaveGuard {
                 check { [weak self, weak session] in
                     guard let self, let session, self.stack.last === session else { return }
                     self.follow(redirect, from: session)
                 }
                 return true
             }
-            #endif
             follow(redirect, from: session)
             return true
         case .failure(let failure):
@@ -370,9 +397,7 @@ public final class AppModel {
     ///
     /// A redirect to a screen already on the stack goes back to it. Any
     /// other screen takes the place of the one that posted, so signing in
-    /// does not leave the login screen behind the account. Either way the
-    /// screen starts again from its initial `$state` with fresh data, as a
-    /// page does in a browser.
+    /// does not leave the login screen behind the account. A surviving editor keeps its state.
     private func follow(_ redirect: String?, from session: ScreenSession) {
         guard let at = index(of: session) else {
             stack.last?.reload(resetState: false)
@@ -382,7 +407,7 @@ public final class AppModel {
         case .screen(let route, let path, let params, let query):
             if let existing = stack[...at].lastIndex(where: { sameText($0.path, path) && $0.query == query }), stack[existing].phase == .ready {
                 stack.removeSubrange((existing + 1)...)
-                stack[existing].reload(resetState: true)
+                stack[existing].reload(resetState: false)
             } else {
                 let next = self.session(route: route, path: path, params: params, query: query)
                 stack.removeSubrange(at...)
@@ -391,12 +416,12 @@ public final class AppModel {
             }
         case .web(let url):
             browse(client.url(url))
-            session.reload(resetState: true)
+            session.reload(resetState: false)
         case .external(let url):
             browse(url)
-            session.reload(resetState: true)
+            session.reload(resetState: false)
         case .none:
-            session.reload(resetState: true)
+            session.reload(resetState: false)
         }
     }
 

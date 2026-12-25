@@ -51,7 +51,7 @@ internal class PreferenceRecord(var local: String, var pending: String? = null) 
     }
 }
 
-private fun digest(vararg parts: String): String {
+internal fun digest(vararg parts: String): String {
     val hash = MessageDigest.getInstance("SHA-256")
     for (part in parts) {
         hash.update("${part.length}:".toByteArray())

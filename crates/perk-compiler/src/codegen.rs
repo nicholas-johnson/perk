@@ -564,10 +564,38 @@ pub struct NativeOutput {
     pub document: String,
 }
 
+// A whole-page request would also load closed overlays. These reads use
+// the ordinary source endpoint when their subtree first becomes visible.
+// Collection screens must also be able to mount without the network.
+fn defer_native_reads(nodes: &mut [Node], deferred: bool) {
+    for node in nodes {
+        match node {
+            Node::Element(e) => {
+                let lazy = matches!(e.tag.as_str(), "Sheet" | "Dialog" | "Disclosure")
+                    || e.tag == "Screen" && e.attrs.iter().any(|a| a.name == "collection");
+                defer_native_reads(&mut e.children, deferred || lazy);
+            }
+            Node::If { branches, els, .. } => {
+                for (_, body) in branches { defer_native_reads(body, deferred); }
+                if let Some(body) = els { defer_native_reads(body, deferred); }
+            }
+            Node::Each { body, .. } => defer_native_reads(body, deferred),
+            Node::Source { load, body, .. } => {
+                if deferred { *load = Load::Client; }
+                defer_native_reads(body, deferred);
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(crate) fn generate_native(page: &PageFile, opts: &Options, params: &[String], breakpoints: perk_config::NativeBreakpoints) -> Result<NativeOutput, Diag> {
+    let mut page = page.clone();
+    defer_native_reads(&mut page.nodes, false);
+    let page = &page;
     let handlers = crate::native::check_view(page, params)?;
     let script = match &page.script {
-        Some((src, pos)) => script::parse(src, *pos)?,
+        Some((src, pos)) => script::parse_native(src, *pos)?,
         None => Script::default(),
     };
     let mut nodes = page.nodes.clone();

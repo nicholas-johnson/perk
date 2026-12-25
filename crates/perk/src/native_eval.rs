@@ -462,10 +462,65 @@ impl Screen {
     /// Runs the handler for `event` on the widget `id` of `resolved`.
     /// Returns false when that widget has no such handler.
     pub fn dispatch(&mut self, resolved: &Resolved, id: &str, event: &str, value: Option<&str>) -> bool {
+        self.dispatch_with_results(resolved, id, event, value, &[])
+    }
+
+    /// Replay named functions with synthetic, ordered results. Never run host operations.
+    pub fn dispatch_with_results(&mut self, resolved: &Resolved, id: &str, event: &str, value: Option<&str>, results: &[Value]) -> bool {
         let Some(bound) = resolved.handlers.get(&(id.to_owned(), event.to_owned())) else {
             return false;
         };
         let mut updated = self.state.clone();
+        if let Some(name) = bound.handler["run"].as_str() {
+            let f = &self.document["functions"][name];
+            let Some(steps) = f["steps"].as_array() else { return false };
+            let mut locals: Vec<_> = bound.bindings.iter().filter(|(key, _)| key == "#" || key.starts_with('@')).cloned().collect();
+            for (i, p) in f["params"].as_array().into_iter().flatten().enumerate() {
+                let (Some(label),Some(ty)) = (p["name"].as_str(),p["type"].as_str()) else { return false };
+                let arg = if bound.handler["eventInput"] == true {
+                    let Some(input) = value else { return false };
+                    match ty {
+                        "boolean" => input.parse().map(Val::Bool).unwrap_or(Val::Undefined),
+                        "number" => input.parse::<f64>().ok().filter(|n|n.is_finite()).map(Val::Num).unwrap_or(Val::Undefined),
+                        _ => text(input),
+                    }
+                } else {
+                    eval(&bound.handler["args"][i], &Scope {state:&updated, params:&self.params, bindings:bound.bindings.clone()})
+                };
+                if !matches!((ty,&arg),("boolean",Val::Bool(_))|("string",Val::Str(_))|("number",Val::Num(_))) { return false; }
+                locals.push((label.into(),arg));
+            }
+            let mut replies = results.iter();
+            let mut stack = vec![(steps.as_slice(),locals.len())];
+            while let Some((body,depth)) = stack.pop() {
+                let Some((step,rest)) = body.split_first() else { locals.truncate(depth); continue };
+                let scope = Scope {state:&updated, params:&self.params, bindings:locals.clone()};
+                stack.push((rest,depth));
+                if step.get("return").is_some() { break; }
+                if let Some(test) = step.get("if") {
+                    let branch = if eval(test,&scope).truthy() {"then"} else {"else"};
+                    if let Some(body) = step[branch].as_array() { stack.push((body,locals.len())) }
+                    continue;
+                }
+                let result = if step.get("effect").is_some() {
+                    let Some(reply) = replies.next() else { return false };
+                    if !reply["status"].is_string() || reply["status"] == "success" &&
+                        step.get("resultType").is_some_and(|t|invalid_path(t,&reply["data"],"data".into()).is_some()) {
+                        from_json(&json!({"status":"unknown","data":null}))
+                    } else { from_json(reply) }
+                } else if let Some(expr) = step.get("value") {
+                    eval(expr,&scope)
+                } else {
+                    let Some((key,next)) = assign(step,&scope,None) else { return false };
+                    updated.insert(key,next);
+                    continue;
+                };
+                if let Some(key) = step["let"].as_str() { locals.push((key.into(),result)); }
+            }
+            if replies.next().is_some() { return false; }
+            self.state = updated;
+            return true;
+        }
         let steps = bound.handler["steps"]
             .as_array()
             .map(Vec::as_slice)
@@ -668,7 +723,8 @@ impl Resolver<'_> {
                 Some(Value::String(s))
             } else {
                 match self.eval(value, bindings) {
-                    Val::List(values) if name == "options" && values.iter().all(|v| matches!(v, Val::Str(_))) => {
+                    v if widget == "Preference" && name == "value" => Some(Value::String(v.to_text().into_owned())),
+                    Val::List(values) if (name == "options" || name == "labels") && values.iter().all(|v| matches!(v, Val::Str(_))) => {
                         Some(Value::Array(values.iter().map(to_tagged).collect()))
                     }
                     v if widget == "NativeView" && name.starts_with("value-") => match v {
@@ -725,10 +781,7 @@ impl Resolver<'_> {
         }
         let class = attrs.get("class").and_then(Value::as_str).map(str::to_owned);
         let mut style = Map::new();
-        let rules = self
-            .screen
-            .document
-            .get("style")
+        let rules = node.get("localStyle").or_else(|| self.screen.document.get("style"))
             .and_then(Value::as_array)
             .map(Vec::as_slice)
             .unwrap_or_default();
@@ -777,7 +830,8 @@ impl Resolver<'_> {
                 Value::Array(fields.iter().filter_map(|(k, v)| v.as_ref().map(|v| json!([k, v]))).collect()),
             );
         }
-        let children = self.children(node.get("children"), bindings, path);
+        let hidden = matches!(widget, "Sheet" | "Dialog" | "Disclosure") && resolved["attrs"].get("open").is_none();
+        let children = if hidden { vec![] } else { self.children(node.get("children"), bindings, path) };
         resolved.insert("children".into(), Value::Array(children));
         Value::Object(resolved)
     }

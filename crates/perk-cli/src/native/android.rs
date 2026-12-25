@@ -77,7 +77,11 @@ pub(super) fn generate(project: &Project, server: &str, sdk: &Path) -> Result<Pa
     let main = app.join("src/main");
     let icon = if project.icon.is_some() { "\n        android:icon=\"@mipmap/perk_icon\"" } else { "" };
     let manifest = super::delivery::manifest(project, icon);
-    let manifest = manifest.replace("{{extensionPermissions}}", &extensions.permissions);
+    let mut permissions = extensions.permissions.clone();
+    if web.location && !permissions.contains("android.permission.ACCESS_COARSE_LOCATION") {
+        permissions.push_str(r#"<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>"#);
+    }
+    let manifest = manifest.replace("{{extensionPermissions}}", &permissions);
     let paths = main.join("res/xml/perk_camera.xml");
     let manifest = if web.camera {
         write(&paths, br#"<paths><cache-path name="capture" path="perk-camera/" /></paths>"#)?;

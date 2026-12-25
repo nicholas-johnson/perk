@@ -12,7 +12,7 @@ the interactive parts. Readers get HTML they can use before JavaScript runs.
 
 [Build your first page](https://perk-rs.com/tutorials/your-first-page/) · [Documentation](https://perk-rs.com/docs/) · [Examples](examples) · [Benchmarks](https://perk-rs.com/benchmark/) · [CLI on crates.io](https://crates.io/crates/perk-cli)
 
-**[New in 0.17](site/src/routes/docs/perk-0-17.md)** · Reuse native editors, load related records, pause polling and replay screen interactions from the CLI.
+**[New in 0.18](site/src/routes/docs/perk-0-18.md)** · Build an [offline checklist](examples/checklist) with a shared iOS and Android template, typed actions, conflict review and ordered activity.
 
 [Deploy the Hello example to Render](https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk) as a static site. Review the settings in Render before confirming.
 
@@ -463,7 +463,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.17", features = ["redis"] }
+perk = { version = "0.18", features = ["redis"] }
 ```
 
 ```rust
@@ -571,7 +571,7 @@ appear in document order even with JavaScript disabled.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.17 versions of the CLI, compiler and runtime. See the [compatibility and upgrade guide](site/src/routes/docs/compatibility.md) before deploying a new version.
+Use matching 0.18 versions of the CLI, compiler and runtime. See the [compatibility and upgrade guide](site/src/routes/docs/compatibility.md) before deploying a new version.
 
 ### Components
 

@@ -64,6 +64,9 @@ pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, Strin
     // on this machine.
     let info = if project.mode == Mode::Run { files::IOS_INFO_DEBUG } else { files::IOS_INFO };
     let mut permissions = extensions.permissions.clone();
+    if web.location && !permissions.contains("NSLocationWhenInUseUsageDescription") {
+        permissions.push_str("<key>NSLocationWhenInUseUsageDescription</key><string>Get your current location when you request it.</string>\n");
+    }
     if web.camera && !permissions.contains("<key>NSCameraUsageDescription</key>") {
         permissions.push_str("<key>NSCameraUsageDescription</key><string>Take a photo to upload when you choose the camera.</string>\n");
     }

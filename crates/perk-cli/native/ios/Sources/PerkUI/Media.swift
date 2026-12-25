@@ -21,14 +21,14 @@ private struct VideoWidget: View {
     @State private var player: AVPlayer?
 
     var body: some View {
-        let url = URL(string: app.client.url(w.attr("src") ?? ""))
+        let url = URL(string: w.attr("src") ?? "")
         VideoPlayer(player: player)
             .frame(height: Style(w).number("height") ?? 240)
             .accessibilityLabel(w.attr("label") ?? w.widget)
             .modifier(Styled(style: Style(w)))
             .task(id: url) {
                 release()
-                if let url, ["http", "https"].contains(url.scheme?.lowercased()) {
+                if let url, url.scheme?.lowercased() == "https", url.host != nil, url.user == nil {
                     player = AVPlayer(url: url)
                 }
             }
@@ -148,7 +148,7 @@ private struct AudioWidget: View {
         duration = 0
         position = 0
         transition("loading")
-        guard let url = URL(string: app.client.url(w.attr("src") ?? "")),
+        guard let url = URL(string: w.attr("src") ?? ""),
               url.scheme?.lowercased() == "https", url.host != nil, url.user == nil else { fail(); return }
         let current = AVPlayer(url: url)
         player = current

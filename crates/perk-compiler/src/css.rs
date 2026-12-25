@@ -32,7 +32,7 @@ pub fn apply(style: &mut Option<String>, global: bool, nodes: &mut [Node]) -> Re
     Ok(())
 }
 
-fn stamp(nodes: &mut [Node], id: Option<&str>) {
+pub(crate) fn stamp(nodes: &mut [Node], id: Option<&str>) {
     for node in nodes {
         stamp_node(node, id);
     }

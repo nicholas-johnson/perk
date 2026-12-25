@@ -38,6 +38,7 @@ class AppModel(
         /** Set when the server refuses this build. The app then shows only this. */
         val updateRequired: String? = null,
         val tab: Int = 0,
+        val confirmingLeave: Boolean = false,
     )
 
     var manifest: Manifest = manifest
@@ -54,11 +55,15 @@ class AppModel(
     }
 
     internal val downloads = installationDirectory?.let { Downloads(java.io.File(it, "perk-downloads"), client) }
+    internal val collectionHome = installationDirectory?.resolve("perk-collections")
+    internal val shared = mutableMapOf<String, Val>()
     internal val saves = Preferences(client, preferences, scope)
 
     fun flushPreferences() = saves.flush()
 
     /** Opens a URL outside the app. The activity sets this. */
+    var deviceAction: suspend (String, List<Json>) -> Json = { _, _ -> outcome("unavailable") }
+    val nativeActions = mutableMapOf<String, suspend (Json) -> Json>()
     var openUrl: (String) -> Unit = {}
 
     var openBrowser: (String) -> Unit = { openUrl(it) }
@@ -71,6 +76,21 @@ class AppModel(
     private var identity = client.tokens.token
     private val state = MutableStateFlow(View(emptyList()))
     val view: StateFlow<View> get() = state
+
+    private var pendingLeave: (() -> Unit)? = null
+
+    internal fun askBeforeLeaving(proceed: () -> Unit) {
+        if (pendingLeave != null) return
+        pendingLeave = proceed
+        state.value = state.value.copy(confirmingLeave = true)
+    }
+
+    fun answerLeave(allow: Boolean) {
+        val proceed = pendingLeave
+        pendingLeave = null
+        state.value = state.value.copy(confirmingLeave = false)
+        if (allow) proceed?.invoke()
+    }
 
     private var stack: List<ScreenSession>
         get() = state.value.stack
@@ -133,6 +153,20 @@ class AppModel(
         if (stack.lastOrNull() === from) return true
         if (changed) reloadCurrent()
         return false
+    }
+
+    internal fun lockDevice() {
+        client.tokens.token = null
+        client.profile = null
+        shared.clear()
+        (stack + parked.values.flatten()).forEach { it.clearPrivateState() }
+        reconcileAccount()
+        parked.clear()
+        intended = null
+        browserLogin = null
+        val root = session(navigation.tabs.firstOrNull()?.path ?: "/")
+        state.value = state.value.copy(stack = listOf(root), tab = 0, alert = null)
+        root.start()
     }
 
     fun selectProfile(id: String?, from: ScreenSession) {
@@ -290,7 +324,7 @@ class AppModel(
             stack = stack.take(count)
             // What the screen now in front shows may have changed while it was covered.
             if (stack.last().view.value.phase == ScreenSession.Phase.Loading) stack.last().start()
-            else stack.last().reload(resetState = false)
+            else stack.last().uncover()
         }
     }
 
@@ -299,29 +333,32 @@ class AppModel(
         private set
     fun suspendPolling() {
         pollingSuspended = true
-        stack.lastOrNull()?.stopPolling()
+        stack.lastOrNull()?.suspendScreen()
     }
+
+    fun resumeIfSuspended() { if (pollingSuspended) resume() }
 
     fun resume() {
         pollingSuspended = false
         reconcileAccount()
         saves.flush()
-        reloadCurrent()
+        if (stack.last().view.value.phase == ScreenSession.Phase.Ready) stack.last().uncover() else reloadCurrent()
     }
 
     /**
      * Posts a `<Button action>` without waiting for it. The post goes on if
      * the button leaves the screen while the server answers.
      */
-    fun submit(action: String, fields: List<Arg>, from: ScreenSession) {
-        scope.launch { post(action, fields, from) }
+    fun submit(action: String, fields: List<Arg>, from: ScreenSession, reset: String? = null) {
+        scope.launch { post(action, fields, from, reset) }
     }
 
     /**
      * Posts a `<Button action>` pressed on [from], and follows the redirect
      * the action answers with.
      */
-    suspend fun post(action: String, fields: List<Arg>, from: ScreenSession) {
+    suspend fun post(action: String, fields: List<Arg>, from: ScreenSession, reset: String? = null) {
+        val clear = from.resetAfterSave(reset)
         if (from.posting || stack.lastOrNull() !== from) return
         from.posting = true
         val answer = try {
@@ -332,6 +369,7 @@ class AppModel(
         if (!acceptReply(from)) return
         when (answer) {
             is Answer.Ok -> {
+                clear()
                 val destination = intended?.takeIf { it.first == from.id && client.tokens.token != null }?.second
                 if (destination != null) intended = null
                 val redirect = answer.value.redirect ?: destination
@@ -379,7 +417,7 @@ class AppModel(
                 val existing = (at downTo 0).firstOrNull { stack[it].path == target.path && stack[it].query == target.query }
                 if (existing != null && stack[existing].view.value.phase == ScreenSession.Phase.Ready) {
                     stack = stack.take(existing + 1)
-                    stack[existing].reload(resetState = true)
+                    stack[existing].reload(resetState = false)
                 } else {
                     val next = session(target)
                     stack = stack.take(at) + next
@@ -388,13 +426,13 @@ class AppModel(
             }
             is Target.Web -> {
                 openUrl(client.url(target.url))
-                from.reload(resetState = true)
+                from.reload(resetState = false)
             }
             is Target.External -> {
                 openUrl(target.url)
-                from.reload(resetState = true)
+                from.reload(resetState = false)
             }
-            Target.None -> if (from.view.value.phase == ScreenSession.Phase.Loading) from.start() else from.reload(resetState = true)
+            Target.None -> if (from.view.value.phase == ScreenSession.Phase.Loading) from.start() else from.reload(resetState = false)
         }
     }
 

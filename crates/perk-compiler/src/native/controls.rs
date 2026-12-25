@@ -257,10 +257,8 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
                 return Err(error("seek must be nonnegative seconds"));
             }
             require("label")?;
-            let Some(url) = static_value(require("src")?) else {
-                return Err(error("src needs a literal HTTPS URL"));
-            };
-            if !super::webview::https(&super::decode_entities(&url), false) {
+            if let Some(url) = static_value(require("src")?)
+                && !super::webview::https(&super::decode_entities(&url), false) {
                 return Err(error("src needs a literal HTTPS URL"));
             }
         }

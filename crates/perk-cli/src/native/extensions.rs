@@ -113,7 +113,7 @@ impl Extensions {
                 Target::Android => kotlin(c, &mut types, &mut cases),
             }
         }
-        let permissions = if !contracts.is_empty() && dir.join(permissions).exists() {
+        let permissions = if (!contracts.is_empty() || !support.is_empty()) && dir.join(permissions).exists() {
             read(&dir, permissions)?
         } else {
             String::new()
@@ -121,6 +121,7 @@ impl Extensions {
         files.push((
             format!("NativeViews.{ext}"),
             template
+                .replace("// App actions", if names.contains("perkactions") { "configurePerkActions(app)" } else { "" })
                 .replace("// App input types", &types)
                 .replace("// App registrations", &cases),
         ));

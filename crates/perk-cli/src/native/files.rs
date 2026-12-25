@@ -12,6 +12,8 @@ macro_rules! embed {
 
 /// The Swift core: no UI. Written to `Perk/Sources/PerkCore`.
 pub const IOS_CORE: &[(&str, &str)] = embed!("ios/Sources/PerkCore":
+    "Actions.swift",
+    "Collection.swift",
     "AppModel.swift",
     "Client.swift",
     "DevWatcher.swift",
@@ -30,6 +32,7 @@ pub const IOS_CORE: &[(&str, &str)] = embed!("ios/Sources/PerkCore":
 /// The SwiftUI views. Written to `Perk/Sources/PerkUI`.
 pub const IOS_UI: &[(&str, &str)] = embed!("ios/Sources/PerkUI":
     "Controls.swift",
+    "DeviceActions.swift",
     "Desktop.swift",
     "Flex.swift",
     "Media.swift",
@@ -49,6 +52,8 @@ pub const IOS_INFO_DEBUG: &str = include_str!("../../native/ios/App/Info-Debug.p
 
 /// The Kotlin core: no Android in it. Written to `dev/perk/core`.
 pub const ANDROID_CORE: &[(&str, &str)] = embed!("android/core/src/main/kotlin/dev/perk/core":
+    "Actions.kt",
+    "Collection.kt",
     "AppModel.kt",
     "Client.kt",
     "DevWatcher.kt",
@@ -67,6 +72,7 @@ pub const ANDROID_CORE: &[(&str, &str)] = embed!("android/core/src/main/kotlin/d
 /// The Compose views. Written to `dev/perk/ui`.
 pub const ANDROID_UI: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui":
     "Controls.kt",
+    "DeviceActions.kt",
     "Flex.kt",
     "Media.kt",
     "NativeViews.kt",

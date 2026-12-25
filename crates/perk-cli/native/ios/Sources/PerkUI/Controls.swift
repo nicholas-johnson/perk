@@ -112,13 +112,15 @@ struct InputWidget: View {
 
     @ViewBuilder private var choices: some View {
         let items = w.attrs["options"]?.array?.compactMap(\.string) ?? []
+        let names = w.attrs["labels"]?.array?.compactMap(\.string) ?? []
+        let labels = names.count == items.count ? names : items
         let selected = items.firstIndex { sameText($0, value) } ?? -1
         if w.widget == "RadioGroup" {
             VStack(alignment: .leading) {
                 Text(label).accessibilityAddTraits(.isHeader)
                 ForEach(items.indices, id: \.self) { i in
                     Button { input(items[i]) } label: {
-                        Label(items[i], systemImage: i == selected ? "largecircle.fill.circle" : "circle")
+                        Label(labels[i], systemImage: i == selected ? "largecircle.fill.circle" : "circle")
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.borderless)
@@ -129,7 +131,7 @@ struct InputWidget: View {
             let selection = Binding(get: { selected }, set: { if items.indices.contains($0) { input(items[$0]) } })
             let picker = Picker(label, selection: selection) {
                 if selected == -1 { Text("Choose").tag(-1) }
-                ForEach(items.indices, id: \.self) { i in Text(items[i]).tag(i) }
+                ForEach(items.indices, id: \.self) { i in Text(labels[i]).tag(i) }
             }
             if w.widget == "SegmentedControl" && !size.isAccessibilitySize {
                 picker.pickerStyle(.segmented)
@@ -180,6 +182,7 @@ struct PresentationWidget: View {
     @Environment(ScreenSession.self) private var session
 
     @Environment(ControlFocus.self) private var focus
+    @State private var confirmClose = false
     @State private var trigger: String?
     private var title: String { w.attr("title") ?? "" }
     private var message: String { w.attr("message") ?? "" }
@@ -215,8 +218,17 @@ struct PresentationWidget: View {
                     ScrollView { VStack { Nodes(nodes: w.children) }.padding() }
                         .navigationTitle(title)
                         .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Close") { close() } }
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(session.message("close", "Close")) {
+                                    if w.has("confirmLeave") { confirmClose = true } else { close() }
+                                }
+                            }
                         }
+                }
+                .interactiveDismissDisabled(w.has("confirmLeave"))
+                .confirmationDialog(session.message("discard", "Discard unsaved changes?"), isPresented: $confirmClose, titleVisibility: .visible) {
+                    Button(session.message("leave", "Discard and leave"), role: .destructive) { close() }
+                    Button(session.message("stay", "Stay"), role: .cancel) {}
                 }
                 .presentationDetents(w.widget == "Dialog" ? [.medium, .large] : [.large])
             }

@@ -78,7 +78,9 @@ public struct PerkLaunch: View {
         #else
         let tokens = KeychainTokenStore(service: Bundle.main.bundleIdentifier ?? "perk")
         #endif
-        return AppModel(config: config, manifest: manifest, tokens: tokens)
+        let model = AppModel(config: config, manifest: manifest, tokens: tokens)
+        installCustomActions(model)
+        return model
     }
 }
 
@@ -111,6 +113,12 @@ struct PerkRoot: View {
             }
         }
         .environment(app)
+        .confirmationDialog("Leave without saving?", isPresented: Binding(
+            get: { app.confirmingLeave }, set: { app.confirmingLeave = $0 }
+        ), titleVisibility: .visible) {
+            Button("Leave", role: .destructive) { app.answerLeave(true) }
+            Button("Stay", role: .cancel) { app.answerLeave(false) }
+        }
         .alert("Something went wrong", isPresented: alertShown) {
             Button("OK", role: .cancel) {}
         } message: {

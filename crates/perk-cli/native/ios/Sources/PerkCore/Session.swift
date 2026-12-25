@@ -58,7 +58,20 @@ public final class ScreenSession: Identifiable {
     private var polling: [String: Task<Void, Never>] = [:]
     private var refreshing: Set<String> = []
 
+    private var collection: LocalCollection?
+    @ObservationIgnored public var listPositions: [String:(key: String, offset: Double, height: Double)] = [:]
+    private var sharedLoaded = false
+    private var sharedNames: [String] { document?["storage"]?["shared"]?.array?.compactMap(\.string) ?? [] }
+
+    func suspend() {
+        stopPolling()
+        if document?["storage"]?["collection"] != nil { rebuild() }
+    }
+
     func stopPolling() {
+        collection?.stop()
+        collection = nil
+        sharedLoaded = false
         for task in polling.values { task.cancel() }
         polling.removeAll()
         periods.removeAll()
@@ -94,6 +107,7 @@ public final class ScreenSession: Identifiable {
         entries.removeAll { $0.source == source && ($0.args != request?.args || request?.hideStale == true) }
         guard let request else { rebuild(); return }
         let k = key(request)
+        paged.remove(k)
         detach(k)
         if paused { entries.removeAll { $0.source == source } }
         else {
@@ -104,6 +118,7 @@ public final class ScreenSession: Identifiable {
     }
 
     func closePrivateContent() {
+        collection?.lock()
         cancelQueries()
         screen = nil
         entries = []
@@ -132,9 +147,16 @@ public final class ScreenSession: Identifiable {
     var preferenceBindings: [String: Binding] = [:]
     var preferenceDefaults: [String: String] = [:]
     weak var app: AppModel?
-    #if PERK_WEB
     public var beforeLeaving: ((@escaping () -> Void) -> Void)?
-    #endif
+    var leaveGuard: ((@escaping () -> Void) -> Void)? {
+        guard case .widget(let root) = resolved.tree.first, root.has("confirmLeave") else { return beforeLeaving }
+        return { [weak self] proceed in
+            self?.app?.askBeforeLeaving { [weak self] in
+                guard let self, self.app?.stack.last === self else { return }
+                if let web = self.beforeLeaving { web(proceed) } else { proceed() }
+            }
+        }
+    }
 
     /// The most answers kept for one source. Going back to earlier
     /// arguments, as when a search is shortened, shows at once.
@@ -195,6 +217,15 @@ public final class ScreenSession: Identifiable {
         }
     }
 
+    public func message(_ key: String, _ fallback: String, locale: Locale = .current) -> String {
+        guard let name = document?["storage"]?["messages"]?.string,
+              let values = screen?.state[name] else { return fallback }
+        for language in [locale.identifier.replacingOccurrences(of: "_", with: "-"), locale.language.languageCode?.identifier ?? "", "default"] {
+            if case .str(let text) = values.get(language).get(key) { return text }
+        }
+        return fallback
+    }
+
     /// The `<Screen title>`, for the navigation bar.
     public var title: String? {
         for node in resolved.tree {
@@ -244,6 +275,7 @@ public final class ScreenSession: Identifiable {
     }
 
     private func fetch(resetState: Bool, quiet: Bool) async {
+        paged.removeAll()
         if quiet && !resetState && resolved.sources.contains(where: { $0.hideStale || $0.status != nil || $0.poll != nil }) {
             for request in resolved.sources { refresh(source: request.instance) }
             let pending = Array(inFlight.values)
@@ -296,12 +328,88 @@ public final class ScreenSession: Identifiable {
         rebuild()
     }
 
+    private var running = Set<String>()
+
+    private func connect(_ local: LocalCollection, force: Bool = false) {
+        local.connect(client, force: force, blocked: { [weak self] failure in
+            guard let self else { return }
+            if case .unauthorized = failure { self.app?.lockDevice() }
+            else { _ = self.app?.handle(failure, from: self) }
+        }, changed: { [weak self] in self?.rebuild() })
+    }
+
+    private func perform(_ effect: String, _ args: [JSON]) async -> JSON? {
+        guard let app else { return nil }
+        let target = args.first?.string ?? ""
+        switch effect {
+        case "lock": app.lockDevice(); return nil
+        case "put", "delete", "resolve", "sync", "read":
+            guard let collection else { return .outcome("locked") }
+            let reply = collection.edit(effect, args)
+            rebuild()
+            connect(collection, force: true)
+            return reply
+        case "command":
+            guard args.count == 2, args[1].object != nil else { return .outcome("invalid") }
+            switch await client.command(target, body: args[1]) {
+            case .success(let reply): return reply["status"]?.string == nil ? .outcome("unknown") : reply
+            case .failure(let failure): return app.handle(failure, from: self) ? nil : .outcome("unknown")
+            }
+        case "refresh": refresh(source: target); return .outcome("success")
+        case "navigate": app.open(target, from: self); return .outcome("success")
+        case "native": return await app.nativeActions[target]?(args.last ?? .null) ?? .outcome("unavailable")
+        default: return await app.deviceAction(effect, args)
+        }
+    }
+
+    private func invoke(_ program: ActionProgram) {
+        guard !paused, running.insert(program.key).inserted else { return }
+        let epoch = client.generation
+        let token = client.tokens.token
+        let generation = self.generation
+        let mounts = program.arguments.filter { $0.0.hasPrefix("@") }.map { ($0.1.text, screen?.mounts[$0.1.text]) }
+        Task { [weak self] in
+            guard let self else { return }
+            defer { running.remove(program.key) }
+            await program.run(read: {
+                guard !self.paused, self.generation == generation, self.client.generation == epoch,
+                      self.client.tokens.token == token,
+                      mounts.allSatisfy({ self.screen?.mounts[$0.0] == $0.1 }) else { return nil }
+                return self.screen
+            }, write: { name, value in
+                self.screen?.set(name, value)
+                self.rebuild()
+            }, effect: { await self.perform($0, $1) })
+        }
+    }
+
     /// Runs the handler for `event` on the widget `id`, and draws the result.
     public func send(id: String, event: String, value: String? = nil) {
         guard var s = screen else { return }
+        if let bound = resolved.handlers[id + " " + event], bound.handler["run"] != nil {
+            if let program = ActionProgram(bound, source: s, value: value) { invoke(program) }
+            return
+        }
         if s.dispatch(resolved, id: id, event: event, value: value) {
             screen = s
-            rebuild()
+            let h = resolved.handlers[id + " " + event]?.handler
+            let keys = (h?["steps"]?.array ?? [h ?? .null]).compactMap { $0["set"]?.string }
+            rebuild(changed: Set(keys))
+        }
+    }
+
+    /// Reset only the submitted value, and only if the same editor still owns it.
+    func resetAfterSave(_ slot: String?) -> () -> Void {
+        guard let slot, let screen,
+              let initial = document?["state"]?[String(slot.prefix { $0 != "@" })] else { return {} }
+        let mount = screen.mounts[slot]
+        let submitted = screen.state[slot]?.json
+        return { [weak self] in
+            guard let self, var current = self.screen, current.mounts[slot] == mount,
+                  current.state[slot]?.json == submitted else { return }
+            current.set(slot, Evaluate.eval(initial, Scope(state: [:], params: self.params)))
+            self.screen = current
+            self.rebuild()
         }
     }
 
@@ -380,12 +488,32 @@ public final class ScreenSession: Identifiable {
     }
 
     /// Resolves the tree, and asks for any source the tree now needs.
-    private func rebuild() {
+    private func rebuild(changed: Set<String> = []) {
         guard var screen else {
             resolved = Resolved()
             return
         }
-        var next = screen.mounted(entries, width: windowWidth)
+        if let storage = document?["storage"], !paused, app?.stack.last === self {
+            if let spec = storage["collection"] {
+                if collection == nil, app?.pollingSuspended != true {
+                    collection = LocalCollection(spec, client)
+                    if let collection { connect(collection) }
+                }
+                if let collection { collection.apply(to: &screen) }
+                else if let name = spec["name"]?.string, let status = spec["status"]?.string {
+                    screen.set(name, .list([]))
+                    screen.set(status, .obj(["locked":.bool(true)]))
+                }
+            }
+            for key in sharedNames {
+                let id = PreferenceKey.account(client) + ":" + key
+                if !sharedLoaded, let value = app?.shared[id] { screen.set(key,value) }
+                else { app?.shared[id] = screen.state[key] }
+            }
+            sharedLoaded = true
+        }
+        let reuse = changed.isEmpty || document?["storage"] != nil ? nil : resolved
+        var next = screen.mounted(entries, width: windowWidth, previous: reuse, changed: changed)
         // A server source's answer belongs to the arguments its
         // `<DataSource>` has when it is first reached. One source can sit
         // inside another, so this repeats until nothing new is reached.
@@ -422,7 +550,13 @@ public final class ScreenSession: Identifiable {
         if !changes.isEmpty {
             var restored = screen
             for (id, value) in changes {
-                _ = restored.dispatch(next, id: id, event: "input", value: value)
+                guard let bound = next.handlers[id + " input"], let base = bound.handler["set"]?.string else { continue }
+                let slot = Scope(state: restored.state, params: params, bindings: bound.bindings).slot(base)
+                switch restored.state[slot] {
+                case .bool: if let b = Bool(value) { restored.set(slot, .bool(b)) }
+                case .num: if let n = Double(value), n.isFinite { restored.set(slot, .num(n)) }
+                default: _ = restored.dispatch(next, id: id, event: "input", value: value)
+                }
             }
             next = restored.mounted(entries, width: windowWidth)
             screen = restored
@@ -451,6 +585,15 @@ public final class ScreenSession: Identifiable {
         }
     }
 
+    private var paged: Set<String> = []
+
+    func uncover() {
+        if resolved.sources.contains(where: { paged.contains(key($0)) }) {
+            rebuild()
+            for source in resolved.sources where !paged.contains(key(source)) { refresh(source: source.instance) }
+        } else { reload(resetState: false) }
+    }
+
     /// Request one continuation while keeping existing keyed rows on screen.
     public func more(_ name: String) {
         let requests = resolved.sources.filter { $0.instance == name }
@@ -458,6 +601,7 @@ public final class ScreenSession: Identifiable {
               let entry = entries.first(where: { $0.source == name && $0.args == request.args }),
               case .value(let previous) = entry.loaded,
               case .str(let cursor) = previous.get("next"), !cursor.isEmpty else { return }
+        paged.insert(key(request))
         let args = request.args + [Pair("cursor", cursor)]
         fetch(request, continuation: SourceRequest(name: request.name, load: request.load, args: args), previous: previous)
     }
@@ -489,6 +633,9 @@ public final class ScreenSession: Identifiable {
         let ticket = UUID()
         readers[k] = (ticket, request, share)
         inFlight[k] = Task {
+            if share && request.debounce > 0 {
+                do { try await Task.sleep(for: .milliseconds(request.debounce)) } catch { return }
+            }
             let result = await client.data(path: path, query: query, source: continuation ?? request)
             guard !Task.isCancelled, mine == generation else { return }
             let recipients = readers.filter { $0.value.ticket == ticket }

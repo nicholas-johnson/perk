@@ -1,0 +1,7 @@
+[server]
+addr = "127.0.0.1:3032"
+
+[native]
+name = "Checklist"
+id = "dev.perk.checklist"
+accent = "#187868"

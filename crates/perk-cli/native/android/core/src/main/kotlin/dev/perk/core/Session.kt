@@ -32,7 +32,12 @@ class ScreenSession internal constructor(
     var confirmLeave: ((() -> Unit) -> Unit)? = null
 
     fun beforeLeaving(proceed: () -> Unit) {
-        confirmLeave?.invoke(proceed) ?: proceed()
+        val root = view.value.resolved.tree.firstOrNull() as? ResolvedNode.Widget
+        if (root?.has("confirmLeave") == true && app != null) {
+            app.askBeforeLeaving {
+                if (app.view.value.stack.lastOrNull() === this) confirmLeave?.invoke(proceed) ?: proceed()
+            }
+        } else confirmLeave?.invoke(proceed) ?: proceed()
     }
 
     sealed class Phase {
@@ -93,7 +98,19 @@ class ScreenSession internal constructor(
     private val polling = mutableMapOf<String, Job>()
     private val refreshing = mutableSetOf<String>()
 
+    private var collection: LocalCollection? = null
+    val listPositions = mutableMapOf<String, Pair<String, Int>>()
+    private var sharedLoaded = false
+
+    internal fun suspendScreen() {
+        stopPolling()
+        if (document?.get("storage")?.get("collection") != null) rebuild()
+    }
+
     internal fun stopPolling() {
+        collection?.stop()
+        collection = null
+        sharedLoaded = false
         polling.values.forEach { it.cancel() }
         polling.clear()
         periods = emptyMap()
@@ -126,6 +143,7 @@ class ScreenSession internal constructor(
         entries.removeAll { it.source == source && (it.args != request?.args || request.hideStale) }
         if (request == null) { rebuild(); return }
         val k = key(request)
+        paged.remove(k)
         detach(k)
         if (paused) entries.removeAll { it.source == source }
         else {
@@ -249,6 +267,7 @@ class ScreenSession internal constructor(
     }
 
     internal fun clearPrivateState() {
+        collection?.lock()
         deactivate()
         confirmLeave = null
         defaults.clear()
@@ -269,6 +288,7 @@ class ScreenSession internal constructor(
     }
 
     private suspend fun fetch(resetState: Boolean, quiet: Boolean) {
+        paged.clear()
         val requests = state.value.resolved.sources
         if (quiet && !resetState && requests.any { it.hideStale || it.status != null || it.poll != null }) {
             for (request in requests) refresh(request.instance)
@@ -334,13 +354,80 @@ class ScreenSession internal constructor(
         rebuild()
     }
 
+    private val running = mutableSetOf<String>()
+
+    private fun blocked(failure: Failure) {
+        if (failure === Failure.Unauthorized) app?.lockDevice()
+        else app?.handle(failure, this)
+    }
+
+    private suspend fun perform(effect: String, args: List<Json>): Json? {
+        val model = app ?: return null
+        val target = args.firstOrNull()?.string.orEmpty()
+        return when (effect) {
+            "lock" -> { model.lockDevice(); null }
+            "put", "delete", "resolve", "sync", "read" -> {
+                val local = collection ?: return outcome("locked")
+                val result = local.edit(effect, args)
+                rebuild()
+                local.connect(true, ::blocked) { rebuild() }
+                result
+            }
+            "command" -> when (val answer = client.command(target, args.getOrNull(1) ?: return outcome("invalid"))) {
+                is Answer.Ok -> if (answer.value["status"]?.string == null) outcome("unknown") else answer.value
+                is Answer.Failed -> if (model.handle(answer.failure, this)) null else outcome("unknown")
+            }
+            "refresh" -> { refresh(target); outcome("success") }
+            "navigate" -> { model.open(target, this); outcome("success") }
+            "native" -> model.nativeActions[target]?.invoke(args.last()) ?: outcome("unavailable")
+            else -> model.deviceAction(effect, args)
+        }
+    }
+
+    private fun invoke(program: ActionProgram, source: Screen) {
+        if (paused || !running.add(program.key)) return
+        val epoch = client.generation
+        val token = client.tokens.token
+        val current = generation
+        val mounts = program.inputs.filter { it.first.startsWith("@") }.associate { it.second.text to source.mounts[it.second.text] }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                program.run(read = {
+                    source.takeIf { !paused && screen === source && current == generation &&
+                        client.generation == epoch && token == client.tokens.token &&
+                        mounts.all { (k, v) -> source.mounts[k] === v } }
+                }, write = { name, next -> source.set(name, next); rebuild() }, effect = ::perform)
+            } finally { running.remove(program.key) }
+        }
+    }
+
     /** Runs the handler for [event] on the widget [id], and draws the result. */
     fun send(id: String, event: String, value: String? = null) {
         val s = screen ?: return
-        if (s.dispatch(state.value.resolved, id, event, value)) rebuild()
+        val bound = state.value.resolved.handlers["$id $event"] ?: return
+        if (bound.handler["run"] != null) {
+            ActionProgram.bind(bound, s, value)?.let { invoke(it, s) }
+        } else if (s.dispatch(state.value.resolved, id, event, value)) {
+            val steps = bound.handler["steps"]?.array ?: listOf(bound.handler)
+            rebuild(steps.mapNotNull { it["set"]?.string }.toSet())
+        }
     }
 
     /** Loads a source again after it failed. */
+    internal fun resetAfterSave(slot: String?): () -> Unit {
+        if (slot == null) return {}
+        val source = screen ?: return {}
+        val initial = source.document["state"]?.get(slot.substringBefore('@')) ?: return {}
+        val mount = source.mounts[slot]
+        val submitted = source.state[slot]
+        return {
+            if (screen === source && source.mounts[slot] == mount && source.state[slot] == submitted) {
+                source.set(slot, Evaluate.eval(initial, Scope(emptyMap(), params)))
+                rebuild()
+            }
+        }
+    }
+
     suspend fun command(path: String, body: Json): Json? {
         if (phase != Phase.Ready || paused || posting) return null
         val epoch = client.generation
@@ -436,7 +523,16 @@ class ScreenSession internal constructor(
                     }
                     bindings[id] = next
                     entry.report = next.status
-                    if (restore != value && s.dispatch(resolved, id, "input", restore)) changed = true
+                    if (restore != value) {
+                        val bound = resolved.handlers["$id input"] ?: continue
+                        val slot = Scope(s.state, params, bound.bindings).slot(bound.handler["set"]?.string ?: continue)
+                        when (s.state[slot]) {
+                            is Val.Bool -> s.set(slot, Val.Bool(restore.toBooleanStrictOrNull() ?: continue))
+                            is Val.Num -> s.set(slot, Val.Num(restore.toDoubleOrNull()?.takeIf { it.isFinite() } ?: continue))
+                            else -> if (!s.dispatch(resolved, id, "input", restore)) continue
+                        }
+                        changed = true
+                    }
                     entry.retry()
                 } else {
                     if (value != binding.value) {
@@ -460,6 +556,16 @@ class ScreenSession internal constructor(
     }
 
     private var windowWidth = 0
+    fun message(key: String, fallback: String, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+        val name = document?.get("storage")?.get("messages")?.string ?: return fallback
+        val values = screen?.state?.get(name) ?: return fallback
+        for (language in listOf(locale.toLanguageTag(), locale.language, "default")) {
+            val text = values.get(language).get(key)
+            if (text is Val.Str) return text.value
+        }
+        return fallback
+    }
+
     fun compact(width: Int): Boolean = width < (screen?.mediumWidth ?: 600)
 
     fun resize(width: Int) {
@@ -468,13 +574,36 @@ class ScreenSession internal constructor(
         rebuild()
     }
 
-    private fun rebuild() {
+    private fun rebuild(changed: Set<String> = emptySet()) {
         val s = screen
         if (s == null) {
             state.value = state.value.copy(resolved = Resolved.EMPTY)
             return
         }
-        var next = s.resolve(entries, windowWidth)
+        val storage = document?.get("storage")
+        if (storage != null && !paused && app != null && app.view.value.stack.lastOrNull() === this) {
+            storage["collection"]?.let { spec ->
+                val home = app.collectionHome
+                if (collection == null && !app.pollingSuspended && !client.tokens.token.isNullOrEmpty() && home != null) {
+                    collection = LocalCollection(spec, client, home, scope)
+                    collection?.connect(blocked = ::blocked) { rebuild() }
+                }
+                val local = collection
+                if (local != null) local.apply(s) else {
+                    s.set(spec["name"]?.string.orEmpty(), Val.Arr(emptyList()))
+                    s.set(spec["status"]?.string.orEmpty(), Val.Obj(mapOf("locked" to Val.Bool(true))))
+                }
+            }
+            for (key in storage["shared"]?.array.orEmpty().mapNotNull { it.string }) {
+                val id = digest(client.server,client.linkHost.orEmpty(),client.tokens.token.orEmpty(),client.profile.orEmpty(),key)
+                val old = app.shared[id]
+                if (!sharedLoaded && old != null) s.set(key,old)
+                else s.state[key]?.let { app.shared[id] = it }
+            }
+            sharedLoaded = true
+        }
+        val previous = if (storage == null && changed.isNotEmpty()) state.value.resolved else null
+        var next = s.resolve(entries, windowWidth, previous, changed)
         // A server source's answer belongs to the arguments its
         // `<DataSource>` has when it is first reached. One source can sit
         // inside another, so this repeats until nothing new is reached.
@@ -529,12 +658,22 @@ class ScreenSession internal constructor(
         }
     }
 
+    private val paged = mutableSetOf<String>()
+
+    internal fun uncover() {
+        val sources = state.value.resolved.sources
+        if (sources.none { key(it) in paged }) return reload(false)
+        resumeScreen()
+        sources.filter { key(it) !in paged }.forEach { refresh(it.instance) }
+    }
+
     fun more(name: String) {
         val request = state.value.resolved.sources.singleOrNull { it.instance == name } ?: return
         if (key(request) in inFlight) return
         val entry = entries.firstOrNull { it.source == name && it.args == request.args } ?: return
         val previous = (entry.loaded as? Loaded.Value)?.value ?: return
         val cursor = (previous.get("next") as? Val.Str)?.value?.takeIf { it.isNotEmpty() } ?: return
+        paged.add(key(request))
         val args = request.args + Arg("cursor", cursor)
         fetch(request, request.copy(args = args), previous)
     }
@@ -555,6 +694,7 @@ class ScreenSession internal constructor(
         val ticket = Any()
         readers[k] = Reader(ticket, request, share)
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            if (share && request.debounce > 0) kotlinx.coroutines.delay(request.debounce)
             val answer = client.data(path, query, continuation ?: request)
             if (!isActive || mine != generation) return@launch
             val recipients = readers.filterValues { it.ticket === ticket }

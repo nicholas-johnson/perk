@@ -172,6 +172,7 @@ class Client(
                 in 200..299 -> result["status"]?.string?.takeIf {
                     it in setOf("success", "pending", "invalid", "conflict", "failed", "unknown")
                 } ?: "unknown"
+                403 -> "denied"
                 409 -> "conflict"
                 400, 422 -> if ("errors" in result) "invalid" else "failed"
                 408, in 500..599 -> "unknown"

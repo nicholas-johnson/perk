@@ -175,7 +175,8 @@ pub(crate) fn prepare_files(routes_dir: &Path, css_scope: bool, render_markdown:
         let Some((src, pos)) = &f.page.script else {
             continue;
         };
-        match script::parse(src, *pos) {
+        let parse_script = if f.client == Client::Native { script::parse_native } else { script::parse };
+        match parse_script(src, *pos) {
             Ok(s) => {
                 f.source_names = s.sources;
                 f.state_names = s.state.into_iter().map(|(n, _)| n).collect();
@@ -964,7 +965,7 @@ fn compose(layouts: &[&Parsed], page: &Parsed, components: &Set, client: Client,
                     continue;
                 }
                 if let Some(nested) = components.by_path.get(path) {
-                    if let Some(style) = &nested.style {
+                    if client == Client::Web && let Some(style) = &nested.style {
                         push_style(&mut sheet, style);
                     }
                 }

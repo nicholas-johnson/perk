@@ -1,0 +1,120 @@
+<script>
+  let tasks = $state([])
+  let sync = $state({ locked: true })
+  let draft = $state("")
+  let selected = $state("")
+  let editing = $state("")
+  let activity = $state(false)
+  let message = $state("")
+  let filter = $state("all")
+  let choices = $state(["all", "open", "starred"])
+  let labels = $state(["All tasks", "To do", "Starred"])
+  let words = $state({ en: { offline: "Offline" }, fr: { offline: "Hors connexion" } })
+
+  async function add() {
+    const submitted = draft
+    const result = await $put("tasks", { title: submitted, done: false, starred: false })
+    if (result.status === "success" && draft === submitted) draft = ""
+    if (result.status !== "success") message = "Could not save on this device."
+  }
+
+  function edit(id: string, title: string) {
+    selected = id
+    editing = title
+  }
+
+  async function rename() {
+    const result = await $put("tasks", { id: selected, title: editing })
+    if (result.status === "success") selected = ""
+  }
+
+  async function finish(id: string, done: boolean) {
+    await $put("tasks", { id, done })
+  }
+
+  async function star(id: string, starred: boolean) {
+    await $put("tasks", { id, starred })
+  }
+
+  async function remove(id: string) { await $delete("tasks", id) }
+  async function review(id: string, choice: string) { await $resolve("tasks", id, choice) }
+  async function leave() { await $lock() }
+  async function read() { await $read("tasks") }
+  async function share(title: string) { await $share(title) }
+</script>
+<Screen title="Checklist" messages="words" confirmLeave={draft !== "" || selected !== ""} collection="tasks" sync="/sync" syncState="sync" live>
+  {#if sync.locked}
+    <Text>Choose a public demo list. Connect once before using it offline.</Text>
+    <Button action="/join" fields={{ team: "red" }}>Red team</Button>
+    <Button action="/join" fields={{ team: "blue" }}>Blue team</Button>
+  {:else}
+    <Row>
+      <Button onclick={() => activity = false}>Tasks ({tasks.length})</Button>
+      <Button onclick={() => activity = true}>Activity ({sync.unread})</Button>
+    </Row>
+    <Row>
+      {#if sync.online}<Text>Connected</Text>{:else}<Text message="offline">Offline</Text>{/if}
+      <Text animate format="plural" value={sync.pending} one="# pending edit" other="# pending edits" />
+    </Row>
+    {#if activity}
+      {#if sync.gap}<Text>Older activity expired. Current tasks have been restored.</Text>{/if}
+      <Button onclick={read}>Mark as read</Button>
+      <List>
+        {#each sync.events as event (event.sequence)}
+          <Text>{event.sequence} · {event.record.deleted ? "Deleted" : event.record.title} {event.record.done ? "✓" : ""}</Text>
+        {/each}
+      </List>
+    {:else}
+      <Picker label="Show" options={choices} labels={labels} bind:value={filter} />
+      <Row>
+        <TextField label="New task" bind:value={draft} onsubmit={add} />
+        <Button onclick={add} disabled={draft === ""}>Add</Button>
+      </Row>
+      {#if message}<Text>{message}</Text>{/if}
+      {#if selected}
+        <TextField label="Rename task" bind:value={editing} onsubmit={rename} />
+        <Row>
+          <Button onclick={rename} disabled={editing === ""}>Save</Button>
+          <Button onclick={() => selected = ""}>Cancel</Button>
+        </Row>
+      {/if}
+      <List>
+        {#each sync.conflicts as change (change.op)}
+          <Stack>
+            <Text format="rich" selectable>**Review change** to {change.id}</Text>
+            {#if change.rejected}<Text>Rejected. Check the title and try again.</Text>{/if}
+            <Text>On server: {change.conflict?.title ?? "Deleted"}</Text>
+            <Text>Local: {change.patch?.title ?? "See list below"}</Text>
+            <Button onclick={() => review(change.id, "server")}>Use server</Button>
+            {#if change.conflict?.deleted}
+              <Button onclick={() => review(change.id, "new")}>Save as new</Button>
+            {:else}
+              <Button onclick={() => review(change.id, "retry")}>Apply my edit</Button>
+            {/if}
+          </Stack>
+        {/each}
+        {#each tasks as task (task.id)}
+          {#if filter === "all" || (filter === "starred" && task.starred) || (filter === "open" && !task.done)}
+          <Stack>
+            <Text selectable>{task.title} {task.pending ? "· pending" : ""}</Text>
+            <Row adaptive>
+              <Button onclick={() => finish(task.id, !task.done)}>{task.done ? "Reopen" : "Done"}</Button>
+              <Button onclick={() => star(task.id, !task.starred)}>{task.starred ? "Unstar" : "Star"}</Button>
+              <Button onclick={() => edit(task.id, task.title)}>Edit</Button>
+              <Button onclick={() => share(task.title)}>Share</Button>
+              <Button onclick={() => remove(task.id)}>Delete</Button>
+            </Row>
+          </Stack>
+          {/if}
+        {/each}
+      </List>
+    {/if}
+    <Button onclick={leave}>Sign out on this device</Button>
+  {/if}
+</Screen>
+<style>
+  Screen { padding: 16; gap: 12; }
+  Row { gap: 10; }
+  Stack { gap: 8; }
+  TextField { grow: 1; }
+</style>

@@ -50,11 +50,16 @@ import dev.perk.core.ScreenSession
  */
 class PerkActivity : ComponentActivity() {
     private val holder: PerkHolder by viewModels()
-    private var wasStopped = false
+    private val actions = DeviceActions(this)
+    override fun onDestroy() {
+        actions.dispose()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        holder.app?.deviceAction = actions::run
         if (savedInstanceState == null) holder.app?.receive(intent)
         setContent {
             PerkTheme(holder.accent) {
@@ -75,14 +80,12 @@ class PerkActivity : ComponentActivity() {
         holder.app?.suspendPolling()
         holder.app?.flushPreferences()
         super.onStop()
-        wasStopped = true
     }
 
     override fun onStart() {
         super.onStart()
         // Back from the background: what the screen shows may be stale.
-        if (wasStopped) holder.app?.resume()
-        wasStopped = false
+        holder.app?.resumeIfSuspended()
     }
 }
 
@@ -119,6 +122,7 @@ class PerkHolder(application: Application) : AndroidViewModel(application) {
                 preferences = LocalPreferences(application),
                 installationDirectory = application.noBackupFilesDir,
             )
+            installCustomActions(app)
             app.openBrowser = { url -> application.browse(url) }
             app.openUrl = { url ->
                 try {
@@ -181,6 +185,14 @@ private fun PerkRoot(app: AppModel) {
                 known.clear()
                 known.addAll(ids)
             }
+        }
+        if (view.confirmingLeave) {
+            AlertDialog(
+                onDismissRequest = { app.answerLeave(false) },
+                confirmButton = { TextButton(onClick = { app.answerLeave(true) }) { Text("Leave") } },
+                dismissButton = { TextButton(onClick = { app.answerLeave(false) }) { Text("Stay") } },
+                title = { Text("Leave without saving?") },
+            )
         }
         val alert = view.alert
         if (alert != null) {

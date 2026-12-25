@@ -374,7 +374,7 @@ class AppModelTest {
         val add = widgets(todos.tree, "Button")[0]
         assertEquals("/add", add.attr("action"))
         assertFalse(add.has("disabled"))
-        app.post("/add", add.fields ?: emptyList(), todos)
+        app.post("/add", add.fields ?: emptyList(), todos, reset = "draft")
         advanceUntilIdle()
 
         val post = server.requests[1]

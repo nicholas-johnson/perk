@@ -1,0 +1,17 @@
+[package]
+name = "checklist"
+description = "Offline checklist and ordered activity feed"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+perk = { path = "../../crates/perk" }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+perk-compiler = { path = "../../crates/perk-compiler" }

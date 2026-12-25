@@ -45,7 +45,7 @@ This is the development version of the to-do list from `examples/todos`. It load
   <DataSource source={list} load="server" let:data>
     <Row class="add">
       <TextField bind:value={draft} placeholder="What needs doing?" label="New task" />
-      <Button class="add" action="/add" fields={{ text: draft }} disabled={draft === ""}>Add</Button>
+      <Button class="add" action="/add" reset="draft" fields={{ text: draft }} disabled={draft === ""}>Add</Button>
     </Row>
     <List>
       {#each data.items as item (item.id)}
@@ -73,21 +73,25 @@ This is the development version of the to-do list from `examples/todos`. It load
 
 `load` is still required on `<DataSource>`, as on the web. The web file is unchanged and can keep a richer template, including `{@html}`, that reads fields the phone never mentions.
 
+## Shared mobile features
+
+See the [offline checklist](/docs/perk-0-18/#build-a-checklist) for local collections, ordered activity, conflict review and private access. The [action reference](/docs/perk-0-18/#device-actions) covers location, calendar, copy, sharing, haptics and custom host actions. Use [text formatting and media](/docs/perk-0-18/#text-and-media) for translations, selectable text, gestures and dynamic playback.
+
 ## Widgets
 
 The compiler checks each widget and its attributes. In Perk 0.10, widget names are built in only in `.native.perk` files. Web pages, layouts and components can import components named `Screen`, `Button` or any other widget name. `DataSource` is available on both targets.
 
 | Widget | Attributes | What it is |
 | --- | --- | --- |
-| `<Screen>` | `title`, `theme`, `class` | The whole screen, once, around everything else. Its children stack from the top. `title` goes in the navigation bar. |
+| `<Screen>` | `title`, `theme`, `class`, `shared`, `messages`, `confirmLeave`, `collection`, `sync`, `syncState`, `live` | The whole screen, once, around everything else. Its children stack from the top. `title` goes in the navigation bar. |
 | `<Stack>` | `class` | Children one under another. |
 | `<Row>` | `href`, `class`, `adaptive` | Children side by side. An adaptive row stacks vertically at compact widths or large accessibility text sizes. With `href`, pressing the row opens that screen. |
-| `<Text>` | `class` | Text and `{expressions}`. It holds no widgets. |
+| `<Text>` | `class`, `format`, `value`, `message`, `selectable`, `animate`, `ontap`, `onlongpress` | Text and `{expressions}`. It holds no widgets. |
 | `<Image>` | `src`, `alt`, `class` | A picture from the server or from a full URL. `src` is required. `alt` is what a screen reader says. |
 | `<List>` | `class` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. |
 | `<Scroll>` | `class` | Scrolls its children when they are taller than the screen. |
 | `<Button>` | `onclick`, `href`, `action`, `command`, `refresh` or `profile`, plus `disabled`, `label`, `class` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
-| `<TextField>` | `bind:value`, `value`, `oninput`, `record`, `initial`, `error`, `focus`, `onfocus`, `placeholder`, `label`, `kind`, `class` | Use `multiline` and optional `rows` for longer text. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
+| `<TextField>` | `bind:value`, `value`, `oninput`, `onsubmit`, `record`, `initial`, `error`, `focus`, `onfocus`, `placeholder`, `label`, `kind`, `class` | Use `multiline` and optional `rows` for longer text. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
 | `<NativeView>` | `name`, `props`, `events`, `value-*`, `on*` | A SwiftUI or Compose view supplied by your app. |
 | `<WebView>` | `id`, `policy`, `asset` or `src` | An optional embedded document. |
 | `<Preference>` | `key`, `bind:value`, optional `scope` and `action` | Persistent state and background writes. |
@@ -409,7 +413,7 @@ The optional Rust helper `perk::embed::EmbedSessions` works within one server pr
   onstatus={(s) => status = s} onsaved={(v) => acknowledged = v} />
 ```
 
-Bind a string to this invisible control. Local values are partitioned by the application, server, session or guest, scope, key and save configuration. Keep credentials in secure session storage. Supply a stable, separate scope for each profile. On a new sign-in the session partition changes. Use a server source to restore account data across devices.
+Bind a string, number or boolean to this invisible control. A restored value uses the type of the initial state. Local values are partitioned by the application, server, session or guest, scope, key and save configuration. Keep credentials in secure session storage. Supply a stable, separate scope for each profile. On a new sign-in the session partition changes. Use a server source to restore account data across devices.
 
 With an action, the phone stores the newest value locally and coalesces writes. It posts `key`, `value`, `scope` and `write_id` as form fields with `Perk-Client: native` and `Perk-Save: 1`. Check authorisation for the key and scope each time. Deduplicate writes on the server using the authenticated account and write ID. Return `Outcome::Success(Redirect::to("/fallback"))` for a successful write. The background client receives a success acknowledgement and stays on the screen. Plain forms and regular native actions keep their redirect behaviour. A background save must preserve the session.
 
@@ -455,13 +459,13 @@ The picker offers cancellation during transfer. Progress runs from 0 to 1. Wait 
 
 ## What a screen may contain
 
-The script may import sources, import native components, and declare `$state` with a literal string, number, boolean, null, array or object. Anything else in the script is an error. Logic both clients must agree on is a derived field or an [action](/docs/form-actions/), not a shared script.
+A native script can import sources and native components, initialize literal `$state` values and declare [typed action functions](/docs/perk-0-18/#reusable-actions).
 
 The template takes `{expr}`, `{#if}`, `{#each}` and `<DataSource>`, as on the web, in the [template expression language](/docs/expressions/). HTML tags, `{@html}`, `<style global>` and `export const prerender` are rejected. A `<slot>` belongs in `layout.native.perk` or a native component.
 
 ### A press and typing
 
-There are two events. `onclick` on a `<Button>` assigns `$state`. `oninput` on a `<TextField>` is given the field's text and assigns it:
+For example, a button press and a field edit can both assign state.
 
 ```perk partial
 <Button onclick={() => count += 1}>More</Button>
@@ -471,7 +475,7 @@ There are two events. `onclick` on a `<Button>` assigns `$state`. `oninput` on a
 
 Use `<TextField bind:value={name} />` for the same edit as the last line. The compiler generates the value and input action together. The target must be a single writable state variable. Even with a number keyboard, native text fields emit strings.
 
-A native handler can assign one or more `$state` variables. Each assignment uses `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. Use a block to update related values in order, as in `onclick={() => { city = ""; postcode = "" }}`. Perk publishes one update after the block. Function calls and arbitrary JavaScript are rejected. On the web, handlers stay arbitrary JavaScript and stay in the browser.
+A native handler can assign one or more `$state` variables. Each assignment uses `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. Use a block to update related values in order, as in `onclick={() => { city = ""; postcode = "" }}`. Perk publishes one update after the block. A handler can also invoke a named native function. Other JavaScript calls are rejected. On the web, handlers stay arbitrary JavaScript and stay in the browser.
 
 A `<Button>` accepts a single operation. In addition to `onclick`, you can use the following attributes.
 
@@ -479,7 +483,7 @@ A `<Button>` accepts a single operation. In addition to `onclick`, you can use t
 - `href="/work/{item.slug}"` opens a screen. A path that has no screen, and a full URL, open in the phone's browser.
 - `action="/add"` posts to that [action](/docs/form-actions/), with `fields` as the form's fields: `fields={{ id: item.id, text: draft }}`.
 
-While a post is on its way, the screen's buttons do not take a second press.
+Form posts share a screen-wide busy state. A successful post preserves drafts by default. Use `reset="draft"` to reset that input if its value and editor are unchanged. Named actions allow independent writes per row.
 
 ### Responsive layouts
 
@@ -677,7 +681,7 @@ The app holds its screens. `perk native` puts every screen's document in the app
 | The server answers `401` | Opens the screen at `[server] login_path` in place of the one that needed a user. |
 | A load fails | Shows the reason and a Retry button. |
 | A source answers `404` | Shows `404.native.perk`, or a plain not-found screen. |
-| The user goes back, or returns to the app | Loads the front screen's data again and keeps its `$state`. |
+| The user goes back, or returns to the app | Keeps state and loaded pages. Pull to refresh restarts pagination. |
 | The app is older than `[native] min_version` | Shows a screen that says to update. See below. |
 
 A released app only talks to an `https://` server. A debug app from `perk native run` may also talk to `perk dev` on the machine that built it.

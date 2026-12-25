@@ -308,8 +308,12 @@ impl Replay {
                 {
                     self.refresh(&key.to_owned())?;
                 }
-            } else if !self.screen.dispatch(&self.view, id, event, step["value"].as_str()) {
-                return Err(format!("no matching {event} handler or invalid input on {id}"));
+            } else {
+                let results = step["results"].as_array().map(Vec::as_slice)
+                    .or_else(||step.get("result").map(std::slice::from_ref)).unwrap_or_default();
+                if !self.screen.dispatch_with_results(&self.view, id, event, step["value"].as_str(), results) {
+                    return Err(format!("no matching {event} handler, invalid input or missing synthetic results on {id}"));
+                }
             }
         } else if let Some(expect) = step.get("expect") {
             if expect.as_object().is_none_or(|o| o.is_empty()) {
@@ -396,6 +400,20 @@ pub(super) fn run(compiled: &NativeInspection, fixture: &Value) -> Result<Value,
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn replay_device_outcomes_without_requesting_location() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-controls");
+        let page = perk_compiler::tooling::inspect_native(&example, "/").unwrap();
+        assert_eq!(page.report["functions"]["locate"]["steps"][0]["effect"], "location");
+        let steps = json!({"steps":[
+            {"event":"click","label":"Check accuracy","result":{"status":"denied"}},
+            {"event":"click","label":"Check accuracy","result":{"status":"success","data":{"accuracy":12}}}
+        ]});
+        let trace = run(&page, &steps).unwrap();
+        assert_eq!(trace["trace"][1]["changed"]["status"], "denied");
+        assert_eq!(trace["trace"][2]["changed"]["metres"], 12);
+    }
 
     #[test]
     fn inspect_and_replay_editors() {

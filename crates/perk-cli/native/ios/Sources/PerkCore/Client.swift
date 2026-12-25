@@ -190,6 +190,7 @@ public final class Client {
                 guard let status = result["status"]?.string,
                       ["success", "pending", "invalid", "conflict", "failed", "unknown"].contains(status)
                 else { return .success(.object(["status": .string("unknown")])) }
+            case 403: result["status"] = .string("denied")
             case 409: result["status"] = .string("conflict")
             case 400, 422: result["status"] = .string(result["errors"] == nil ? "failed" : "invalid")
             case 408, 500...599: result["status"] = .string("unknown")

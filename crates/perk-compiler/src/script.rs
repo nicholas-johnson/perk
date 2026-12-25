@@ -47,14 +47,14 @@ pub struct Script {
 }
 
 pub fn parse(src: &str, base: usize) -> Result<Script, Diag> {
-    parse_inner(src, base).map(|(s, _)| s)
+    parse_inner(src, base, false).map(|(s, _)| s)
 }
 
 /// The script with component imports removed and everything else kept,
 /// including `$sources` imports and `$state` declarations. Used for component
 /// scripts, which are merged into the page script that imports them.
 pub fn without_components(src: &str) -> String {
-    match parse_inner(src, 0) {
+    match parse_inner(src, 0, false).or_else(|_| parse_inner(src, 0, true)) {
         Ok((_, spans)) => cut(src, &spans),
         Err(_) => src.to_owned(),
     }
@@ -74,15 +74,15 @@ enum Kind {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Tok {
+pub(crate) struct Tok {
     kind: Kind,
-    start: usize,
-    end: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
     /// Bracket nesting around the token. An opening bracket and its closing
     /// partner sit at the outer depth.
-    depth: usize,
+    pub(crate) depth: usize,
     /// A line break separates this token from the previous one.
-    nl_before: bool,
+    pub(crate) nl_before: bool,
 }
 
 impl Tok {
@@ -122,7 +122,7 @@ fn ident_start(c: u8) -> bool {
 /// comment, template or regular expression runs to the end of the input and
 /// stray brackets are tolerated; with it set, they are errors at the byte
 /// offset where the construct starts.
-fn tokenize(src: &str, strict: bool) -> Result<Vec<Tok>, (usize, String)> {
+pub(crate) fn tokenize(src: &str, strict: bool) -> Result<Vec<Tok>, (usize, String)> {
     let b = src.as_bytes();
     let mut out: Vec<Tok> = Vec::new();
     // Open brackets, with `$` for a template literal hole.
@@ -336,7 +336,11 @@ struct Parser<'s> {
     component_spans: Vec<(usize, usize)>,
 }
 
-fn parse_inner(src: &str, base: usize) -> Result<(Script, Vec<(usize, usize)>), Diag> {
+pub(crate) fn parse_native(src:&str,base:usize) -> Result<Script,Diag> {
+    parse_inner(src, base, true).map(|(s,_)|s)
+}
+
+fn parse_inner(src: &str, base: usize, native:bool) -> Result<(Script, Vec<(usize, usize)>), Diag> {
     let toks = tokenize(src, true).map_err(|(pos, msg)| Diag::new(base + pos, msg))?;
     let mut p = Parser { src, base, toks, script: Script::default(), removed: Vec::new(), component_spans: Vec::new() };
     p.run()?;
@@ -349,7 +353,12 @@ fn parse_inner(src: &str, base: usize) -> Result<(Script, Vec<(usize, usize)>), 
             *root = import.name.clone();
         }
     }
-    crate::javascript::validate(src, base, false)?;
+    if native && src.contains("function") {
+        // Validate syntax, keeping parameter annotations for the native action compiler.
+        crate::typescript::erase(src,base)?;
+    } else {
+        crate::javascript::validate(src, base, false)?;
+    }
     p.script.rest = cut(src, &p.removed);
     Ok((p.script, p.component_spans))
 }

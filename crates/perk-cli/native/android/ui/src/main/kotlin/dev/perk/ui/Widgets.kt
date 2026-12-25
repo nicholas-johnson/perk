@@ -1,6 +1,13 @@
 package dev.perk.ui
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
@@ -24,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -150,7 +159,7 @@ internal fun NodeView(node: ResolvedNode) {
             val session = LocalSession.current
             Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(node.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                OutlinedButton(onClick = { session.retry(node.source) }) { Text("Retry") }
+                OutlinedButton(onClick = { session.retry(node.source) }) { Text(session.message("retry", "Retry")) }
             }
         }
     }
@@ -212,6 +221,8 @@ private fun RowWidget(w: ResolvedNode.Widget) {
     }
 }
 
+private val emphasis = Regex("""\*\*([^*\n]+)\*\*|\*([^*\n]+)\*""")
+
 @Composable
 private fun TextWidget(w: ResolvedNode.Widget) {
     val style = Style(w)
@@ -220,9 +231,51 @@ private fun TextWidget(w: ResolvedNode.Widget) {
         "end" -> TextAlign.End
         else -> TextAlign.Start
     }
-    val modifier = Modifier.styled(style)
+    val session = LocalSession.current
+    var modifier = Modifier.styled(style)
+    if (w.has("animate")) modifier = modifier.animateContentSize()
+    if (w.handles("tap") || w.handles("longpress")) {
+        modifier = modifier.combinedClickable(
+            onLongClick = if (w.handles("longpress")) ({ session.send(w.id, "longpress") }) else null,
+            onClick = { if (w.handles("tap")) session.send(w.id, "tap") else session.send(w.id, "longpress") })
+    }
+    val locale = w.attr("locale")?.let { java.util.Locale.forLanguageTag(it) } ?: androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
+    val fallback = w.attr("message")?.let { session.message(it, textOf(w), locale) } ?: textOf(w)
+    val n = w.attr("value")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+    val value = if (n == null) fallback else when (w.attr("format")) {
+        "date" -> java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(n.toLong()))
+        "number" -> java.text.NumberFormat.getNumberInstance(locale).format(n)
+        "currency" -> runCatching {
+            java.text.NumberFormat.getCurrencyInstance(locale).apply {
+                val unit = java.util.Currency.getInstance(w.attr("currency"))
+                currency = unit
+                minimumFractionDigits = unit.defaultFractionDigits
+                maximumFractionDigits = unit.defaultFractionDigits
+            }.format(n)
+        }.getOrDefault(fallback)
+        "plural" -> {
+            val form = android.icu.text.PluralRules.forLocale(locale).select(n)
+            (w.attr(form) ?: w.attr("other") ?: fallback).replace("#", java.text.NumberFormat.getNumberInstance(locale).format(n))
+        }
+        else -> fallback
+    }
+    val rich = buildAnnotatedString {
+        var start = 0
+        if (w.attr("format") == "rich") {
+            for (match in emphasis.findAll(value)) {
+                append(value.substring(start, match.range.first))
+                val bold = match.groups[1] != null
+                withStyle(if (bold) SpanStyle(fontWeight = FontWeight.Bold) else SpanStyle(fontStyle = FontStyle.Italic)) {
+                    append(match.groupValues[if (bold) 1 else 2])
+                }
+                start = match.range.last + 1
+            }
+        }
+        append(value.substring(start))
+    }
     WithText(style) {
-        Text(textOf(w), modifier, textAlign = align)
+        if (w.has("selectable")) SelectionContainer { Text(rich, modifier, textAlign = align) }
+        else Text(rich, modifier, textAlign = align)
     }
 }
 
@@ -269,7 +322,7 @@ private fun ButtonWidget(w: ResolvedNode.Widget) {
             w.has("profile") -> app.selectProfile(w.attr("profile")?.takeIf { it.isNotEmpty() }, session)
             w.has("refresh") -> w.attr("refresh")?.let { session.refresh(it) }
             w.has("command") -> session.submit(w)
-            action != null -> app.submit(action, w.fields ?: emptyList(), session)
+            action != null -> app.submit(action, w.fields ?: emptyList(), session, w.attr("reset"))
             else -> w.attr("more")?.let { session.more(it) }
         }
     }
@@ -497,7 +550,17 @@ private fun ListWidget(w: ResolvedNode.Widget) {
             },
             modifier = modifier,
         ) {
-            LazyColumn(if (given) Modifier.fillMaxSize() else Modifier.fillMaxWidth(), contentPadding = style.padding) {
+            val saved = session.listPositions[w.id]
+            val start = if (saved != null) items.indexOfFirst { it.key == saved.first } else -1
+            val scroll = rememberLazyListState(start.coerceAtLeast(0), if (start < 0) 0 else saved!!.second)
+            LaunchedEffect(scroll, w.id) {
+                snapshotFlow {
+                    val index = scroll.firstVisibleItemIndex
+                    val item = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                    (item?.key as? String)?.let { it to scroll.firstVisibleItemScrollOffset }
+                }.collect { row -> if (row != null) session.listPositions[w.id] = row }
+            }
+            LazyColumn(if (given) Modifier.fillMaxSize() else Modifier.fillMaxWidth(), state = scroll, contentPadding = style.padding) {
                 items(items, key = { it.key }) { item ->
                     val node = item.node
                     val href = (node as? ResolvedNode.Widget)?.takeIf { it.widget == "Row" }?.attr("href")
@@ -505,7 +568,7 @@ private fun ListWidget(w: ResolvedNode.Widget) {
                     if (href != null) row = row.clickable(role = Role.Button) { app.open(href, session) }
                     Column(Modifier.animateItem()) {
                         Box(row.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart, propagateMinConstraints = true) {
-                            CompositionLocalProvider(LocalVertical provides true, LocalInList provides true) {
+                            CompositionLocalProvider(LocalVertical provides true, LocalInList provides (href != null)) {
                                 NodeView(node)
                             }
                         }

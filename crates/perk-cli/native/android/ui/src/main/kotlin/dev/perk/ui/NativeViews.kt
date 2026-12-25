@@ -15,6 +15,10 @@ import kotlinx.coroutines.launch
 private fun <T> nativeList(raw: Json?, decode: (Json) -> T?): List<T>? =
     raw?.array?.map { decode(it) ?: return null }
 
+internal fun installCustomActions(app: dev.perk.core.AppModel) {
+    // App actions
+}
+
 // App input types
 
 /** A retained callback's scope is cancelled when the view leaves composition. */

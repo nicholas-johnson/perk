@@ -98,6 +98,6 @@ fn inspect(root: &Path, path: &str, legacy: bool) -> Result<NativeInspection, St
         }
     }
     let report = json!({"schema":1,"projectionRules":if legacy {"0.16"} else {"0.17"},"compiler":env!("CARGO_PKG_VERSION"),"route":page.pattern,"file":format!("src/routes/{}",page.display),
-        "documentVersion":document["v"],"projection":projection,"facts":facts,"warnings":warnings});
+        "documentVersion":document["v"],"functions":document["functions"],"storage":document["storage"],"projection":projection,"facts":facts,"warnings":warnings});
     Ok(NativeInspection { report, document, params })
 }

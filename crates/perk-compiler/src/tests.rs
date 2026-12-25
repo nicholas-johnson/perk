@@ -1007,7 +1007,7 @@ fn a_route_can_have_a_web_view_and_a_native_screen() {
 #[test]
 fn native_views_reject_what_the_phone_cannot_run() {
     let cases = [
-        ("<script>\nlet n = $state(1);\nfunction go() { n = 2; }\n</script>\n<Screen><Text>{n}</Text></Screen>\n", "can only import sources"),
+        ("<script>\nlet n = $state(1);\nfunction go() { window.alert(n); }\n</script>\n<Screen><Text>{n}</Text></Screen>\n", "can only assign"),
         (r#"<Screen><Button refresh="typo">Reload</Button></Screen>"#, "no DataSource named typo"),
         (r#"<Screen><Button command="/save" result="missing">Save</Button></Screen>"#, "writable $state"),
         (r#"<Screen><Button command="https://other.test/save">Save</Button></Screen>"#, "literal local path"),
@@ -1179,6 +1179,40 @@ fn a_native_screen_takes_typing_and_posts_fields() {
     // A web-only app still writes the file, with no screens in it.
     let web = compile_tree("native-none", &[("index.perk", "<p>Hi</p>\n")]).unwrap();
     assert_eq!(web.screens.trim_end(), r#"{"v":1,"screens":[],"not_found":null}"#);
+}
+
+#[test]
+fn native_actions_check_types_capture_results_and_defer_closed_reads() {
+    let src = r#"<script>
+      import { details } from "$sources"
+      let open = $state(false)
+      let draft = $state("")
+      async function save(value: string) {
+        const reply = await $command("/note", {value}, "id:string")
+        if (reply.status === "success" && value === draft) open = false
+      }
+    </script>
+    <Screen confirmLeave={open}>
+      <Sheet title="Note" bind:open={open} confirmLeave={draft !== ""}>
+        <DataSource source={details} load="server" let:d><Text>{d.title}</Text></DataSource>
+        <TextField bind:value={draft} onsubmit={() => save(draft)} />
+        <Button onclick={() => save(draft)}>Save</Button>
+      </Sheet>
+    </Screen>"#;
+    let tree = compile_tree("native-action", &[("index.native.perk", src)]).unwrap();
+    assert!(tree.screens.contains(r#""resultType":{"id":"string"}"#));
+    assert_eq!(tree.screens.matches(r#""run":"save""#).count(), 2);
+    assert!(tree.screens.contains(r#""load":"client""#));
+    for (before, after, error) in [
+        ("save(draft)", "save(false)", "expected string"),
+        ("/note", "//elsewhere", "invalid native operation target"),
+        ("id:string", "id:unknown", "unknown NativeView type"),
+        ("value: string", "value", "expected :"),
+    ] {
+        let bad = src.replace(before, after);
+        let err = compile_tree("native-invalid-action", &[("index.native.perk", &bad)]).unwrap_err();
+        assert!(err.contains(error), "{err}");
+    }
 }
 
 #[test]

@@ -43,6 +43,7 @@ data class SourceRequest(
     val hideStale: Boolean = false,
     val status: String? = null,
     val instance: String = name,
+    val debounce: Long = 0,
 )
 
 sealed class ResolvedNode {
@@ -94,6 +95,8 @@ class Resolved internal constructor(
     /** Every `<DataSource>` the tree reached, sorted by name. */
     val sources: List<SourceRequest>,
     internal val handlers: Map<String, Bound>,
+    internal val lists: Map<String, Pair<ResolvedNode.Widget, List<SourceRequest>>> = emptyMap(),
+    internal val reusedLists: Int = 0,
 ) {
     companion object {
         val EMPTY = Resolved(emptyList(), emptyList(), emptyMap())
@@ -180,8 +183,8 @@ class Screen(val document: Json, val params: Map<String, String>) {
     }
 
     /** The widget tree for the current state and the data loaded so far. */
-    fun resolve(data: List<DataEntry>, width: Int = 0): Resolved {
-        val r = Resolver(this, data, width)
+    fun resolve(data: List<DataEntry>, width: Int = 0, previous: Resolved? = null, changed: Set<String> = emptySet()): Resolved {
+        val r = Resolver(this, data, width, previous, changed)
         val viewport = Val.Obj(mapOf(
             "width" to Val.Num(width.toDouble()), "compact" to Val.Bool(width < mediumWidth),
             "medium" to Val.Bool(width in mediumWidth until expandedWidth), "expanded" to Val.Bool(width >= expandedWidth)
@@ -194,7 +197,7 @@ class Screen(val document: Json, val params: Map<String, String>) {
             state = state - key
         }
         for (key in r.active) if (key !in mounts) mounts[key] = Any()
-        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers)
+        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers, r.lists, r.reusedLists)
     }
 
     /**
@@ -233,7 +236,13 @@ private sealed class Piece {
     class Node(val node: ResolvedNode) : Piece()
 }
 
-private class Resolver(val screen: Screen, val data: List<DataEntry>, val width: Int) {
+private class Resolver(val screen: Screen, val data: List<DataEntry>, val width: Int, val previous: Resolved?, val changed: Set<String>) {
+    val lists = mutableMapOf<String, Pair<ResolvedNode.Widget, List<SourceRequest>>>()
+    var reusedLists = 0
+    private fun depends(node: Json): Boolean {
+        if (node["scope"] != null || node["path"]?.array?.firstOrNull()?.string in changed) return true
+        return node.array?.any(::depends) == true || node.obj?.values?.any(::depends) == true
+    }
     val sources = ArrayList<SourceRequest>()
     val active = mutableSetOf<String>()
     val suspended = mutableListOf<String>()
@@ -332,7 +341,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             val period = node["poll"]?.let { it.number ?: (eval(it, bindings) as? Val.Num)?.value }
             val poll = period?.takeIf { it in 1.0..86400.0 && it % 1.0 == 0.0 }?.toInt()
             sources.add(SourceRequest(source, node["load"]?.string ?: "server", args, poll,
-                node["hideStale"]?.bool == true, node["status"]?.string?.let(scope::slot), target))
+                node["hideStale"]?.bool == true, node["status"]?.string?.let(scope::slot), target, node["debounce"]?.number?.toLong() ?: 0))
             if (loaded !is Loaded.Value) suspended.add("$path.")
             when (loaded) {
                 is Loaded.Value -> nodes(node["children"], bindings, path, out)
@@ -341,7 +350,21 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             }
             bindings.removeAt(bindings.size - 1)
         } else if (widget != null) {
-            out.add(Piece.Node(widget(widget, node, bindings, path)))
+            val cacheable = widget == "List" && bindings.none { it.first == "#" || it.first.startsWith("@") }
+            val prior = previous?.lists?.get(path)
+            if (cacheable && previous != null && prior != null && changed.isNotEmpty() && !depends(node) &&
+                previous.sources.containsAll(sources)) {
+                reusedLists++
+                lists[path] = prior
+                for ((id, handler) in previous.handlers) if (id.startsWith("$path.") || id.startsWith("$path ")) handlers[id] = handler
+                sources.addAll(prior.second)
+                out.add(Piece.Node(prior.first))
+                return
+            }
+            val count = sources.size
+            val resolved = widget(widget, node, bindings, path)
+            if (cacheable) lists[path] = resolved to sources.drop(count)
+            out.add(Piece.Node(resolved))
         }
     }
 
@@ -359,7 +382,11 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                 attrs[name] = Json.Str(s.toString())
             } else {
                 val v = eval(value, bindings)
-                if (name == "options" && v is Val.Arr && v.items.all { it is Val.Str } &&
+                if (widget == "Preference" && name == "value") {
+                    attrs[name] = Json.Str(v.text)
+                    continue
+                }
+                if ((name == "options" || name == "labels") && v is Val.Arr && v.items.all { it is Val.Str } &&
                     widget in setOf("Picker", "SegmentedControl", "RadioGroup")) {
                     attrs[name] = Json.Arr(v.items.map { Json.Str(it.text) })
                     continue
@@ -391,7 +418,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         // Rules that name only the widget, then rules that name its class.
         val cls = attrs["class"]?.string
         val style = LinkedHashMap<String, Json>()
-        val rules = screen.document["style"]?.array ?: emptyList()
+        val rules = node["localStyle"]?.array ?: screen.document["style"]?.array ?: emptyList()
         for (withClass in listOf(false, true)) {
             for (rule in rules) {
                 if (rule["widget"]?.string != widget) continue
@@ -419,10 +446,11 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         // A form has no way to send `null`, so such a field is left out.
         val fields = if (node["fields"] != null) pairs(node["fields"], bindings).filter { it.text != null } else null
         val scope = Scope(screen.state, screen.params, bindings)
-        for (key in listOf("refresh", "invalidate", "more", "result")) {
-            attrs[key]?.string?.let { attrs[key] = Json.Str(if (key == "result") scope.slot(it) else scope.instance(it)) }
+        for (key in listOf("refresh", "invalidate", "more", "result", "reset")) {
+            attrs[key]?.string?.let { attrs[key] = Json.Str(if (key == "result" || key == "reset") scope.slot(it) else scope.instance(it)) }
         }
-        val children = children(node["children"], bindings, path)
+        val hidden = widget in setOf("Sheet", "Dialog", "Disclosure") && "open" !in attrs
+        val children = if (hidden) emptyList() else children(node["children"], bindings, path)
         return ResolvedNode.Widget(widget, path, attrs, style, on, fields, children)
     }
 }

@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 /** No autoplay or background playback. Never attach session credentials to media. */
 @Composable
 internal fun MediaWidget(w: Widget) {
-    val url = LocalApp.current.client.url(w.attr("src").orEmpty())
+    val url = w.attr("src").orEmpty()
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val label = w.attr("label").orEmpty()
