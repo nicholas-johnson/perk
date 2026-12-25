@@ -20,7 +20,6 @@
 
   {#if editing}
     <form method="post" action="/account/profile">
-      <p>Choose a display name of 1 to 60 characters.</p>
       <label>Display name <input name="name" bind:value={name} required /></label>
       <button disabled={name === "" || name === data.displayName}>Save</button>
       <button type="button" onclick={() => { name = data.displayName; editing = false; }}>Cancel</button>

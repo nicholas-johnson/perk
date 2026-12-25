@@ -40,7 +40,7 @@ input, Perk skips prompts automatically unless you pass `--interactive`.
 | `perk native run ios` | Builds the app's `.native.perk` screens into a debug app and opens it in a simulator; also `run android` |
 | `perk native build ios` | Builds the signed `.ipa` for the App Store; `build android` builds the `.aab` for Google Play |
 
-Before updating a server for installed native clients, [compare the projections](https://perk-rs.com/docs/perk-0-17/) with the released version. The [two-editor example](https://github.com/nicholas-johnson/perk/tree/v0.19.1/examples/native-controls#independent-editors) includes a replay fixture.
+Before updating a server for installed native clients, [compare the projections](https://perk-rs.com/docs/perk-0-17/) with the released version. The [two-editor example](https://github.com/nicholas-johnson/perk/tree/v0.19.2/examples/native-controls#independent-editors) includes a replay fixture.
 
 - CLI reference: <https://perk-rs.com/docs/cli/>
 - Getting started: <https://perk-rs.com/docs/getting-started/>

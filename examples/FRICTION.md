@@ -65,3 +65,7 @@ To reproduce on a dedicated simulator, set `IOS_DEVICE` and run `node examples/t
 In a repeat pairing on iOS, Maestro reported tapping Red team. The saved screen hierarchy still showed both team buttons when the check for Connected failed. The [flow](tests/paired.cjs) now waits for the chooser to close and permits two further taps if it stays open. Once it closes, the flow still has to verify Connected and the task created in Chromium. This retry cannot repeat an offline edit or choose a conflict resolution.
 
 With both the chooser and editor checks in place, the Chromium pairing passed twice on the iPhone simulator and twice on the Android emulator. Each run used fresh server data and verified both conflict decisions and the independent edits.
+
+## An Account hint exceeded the browser budget
+
+Putting a paragraph inside the conditional profile editor increased the JavaScript for `/account` from 16,700 to 16,782 bytes. The browser has to build that paragraph when Edit profile opens. The web editor now uses the existing validation message to explain the length limit. The [profile test](account-demo/tests/browser/profile.spec.ts) checks that a 61-character name shows the limit and leaves the previous name intact. The [budget check](../.github/scripts/browser-budget.py) again measures 16,700 bytes without raising the limit.

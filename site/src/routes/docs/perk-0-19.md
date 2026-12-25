@@ -7,21 +7,21 @@ order: 103
 
 A field worker saves a report with three photos. Reception drops during the last upload. The report stays on the device, and the teammate still sees the previous version. On reconnect, the server checks the files, access and record revision before publishing. The app can also show incomplete reports to teammates.
 
-## Patch 0.19.1
+## Patch 0.19.2
 
 Android now reloads the screen when signing out or replacing expired credentials on the same route. SwiftUI keeps the latest draft during rapid typing. Rebuild installed native apps to pick up these fixes. Existing 0.19 dependency requirements accept the patch.
 
-Try the [five example apps](/examples/) in order. The [test guide](https://github.com/nicholas-johnson/perk/tree/v0.19.1/examples/tests) shows how to pair a browser with an Android emulator or iPhone simulator. Race two readers for the last copy in Lending Library, then restart Offline Checklist during an outage and resolve conflicting edits.
+Try the [five example apps](/examples/) in order. The [test guide](https://github.com/nicholas-johnson/perk/tree/v0.19.2/examples/tests) shows how to pair a browser with an Android emulator or iPhone simulator. Race two readers for the last copy in Lending Library, then restart Offline Checklist during an outage and resolve conflicting edits.
 
 ## Upgrade together
 
-Install `cargo install perk-cli --version '=0.19.1' --locked`. Set every Perk dependency to `0.19`, update the lockfile and run `perk check`. Regenerate both native projects and deploy the matching server. See [compatibility and upgrades](/docs/compatibility/).
+Install `cargo install perk-cli --version '=0.19.2' --locked`. Set every Perk dependency to `0.19`, update the lockfile and run `perk check`. Regenerate both native projects and deploy the matching server. See [compatibility and upgrades](/docs/compatibility/).
 
 This release changes the native action and sync contracts. Finish or explicitly reconcile pending 0.18 operations before the rollout. Back up the server files, including receipts and attachments. Preserve the original collection name as the stable ID, the endpoint and the verified owner if keeping an existing store. A different ID or path opens another store. A changed partition layout needs an application migration. Never assign pending private data to a new identity. The phone writes format 19 on its next collection commit.
 
 ## Build a checklist
 
-From the [0.19 source tree](https://github.com/nicholas-johnson/perk/tree/v0.19.1/examples/checklist), run `perk dev -p checklist` in one terminal and `perk native run ios -p checklist` or `perk native run android -p checklist` in another. Pick the same public demo team on two devices. Use test data.
+From the [0.19 source tree](https://github.com/nicholas-johnson/perk/tree/v0.19.2/examples/checklist), run `perk dev -p checklist` in one terminal and `perk native run ios -p checklist` or `perk native run android -p checklist` in another. Pick the same public demo team on two devices. Use test data.
 
 Open Rename on device A. Rename the same task on device B, then save on A. The list can refresh while A is editing. Its save still carries the revision captured when Rename opened. In the conflict view, review the server value. Have B change it again before choosing **Apply my edit**. A must review the new revision.
 
@@ -68,7 +68,7 @@ Omit `sync` for device-only data. A release with only local features can omit `[
 
 Each space-separated entry in `collections` names the list, status object, stable ID and optional sync path, as in `tasks:sync:tasks:/sync`. For a screen with one collection, set `query="page"` to subscribe to the options in a state object. For example, use `let page = $state({ field: "room", equals: "red", sort: "revision", descending: true, limit: "count" })` and `let count = $state(20)`. Increasing `count` extends the window. Use `offset` for a fixed page and `equalsState` to name a changing filter value. A one-time `await $query("tasks", { sort: "title", limit: 10 })` returns its rows in `data`.
 
-The [conversation screen](https://github.com/nicholas-johnson/perk/blob/v0.19.1/examples/checklist/src/routes/conversation.native.perk) keeps stable message keys, a saved text draft and an expanding newest-first window. Pending sends remain visible until acknowledged. A rejected send appears in conflict review. Filtering, sorting and paging run locally over the collection in memory. Limit the collection itself on the server for a large archive.
+The [conversation screen](https://github.com/nicholas-johnson/perk/blob/v0.19.2/examples/checklist/src/routes/conversation.native.perk) keeps stable message keys, a saved text draft and an expanding newest-first window. Pending sends remain visible until acknowledged. A rejected send appears in conflict review. Filtering, sorting and paging run locally over the collection in memory. Limit the collection itself on the server for a large archive.
 
 ## Attachments
 
@@ -82,7 +82,7 @@ Use `collection="reports"` on a `Camera`, `PhotoPicker` or `FilePicker` with a l
 
 ## Ordered activity and access
 
-Use one shared `Collection::open` per small file in a single process. `Collection::partitioned` puts each owner in a separate file with its own lock. A transaction still rewrites that owner's snapshot. Choose a stable tenant and profile key from the authenticated server context. See the [checklist handlers](https://github.com/nicholas-johnson/perk/blob/v0.19.1/examples/checklist/src/main.rs) for validation and rechecking the current user after a wait.
+Use one shared `Collection::open` per small file in a single process. `Collection::partitioned` puts each owner in a separate file with its own lock. A transaction still rewrites that owner's snapshot. Choose a stable tenant and profile key from the authenticated server context. See the [checklist handlers](https://github.com/nicholas-johnson/perk/blob/v0.19.2/examples/checklist/src/main.rs) for validation and rechecking the current user after a wait.
 
 A live poll wakes on writes to its owner. The client requests ordered events since its cursor. Initial sync, a retention gap or a changed replay epoch brings a snapshot. The history length controls retained activity. The server rotates receipts and compacts deletion markers after exceeding the larger of 256 and twice that length. An old unrecognized operation goes to review. Retrying it blindly could otherwise restore deleted data.
 
@@ -112,11 +112,11 @@ Functions accept scalar, record and list values. Bind helper results to a local 
 
 The optional `Map` widget uses an HTTPS XYZ raster tile base URL and visible `attribution`. Provide `latitude`, `longitude`, a `label` and optionally `zoom` and a `markers` list. Each marker has an ID, label and coordinates. Handle `onselect` to get the selected ID. The provider must permit your traffic and client use. Configure credentials, attribution and caching to meet its terms. A pin at a known location needs no location permission.
 
-Use `await $directions({ latitude, longitude })` independently to open an external app and handle an unavailable destination. See [specialised views](https://github.com/nicholas-johnson/perk/blob/v0.19.1/examples/native-controls/src/routes/views.native.perk).
+Use `await $directions({ latitude, longitude })` independently to open an external app and handle an unavailable destination. See [specialised views](https://github.com/nicholas-johnson/perk/blob/v0.19.2/examples/native-controls/src/routes/views.native.perk).
 
 ## Device sessions
 
-The [device sessions example](https://github.com/nicholas-johnson/perk/blob/v0.19.1/examples/native-controls/src/routes/sessions.native.perk) exercises the platform APIs. Test on devices with the permissions and interruption behavior your app depends on.
+The [device sessions example](https://github.com/nicholas-johnson/perk/blob/v0.19.2/examples/native-controls/src/routes/sessions.native.perk) exercises the platform APIs. Test on devices with the permissions and interruption behavior your app depends on.
 
 | Action | Behavior |
 | --- | --- |
