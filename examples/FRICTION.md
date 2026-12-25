@@ -69,3 +69,7 @@ With both the chooser and editor checks in place, the Chromium pairing passed tw
 ## An Account hint exceeded the browser budget
 
 Putting a paragraph inside the conditional profile editor increased the JavaScript for `/account` from 16,700 to 16,782 bytes. The browser has to build that paragraph when Edit profile opens. The web editor now uses the existing validation message to explain the length limit. The [profile test](account-demo/tests/browser/profile.spec.ts) checks that a 61-character name shows the limit and leaves the previous name intact. The [budget check](../.github/scripts/browser-budget.py) again measures 16,700 bytes without raising the limit.
+
+## The hosted Android emulator could not find its device
+
+On the first Linux runner, `avdmanager` finished creating the device, but the emulator exited with `Unknown AVD name [perk]`. The [CI setup](../.github/scripts/examples.sh) now points both tools at the same temporary Android preferences and device directories. It checks the device list before launch and waits for Android to finish booting before testing. Check `emulator.log` in the diagnostic archive if the emulator exits early.

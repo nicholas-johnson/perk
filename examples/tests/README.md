@@ -34,6 +34,22 @@ node examples/tests/run.cjs
 
 The full command builds and installs debug apps. It drives the selected devices, signs in as demo users and edits sample records. It runs each advanced pairing twice against fresh server data. On smaller machines run the platforms separately, shutting down the unused simulator or emulator.
 
+## Continuous integration
+
+The [CI workflow](../../.github/workflows/pages.yml) runs this suite on pull requests and on `main`. Each platform runs independently, so a web failure still leaves mobile results to inspect. To test a branch on hosted devices, use `gh workflow run pages.yml --ref BRANCH` with your pushed branch name.
+
+| Job | Coverage |
+| --- | --- |
+| Web | Rust tests, test helpers, gallery and all five apps in Chromium |
+| Android | Rust tests, helpers, five emulator flows and four Chromium pairings |
+| iOS | Rust tests, helpers, five simulator flows and four Chromium pairings |
+
+Each mobile job builds and installs all five apps. Both Library and Checklist must pass twice on each phone with fresh server data. The repeats are separate checks. A successful second run cannot replace a failed first run.
+
+Open the workflow run to download the `examples-<platform>` reports or a failed job’s `diagnostics-<platform>` archive. The [report check](../../.github/scripts/check_examples.py) rejects missing, duplicate, blocked or unsuccessful results. A cancelled or skipped job cannot authorize a release. After fixing a failure, rerun the checks on the corrected commit.
+
+Run `python3 -B .github/scripts/test_release.py` at the repository root to exercise the release checks locally. These tests use temporary reports and Git repositories and never tag the project or publish packages.
+
 ## Repeat a check
 
 ```sh

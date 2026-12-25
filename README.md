@@ -129,8 +129,17 @@ python3 -m http.server 4180 --directory site/dist
 
 `.github/workflows/pages.yml` runs the tests on pull requests. On pushes to
 `main`, `.github/workflows/release.yml` runs that same workflow, including
-the GitHub Pages deployment. Publishing waits for the browser, Redis and
-native jobs to pass on the same commit.
+the GitHub Pages deployment. Alongside the framework, compatibility and Redis
+checks, CI runs the [full example suite](examples/tests#continuous-integration)
+in Chromium, on Android and on iOS. Deployment, tagging and publication wait
+for all three example reports, including both repeats of each cross-device test.
+
+For a specific release version, update `workspace.package.version`, run
+`python3 .github/scripts/sync-versions.py` and `cargo update --workspace`,
+then push the reviewed commit to `main` **without a tag**. The release
+workflow tests that commit before tagging it. For an automatic patch, CI
+prepares the version change once and applies the same patch to every test
+job and the release job.
 
 ## Run it
 
