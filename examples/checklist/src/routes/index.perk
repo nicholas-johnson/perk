@@ -1,0 +1,76 @@
+<script>
+  import { board } from "$sources";
+</script>
+<title>Team checklist</title>
+<main>
+  <p class="eyebrow">Perk / Team checklist</p>
+  <DataSource source={board} load="server" let:data>
+    {#if data.team}
+      <header>
+        <h1>{data.team} team</h1>
+        <form method="post" action="/leave"><button class="plain">Leave team</button></form>
+      </header>
+      <p>This editor works online. Save a change here while your phone is offline, then reconnect to review both edits.</p>
+      {#if feedback.title}<p role="alert">{feedback.title}</p>{/if}
+      <form class="add" method="post" action="/task">
+        <input type="hidden" name="owner" value={data.owner}>
+        <input type="hidden" name="epoch" value={data.epoch}>
+        <input type="hidden" name="id" value={data.newId}>
+        <input type="hidden" name="revision" value="0">
+        <input aria-label="New task" name="title" placeholder="New task" required>
+        <button name="edit" value="add">Add</button>
+      </form>
+      {#each data.items as task}
+        <article>
+          <h2 class:complete={task.done}>{task.title}</h2>
+          <form method="post" action="/task" aria-label={task.title}>
+            <input type="hidden" name="owner" value={data.owner}>
+            <input type="hidden" name="epoch" value={data.epoch}>
+            <input type="hidden" name="id" value={task.id}>
+            <input type="hidden" name="revision" value={task.revision}>
+            <div>
+              <input aria-label="Rename task" name="title" value={task.title} required>
+              <button name="edit" value="rename">Save</button>
+            </div>
+            <div>
+              {#if task.done}<button class="plain" name="edit" value="reopen">Reopen</button>
+              {:else}<button class="plain" name="edit" value="done">Done</button>{/if}
+              {#if task.starred}<button class="star" name="edit" value="unstar">Unstar</button>
+              {:else}<button class="plain" name="edit" value="star">Star</button>{/if}
+            </div>
+          </form>
+        </article>
+      {:else}
+        <p>No tasks yet. Add one to share it with your team.</p>
+      {/each}
+      <a href="/">Refresh list</a>
+    {:else}
+      <h1>One list, two screens</h1>
+      <p>Pick the same public demo team on your phone and in this browser. Use sample tasks only.</p>
+      <form class="teams" method="post" action="/join">
+        <button name="team" value="red">Red team</button>
+        <button name="team" value="blue">Blue team</button>
+      </form>
+    {/if}
+  </DataSource>
+</main>
+<style global>
+  body { background: #f3f7f5; color: #17352f; margin: 0; font: 1rem/1.55 system-ui,sans-serif; }
+  main { margin: 7vh auto; width: min(90%, 36rem); }
+  .eyebrow { font: bold .75rem system-ui; letter-spacing: .12em; text-transform: uppercase; color: #22685d; }
+  h1 { font-size: clamp(1.9rem, 6vw, 2.6rem); letter-spacing: -.04em; margin: 0; line-height: 1.1; }
+  header h1 { text-transform: capitalize; }
+  h2 { font-size: 1.2rem; margin: 0; overflow-wrap: anywhere; }
+  .complete { text-decoration: line-through; }
+  article { background: white; border: 1px solid #c5d9d3; border-radius: .75rem; padding: 1rem; margin: 1rem 0; }
+  header, .add, .teams, form div { display: flex; align-items: center; gap: .6rem; margin-top: .85rem; }
+  header { justify-content: space-between; }
+  input, button { padding: .7rem .9rem; border-radius: .45rem; border: 1px solid #85a49c; font: inherit; }
+  input { min-width: 0; flex: 1; }
+  button { font-weight: 600; color: white; background: #116555; border-color: transparent; cursor: pointer; }
+  a, .plain { color: #105649; }
+  .plain { background: #e4f2ed; }
+  .star { background: #ffeab8; color: #654300; }
+  button:hover { background: #143a33; color: white; }
+  [role="alert"] { color: #a43920; }
+</style>

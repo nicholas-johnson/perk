@@ -1,0 +1,11 @@
+name: Borrow and return the last copy
+steps:
+  - goto: /
+  - click: { button: Read as Alice }
+  - click: { button: Borrow The Tide Atlas }
+  - expect: { text: On loan to you }
+  - click: { button: Return The Tide Atlas }
+  - expect: { button: Borrow The Tide Atlas }
+  - expect: { text: On loan to you, visible: false }
+  - click: { button: Sign out }
+  - expect: { button: Read as Bob }

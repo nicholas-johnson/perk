@@ -405,9 +405,11 @@ class AppModel(
                 if (destination != null) intended = null
                 val redirect = answer.value.redirect ?: destination
                 val target = Routes.target(manifest.routes, from.path, redirect ?: "")
-                if (target is Target.Screen && target.path == from.path && target.query == from.query)
-                    from.reload(resetState = false)
-                else if(target is Target.Screen) from.beforeLeaving { follow(redirect, from) }
+                // Signing out clears private state and puts the old session in
+                // Loading. follow() starts a fresh session in that case, even
+                // for a same-route redirect. A quiet reload would do nothing.
+                if (target is Target.Screen && (target.path != from.path || target.query != from.query))
+                    from.beforeLeaving { follow(redirect, from) }
                 else follow(redirect, from)
             }
             is Answer.Failed -> if (!handle(answer.failure, from)) state.value = state.value.copy(alert = answer.failure.text)

@@ -1,0 +1,64 @@
+<script>
+  import { catalogue } from "$sources";
+</script>
+<title>Lending Library</title>
+<main>
+  <p class="label">Perk / Lending Library</p>
+  <DataSource source={catalogue} load="server" let:data>
+    {#if data.reader}
+      <header>
+        <h1>Reading as {data.reader}</h1>
+        <form method="post" action="/leave"><button class="plain">Sign out</button></form>
+      </header>
+      <p>One copy of each title. Borrow a book here or from the phone app.</p>
+      {#each data.books as book}
+        <article>
+          <div class="spine" aria-hidden="true">{book.title}</div>
+          <section>
+            <p class="label">{book.status}</p>
+            <h2>{book.title}</h2>
+            <p>{book.author}</p>
+            {#if book.available}
+              <form method="post" action="/borrow">
+                <input type="hidden" name="book" value={book.id}>
+                <input type="hidden" name="revision" value={book.revision}>
+                <button>{book.button}</button>
+              </form>
+            {:else if book.mine}
+              <form method="post" action="/return">
+                <input type="hidden" name="book" value={book.id}>
+                <input type="hidden" name="revision" value={book.revision}>
+                <button>{book.button}</button>
+              </form>
+            {/if}
+          </section>
+        </article>
+      {/each}
+      <a href="/">Check availability</a>
+    {:else}
+      <h1>Two readers, one copy</h1>
+      <p>Choose a demo reader. Open the library as the other reader on your phone and try borrowing the same book.</p>
+      <form class="readers" method="post" action="/join">
+        <button name="reader" value="Alice">Read as Alice</button>
+        <button name="reader" value="Bob">Read as Bob</button>
+      </form>
+    {/if}
+  </DataSource>
+</main>
+<style global>
+  body { background: #f8f4e9; color: #183a34; margin: 0; font: 1rem/1.5 system-ui, sans-serif; }
+  main { width: min(36rem, 90%); margin: 9vh auto; }
+  header, .readers, article { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  header { justify-content: space-between; }
+  h1, h2 { font: 500 clamp(2rem, 7vw, 3rem)/1.1 Georgia, serif; margin: 0; }
+  h2 { font-size: 1.75rem; }
+  p { margin: .45rem 0 1.2rem; }
+  .label { color: #924022; font: bold .75rem system-ui; letter-spacing: .13em; text-transform: uppercase; }
+  button { font: 600 .93rem system-ui; border: none; border-radius: .4rem; padding: .8rem 1rem; color: white; background: #205047; cursor: pointer; }
+  a, .plain { background: none; color: #205047; text-decoration: underline; }
+  .plain { padding-inline: .25rem; }
+  button:hover { background: #10312b; color: white; }
+  article { border-top: 1px solid #cfc8b6; padding: 1.4rem 0; flex-wrap: nowrap; }
+  .spine { display: grid; place-items: center; width: 2.7rem; height: 11rem; color: #ffeaba; background: #963e25; writing-mode: vertical-rl; font: italic 1.2rem Georgia, serif; box-shadow: inset 4px 0 #0002; }
+  article:nth-of-type(even) .spine { background: #205047; }
+</style>

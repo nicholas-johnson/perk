@@ -399,6 +399,27 @@ private struct ButtonLook: ViewModifier {
     }
 }
 
+// SwiftUI can deliver the previous keystroke's screen update and a newer
+// edit in the same frame. Reconcile them once, before changing either side.
+struct FieldValues: Equatable {
+    let screen: String
+    let draft: String
+
+    enum Change: Equatable {
+        case none, input(String), replace(String)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        sameText(lhs.screen, rhs.screen) && sameText(lhs.draft, rhs.draft)
+    }
+
+    func change(from old: Self) -> Change {
+        if sameText(screen, draft) { return .none }
+        if !sameText(old.draft, draft) { return .input(draft) }
+        return .replace(screen)
+    }
+}
+
 struct FieldWidget: View {
     let w: ResolvedWidget
     @Environment(ScreenSession.self) private var session
@@ -419,13 +440,12 @@ struct FieldWidget: View {
             .labelIfSet(w.attr("label") ?? w.attr("placeholder"))
             .modifier(Styled(style: Style(w)))
             .onAppear { text = value }
-            .onChange(of: value) { _, now in
-                // The screen changed the value: a handler, or a fresh start.
-                if !sameText(now, text) { text = now }
-            }
-            .onChange(of: text) { _, now in
-                if w.handles("input"), !sameText(now, w.attr("value") ?? "") {
-                    session.send(id: w.id, event: "input", value: now)
+            .onChange(of: FieldValues(screen: value, draft: text)) { old, now in
+                switch now.change(from: old) {
+                case .input(let edited):
+                    if w.handles("input") { session.send(id: w.id, event: "input", value: edited) }
+                case .replace(let updated): text = updated
+                case .none: break
                 }
             }
         if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }

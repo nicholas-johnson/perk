@@ -1,0 +1,12 @@
+name: Finish and clear a task
+steps:
+  - goto: /
+  - expect: { text: "Nothing on the list yet." }
+  - fill: { label: New task, value: Pack lunch, nativeErase: 0 }
+  - click: { button: Add }
+  - expect: { text: "1 left" }
+  - click: { label: "Mark done: Pack lunch" }
+  - expect: { text: All done }
+  - click: { button: Clear completed }
+  - expect: { text: "Nothing on the list yet." }
+  - expect: { text: Pack lunch, visible: false }

@@ -11,3 +11,7 @@ cargo run -p hello
 ```
 
 Open http://127.0.0.1:3010. `cargo test -p hello` checks the HTML the server sends.
+
+## Test the same interactions on three platforms
+
+From the workspace root, follow [test setup](../tests) and run `node examples/tests/run.cjs --app hello`. The [shared scenario](tests/shared/greeting.test.yaml) changes the name, clears it and checks the counter at zero. The browser uses “Increase” and “Decrease”. The native screen uses “One more” and “One less”. The scenario maps the labels without duplicating the steps.

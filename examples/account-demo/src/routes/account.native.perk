@@ -9,10 +9,12 @@
     <Stack class="page">
       <DataSource source={account} load="server" let:data>
         <Text class="title">Hello, {data.displayName}</Text>
+        <Text>Choose a display name of 1 to 60 characters.</Text>
         <Row class="edit">
           <TextField bind:value={name} placeholder={data.displayName} label="Display name" />
-          <Button action="/account/profile" fields={{ name }} disabled={name === ""}>Save</Button>
+          <Button action="/account/profile" reset="name" fields={{ name }} disabled={name === ""}>Save</Button>
         </Row>
+        {#if name}<Button onclick={() => name = ""}>Discard draft</Button>{/if}
       </DataSource>
 
       {#if showActivity}

@@ -29,6 +29,11 @@ function flow(spec, appId, platform, timeout) {
     const selector = t.testId
       ? { id: literal(t.testId) }
       : { text: literal(override && Object.hasOwn(override, name) ? override[name] : name) };
+    // A test ID locates the element. Text is an additional assertion on it.
+    if (op === 'expect' && t.testId && t.text) {
+      if (t.visible === false) throw Error('Cannot assert text on a hidden native element');
+      selector.text = literal(t.text);
+    }
     if (
       t.selector ||
       t.accessibleName ||
@@ -51,7 +56,9 @@ function flow(spec, appId, platform, timeout) {
       commands.push({ tapOn: selector });
       if (op === 'fill') {
         if (t.value.includes('${')) throw Error('Native input must be literal');
-        commands.push({ eraseText: 1000 });
+        // A fresh field needs no backspaces. On an emulator a thousand
+        // keypresses can take longer than the rest of the flow combined.
+        if (t.nativeErase !== 0) commands.push({ eraseText: t.nativeErase ?? 1000 });
         if (t.value) commands.push({ inputText: t.value });
       }
     }
@@ -68,7 +75,9 @@ function coverage(spec, commands) {
   let cursor = 0;
   const steps = spec.steps.map((step, i) => {
     const op = Object.keys(step)[0];
-    const length = op === 'fill' ? (step.fill.value ? 3 : 2) : 1;
+    const length = op === 'fill'
+      ? 1 + Number(step.fill.nativeErase !== 0) + Number(Boolean(step.fill.value))
+      : 1;
     const group = records.slice(cursor, cursor + length);
     cursor += length;
     const kind = op === 'goto' ? 'routes' : op === 'expect' ? 'assertions' : 'interactions';

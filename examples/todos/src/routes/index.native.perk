@@ -5,6 +5,7 @@
 
 <Screen title="Todos">
   <DataSource source={list} load="server" let:data>
+    <Text class="left">This list belongs to this session. Restarting the server clears it.</Text>
     <Row class="add">
       <TextField bind:value={draft} placeholder="What needs doing?" label="New task" />
       <Button class="add" action="/add" reset="draft" fields={{ text: draft }} disabled={draft === ""}>Add</Button>

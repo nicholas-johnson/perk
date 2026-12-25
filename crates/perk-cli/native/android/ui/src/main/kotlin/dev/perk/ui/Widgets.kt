@@ -333,7 +333,12 @@ private fun ButtonWidget(w: ResolvedNode.Widget) {
     var modifier = Modifier.layoutId(FlexChild(style.grow, width != null, height != null))
     if (width != null) modifier = modifier.width(width.dp)
     if (height != null) modifier = modifier.height(height.dp)
-    val label = w.attr("label")
+    // A plain text child otherwise exposes a second, always-enabled node
+    // even when the button is disabled. Keep the name on the button itself.
+    // "more" controls can replace their text with a dynamic retry message.
+    val label = w.attr("label") ?: if (!w.has("more") && !w.handles("longpress")) {
+        (w.children.singleOrNull() as? ResolvedNode.Text)?.text
+    } else null
     if (w.handles("longpress")) {
         val longPress = { session.send(w.id, "longpress") }
         val area = modifier.combinedClickable(enabled = enabled, role = Role.Button,

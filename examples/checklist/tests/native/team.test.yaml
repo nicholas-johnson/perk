@@ -1,0 +1,13 @@
+name: Join a demo team and finish a task
+steps:
+  - goto: /
+  - click: { button: Red team }
+  - expect: { text: Connected }
+  - fill: { label: New task, value: Milk, nativeErase: 0 }
+  - click: { button: Add }
+  - expect: { text: Milk }
+  - click: { button: "Mark done: Milk" }
+  - expect: { button: "Reopen: Milk" }
+  - expect: { text: 0 pending edits }
+  - click: { button: Sign out on this device }
+  - expect: { button: Red team }

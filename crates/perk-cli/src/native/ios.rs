@@ -173,7 +173,16 @@ fn simulators(json: &str) -> Vec<Simulator> {
         let os: Vec<u32> = version.split('-').filter_map(|p| p.parse().ok()).collect();
         for device in devices.as_array().into_iter().flatten() {
             let (Some(udid), Some(name)) = (device["udid"].as_str(), device["name"].as_str()) else { continue };
-            if device["isAvailable"].as_bool() == Some(false) || !name.starts_with("iPhone") {
+            // A simulator can have a custom name, even when selected by UDID.
+            let iphone = device["deviceTypeIdentifier"].as_str().map_or_else(
+                || name.starts_with("iPhone"),
+                |kind| {
+                    kind.rsplit('.')
+                        .next()
+                        .is_some_and(|model| model.starts_with("iPhone"))
+                },
+            );
+            if device["isAvailable"].as_bool() == Some(false) || !iphone {
                 continue;
             }
             found.push(Simulator { udid: udid.to_owned(), name: name.to_owned(), booted: device["state"] == "Booted", os: os.clone() });
@@ -356,6 +365,9 @@ mod tests {
         assert_eq!(pick(&all, None).unwrap().udid, "B");
         assert_eq!(pick(&all, Some("iphone 16")).unwrap().udid, "C");
         assert_eq!(pick(&all, Some("a")).unwrap().udid, "A");
+        let renamed = simulators(&LIST.replace(r#""name":"iPhone 15""#,
+            r#""name":"Test lab","deviceTypeIdentifier":"com.apple.CoreSimulator.SimDeviceType.iPhone-15""#));
+        assert_eq!(pick(&renamed, Some("A")).unwrap().name, "Test lab");
         // iOS 16 cannot run the app, even when its simulator is open.
         assert!(pick(&all, Some("iPhone 14")).unwrap_err().contains("iPhone 16 Pro, iPhone 16, iPhone 15"));
 

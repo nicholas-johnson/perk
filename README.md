@@ -66,6 +66,8 @@ crates/perk-cli        the `perk` command: new, add, dev, check, lsp, types, rou
 crates/perk-test       Rust API and embedded runner for test, browser and coverage
 crates/perk-native-spec   what a phone screen means: the reference the iOS and Android runtimes are tested against
 examples/account-demo     the proposal's static article and account page, with phone screens that sign in
+examples/lending-library  two readers competing for one copy on web and mobile
+examples/checklist        an online web editor and native offline conflict review
 examples/hello            a greeting and a counter, as a page and a phone screen
 examples/todos            a to-do list stored per browser, with no page JavaScript, and as a phone screen
 examples/navigation       route matching, layout resets, navigation and shared component state
@@ -157,7 +159,11 @@ cargo run -p account-demo -- serve 127.0.0.1:3000
 
 - [Hello](examples/hello) runs on <http://127.0.0.1:3010>. Try the greeting and counter to see `bind:value` and `$derived` on the web and in the native screen.
 - [Todos](examples/todos) runs on <http://127.0.0.1:3011>. Rust renders the task styles with `class:` directives. Forms and filter links work without JavaScript. Each browser has its own list until the server stops.
-- [Account demo](examples/account-demo/src/routes/account.perk) runs on <http://127.0.0.1:3000>. Sign in, edit your name, then cancel to restore the saved value. Show recent activity and refresh it independently of the profile.
+- [Account demo](examples/account-demo) runs on <http://127.0.0.1:3000>. Sign in, edit your name, then cancel to restore the saved value. Show recent activity and refresh it independently of the profile.
+- [Lending Library](examples/lending-library) runs on <http://127.0.0.1:3033>. Choose a different reader on each screen and try borrowing the last copy.
+- [Offline Checklist](examples/checklist) runs on <http://127.0.0.1:3032>. Join the same team, make conflicting edits and reconnect the phone.
+
+[Run the five example apps and their tests](examples/tests) in Chromium, on iOS and on Android. The [implementation log](examples/FRICTION.md) records difficulties and framework fixes.
 
 ```bash
 cargo run -p account-demo -- build dist

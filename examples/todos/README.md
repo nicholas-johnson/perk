@@ -11,3 +11,9 @@ cargo run -p todos
 ```
 
 Open http://127.0.0.1:3011. `cargo test -p todos` drives the forms through the router.
+
+## Try the phone and test the forms
+
+With the server running, use `cargo run -p perk-cli -- native run ios -p todos --no-dev` from the workspace root or substitute `android`. Try adding a task in one session. The other list should stay empty.
+
+After [test setup](../tests), run `node examples/tests/run.cjs --app todos`. The [shared scenario](tests/shared/tasks.test.yaml) completes and clears a task. A [browser test](tests/browser/filters.spec.ts) checks Open and Done with scripts disabled.

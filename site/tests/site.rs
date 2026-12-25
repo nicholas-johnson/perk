@@ -78,6 +78,37 @@ async fn the_site_serves_and_builds() {
     for route in ["/playground", "/docs/quickstart", "/examples", "/docs/comparison"] {
         assert_eq!(get(&router, route).await.0, StatusCode::OK, "{route}");
     }
+    let (_, examples, _) = get(&router, "/examples").await;
+    let mut rest = examples.as_str();
+    for name in [
+        "hello",
+        "todos",
+        "account-demo",
+        "lending-library",
+        "checklist",
+        "tests",
+    ] {
+        let link = format!("https://github.com/nicholas-johnson/perk/tree/main/examples/{name}\"");
+        rest = rest
+            .split_once(&link)
+            .unwrap_or_else(|| panic!("Missing or misplaced {name}"))
+            .1;
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples")
+            .join(name);
+        assert!(
+            directory.join("README.md").is_file(),
+            "missing guide for {name}"
+        );
+        if name != "tests" {
+            for route in ["index.perk", "index.native.perk"] {
+                assert!(
+                    directory.join("src/routes").join(route).is_file(),
+                    "missing {name}/{route}"
+                );
+            }
+        }
+    }
     assert!(home.contains("generated · render()"), "the landing page shows the compiler's output");
     assert!(home.contains("href=\"/benchmark/\">Benchmark</a>"), "the header links the benchmark");
     assert!(page.contains("href=\"/benchmark/\">Benchmark</a>"), "docs pages share that header");

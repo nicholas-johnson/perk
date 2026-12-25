@@ -397,6 +397,28 @@ class AppModelTest {
     }
 
     @Test
+    fun sameScreenRedirectReloadsAfterLogoutOrSessionReplacement() = runTest {
+        for (replacement in listOf(null, "fresh")) {
+            val server = FakeServer()
+            val token = replacement?.let { "\"$it\"" } ?: "null"
+            server.answer = { if (it.method == "POST") 200 to """{"redirect":"/todos","token":$token}""" else 200 to tasks }
+            val tokens = MemoryTokenStore("stale")
+            val app = app(server, tokens)
+            advanceUntilIdle()
+            app.open("/todos", app.stack[0])
+            advanceUntilIdle()
+            val privateScreen = app.stack.last()
+            app.post(if (replacement == null) "/logout" else "/add", emptyList(), privateScreen)
+            advanceUntilIdle()
+            assertEquals(replacement, tokens.token)
+            assertEquals(ScreenSession.Phase.Ready, app.stack.last().phase)
+            assertEquals("GET /todos/__data.json?__client=native", server.lines.last())
+            assertEquals(replacement?.let { "Bearer $it" }, server.requests.last().headers["Authorization"])
+            assertTrue(privateScreen.tree.isEmpty())
+        }
+    }
+
+    @Test
     fun a401OpensTheLoginScreenInPlaceOfTheOneThatNeededAUser() = runTest {
         val server = FakeServer()
         server.answer = { 401 to """{"error":"Please sign in."}""" }

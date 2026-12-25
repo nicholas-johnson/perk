@@ -1,0 +1,27 @@
+name: Validate the profile and switch demo users
+steps:
+  - goto: /
+  - click: { button: Your account }
+  - click: { button: Sign in as Alice }
+  - expect: { text: "Hello, Alice Liddell" }
+  - fill: { label: Display name, value: "ThisDisplayNameIsDeliberatelyLongerThanTheSixtyCharacterLimitForThisApp", nativeErase: 0 }
+  - click: { button: Save }
+  - expect: { text: "Display name must be 1 to 60 characters." }
+  - click: { button: OK }
+  - expect: { text: "Hello, Alice Liddell" }
+  - click: { button: Discard draft }
+  - fill: { label: Display name, value: Ada, nativeErase: 0 }
+  - click: { button: Save }
+  - expect: { text: "Hello, Ada" }
+  - expect: { text: Downloaded March invoice, visible: false }
+  - click: { button: Show recent activity }
+  - expect: { text: Downloaded March invoice }
+  - click: { button: Sign out }
+  - click: { button: Your account }
+  - click: { button: Sign in as Bob }
+  - expect: { text: "Hello, Bob Marley" }
+  - click: { button: Show recent activity }
+  - expect: { text: Invited a teammate }
+  - expect: { text: Downloaded March invoice, visible: false }
+  - expect: { text: "Hello, Ada", visible: false }
+  - click: { button: Sign out }

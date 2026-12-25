@@ -72,11 +72,15 @@
       {#if sync.online}<Text>Connected</Text>{:else}<Text message="offline">Offline</Text>{/if}
       <Text animate format="plural" value={sync.pending} one="# pending edit" other="# pending edits" />
     </Row>
+    {#if sync.conflicts.length > 0}
+      <Text>Review the changes at the top of the list before adding a task.</Text>
+    {:else}
       <Picker label="Show" options={choices} labels={labels} bind:value={filter} />
       <Row>
         <TextField label="New task" bind:value={draft} onsubmit={add} />
         <Button onclick={add} disabled={draft === ""}>Add</Button>
       </Row>
+    {/if}
       {#if message}<Text>{message}</Text>{/if}
       {#if selected}
         <TextField label="Rename task" bind:value={editing} onsubmit={rename} />
@@ -105,7 +109,7 @@
           <Stack>
             <Text selectable>{task.title} {task.pending ? "· pending" : ""}</Text>
             <Row adaptive>
-              <Button onclick={() => finish(task.id, !task.done, task.revision, task.pendingOp ?? "")}>{task.done ? "Reopen" : "Done"}</Button>
+              <Button label={(task.done ? "Reopen: " : "Mark done: ") + task.title} onclick={() => finish(task.id, !task.done, task.revision, task.pendingOp ?? "")}>{task.done ? "Reopen" : "Done"}</Button>
               <Button onclick={() => star(task.id, !task.starred, task.revision, task.pendingOp ?? "")}>{task.starred ? "Unstar" : "Star"}</Button>
               <Button onclick={() => edit(task.id, task.title, task.revision, task.pendingOp ?? "")}>Edit</Button>
               <Button onclick={() => share(task.title)}>Share</Button>

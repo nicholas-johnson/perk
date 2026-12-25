@@ -1,11 +1,19 @@
-name: Counter feedback on every platform
+name: Local greeting and counter
 native:
-  ios: { Increase: One more }
-  android: { Increase: One more }
+  ios: { Increase: One more, Decrease: One less, "What should I call you?": Your name }
+  android: { Increase: One more, Decrease: One less, "What should I call you?": Your name }
 steps:
   - goto: /
   - expect: { text: "Hello, world.", visible: true }
   - click: { button: Increase }
   - expect: { text: "That's one.", visible: true }
+  - click: { button: Decrease }
+  - expect: { button: Decrease, disabled: true }
+  - expect: { button: Reset, disabled: true }
+  - click: { button: Increase }
   - click: { button: Reset }
   - expect: { text: "Press + to count.", visible: true }
+  - fill: { label: "What should I call you?", value: Ada, nativeErase: 0 }
+  - expect: { text: "Hello, Ada.", visible: true }
+  - fill: { label: "What should I call you?", value: "", nativeErase: 3 }
+  - expect: { text: "Hello, world.", visible: true }

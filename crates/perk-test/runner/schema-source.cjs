@@ -46,7 +46,7 @@ function target(properties = {}, required = [], assertion = false) {
 const commands = {
   goto: str,
   click: target(),
-  fill: target({ value: { type: 'string' } }, ['value']),
+  fill: target({ value: { type: 'string' }, nativeErase: { type: 'integer', minimum: 0 } }, ['value']),
   press: { anyOf: [str, target({ key: str }, ['key'])] },
   select: target({ value: str }, ['value']),
   offline: bool,

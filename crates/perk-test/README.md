@@ -200,6 +200,11 @@ The portable steps include launch (`goto: /`), click, fill, key press and
 visibility and enabled-state assertions. Native selectors use accessible text
 or a test ID. Use `native.ios` and `native.android` to map differences in
 accessible names as in `examples/hello/tests/shared/greeting.test.yaml`.
+In a shared assertion, `testId` and `text` must match the same element.
+For a field known to start empty, use `fill: { label: Name, value: Ada, nativeErase: 0 }`
+to skip Maestro's erase step. A positive count sends that many backspaces
+before typing. Omitting the count retains the 1,000 character default. The
+browser always replaces the entire value.
 Use `--timeout` in milliseconds for slower emulators. Native reports count launches, interactions and assertions completed in
 the selected scenarios from Maestro's command records. Browser reports
 measure application code paths against the compiler manifest.

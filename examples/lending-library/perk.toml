@@ -1,0 +1,7 @@
+[server]
+addr = "127.0.0.1:3033"
+
+[native]
+name = "Lending Library"
+id = "dev.perk.library"
+accent = "#205047"

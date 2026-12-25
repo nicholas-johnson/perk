@@ -11,3 +11,11 @@ Open Inspection to take or choose photos. Restart before attaching them, then sa
 Messages uses its own partitioned collection. Send messages from both devices, load older pages, and restart with a draft. Each team is public. Use synthetic data.
 
 See the [0.19 guide](../../site/src/routes/docs/perk-0-19.md) for revisions, sync, access expiry and migration.
+
+## Pair the browser and phone
+
+Open the [online editor](http://127.0.0.1:3032) and choose the same team as the phone. Add “Milk” in the browser. After the phone receives it, disconnect the phone, rename the task and reopen the app. Rename it differently in the browser. Reconnect and choose a title on the phone. Refresh the browser to check the result.
+
+The [online editor](src/routes/index.perk) submits the revision shown to the user. The [Rust actions](src/sources.rs) share the phone’s collection and validation rules. A stale rename shows a warning. Independent Done and Star changes can merge automatically.
+
+Run `node examples/tests/run.cjs --app checklist` after [test setup](../tests). The [paired test](../tests/paired.cjs) drops only the phone’s connection to a disposable server, restarts the app with its data intact and checks both conflict choices.

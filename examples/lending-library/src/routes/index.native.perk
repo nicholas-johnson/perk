@@ -1,0 +1,43 @@
+<script>
+  import { catalogue } from "$sources";
+</script>
+<Screen title="Lending Library">
+  <Scroll>
+    <Stack class="page">
+      <DataSource source={catalogue} load="server" let:data>
+        {#if data.reader}
+          <Row>
+            <Text class="reader">Reading as {data.reader}</Text>
+            <Button action="/leave">Sign out</Button>
+          </Row>
+          {#each data.books as book (book.id)}
+            <Stack class="book">
+              <Text class="title">{book.title}</Text>
+              <Text>{book.author}</Text>
+              <Text>{book.status}</Text>
+              {#if book.available}
+                <Button class="borrow" action="/borrow" fields={{ book: book.id, revision: book.revision }}>{book.button}</Button>
+              {:else if book.mine}
+                <Button action="/return" fields={{ book: book.id, revision: book.revision }}>{book.button}</Button>
+              {/if}
+            </Stack>
+          {/each}
+          <Button action="/refresh">Check availability</Button>
+        {:else}
+          <Text class="title">Two readers, one copy</Text>
+          <Text>Pick a demo reader. Open the library as the other reader in your browser and try to borrow the same book.</Text>
+          <Button action="/join" fields={{ reader: "Alice" }}>Read as Alice</Button>
+          <Button action="/join" fields={{ reader: "Bob" }}>Read as Bob</Button>
+        {/if}
+      </DataSource>
+    </Stack>
+  </Scroll>
+</Screen>
+<style>
+  Stack.page { padding: 20; gap: 18; }
+  Row { align: center; justify: between; }
+  Text.reader { role: caption; }
+  Stack.book { gap: 6; padding: 14; background: surface; }
+  Text.title { role: title; }
+  Button.borrow { background: accent; }
+</style>

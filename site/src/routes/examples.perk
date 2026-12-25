@@ -16,11 +16,19 @@
       <a class="card" href="/playground/?sample=static"><span class="num">04</span><h3>Static article</h3><p>Inspect the Rust output and see why this page ships no JavaScript.</p></a>
     </div>
   </section>
-  <section class="index-section"><h2>Complete projects on GitHub</h2>
+  <section class="index-section"><h2>Five apps for web, iOS and Android</h2>
+    <p>Try the projects in order. Each one includes its source, a short guide and automated tests.</p>
     <div class="cards tutorials">
-      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/hello"><h3>Hello</h3><p>Build the same greeting and counter for web and mobile.</p></a>
-      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/todos"><h3>To-do list</h3><p>Handle form posts and filter tasks without page JavaScript.</p></a>
-      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/account-demo"><h3>Account settings</h3><p>Sign in, edit a profile and load recent activity on demand.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/hello"><span class="num">01</span><h3>Hello</h3><p>Bind a name to a greeting and watch the counter disable its controls at zero.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/todos"><span class="num">02</span><h3>Todos</h3><p>Add and complete tasks in a private list. Try the web filters with JavaScript off.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/account-demo"><span class="num">03</span><h3>Account</h3><p>Edit a profile, load activity on demand and switch between demo users.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/lending-library"><span class="num">04</span><h3>Lending Library</h3><p>Try to borrow the last copy of a book from a browser and a phone.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/checklist"><span class="num">05</span><h3>Offline Checklist</h3><p>Edit the same task in a browser and on an offline phone. Reconnect and decide which title to keep.</p></a>
+      <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/tests"><span class="num">Tests</span><h3>Run the suite</h3><p>Run a single example or pair a browser with an iOS simulator or Android emulator.</p></a>
+    </div>
+  </section>
+  <section class="index-section"><h2>More projects on GitHub</h2>
+    <div class="cards tutorials">
       <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/streaming"><h3>Activity feed</h3><p>Compare streamed, buffered and client-loaded responses.</p></a>
       <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/navigation"><h3>Reading room</h3><p>Keep shared layout state across route changes.</p></a>
       <a class="card" href="https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls"><h3>Native controls</h3><p>Explore typed screens for SwiftUI and Jetpack Compose.</p></a>

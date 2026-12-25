@@ -67,6 +67,43 @@ test('native scenarios use literal aliases and count only completed steps', () =
   assert.equal(native.summary([{ steps }]).assertions.covered, 0);
 });
 
+test('fill can skip or bound native keypresses without shifting coverage', () => {
+  const native = require('./native.cjs');
+  const spec = { name: 'Name', steps: [
+    { fill: { label: 'Name', value: 'Ada', nativeErase: 0 } },
+    { fill: { label: 'Name', value: '', nativeErase: 3 } },
+    { expect: { text: 'Ready' } },
+  ] };
+  assert.ok(validate(spec));
+  const commands = require('yaml').parseAllDocuments(native.flow(spec, 'demo', 'android'))[1].toJS();
+  assert.equal(commands.length, 5);
+  assert.deepEqual(commands[1], { inputText: 'Ada' });
+  assert.deepEqual(commands[3], { eraseText: 3 });
+  const records = commands.map((command, i) => ({
+    command, metadata: { depth: 0, status: i === 4 ? 'FAILED' : 'COMPLETED' },
+  }));
+  assert.deepEqual(native.coverage(spec, records).map(s => s.hit), [true, true, false]);
+  spec.steps[0].fill.nativeErase = -1;
+  assert.equal(validate(spec), false);
+});
+
+test('native assertions require ID and literal text on the same element', () => {
+  const { flow } = require('./native.cjs');
+  const spec = { name: 'Loan', steps: [{ expect: { testId: 'book.1', text: 'Taken.' } }] };
+  assert.ok(validate(spec));
+  for (const platform of ['ios', 'android']) {
+    for (const timeout of [0, 5000]) {
+      const [command] = require('yaml').parseAllDocuments(flow(spec, 'dev.perk.demo', platform, timeout))[1].toJS();
+      const selector = command.assertVisible ?? command.extendedWaitUntil.visible;
+      assert.deepEqual(selector, { id: '^book\\.1$', text: '^Taken\\.$' });
+      assert.equal(new RegExp(selector.text).test('Available'), false);
+      assert.equal(new RegExp(selector.text).test('Taken.'), true);
+    }
+  }
+  spec.steps[0].expect.visible = false;
+  assert.throws(() => flow(spec, 'dev.perk.demo', 'ios'), /hidden native element/);
+});
+
 test('line and branch report keeps each arm of a conditional', () => {
   const { lcov } = require('./reports.cjs');
   const items = [true, false].map((hit) => ({ file: 'page.perk', line: 4, kind: 'branches', hit }));
