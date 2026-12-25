@@ -1,5 +1,10 @@
 package dev.perk.ui
 
+import android.app.*
+import android.content.Context
+import android.content.BroadcastReceiver
+import android.os.Build
+import android.net.Uri
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -25,13 +30,108 @@ internal class DeviceActions(private val activity: ComponentActivity) {
         pending = null
     }
 
-    fun dispose() { pending?.complete(false); pending = null }
+    private var biometrics: CancellationSignal? = null
+    private var generation = 0
+    fun dispose() {
+        pending?.complete(false)
+        pending = null
+        biometrics?.cancel()
+        biometrics = null
+        generation++
+    }
+
+    fun reset() {
+        dispose()
+        activity.stopService(Intent(activity, PerkSessionService::class.java))
+        PerkSessionService.latest = outcome("stopped")
+    }
+
+    private suspend fun biometric(): Json {
+        if (Build.VERSION.SDK_INT < 28 || biometrics != null) return outcome("unavailable")
+        val reply = CompletableDeferred<Json>()
+        val signal = CancellationSignal()
+        biometrics = signal
+        val executor = ContextCompat.getMainExecutor(activity)
+        try {
+            val prompt = android.hardware.biometrics.BiometricPrompt.Builder(activity)
+                .setTitle("Verify your identity")
+                .setNegativeButton("Cancel",executor) { _,_ -> reply.complete(outcome("cancelled")) }
+                .build()
+            prompt.authenticate(signal,executor,object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+                    reply.complete(outcome(if (biometrics === signal) "success" else "cancelled"))
+                }
+                override fun onAuthenticationError(code: Int, message: CharSequence) {
+                    reply.complete(outcome(when(code){5,10,13 -> "cancelled"; 7,9 -> "denied"; else -> "unavailable"}))
+                }
+            })
+            return reply.await()
+        } finally { if (biometrics === signal) biometrics = null; signal.cancel() }
+    }
+
+    private suspend fun reminder(input:Json,cancel:Boolean):Json {
+        val id = (if (cancel) input.string else input["id"]?.string)?.takeIf {it.isNotBlank()} ?: return outcome("invalid")
+        val notification = Intent(activity,ReminderReceiver::class.java)
+            .setData(Uri.fromParts("perk-reminder",id,null))
+            .putExtra("id",id).putExtra("route",input["route"]?.string ?: "/")
+            .putExtra("title",input["title"]?.string).putExtra("body",input["body"]?.string)
+        val alarms = activity.getSystemService(AlarmManager::class.java) ?: return outcome("unavailable")
+        val notifications = activity.getSystemService(NotificationManager::class.java) ?: return outcome("unavailable")
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        if (cancel) {
+            alarms.cancel(PendingIntent.getBroadcast(activity,0,notification,flags))
+            notifications.cancel(id,23)
+            return outcome("success")
+        }
+        val seconds = input["seconds"]?.number ?: return outcome("invalid")
+        if (seconds < 1 || input["title"]?.string.isNullOrEmpty()) return outcome("invalid")
+        if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (pending != null) return outcome("unavailable")
+            val result = CompletableDeferred<Boolean>()
+            pending = result
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (!result.await()) return outcome("denied")
+        }
+        if (!notifications.areNotificationsEnabled()) return outcome("denied")
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+(seconds*1000).toLong(),
+            PendingIntent.getBroadcast(activity,0,notification,flags))
+        return outcome("success")
+    }
 
     suspend fun run(name: String, args: List<Json>): Json {
         if (activity.isFinishing || activity.isDestroyed) return outcome("cancelled")
         val input = args.firstOrNull()
         return try {
             when (name) {
+                "directions" -> {
+                    val lat = input?.get("latitude")?.number ?: return outcome("invalid")
+                    val lon = input["longitude"]?.number ?: return outcome("invalid")
+                    if (kotlin.math.abs(lat)>90 || kotlin.math.abs(lon)>180) return outcome("invalid")
+                    activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:$lat,$lon?q=$lat,$lon")))
+                    outcome("presented")
+                }
+                "biometric" -> biometric()
+                "notify","cancelNotification" -> reminder(input ?: return outcome("invalid"),name=="cancelNotification")
+                "locationStatus" -> PerkSessionService.latest
+                "audioControl" -> PerkSessionService.control(input?.get("action")?.string)
+                "stopLocation" -> PerkSessionService.stopTracking()
+                "startLocation","playAudio" -> {
+                    val epoch = generation
+                    val service = Intent(activity,PerkSessionService::class.java).setAction(name)
+                    if (name=="startLocation") {
+                        val reading = location()
+                        if (epoch!=generation) return outcome("cancelled")
+                        if (reading["status"]?.string!="success") return reading
+                        service.putExtra("distance",(input?.get("distance")?.number ?: 25.0).coerceAtLeast(5.0))
+                        PerkSessionService.latest = reading
+                    } else {
+                        val src = input?.get("src")?.string ?: return outcome("invalid")
+                        if (Uri.parse(src).scheme!="https" || Uri.parse(src).host.isNullOrBlank()) return outcome("invalid")
+                        service.putExtra("src",src)
+                    }
+                    activity.startForegroundService(service)
+                    outcome("started")
+                }
                 "copy" -> {
                     val text = input?.string ?: return outcome("invalid")
                     activity.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Text", text))
@@ -60,6 +160,7 @@ internal class DeviceActions(private val activity: ComponentActivity) {
                 else -> outcome("unavailable")
             }
         } catch (_: SecurityException) { outcome("denied") }
+          catch (_: IllegalStateException) { outcome("unavailable") }
           catch (_: android.content.ActivityNotFoundException) { outcome("unavailable") }
     }
 
@@ -88,4 +189,125 @@ internal class DeviceActions(private val activity: ComponentActivity) {
             withTimeoutOrNull(30000) { reading.await() } ?: outcome("unavailable")
         } finally { signal.cancel() }
     }
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val id = intent.getStringExtra("id") ?: return
+        val open = Intent(context,PerkActivity::class.java).setAction("dev.perk.REMINDER")
+            .setData(intent.data).putExtra("route",intent.getStringExtra("route"))
+        manager.createNotificationChannel(NotificationChannel("reminders","Reminders",NotificationManager.IMPORTANCE_DEFAULT))
+        val notice = Notification.Builder(context,"reminders").setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(intent.getStringExtra("title")).setContentText(intent.getStringExtra("body"))
+            .setContentIntent(PendingIntent.getActivity(context,0,open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true).build()
+        if (manager.areNotificationsEnabled()) manager.notify(id,23,notice)
+    }
+}
+
+/** A running service belongs to the app and survives an activity recreation. */
+class PerkSessionService : Service(), android.location.LocationListener {
+    private var player: android.media.MediaPlayer? = null
+    private var tracking = false
+    private var prepared = false
+    private var status = "stopped"
+    private val location get() = requireNotNull(getSystemService(LocationManager::class.java))
+    override fun onBind(intent:Intent?) = null
+
+    override fun onLocationChanged(p:android.location.Location) {
+        if (tracking) latest = outcome("success", Json.Obj(mapOf("latitude" to Json.Num(p.latitude),
+            "longitude" to Json.Num(p.longitude),"accuracy" to Json.Num(p.accuracy.toDouble()))))
+    }
+    override fun onProviderDisabled(provider:String) { latest = outcome("unavailable") }
+    override fun onProviderEnabled(provider:String) {}
+    @Deprecated("Legacy Android")
+    override fun onStatusChanged(provider:String?,status:Int,extras:android.os.Bundle?) {}
+
+    private fun update() {
+        if (!tracking && player==null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
+        val notifications = requireNotNull(getSystemService(NotificationManager::class.java))
+        notifications.createNotificationChannel(NotificationChannel("active","Ongoing activities",NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this,0,Intent(this,PerkSessionService::class.java).setAction("stop"),PendingIntent.FLAG_IMMUTABLE)
+        val label = if (tracking && player!=null) "Location and audio active" else if (tracking) "Location active" else "Audio active"
+        val notice = Notification.Builder(this,"active").setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(label).setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Stop",stop).build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            val flags = (if (tracking) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0) or
+                (if (player!=null) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+            startForeground(47,notice,flags)
+        } else startForeground(47,notice)
+    }
+    @android.annotation.SuppressLint("MissingPermission")
+    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
+        active = this
+        try {
+            when (intent?.action) {
+                "playAudio" -> {
+                    player?.release()
+                    prepared = false
+                    status = "loading"
+                    val p = android.media.MediaPlayer()
+                    player = p
+                    update()
+                    p.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+                    p.setDataSource(requireNotNull(intent.getStringExtra("src")))
+                    p.setOnPreparedListener { if (player === it) {prepared=true;it.start();status="playing"} }
+                    p.setOnCompletionListener { if (player === it) control("stop") }
+                    p.setOnErrorListener { item,_,_ -> if (player === item) {control("stop");status="failed"};true }
+                    p.prepareAsync()
+                }
+                "startLocation" -> {
+                    tracking=true
+                    update()
+                    location.requestLocationUpdates(LocationManager.NETWORK_PROVIDER,5000L,
+                        intent.getDoubleExtra("distance",25.0).toFloat(),this)
+                }
+                else -> stopSelf()
+            }
+        } catch (_:Exception) { stopSelf() }
+        return START_NOT_STICKY
+    }
+    override fun onDestroy() {
+        if (tracking) location.removeUpdates(this)
+        player?.release()
+        if (active===this) {active=null;latest=outcome("stopped")}
+        super.onDestroy()
+    }
+    companion object {
+        private var active: PerkSessionService? = null
+        var latest = outcome("stopped")
+        fun stopTracking():Json {
+            active?.run { if (tracking) location.removeUpdates(this);tracking=false;update() }
+            latest = outcome("stopped")
+            return latest
+        }
+        fun control(action:String?):Json {
+            val service = active ?: return outcome("stopped")
+            with(service) {
+                val p = player ?: return outcome(status)
+                when(action) {
+                    "stop" -> {p.release();player=null;status="stopped";prepared=false;update()}
+                    "pause" -> if (prepared) {p.pause();status="paused"}
+                    "resume" -> if (prepared) {p.start();status="playing"}
+                    "status" -> Unit
+                    else -> return outcome("invalid")
+                }
+                return outcome(status)
+            }
+        }
+    }
+}
+
+class PerkTransferService : Service() {
+    override fun onBind(intent: Intent?) = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("uploads", "Uploads", NotificationManager.IMPORTANCE_LOW))
+        startForeground(4279, Notification.Builder(this, "uploads")
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setContentTitle("Uploading attachments").setOngoing(true).build())
+        return START_NOT_STICKY
+    }
+    override fun onTimeout(startId:Int, fgsType:Int) { stopSelf() }
 }

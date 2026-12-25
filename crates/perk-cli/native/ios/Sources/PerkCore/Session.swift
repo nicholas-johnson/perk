@@ -330,12 +330,22 @@ public final class ScreenSession: Identifiable {
 
     public private(set) var running = Set<String>()
     private var editorGeneration = 0
+    private var busySlots=[String:String]()
+    private var responses=[String:UUID]()
 
-    private func connect(_ local: LocalCollection, force: Bool = false) {
+    func connect(_ local: LocalCollection, force: Bool = false) {
         local.connect(client, force: force, blocked: { [weak app] failure in
             if case .unauthorized = failure { app?.lockDevice() }
             else if let screen = app?.stack.last { _ = app?.handle(failure, from: screen) }
-        }, changed: { [weak app] in app?.stack.last?.rebuild() })
+        }, changed: { [weak app] in app?.transferChanged(); app?.stack.last?.rebuild() })
+    }
+
+    public func capture(_ upload:Upload, for widget:ResolvedWidget) async -> Bool {
+        guard let name=widget.attr("collection"), let store=collections[name],
+              let id=await store.capture(upload.data), collections[name] === store else {return false}
+        rebuild()
+        send(id:widget.id,event:"file",value:id)
+        return true
     }
 
     private func perform(_ effect: String, _ args: [JSON]) async -> JSON? {
@@ -343,7 +353,7 @@ public final class ScreenSession: Identifiable {
         let target = args.first?.string ?? ""
         switch effect {
         case "lock": app.lockDevice(); return nil
-        case "put", "delete", "resolve", "sync", "read", "query":
+        case "put", "delete", "resolve", "sync", "read", "query", "cancelTransfer", "retryTransfer", "discardFile":
             guard let collection = collections[target] else { return .outcome("locked") }
             let reply = await collection.edit(effect, [.string(collection.name)] + args.dropFirst())
             if effect == "query" {return reply}
@@ -363,17 +373,30 @@ public final class ScreenSession: Identifiable {
         }
     }
 
-    private func invoke(_ program: ActionProgram) {
+    private func invoke(_ program: ActionProgram, bound:Bound) {
         var snapshot = screen
         let epoch = client.generation
         let token = client.tokens.token
         let generation = editorGeneration
         let mounts = program.arguments.filter { $0.0.hasPrefix("@") }.map { ($0.1.text, screen?.mounts[$0.1.text]) }
-        let key = program.key + mounts.compactMap { $0.1?.uuidString }.joined()
+        let key = bound.actionKey.map { "key:" + $0 } ?? (program.key + mounts.compactMap { $0.1?.uuidString }.joined())
         guard !paused, running.insert(key).inserted else { return }
+        let busy=bound.busy
+        if let busy {
+            busySlots[key]=busy
+            screen?.set(busy,.bool(true))
+            snapshot?.set(busy,.bool(true))
+            rebuild(changed:[busy])
+        }
         Task { [weak self] in
             guard let self else { return }
-            defer { running.remove(key) }
+            defer {
+                running.remove(key)
+                if let slot=busySlots.removeValue(forKey:key), generation==editorGeneration, !busySlots.values.contains(slot) {
+                    screen?.set(slot,.bool(false))
+                    rebuild(changed:[slot])
+                }
+            }
             await program.run(read: {
                 guard !self.paused, self.editorGeneration == generation, self.client.generation == epoch,
                       self.client.tokens.token == token,
@@ -394,7 +417,7 @@ public final class ScreenSession: Identifiable {
     public func send(id: String, event: String, value: String? = nil) {
         guard var s = screen else { return }
         if let bound = resolved.handlers[id + " " + event], bound.handler["run"] != nil {
-            if let program = ActionProgram(bound, source: s, value: value) { invoke(program) }
+            if let program = ActionProgram(bound, source: s, value: value) { invoke(program,bound:bound) }
             return
         }
         if s.dispatch(resolved, id: id, event: event, value: value) {
@@ -447,10 +470,14 @@ public final class ScreenSession: Identifiable {
               let body = widget.attrs["body"] else { return }
         let slot = widget.attr("$owner") ?? name
         let mount = screen?.mounts[slot]
-        let key = widget.attr("key").map { action + ":" + $0 }
+        let key = widget.attr("key").map {"key:" + $0} ?? action + (body.encoded ?? "")
+        guard !running.contains(key) else {return}
+        let ticket=UUID()
+        responses[name]=ticket
+        let generation=editorGeneration
         screen?.set(name, .obj(["status": .str("submitting")]))
         rebuild()
-        guard let result = await command(action, body: body, key:key), mount == screen?.mounts[slot] else { return }
+        guard let result = await command(action, body: body, key:key), mount == screen?.mounts[slot], generation==editorGeneration, responses[name]==ticket else { return }
         screen?.set(name, Val(json: result))
         if result["status"]?.string == "success", let source = widget.attr("invalidate") {
             refresh(source: source)
@@ -514,7 +541,7 @@ public final class ScreenSession: Identifiable {
                     if let store = app.collections[id] { collections[name] = store; connect(store) }
                 }
                 if let store = collections[name] {
-                    if changed.isEmpty {store.apply(to:&screen,binding:spec)}
+                    if changed.isEmpty || spec["query"]?.string != nil {store.apply(to:&screen,binding:spec)}
                 } else {
                     screen.set(name, .list([]))
                     screen.set(status, .obj(["locked":.bool(true)]))
@@ -527,8 +554,10 @@ public final class ScreenSession: Identifiable {
             }
             sharedLoaded = true
         }
-        let reuse = changed.isEmpty ? nil : resolved
-        var next = screen.mounted(entries, width: windowWidth, previous: reuse, changed: changed)
+        let reuse = resolved
+        var invalidated=changed
+        if !changed.isEmpty, let spec=document?["storage"]?["collection"], spec["query"]?.string != nil, let key=spec["name"]?.string {invalidated.insert(key)}
+        var next = screen.mounted(entries, width: windowWidth, previous: reuse, changed: invalidated)
         // A server source's answer belongs to the arguments its
         // `<DataSource>` has when it is first reached. One source can sit
         // inside another, so this repeats until nothing new is reached.

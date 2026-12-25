@@ -10,6 +10,7 @@ struct DownloadWidget: View {
     @State private var work: Task<Void, Never>?
     @State private var status = "idle"
     @State private var fraction = 0.0
+    @State private var photo: UIImage?
     @State private var preview: String?
 
     private var store: DownloadStore { app.client.downloads }
@@ -26,7 +27,10 @@ struct DownloadWidget: View {
                     Button("Pause") { stop() }
                 } else if status == "ready" {
                     Button("Open") {
-                        do { preview = try store.preview(src, limit: limit) }
+                        do {
+                            photo = try store.imageData(src,limit:limit).flatMap{UIImage(data:$0)}
+                            preview = photo == nil ? try store.preview(src, limit: limit) : ""
+                        }
                         catch { report("failed") }
                     }
                 } else {
@@ -47,15 +51,19 @@ struct DownloadWidget: View {
         .modifier(Styled(style: Style(w)))
         .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
             NavigationStack {
-                ScrollView { Text(verbatim: preview ?? "").padding() }
+                ScrollView {
+                    if let photo {Image(uiImage:photo).resizable().scaledToFit()}
+                    else {Text(verbatim: preview ?? "").padding()}
+                }
                     .navigationTitle(label)
                     .toolbar { Button("Close") { preview = nil } }
             }.privacySensitive()
         }
+        .onChange(of:src) { _, _ in stop(); photo=nil;preview=nil;report(store.status(src,limit:limit)) }
         .onAppear { report(store.status(src, limit: limit)) }
-        .onDisappear { preview = nil; stop() }
+        .onDisappear { photo=nil; preview = nil; stop() }
         .onChange(of: scene) { _, phase in
-            if phase == .background { preview = nil; stop() }
+            if phase == .background { photo=nil; preview = nil; stop() }
         }
     }
 

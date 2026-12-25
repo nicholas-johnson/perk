@@ -106,6 +106,8 @@ pub const GRADLEW_BAT: &str = include_str!("../../native/android/gradlew.bat");
 pub const GRADLE_WRAPPER_JAR: &[u8] = include_bytes!("../../native/android/gradle/wrapper/gradle-wrapper.jar");
 pub const GRADLE_WRAPPER_PROPERTIES: &str = include_str!("../../native/android/gradle/wrapper/gradle-wrapper.properties");
 
+pub const IOS_MAP: &[(&str, &str)] = embed!("ios/Sources/PerkUI": "MapWidget.swift");
+pub const ANDROID_MAP: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui": "MapWidget.kt");
 pub const IOS_DOWNLOAD: &[(&str, &str)] = embed!("ios/Sources/PerkUI": "DownloadWidget.swift");
 pub const IOS_STORE: &[(&str, &str)] = embed!("ios/Sources/PerkUI": "Purchases.swift");
 pub const ANDROID_DOWNLOAD: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui": "DownloadWidget.kt");
@@ -138,9 +140,9 @@ mod tests {
     #[test]
     fn every_runtime_source_is_embedded() {
         assert_eq!(embedded(&[IOS_CORE, IOS_WEB_CORE].concat()), on_disk("ios/Sources/PerkCore"));
-        assert_eq!(embedded(&[IOS_UI, IOS_WEB_UI, IOS_DOWNLOAD, IOS_STORE].concat()), on_disk("ios/Sources/PerkUI"));
+        assert_eq!(embedded(&[IOS_UI, IOS_MAP, IOS_WEB_UI, IOS_DOWNLOAD, IOS_STORE].concat()), on_disk("ios/Sources/PerkUI"));
         assert_eq!(embedded(&[ANDROID_CORE, ANDROID_WEB_CORE].concat()), on_disk("android/core/src/main/kotlin/dev/perk/core"));
-        assert_eq!(embedded(&[ANDROID_UI, ANDROID_WEB_UI, ANDROID_PUSH, ANDROID_DOWNLOAD, ANDROID_STORE].concat()), on_disk("android/ui/src/main/kotlin/dev/perk/ui"));
+        assert_eq!(embedded(&[ANDROID_UI, ANDROID_MAP, ANDROID_WEB_UI, ANDROID_PUSH, ANDROID_DOWNLOAD, ANDROID_STORE].concat()), on_disk("android/ui/src/main/kotlin/dev/perk/ui"));
     }
 
     /// The wrapper downloads Gradle, so it must say which Gradle it expects.

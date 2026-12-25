@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 /// The running app: the navigation stack, and what a link or an action does
 /// to it. The views in PerkUI draw this and call back into it.
@@ -29,6 +32,17 @@ public final class AppModel {
     @ObservationIgnored private var signingIn: Authentication?
 
     /// A message for an alert, such as why an action failed.
+    @ObservationIgnored public var resetDeviceSessions: () -> Void = {}
+    private func resetServices() {
+        resetDeviceSessions()
+        collections.values.forEach { $0.lock() }
+        collections.removeAll()
+    }
+    public func openReminder(_ path:String) {
+        guard path.hasPrefix("/"), !path.hasPrefix("//"),let current = stack.last,
+              case .screen = Routes.target(manifest.routes,current:current.path,href:path) else {return}
+        open(path,from:current)
+    }
     @ObservationIgnored public var deviceAction: (String, [JSON]) async -> JSON = { _, _ in .outcome("unavailable") }
     @ObservationIgnored public var nativeActions: [String: (JSON) async -> JSON] = [:]
     public var alert: String?
@@ -99,6 +113,7 @@ public final class AppModel {
     }
 
     func lockDevice() {
+        resetServices()
         client.changeProfile(nil)
         client.tokens.token = nil
         collections.values.forEach { $0.lock() }
@@ -125,6 +140,7 @@ public final class AppModel {
                 (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45,46,95].contains($0)
             }) else { return }
         }
+        resetServices()
         client.changeProfile(id)
         for old in stacks.values.joined() { old.closePrivateContent() }
         client.downloads.identityChanged()
@@ -167,6 +183,7 @@ public final class AppModel {
             for old in self.stacks.values.joined() { old.closePrivateContent() }
             self.signingIn = nil
             self.intended = nil
+            self.resetServices()
             self.client.linkHost = host
             self.client.downloads.identityChanged()
             if remember { self.hostDefaults.set(host, forKey: self.hostKey) }
@@ -299,16 +316,41 @@ public final class AppModel {
 
     public private(set) var pollingSuspended = false
 
+    #if os(iOS)
+    @ObservationIgnored private var background: UIBackgroundTaskIdentifier = .invalid
+    #endif
+    func transferChanged() {
+        if pollingSuspended && !collections.values.contains(where: { $0.hasTransfer }) { endTransfer() }
+    }
+    private func endTransfer() {
+        if pollingSuspended {collections.values.forEach {$0.stop()}}
+        #if os(iOS)
+        if background != .invalid {
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
+        #endif
+    }
+
     public func suspendPolling() {
         pollingSuspended = true
-        collections.values.forEach { $0.stop() }
+        #if os(iOS)
+        if background == .invalid && collections.values.contains(where: { $0.hasTransfer }) {
+            background = UIApplication.shared.beginBackgroundTask(withName:"Perk uploads") { [weak self] in
+                Task { @MainActor in self?.endTransfer() }
+            }
+        }
+        #endif
+        collections.values.filter { !$0.hasTransfer }.forEach { $0.stop() }
         stack.last?.suspend()
     }
 
     /// The app came back to the foreground.
     public func resume() {
         pollingSuspended = false
+        endTransfer()
         stack.last?.uncover()
+        for store in collections.values { stack.last?.connect(store) }
     }
 
     /// Posts a `<Button action>` pressed on `session`, and follows the
@@ -324,6 +366,7 @@ public final class AppModel {
         session.posting = false
         if case .failure(.message) = result, previous != client.tokens.token { return false }
         let changed = previous != client.tokens.token
+        if changed {resetServices()}
         if stack.last !== session {
             if case .failure(.unauthorized) = result {
                 _ = handle(.unauthorized, from: session)
@@ -443,6 +486,7 @@ public final class AppModel {
             return true
         case .unauthorized:
             preferences.identityChanged()
+            resetServices()
             notificationIdentityChanged?(false)
             // The login screen takes the place of the screen that needed a
             // user, so going back does not land on it again.

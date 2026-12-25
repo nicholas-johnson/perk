@@ -278,8 +278,8 @@ widgets! {
         ["onstatus", "onplay", "onpause", "onended", "onerror", "ontimeupdate", "ondurationchange", "onseeked", "onprogress"], None;
     "Avatar" => ["class", "src", "alt"], [], None;
     "Badge" => ["class"], [], Text;
-    "Button" => ["key", "confirmLeave", "command", "result", "invalidate", "refresh", "profile", "action", "reset", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
-    "Camera" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
+    "Button" => ["busy", "key", "confirmLeave", "command", "result", "invalidate", "refresh", "profile", "action", "reset", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
+    "Camera" => ["collection", "accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
     "Carousel" => ["class"], [], Any;
     "Checkbox" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
     "Confirm" => ["class", "open", "title", "message"], ["oninput", "onconfirm", "oncancel"], None;
@@ -288,16 +288,17 @@ widgets! {
     "Disclosure" => ["class", "open", "label"], ["oninput"], Any;
     "Divider" => ["class"], [], None;
     "Download" => ["class", "label", "src", "maxBytes"], ["onprogress", "onstatus"], None;
-    "FilePicker" => ["accept", "action", "class", "fields", "label", "maxBytes", "name", "stream"], ["onstatus", "onprogress"], None;
+    "FilePicker" => ["collection", "accept", "action", "class", "fields", "label", "maxBytes", "name", "stream"], ["onfile", "onstatus", "onprogress"], None;
     "Grid" => ["class", "columns", "minColumnWidth"], [], Any;
     "Icon" => ["class", "name", "label"], [], None;
     "Image" => ["alt", "class", "src"], [], None;
     "List" => ["class"], [], Any;
     "Menu" => ["class", "label"], [], Any;
+    "Map" => ["class","label","latitude","longitude","zoom","markers","tiles","attribution"], ["onselect"], None;
     "NativeView" => ["name", "props", "events"], [], None;
     "Overlay" => ["class"], [], Any;
     "Pager" => ["class"], [], Any;
-    "PhotoPicker" => ["accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onstatus"], None;
+    "PhotoPicker" => ["collection", "accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
     "Picker" => ["class", "label", "value", "disabled", "readonly", "options", "labels"], ["oninput"], None;
     "Preference" => ["action", "key", "retry", "retryable", "scope", "value"], ["oninput", "onsaved", "onstatus"], None;
     "Progress" => ["class", "label", "value"], [], None;
@@ -305,7 +306,7 @@ widgets! {
     "RestorePurchases" => ["class", "label", "product", "action"], ["onstatus"], None;
     "RadioGroup" => ["class", "label", "value", "disabled", "readonly", "options", "labels"], ["oninput"], None;
     "Row" => ["adaptive", "class", "href"], [], Any;
-    "Screen" => ["class", "title", "theme", "collection", "collections", "collectionId", "publication", "sync", "syncState", "live", "shared", "confirmLeave", "messages"], [], Any;
+    "Screen" => ["class", "title", "theme", "collection", "collections", "collectionId", "query", "publication", "sync", "syncState", "live", "shared", "confirmLeave", "messages"], [], Any;
     "Scroll" => ["class", "horizontal"], [], Any;
     "SearchField" => ["class", "label", "value", "disabled", "readonly", "placeholder"], ["oninput", "onsubmit"], None;
     "Section" => ["class", "title"], [], Any;
@@ -525,11 +526,15 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                     return Err(Diag::new(e.pos, "sync needs a literal local command path"));
                 }
                 let id=text("collectionId").unwrap_or_else(||name.clone());
+                let query=text("query");
+                if has("query") && !state.iter().any(|(n,x)| Some(n)==query.as_ref() && matches!(x,Expr::Obj(_))) {
+                    return Err(Diag::new(e.pos,"query must name a local options object"))
+                }
                 let publication=text("publication").unwrap_or_else(||"complete".into());
                 if !is_ident(&id) || !matches!(publication.as_str(),"complete"|"early") {
                     return Err(Diag::new(e.pos,"invalid collectionId or publication policy"))
                 }
-                handlers.storage.insert("collection".into(), serde_json::json!({"id":id,"name":name,"status":status,"path":text("sync").unwrap_or_default(),"live":has("live"),"publication":publication}));
+                handlers.storage.insert("collection".into(), serde_json::json!({"id":id,"name":name,"status":status,"path":text("sync").unwrap_or_default(),"live":has("live"),"query":query,"publication":publication}));
             }
             if has("messages") {
                 let key = text("messages").unwrap_or_default();
@@ -551,6 +556,9 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                 return Err(Diag::new(e.pos, format!("a `<Button>` does one thing, and this one has {}", listed(&does))).help("`onclick` assigns `$state`, `href` opens a screen, and `action` posts to the server. Use one"));
             }
             let get = |name| e.attrs.iter().find(|a| a.name == name).map(|a| &a.value);
+            if let Some(busy)=get("busy") && (!has("onclick") || !static_value(busy).is_some_and(|s| state.iter().any(|(name,v)| *name==s && matches!(v,Expr::Bool(false))))) {
+                return Err(Diag::new(e.pos, "busy needs an onclick function and a boolean state initialized to false"));
+            }
             if let Some(reset) = get("reset")
                 && (!has("action") || !static_value(reset).is_some_and(|s| state.iter().any(|(name, _)| *name == s))) {
                 return Err(Diag::new(e.pos, "reset needs an action and the name of a writable $state variable"));
@@ -603,6 +611,12 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
             return Err(Diag::new(e.pos, "`<Image>` needs `src`").help("write `<Image src=\"/logo.png\" alt=\"Perk\" />`"));
         }
         _ => {}
+    }
+    if matches!(tag,"Camera"|"PhotoPicker"|"FilePicker") && has("collection") {
+        let name=e.attrs.iter().find(|a|a.name=="collection").and_then(|a|static_value(&a.value)).unwrap_or_default();
+        if !handlers.storage.get("collection").into_iter()
+            .chain(handlers.storage.get("collections").and_then(|v|v.as_array()).into_iter().flatten())
+            .any(|v|v["name"]==name){return Err(Diag::new(e.pos,"file picker needs a declared collection"))}
     }
     controls::check(e, state, inside)?;
     Ok(w)

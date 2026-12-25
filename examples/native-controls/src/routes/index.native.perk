@@ -34,6 +34,7 @@
       {/if}
     </Stack>
   </Scroll>
+  <Button href="/sessions">Device sessions</Button>
 </Screen>
 <style>
   Screen { padding: 20; }

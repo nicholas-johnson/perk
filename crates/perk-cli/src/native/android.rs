@@ -81,7 +81,33 @@ pub(super) fn generate(project: &Project, server: &str, sdk: &Path) -> Result<Pa
     if web.location && !permissions.contains("android.permission.ACCESS_COARSE_LOCATION") {
         permissions.push_str(r#"<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>"#);
     }
-    let manifest = manifest.replace("{{extensionPermissions}}", &permissions);
+    let mut services = String::new();
+    let mut permission = |name:&str| {
+        let key=format!("android.permission.{name}");
+        if !permissions.contains(&format!("{key}\"")) && !manifest.contains(&format!("{key}\"")) {
+            permissions.push_str(&format!(r#"<uses-permission android:name="{key}" />"#));
+        }
+    };
+    if web.biometric { permission("USE_BIOMETRIC"); }
+    if web.reminders {
+        permission("POST_NOTIFICATIONS");
+        services.push_str(r#"<receiver android:name="dev.perk.ui.ReminderReceiver" android:exported="false" />"#);
+    }
+    if web.tracking || web.audio || web.transfers { permission("FOREGROUND_SERVICE"); }
+    if web.transfers {
+        permission("FOREGROUND_SERVICE_DATA_SYNC");
+        services.push_str(r#"<service android:name="dev.perk.ui.PerkTransferService" android:exported="false" android:foregroundServiceType="dataSync"/>"#);
+    }
+    if web.tracking || web.audio {
+        let mut types=vec![];
+        if web.audio {permission("FOREGROUND_SERVICE_MEDIA_PLAYBACK"); types.push("mediaPlayback");}
+        if web.tracking {permission("FOREGROUND_SERVICE_LOCATION"); types.push("location");}
+        services.push_str(&format!(r#"<service android:name="dev.perk.ui.PerkSessionService" android:exported="false" android:foregroundServiceType="{}"/>"#,types.join("|")));
+    }
+    let mut manifest = manifest.replace("{{extensionPermissions}}", &permissions).replace("</application>", &format!("{services}</application>"));
+    if web.reminders && !manifest.contains("android:launchMode") {
+        manifest = manifest.replace("<activity",r#"<activity android:launchMode="singleTop""#);
+    }
     let paths = main.join("res/xml/perk_camera.xml");
     let manifest = if web.camera {
         write(&paths, br#"<paths><cache-path name="capture" path="perk-camera/" /></paths>"#)?;
@@ -114,10 +140,12 @@ pub(super) fn generate(project: &Project, server: &str, sdk: &Path) -> Result<Pa
         core.extend_from_slice(files::ANDROID_WEB_CORE);
         ui.extend_from_slice(files::ANDROID_WEB_UI);
     }
+    if web.maps {ui.extend_from_slice(files::ANDROID_MAP);}
     if web.downloads { ui.extend_from_slice(files::ANDROID_DOWNLOAD); }
     if web.store { ui.extend_from_slice(files::ANDROID_STORE); }
     if let Some((_, source)) = ui.iter_mut().find(|(name, _)| *name == "Widgets.kt") {
-        let selected = super::web::optional(source, web.enabled, "WebWidget(");
+        let base = super::web::optional(source, web.maps, "MapWidget(");
+        let selected = super::web::optional(&base, web.enabled, "WebWidget(");
         let selected = super::web::optional(&selected, web.downloads, "DownloadWidget(");
         widgets = super::web::optional(&selected, web.store, "PurchaseWidget(");
         *source = &widgets;
@@ -437,7 +465,8 @@ fn keystore(project: &Project) -> Result<PathBuf, String> {
 /// Says what is missing before anything is built.
 pub fn check(project: &Project) -> Result<(), String> {
     if project.mode == Mode::Build {
-        project.release_server()?;
+        // The manifest decides whether an absent server is valid, after compilation.
+        if project.config.native.server.is_some() { project.release_server()?; }
         keystore(project)?;
     }
     Tools::find().map(|_| ())

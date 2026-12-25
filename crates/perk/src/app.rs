@@ -259,7 +259,7 @@ impl Redirect {
 
 type ActionFn<S> = Arc<dyn Fn(RequestContext<S>, Form) -> BoxFut<'static, Result<Outcome, Error>> + Send + Sync>;
 type SocketFn<S> = Arc<dyn Fn(crate::LiveSocket, RequestContext<S>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
-type DownloadFn<S> = Arc<dyn Fn(RequestContext<S>) -> BoxFut<'static, Result<String, Error>> + Send + Sync>;
+type DownloadFn<S> = Arc<dyn Fn(RequestContext<S>,String) -> BoxFut<'static, Result<(Vec<u8>,bool), Error>> + Send + Sync>;
 type StreamUploadFn<S> = Arc<dyn Fn(RequestContext<S>, axum::extract::Multipart) -> BoxFut<'static, Result<(), Error>> + Send + Sync>;
 type CommandFn<S> = Arc<dyn Fn(RequestContext<S>, serde_json::Value) -> BoxFut<'static, Result<serde_json::Value, Error>> + Send + Sync>;
 
@@ -702,7 +702,24 @@ impl<S: Send + Sync + 'static> App<S> {
         F: Fn(RequestContext<S>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<String, Error>> + Send + 'static,
     {
-        self.downloads.push((path.to_owned(), Arc::new(move |ctx| Box::pin(f(ctx)))));
+        self.downloads.push((path.to_owned(), Arc::new(move |ctx,_| {
+            let result = f(ctx);
+            Box::pin(async move { result.await.map(|s| (s.into_bytes(),false)) })
+        })));
+        self
+    }
+
+    /// Serve authenticated bytes with the same ETag and range semantics as download.
+    /// The app must authorize the requested path within the current account.
+    pub fn download_bytes<F, Fut>(mut self, path: &str, f: F) -> Self
+    where
+        F: Fn(RequestContext<S>,String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Vec<u8>, Error>> + Send + 'static,
+    {
+        self.downloads.push((path.to_owned(), Arc::new(move |ctx,path| {
+            let result = f(ctx,path);
+            Box::pin(async move { result.await.map(|b| (b,true)) })
+        })));
         self
     }
 
@@ -1112,8 +1129,8 @@ impl<S: Send + Sync + 'static> App<S> {
                 async move {
                     let ctx = shared.context(request.headers(), shared.extensions.capture(request.extensions()));
                     if let Err(e) = ctx.require_user() { return json_error(&e); }
-                    match download(ctx).await {
-                        Ok(text) => crate::mobile::download_response(text, request.headers()),
+                    match download(ctx,request.uri().path().to_owned()).await {
+                        Ok((bytes,binary)) => crate::mobile::download_response(bytes,binary, request.headers()),
                         Err(e) => json_error(&e),
                     }
                 }

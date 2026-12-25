@@ -72,6 +72,30 @@ import XCTest
         XCTAssertEqual(try state(open(),"locked"), .bool(true))
     }
 
+    func testQueuedPhotosSurviveRestart() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let client = Client(server:"https://app.test",version:"1",tokens:MemoryTokenStore(token:"a"))
+        let spec = try JSON.parse(#"{"path":"/sync","name":"reports","status":"sync"}"#)
+        func open() throws -> LocalCollection {try XCTUnwrap(LocalCollection(spec,client,directory:home))}
+        let c=try open()
+        try await c.accept(JSON.parse(#"{"data":{"owner":"red","cursor":0,"lifetime":null,"events":[],"records":[]}}"#),submitted:nil)
+        var files=[JSON]()
+        for i in 1...3 {
+            let id=await c.capture(Data([UInt8(i)]))
+            files.append(.string(try XCTUnwrap(id)))
+        }
+        let result=await c.edit("put",[.string("reports"),.object(["id":.string("r"),"attachments":.array(files)])])
+        XCTAssertEqual(result["status"],.string("success"))
+        let saved=try open()
+        XCTAssertEqual(saved.pending?["patch"]?["attachments"],.array(files))
+        _=await saved.edit("cancelTransfer",[.string("reports"),.string("r")])
+        let paused=try open()
+        XCTAssertNil(paused.pending)
+        _=await paused.edit("retryTransfer",[.string("reports"),.string("r")])
+        XCTAssertEqual(paused.pending,c.pending)
+    }
+
     func testTypingAboveLargeList() async throws {
         var screen = try Screen(document: JSON.parse(#"{"v":1,"state":{"items":{},"draft":{"lit":""}},"tree":[{"widget":"List","attrs":{},"children":[{"each":{"path":["items"]},"item":"item","key":{"path":["item"]},"body":[{"widget":"Text","attrs":{},"children":[{"expr":{"path":["item"]}}]}]}]}]}"#), params: [:])
         screen.set("items", .list((1...1000).map { .str(String($0)) }))
@@ -90,6 +114,8 @@ import XCTest
             }
         }
         print("1000 rows, 10 resolutions. Full \(measureReuse(false)), reused \(measureReuse(true))")
+        screen.set("items",.list((2...1001).map { .str(String($0)) }))
+        XCTAssertEqual(screen.mounted([],previous:first,changed:["items"]).reusedRows,999)
         screen.set("items", .list([]))
         XCTAssertEqual(screen.mounted([], previous: first, changed: ["items"]).reusedLists, 0)
     }

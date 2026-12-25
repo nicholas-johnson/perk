@@ -9,6 +9,12 @@ use std::path::Path;
 pub(super) struct Web {
     pub enabled: bool,
     pub camera: bool,
+    pub transfers: bool,
+    pub maps: bool,
+    pub biometric: bool,
+    pub reminders: bool,
+    pub tracking: bool,
+    pub audio: bool,
     pub location: bool,
     pub downloads: bool,
     pub store: bool,
@@ -63,10 +69,31 @@ impl Web {
     fn visit(&mut self, node: &Value) -> Result<(), String> {
         match node {
             Value::Object(map) => {
-                if node["effect"] == "location" { self.location = true; }
+                match node["effect"].as_str() {
+                    Some("location") => self.location = true,
+                    Some("biometric") => self.biometric = true,
+                    Some("startLocation") => {
+                        self.tracking = true;
+                        self.location = true;
+                    }
+                    Some("playAudio") => self.audio = true,
+                    Some("notify" | "cancelNotification") => self.reminders = true,
+                    _ => {}
+                }
                 if map.contains_key("attrs") {
+                    if matches!(
+                        node["widget"].as_str(),
+                        Some("Camera" | "PhotoPicker" | "FilePicker")
+                    ) && node["attrs"].get("collection").is_some()
+                    {
+                        self.transfers = true;
+                    }
                     match node["widget"].as_str() {
-                        Some("Camera") => { self.camera = true; self.photo = true; }
+                        Some("Map") => self.maps = true,
+                        Some("Camera") => {
+                            self.camera = true;
+                            self.photo = true;
+                        }
                         Some("Download") => self.downloads = true,
                         Some("Purchase" | "RestorePurchases") => self.store = true,
                         Some("PhotoPicker") => self.photo = true,

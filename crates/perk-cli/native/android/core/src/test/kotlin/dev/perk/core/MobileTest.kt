@@ -72,6 +72,28 @@ class MobileTest {
         } finally { home.deleteRecursively() }
     }
 
+    @Test fun queuedPhotosSurviveRestart() = runTest {
+        val home=createTempDirectory().toFile()
+        try {
+            val client=Client("https://app.test","1",MemoryTokenStore("a"))
+            val spec=Json.parse("""{"path":"/sync","name":"reports","status":"sync"}""")
+            fun open()=LocalCollection(spec,client,home,this)
+            val c=open()
+            c.accept(Json.parse("""{"data":{"owner":"red","cursor":0,"lifetime":null,"events":[],"records":[]}}"""),null)
+            val files=Json.Arr((1..3).map {Json.Str(requireNotNull(c.capture(byteArrayOf(it.toByte()))))})
+            val name=Json.Str("reports")
+            val id=Json.Str("r")
+            c.edit("put",listOf(name,Json.Obj(mapOf("id" to id,"attachments" to files))))
+            val saved=open()
+            assertEquals(files,saved.pending()?.get("patch")?.get("attachments"))
+            saved.edit("cancelTransfer",listOf(name,id))
+            val paused=open()
+            assertNull(paused.pending())
+            paused.edit("retryTransfer",listOf(name,id))
+            assertEquals(c.pending(),paused.pending())
+        } finally {home.deleteRecursively()}
+    }
+
     @Test fun typingAboveLargeList() {
         val screen = Screen(Json.parse("""{"v":1,"state":{"items":{},"draft":{"lit":""}},"tree":[{"widget":"List","attrs":{},"children":[{"each":{"path":["items"]},"item":"item","key":{"path":["item"]},"body":[{"widget":"Text","attrs":{},"children":[{"expr":{"path":["item"]}}]}]}]}]}"""), emptyMap())
         screen.set("items", Val.Arr((1..1000).map { Val.Str(it.toString()) }))
@@ -88,6 +110,8 @@ class MobileTest {
             return (System.nanoTime() - start) / 1e6
         }
         println("1000 rows, 10 resolutions. Full " + time(false) + " ms, reused " + time(true) + " ms")
+        screen.set("items", Val.Arr((2..1001).map { Val.Str(it.toString()) }))
+        assertEquals(999, screen.resolve(emptyList(), previous = first, changed = setOf("items")).reusedRows)
         screen.set("items", Val.Arr(emptyList()))
         assertEquals(0, screen.resolve(emptyList(), previous = first, changed = setOf("items")).reusedLists)
     }

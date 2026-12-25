@@ -529,7 +529,13 @@ mod tests {
                 .contains("let on_reading: @MainActor (Double) -> Void")
         );
         assert!(text(&kotlin.join("NativeViews.kt")).contains("val on_reading: (Double) -> Unit"));
-        for name in ["ComparisonBars", "Emphasis", "MapPin", "RingDrawing"] {
+        assert!(swift.join("MapWidget.swift").is_file());
+        assert!(kotlin.join("MapWidget.kt").is_file());
+        assert!(text(&info).contains("NSFaceIDUsageDescription"));
+        assert!(text(&manifest).contains("USE_BIOMETRIC"));
+        assert!(text(&manifest).contains("PerkSessionService"));
+        assert!(text(&manifest).contains("ReminderReceiver"));
+        for name in ["ComparisonBars", "Emphasis", "RingDrawing"] {
             assert!(swift.join(format!("AppView_{name}.swift")).is_file());
             assert!(kotlin.join(format!("AppView_{name}.kt")).is_file());
         }
@@ -548,6 +554,11 @@ mod tests {
         ios::generate(&p, server).unwrap();
         android::generate(&p, server, &sdk).unwrap();
         assert!(!text(&info).contains("NSCameraUsageDescription"));
+        assert!(!swift.join("MapWidget.swift").exists());
+        assert!(!kotlin.join("MapWidget.kt").exists());
+        assert!(!text(&info).contains("NSFaceIDUsageDescription"));
+        assert!(!text(&manifest).contains("PerkSessionService"));
+        assert!(!text(&manifest).contains("ReminderReceiver"));
         assert!(!swift.join("AppView_Accuracy.swift").exists());
         assert!(!kotlin.join("AppView_Accuracy.kt").exists());
         assert!(!text(&info).contains("NSLocationWhenInUseUsageDescription"));

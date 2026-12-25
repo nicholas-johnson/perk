@@ -1,0 +1,58 @@
+<script>
+  let status = $state("Ready")
+  let url = $state("")
+  async function verify() {
+    const result = await $biometric()
+    status = result.status
+  }
+  async function reminder() {
+    const result = await $notify({id:"break", title:"Take a break", seconds:60, route:"/sessions"})
+    status = result.status
+  }
+  async function cancel() {
+    const result = await $cancelNotification("break")
+    status = result.status
+  }
+  async function track() {
+    const result = await $startLocation({distance:25})
+    status = result.status
+  }
+  async function reading() {
+    const result = await $locationStatus()
+    status = result.status
+  }
+  async function stop() {
+    const result = await $stopLocation()
+    status = result.status
+  }
+  async function play() {
+    const result = await $playAudio({src:url})
+    status = result.status
+  }
+  async function audio(action:string) {
+    const result = await $audioControl({action})
+    status = result.status
+  }
+</script>
+<Screen title="Device sessions">
+  <Scroll>
+    <Stack>
+      <Text>{status}</Text>
+      <Button onclick={verify}>Check biometrics</Button>
+      <Button onclick={reminder}>Remind me in one minute</Button>
+      <Button onclick={cancel}>Cancel reminder</Button>
+      <Text>While tracking, the app keeps the latest location even in the background.</Text>
+      <Button onclick={track}>Start tracking</Button>
+      <Button onclick={reading}>Check tracking</Button>
+      <Button onclick={stop}>Stop tracking</Button>
+      <TextField label="HTTPS audio URL" bind:value={url} />
+      <Button onclick={play}>Play in background</Button>
+      <Row>
+        <Button onclick={() => audio("pause")}>Pause</Button>
+        <Button onclick={() => audio("resume")}>Resume</Button>
+        <Button onclick={() => audio("stop")}>Stop</Button>
+      </Row>
+    </Stack>
+  </Scroll>
+</Screen>
+<style>Stack { gap: 12; padding: 16; }</style>

@@ -45,7 +45,7 @@ The [resolvers and commands](src/sources.rs) use one fixed operation per session
 
 **Explore controls** opens the [order screen](src/routes/catalogue.native.perk). The [web route](src/routes/catalogue.perk) uses ordinary imports named Screen, Button and Picker. Change the delivery method and check that all three selection controls agree. Edit quantity with both the slider and the stepper. Open and dismiss the summary by touch and keyboard. Verify focus returns to the opener.
 
-**Specialised views** uses [shared components](src/lib) and small [platform implementations](native). The map displays a pin with MapKit on iOS and opens the device’s map application on Android. The other views illustrate a two-bar chart, a progress ring and a styled text run. These are examples to adapt to an application.
+**Specialised views** uses [shared components](src/lib) and small [platform implementations](native). The optional Map widget supports selectable pins on both platforms. Configure an HTTPS tile provider and attribution for your deployment. Directions open separately in a maps app. The other views illustrate a two-bar chart, a progress ring and a styled text run. These are examples to adapt to an application.
 
 **Media** sends a selected or captured test image to a local action that discards it. Use synthetic images. Test cancellation, permission denial and backgrounding during capture. Android requests a full-resolution image from the system camera and discards the temporary file after reading it. The playback examples use deliberately invalid hosts. Supply HTTPS URLs to your own video and audio to verify playback and pause when leaving the screen.
 
@@ -60,3 +60,5 @@ The [P15 checklist](../../roadmap/p15-native-maturity.md) also covers camera lif
 ## Responsive library
 
 Open **Responsive library** and select a title. Type a reading list note, then rotate or resize the window. At 600 points or dp the sidebar and detail appear together. At 840 the extra hint appears. The grid should fit the detail pane and the content should stop growing at 1200. Shrink the window again and verify that the title and note remain. Back returns to the book list, then a second Back leaves the screen. With accessibility text or Android font scale at least 1.5, check for a single pane and one grid column even in landscape.
+
+**Device sessions** demonstrates biometric prompts, a one-minute local reminder, location tracking and background audio. Use a test device, provide your own HTTPS audio URL and stop the sessions when done.

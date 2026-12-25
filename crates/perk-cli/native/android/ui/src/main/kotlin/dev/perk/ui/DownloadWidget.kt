@@ -1,6 +1,9 @@
 package dev.perk.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -38,6 +41,7 @@ private fun DownloadControls(w: Widget, label: String, file: Transfer) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(Transfer.State("idle",0.0)) }
     var pending by remember { mutableStateOf<Job?>(null) }
+    var photo by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var preview by remember { mutableStateOf<String?>(null) }
     var attached by remember { mutableStateOf(true) }
     fun current() = attached && file.current() && app.view.value.stack.lastOrNull() === session
@@ -63,8 +67,15 @@ private fun DownloadControls(w: Widget, label: String, file: Transfer) {
                         }
                     }
                     "open" -> {
-                        val text = withContext(Dispatchers.IO) { file.preview() }
-                        if (current()) preview = text
+                        val image = withContext(Dispatchers.IO) { file.imageData()?.let {
+                            val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                            BitmapFactory.decodeByteArray(it,0,it.size,bounds)
+                            bounds.inJustDecodeBounds=false
+                            while(maxOf(bounds.outWidth,bounds.outHeight)/bounds.inSampleSize.coerceAtLeast(1)>2048) bounds.inSampleSize=bounds.inSampleSize.coerceAtLeast(1)*2
+                            BitmapFactory.decodeByteArray(it,0,it.size,bounds)
+                        }}
+                        val text = if(image==null) withContext(Dispatchers.IO) { file.preview() } else ""
+                        if (current()) {photo=image;preview=text}
                     }
                     "delete" -> withContext(Dispatchers.IO) { file.delete() }
                 }
@@ -87,6 +98,7 @@ private fun DownloadControls(w: Widget, label: String, file: Transfer) {
         attached = true
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                photo = null
                 preview = null
                 pause()
             }
@@ -120,7 +132,7 @@ private fun DownloadControls(w: Widget, label: String, file: Transfer) {
         }
         preview?.let { text ->
             AlertDialog(onDismissRequest = { preview = null }, title = { Text(label) },
-                text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
+                text = { photo?.let { Image(it.asImageBitmap(),label) } ?: Text(text, Modifier.verticalScroll(rememberScrollState())) },
                 confirmButton = { TextButton(onClick = { preview = null }) { Text("Close") } })
         }
     }

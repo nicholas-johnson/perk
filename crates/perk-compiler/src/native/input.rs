@@ -53,7 +53,11 @@ pub(super) fn check(e: &Element) -> Result<(), Diag> {
     {
         return Err(error("provide a label for the file picker"));
     }
-    if !get("action").is_some_and(local_action) {
+    if get("collection").is_some() {
+        if get("action").is_some() || get("stream").is_some() || get("fields").is_some() {
+            return Err(error("use collection for durable local capture or action for direct upload"));
+        }
+    } else if !get("action").is_some_and(local_action) {
         return Err(error("action must be a literal path on this server"));
     }
     if get("accept").is_some() && !matches!(literal("accept")?.as_str(), "*/*" | "image/*") {

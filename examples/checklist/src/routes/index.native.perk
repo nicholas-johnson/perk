@@ -5,7 +5,6 @@
   let selected = $state("")
   let expected = $state(0)
   let editing = $state("")
-  let activity = $state(false)
   let message = $state("")
   let filter = $state("all")
   let choices = $state(["all", "open", "starred"])
@@ -50,7 +49,6 @@
   async function remove(id: string, revision: number) { await $delete("tasks", id, revision) }
   async function review(id: string, choice: string) { await $resolve("tasks", id, choice) }
   async function leave() { await $lock() }
-  async function read() { await $read("tasks") }
   async function share(title: string) { await $share(title) }
 </script>
 <Screen title="Checklist" messages="words" confirmLeave={draft !== "" || selected !== ""} collection="tasks" sync="/sync" syncState="sync" live>
@@ -60,22 +58,14 @@
     <Button action="/join" fields={{ team: "blue" }}>Blue team</Button>
   {:else}
     <Row>
-      <Button onclick={() => activity = false}>Tasks ({tasks.length})</Button>
-      <Button onclick={() => activity = true}>Activity ({sync.unread})</Button>
+      <Button href="/inspection">Inspection</Button>
+      <Button href="/activity">Activity ({sync.unread})</Button>
+      <Button href="/conversation">Messages</Button>
     </Row>
     <Row>
       {#if sync.online}<Text>Connected</Text>{:else}<Text message="offline">Offline</Text>{/if}
       <Text animate format="plural" value={sync.pending} one="# pending edit" other="# pending edits" />
     </Row>
-    {#if activity}
-      {#if sync.gap}<Text>Older activity expired. Current tasks have been restored.</Text>{/if}
-      <Button onclick={read}>Mark as read</Button>
-      <List>
-        {#each sync.events as event (event.sequence)}
-          <Text>{event.sequence} · {event.record.deleted ? "Deleted" : event.record.title} {event.record.done ? "✓" : ""}</Text>
-        {/each}
-      </List>
-    {:else}
       <Picker label="Show" options={choices} labels={labels} bind:value={filter} />
       <Row>
         <TextField label="New task" bind:value={draft} onsubmit={add} />
@@ -119,7 +109,6 @@
           {/if}
         {/each}
       </List>
-    {/if}
     <Button onclick={leave}>Sign out on this device</Button>
   {/if}
 </Screen>

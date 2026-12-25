@@ -75,13 +75,24 @@ fn byte_range(s: &str, len: usize) -> Option<(usize, usize)> {
     (start <= end).then_some((start, end))
 }
 
-pub(crate) fn download_response(text: String, headers: &HeaderMap) -> Response<Body> {
+pub(crate) fn download_response(
+    text: Vec<u8>,
+    binary: bool,
+    headers: &HeaderMap,
+) -> Response<Body> {
     let bytes = Bytes::from(text);
     let len = bytes.len();
     let tag = format!("\"{:x}\"", Sha256::digest(&bytes));
     let res = Response::builder()
         .header(header::CACHE_CONTROL, "private, no-store")
-        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .header(
+            header::CONTENT_TYPE,
+            if binary {
+                "application/octet-stream"
+            } else {
+                "text/plain; charset=utf-8"
+            },
+        )
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::ETAG, &tag)
         .header(header::ACCEPT_RANGES, "bytes");

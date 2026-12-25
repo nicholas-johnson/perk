@@ -315,7 +315,7 @@ struct PhotoWidget: View {
 
     private func cancel() { upload.cancel(); report() }
     private func fail() { upload.finish(success: false); report() }
-    private func report() { session.send(id: w.id, event: "status", value: upload.status) }
+    private func report() { session.send(id: w.id, event: "status", value: w.has("collection") && upload.status == "uploaded" ? "saved" : upload.status) }
 
     private func pick(_ bytes: Data, type: UTType) {
         let file = Upload(name: w.attr("name") ?? "file", filename: "photo." + (type.preferredFilenameExtension ?? "img"),
@@ -326,9 +326,12 @@ struct PhotoWidget: View {
 
     private func submit() {
         report()
-        guard let file = upload.file, let action = w.attr("action") else { return }
+        guard let file = upload.file else { return }
         work = Task {
-            let ok = await app.post(action: action, fields: w.fields ?? [], from: session, upload: file)
+            let ok: Bool
+            if let action = w.attr("action") {
+                ok = await app.post(action: action, fields: w.fields ?? [], from: session, upload: file)
+            } else { ok = await session.capture(file,for:w) }
             guard !Task.isCancelled else { return }
             upload.finish(success: ok)
             work = nil

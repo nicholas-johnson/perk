@@ -19,13 +19,13 @@ internal class Downloads(private val root: File, private val client: Client) {
 
     fun file(src: String, max: Long): Transfer? {
         val token = client.tokens.token?.takeIf { it.isNotBlank() } ?: return null
-        if (!client.localAction(src) || max !in 1L..268435456L) return null
+        if (!client.localAction(src) || src.contains("?") || src.contains("%") || src.split("/").any { it=="." || it==".." } || max !in 1L..268435456L) return null
         val host = client.linkHost
         val epoch = client.generation
         val key = hash((client.profile?.let { "$it\u0000" } ?: "") + host.orEmpty() + "\u0000" + src)
         val dir = File(owner(token), key)
         val headers = client.headers().apply {
-            put("Accept", "text/plain")
+            put("Accept", "text/plain, application/octet-stream")
             put("Accept-Encoding", "identity")
         }
         return Transfer(dir, client.url(src), headers, max, locks[key.first().digitToInt(16)]) {
@@ -50,6 +50,11 @@ internal class Transfer(
     fun interrupt() { active.getAndSet(null)?.disconnect() }
     private fun authorize() { check(current()) }
     suspend fun delete() = lock.withLock { authorize(); check(dir.deleteRecursively()) }
+    suspend fun imageData(): ByteArray? = lock.withLock {
+        authorize()
+        if (body.length() !in 1..minOf(max,16777216L)) return@withLock null
+        body.readBytes().also {authorize()}
+    }
     suspend fun preview() = lock.withLock {
         authorize()
         check(body.length() in 1..max)
@@ -106,7 +111,7 @@ internal class Transfer(
                 }
                 check(http.contentEncoding?.equals("identity", true) != false)
                 val type = http.contentType.orEmpty().lowercase().replace(" ", "")
-                check(type in setOf("text/plain", "text/plain;charset=utf-8", "text/plain;charset=\"utf-8\""))
+                check(type in setOf("application/octet-stream", "text/plain", "text/plain;charset=utf-8", "text/plain;charset=\"utf-8\""))
                 val length = http.getHeaderField("Content-Length")?.toLongOrNull()
                 check(length != null && length in 1..max)
                 val etag = http.getHeaderField("ETag").orEmpty()

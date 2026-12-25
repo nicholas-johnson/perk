@@ -133,6 +133,8 @@ public struct Resolved: Sendable {
     var handlers: [String: Bound] = [:]
     var lists: [String: ResolvedWidget] = [:]
     var reusedLists = 0
+    var reusedRows = 0
+    fileprivate var rows: [String:[String:RowSnapshot]] = [:]
     var active: Set<String> = []
     var suspended: [String] = []
 
@@ -143,6 +145,8 @@ public struct Resolved: Sendable {
 struct Bound: Sendable {
     let handler: JSON
     let bindings: [(String, Val)]
+    var actionKey:String? = nil
+    var busy:String? = nil
 }
 
 public struct ScreenError: Error, CustomStringConvertible {
@@ -275,7 +279,12 @@ public struct Screen {
     }
 }
 
-private enum Piece {
+private struct RowSnapshot: Sendable {
+    let inputs: [JSON]
+    let pieces: [Piece]
+    let handlers: [String:Bound]
+}
+private enum Piece: Sendable {
     case text(String)
     case node(ResolvedNode)
 }
@@ -288,12 +297,28 @@ private struct Resolver {
     let changed: Set<String>
     var out = Resolved()
 
+    // Only cache keyed rows whose complete render inputs can be captured.
+    // Mounts, nested data sources and presentations have their own lifetimes.
+    private func rowInputs(_ node: JSON) -> [JSON]? {
+        var inputs: [JSON] = [.number(Double(width))]
+        func collect(_ n: JSON) -> Bool {
+            if let object=n.object {
+                if object["scope"] != nil || object["source"] != nil ||
+                    ["Dialog","Disclosure","Sheet","List"].contains(object["widget"]?.string ?? "") {return false}
+                if let name=n["path"]?.array?.first?.string, let value=screen.state[name] {inputs.append(value.json)}
+                return object.values.allSatisfy(collect)
+            }
+            return n.array?.allSatisfy(collect) ?? true
+        }
+        return collect(node) ? inputs : nil
+    }
+
     // Only an input-only pass can reuse a list. A source reply, viewport
     // change or mount transition always gets a complete evaluation.
     private func depends(_ node: JSON) -> Bool {
         switch node {
         case .object(let o):
-            if o["scope"] != nil { return true }
+            if o["scope"] != nil || ["Sheet","Dialog","Disclosure"].contains(o["widget"]?.string ?? "") { return true }
             if let key = o["path"]?.array?.first?.string, changed.contains(key) { return true }
             return o.values.contains(where: depends)
         case .array(let a): return a.contains(where: depends)
@@ -374,6 +399,7 @@ private struct Resolver {
             guard case .list(let items) = eval(list, bindings) else { return }
             let depth = bindings.count
             var seen = Set<String>()
+            let inputs = depth==1 && node["key"]?.isNull==false ? rowInputs(node["body"] ?? .null) : nil
             for (n, item) in items.enumerated() {
                 bindings.append((node["item"]?.string ?? "", item))
                 if let index = node["index"]?.string {
@@ -390,7 +416,24 @@ private struct Resolver {
                     continue
                 }
                 bindings.append(("#", .str(key)))
-                nodes(node["body"], &bindings, "\(path)[\(key)]", &out)
+                let rowPath="\(path)[\(key)]"
+                if var values=inputs {
+                    values.append(item.json)
+                    if node["index"]?.string != nil {values.append(.number(Double(n)))}
+                    let row:RowSnapshot
+                    if let cached=previous?.rows[path]?[key],cached.inputs==values {
+                        row=cached
+                        self.out.reusedRows+=1
+                    } else {
+                        var renderer=Resolver(screen:screen,data:data,width:width,previous:nil,changed:[])
+                        var pieces=[Piece]()
+                        renderer.nodes(node["body"],&bindings,rowPath,&pieces)
+                        row=RowSnapshot(inputs:values,pieces:pieces,handlers:renderer.out.handlers)
+                    }
+                    self.out.rows[path,default:[:]][key]=row
+                    self.out.handlers.merge(row.handlers){_,new in new}
+                    out.append(contentsOf:row.pieces)
+                } else {nodes(node["body"],&bindings,rowPath,&out)}
                 bindings.removeLast(bindings.count - depth)
             }
         } else if let source = node["source"]?.string {
@@ -425,9 +468,10 @@ private struct Resolver {
             bindings.removeLast()
         } else if let widget = node["widget"]?.string {
             let cacheable = widget == "List" && !bindings.contains { $0.0 == "#" || $0.0.hasPrefix("@") }
-            if cacheable, let previous, let prior = previous.lists[path], !depends(node),
+            if cacheable, !changed.isEmpty, let previous, let prior = previous.lists[path], !depends(node),
                self.out.sources.allSatisfy({ previous.sources.contains($0) }) {
                 self.out.reusedLists += 1
+                for (group,rows) in previous.rows where group.hasPrefix(path+".") {self.out.rows[group]=rows}
                 self.out.lists[path] = prior
                 for (id, handler) in previous.handlers where id.hasPrefix(path + ".") || id.hasPrefix(path + " ") {
                     self.out.handlers[id] = handler
@@ -468,6 +512,7 @@ private struct Resolver {
                     attrs[name] = .string(v.text)
                     continue
                 }
+                if name == "markers" {attrs[name] = v.json; continue}
                 if (name == "options" || name == "labels"), case .list(let values) = v {
                     let strings = values.compactMap { item -> JSON? in
                         guard case .str(let text) = item else { return nil }
@@ -497,9 +542,9 @@ private struct Resolver {
         }
 
         let scope = Scope(state: screen.state, params: screen.params, bindings: bindings)
-        for key in ["refresh", "invalidate", "more", "result", "reset"] {
+        for key in ["refresh", "invalidate", "more", "result", "reset", "busy"] {
             if let value = attrs[key]?.string {
-                attrs[key] = .string((key == "result" || key == "reset") ? scope.slot(value) : scope.instance(value))
+                attrs[key] = .string((key == "result" || key == "reset" || key == "busy") ? scope.slot(value) : scope.instance(value))
             }
         }
         for (key, schema) in node["propTypes"]?.object ?? [:] {
@@ -534,7 +579,7 @@ private struct Resolver {
         var on: [String] = []
         for (event, handler) in node["on"]?.object ?? [:] {
             on.append(event)
-            out.handlers[path + " " + event] = Bound(handler: handler, bindings: bindings)
+            out.handlers[path + " " + event] = Bound(handler: handler, bindings: bindings, actionKey:attrs["key"]?.string, busy:attrs["busy"]?.string)
         }
         on.sort()
 

@@ -28,7 +28,9 @@ internal fun Context.browse(url: String) {
 }
 
 internal fun AppModel.receive(intent: Intent) {
-    if (intent.action == Intent.ACTION_VIEW) {
+    if (intent.action == "dev.perk.REMINDER") {
+        intent.getStringExtra("route")?.let { openReminder(it) }
+    } else if (intent.action == Intent.ACTION_VIEW) {
         intent.dataString?.let { deliver(it) }
     } else {
         intent.getStringExtra("url")?.let { deliver(it, notification = true) }

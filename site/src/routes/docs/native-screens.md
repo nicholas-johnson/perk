@@ -75,7 +75,9 @@ This is the development version of the to-do list from `examples/todos`. It load
 
 ## Shared mobile features
 
-See the [offline checklist](/docs/perk-0-18/#build-a-checklist) for local collections, ordered activity, conflict review and private access. The [action reference](/docs/perk-0-18/#device-actions) covers location, calendar, copy, sharing, haptics and custom host actions. Use [text formatting and media](/docs/perk-0-18/#text-and-media) for translations, selectable text, gestures and dynamic playback.
+The [0.19 guide](/docs/perk-0-19/) covers revision checks, attachment transfers, typed helpers, local apps and optional device sessions.
+
+See the [offline checklist](/docs/perk-0-19/#build-a-checklist) for local collections, ordered activity, conflict review and private access. The [action reference](/docs/perk-0-18/#device-actions) covers location, calendar, copy, sharing, haptics and custom host actions. Use [text formatting and media](/docs/perk-0-18/#text-and-media) for translations, selectable text, gestures and dynamic playback.
 
 ## Widgets
 
@@ -148,7 +150,7 @@ Use `bind:value` for editable values and `bind:open` for presentation. Both conn
 
 Use `onlongpress` on a button for a secondary action. Keep an accessible alternative available. The [Reader example](https://github.com/nicholas-johnson/perk/tree/main/examples/reader) binds its pickers and preferences to the same state so the selected settings survive a restart.
 
-The example also includes reusable cards, profile badges, settings rows and empty states. Its `Map`, `Chart`, `Canvas` and `RichText` components wrap app-provided native views. They demonstrate a location, a two-bar comparison, a progress ring and inline emphasis. The map uses MapKit on iOS and a map-app intent on Android.
+The [Map widget and directions action](/docs/perk-0-19/#maps-and-directions) work independently. The example also has app-provided views for a two-bar comparison, a progress ring and inline emphasis.
 
 ### Seek and track audio playback
 
@@ -208,7 +210,7 @@ let app = app.download("/private/guide", |ctx| async move {
 
 The callback returns `Result<String, perk::Error>`. Perk builds the whole string on each request, computes a strong ETag, answers single byte ranges and sends private, non-cacheable UTF-8 text. For large files use a dedicated endpoint with the same response contract. The widget needs a literal server-relative path, `text/plain`, a strong ETag, an accurate content length and identity encoding. A partial response must include `Content-Range`. A complete replacement starts from byte zero.
 
-Downloads run while the screen is active. Pause or resume, preview the first 1 MiB offline, or delete the file. The default limit is 64 MiB and the maximum is 256 MiB. Progress is a fraction from 0 to 1. Status values are `idle`, `downloading`, `paused`, `ready` and `failed`. The cache belongs to the server, host and current session. Signing out or rotating the session invalidates access. Applications decide which documents can be retained offline and when they expire.
+A download can use a dynamic local path for an authorized attachment. Use App::download_bytes for binary data. Downloads run while the screen is active. Pause or resume, preview the first 1 MiB offline, or delete the file. The default limit is 64 MiB and the maximum is 256 MiB. Progress is a fraction from 0 to 1. Status values are `idle`, `downloading`, `paused`, `ready` and `failed`. The cache belongs to the server, host and current session. Signing out or rotating the session invalidates access. Applications decide which documents can be retained offline and when they expire.
 
 Try **Offline guide** in the [Native Controls example](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls). It uses public demo accounts and synthetic text.
 
@@ -459,7 +461,7 @@ The picker offers cancellation during transfer. Progress runs from 0 to 1. Wait 
 
 ## What a screen may contain
 
-A native script can import sources and native components, initialize literal `$state` values and declare [typed action functions](/docs/perk-0-18/#reusable-actions).
+A native script can import sources and native components, initialize literal `$state` values and declare [typed action functions](/docs/perk-0-19/#reusable-actions).
 
 The template takes `{expr}`, `{#if}`, `{#each}` and `<DataSource>`, as on the web, in the [template expression language](/docs/expressions/). HTML tags, `{@html}`, `<style global>` and `export const prerender` are rejected. A `<slot>` belongs in `layout.native.perk` or a native component.
 

@@ -747,6 +747,7 @@ impl Resolver<'_> {
             } else {
                 match self.eval(value, bindings) {
                     v if widget == "Preference" && name == "value" => Some(Value::String(v.to_text().into_owned())),
+                    v if name == "markers" => Some(to_tagged(&v)),
                     Val::List(values) if (name == "options" || name == "labels") && values.iter().all(|v| matches!(v, Val::Str(_))) => {
                         Some(Value::Array(values.iter().map(to_tagged).collect()))
                     }

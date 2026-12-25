@@ -86,7 +86,7 @@ sealed class ResolvedNode {
 }
 
 /** A handler attached to a resolved widget, with the names around it. */
-internal class Bound(val handler: Json, val bindings: List<Pair<String, Val>>)
+internal class Bound(val handler: Json, val bindings: List<Pair<String, Val>>,val actionKey:String?=null,val busy:String?=null)
 
 /** A screen as it is drawn now. */
 class Resolved internal constructor(
@@ -97,6 +97,8 @@ class Resolved internal constructor(
     internal val handlers: Map<String, Bound>,
     internal val lists: Map<String, Pair<ResolvedNode.Widget, List<SourceRequest>>> = emptyMap(),
     internal val reusedLists: Int = 0,
+    internal val rows: Map<String,Map<String,RowSnapshot>> = emptyMap(),
+    internal val reusedRows: Int = 0,
 ) {
     companion object {
         val EMPTY = Resolved(emptyList(), emptyList(), emptyMap())
@@ -197,7 +199,7 @@ class Screen(val document: Json, val params: Map<String, String>) {
             state = state - key
         }
         for (key in r.active) if (key !in mounts) mounts[key] = Any()
-        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers, r.lists, r.reusedLists)
+        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers, r.lists, r.reusedLists, r.rows, r.reusedRows)
     }
 
     /**
@@ -230,7 +232,8 @@ internal fun compareUtf8(a: String, b: String): Int {
     return (a.length - i).compareTo(b.length - j)
 }
 
-private sealed class Piece {
+internal class RowSnapshot(val inputs:List<Json>, val pieces:List<Piece>, val handlers:Map<String,Bound>)
+internal sealed class Piece {
     class Text(val text: String) : Piece()
 
     class Node(val node: ResolvedNode) : Piece()
@@ -239,8 +242,21 @@ private sealed class Piece {
 private class Resolver(val screen: Screen, val data: List<DataEntry>, val width: Int, val previous: Resolved?, val changed: Set<String>) {
     val lists = mutableMapOf<String, Pair<ResolvedNode.Widget, List<SourceRequest>>>()
     var reusedLists = 0
+    var reusedRows = 0
+    val rows = mutableMapOf<String,MutableMap<String,RowSnapshot>>()
+
+    // Only cache keyed rows without scoped mounts, presentations or sources.
+    private fun rowInputs(node:Json?): List<Json>? {
+        val inputs = mutableListOf<Json>(Json.Num(width.toDouble()))
+        fun collect(n:Json): Boolean {
+            if (n["scope"]!=null || n["source"]!=null || n["widget"]?.string in listOf("Dialog","Disclosure","Sheet","List")) return false
+            n["path"]?.array?.firstOrNull()?.string?.let { screen.state[it]?.let { v -> inputs.add(v.json()) } }
+            return n.array?.all(::collect) ?: n.obj?.values?.all(::collect) ?: true
+        }
+        return if(node!=null && collect(node)) inputs else null
+    }
     private fun depends(node: Json): Boolean {
-        if (node["scope"] != null || node["path"]?.array?.firstOrNull()?.string in changed) return true
+        if (node["scope"] != null || node["widget"]?.string in listOf("Sheet","Dialog","Disclosure") || node["path"]?.array?.firstOrNull()?.string in changed) return true
         return node.array?.any(::depends) == true || node.obj?.values?.any(::depends) == true
     }
     val sources = ArrayList<SourceRequest>()
@@ -320,6 +336,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             val items = (eval(list, bindings) as? Val.Arr)?.items ?: return
             val depth = bindings.size
             val seen = mutableSetOf<String>()
+            val inputs = if(depth==1 && node["key"]?.isNull==false) rowInputs(node["body"]) else null
             for ((n, item) in items.withIndex()) {
                 bindings.add((node["item"]?.string ?: "") to item)
                 node["index"]?.string?.let { bindings.add(it to Val.Num(n.toDouble())) }
@@ -328,7 +345,26 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                     .replace("%", "%25").replace("[", "%5B").replace("]", "%5D")
                 bindings.add("#" to Val.Str(key))
                 if (key.isEmpty()) out.add(Piece.Text("Missing row key"))
-                else if (seen.add(key)) nodes(node["body"], bindings, "$path[$key]", out)
+                else if (seen.add(key)) {
+                    val rowPath="$path[$key]"
+                    if (inputs==null) nodes(node["body"], bindings, rowPath, out)
+                    else {
+                        val values=inputs+item.json()+(if(node["index"]?.string!=null) Json.Num(n.toDouble()) else Json.Null)
+                        val prior=previous?.rows?.get(path)?.get(key)
+                        val row = if (prior!=null && prior.inputs==values) {
+                            reusedRows++
+                            prior
+                        } else {
+                            val renderer=Resolver(screen,data,width,null,emptySet())
+                            val pieces=ArrayList<Piece>()
+                            renderer.nodes(node["body"],bindings,rowPath,pieces)
+                            RowSnapshot(values,pieces,renderer.handlers)
+                        }
+                        rows.getOrPut(path) { mutableMapOf() }[key]=row
+                        handlers.putAll(row.handlers)
+                        out.addAll(row.pieces)
+                    }
+                }
                 else out.add(Piece.Text("Duplicate row key: $key"))
                 while (bindings.size > depth) bindings.removeAt(bindings.size - 1)
             }
@@ -355,6 +391,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             if (cacheable && previous != null && prior != null && changed.isNotEmpty() && !depends(node) &&
                 previous.sources.containsAll(sources)) {
                 reusedLists++
+                for ((group,items) in previous.rows) if (group.startsWith("$path.")) rows[group]=items.toMutableMap()
                 lists[path] = prior
                 for ((id, handler) in previous.handlers) if (id.startsWith("$path.") || id.startsWith("$path ")) handlers[id] = handler
                 sources.addAll(prior.second)
@@ -386,6 +423,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                     attrs[name] = Json.Str(v.text)
                     continue
                 }
+                if (name == "markers") { attrs[name] = v.json(); continue }
                 if ((name == "options" || name == "labels") && v is Val.Arr && v.items.all { it is Val.Str } &&
                     widget in setOf("Picker", "SegmentedControl", "RadioGroup")) {
                     attrs[name] = Json.Arr(v.items.map { Json.Str(it.text) })
@@ -434,7 +472,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         val on = ArrayList<String>()
         for ((event, handler) in node["on"]?.obj ?: emptyMap()) {
             on.add(event)
-            handlers["$path $event"] = Bound(handler, bindings.toList())
+            handlers["$path $event"] = Bound(handler, bindings.toList(),attrs["key"]?.string,attrs["busy"]?.string?.let {Scope(screen.state,screen.params,bindings).slot(it)})
         }
         on.sort()
 

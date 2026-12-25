@@ -1,8 +1,11 @@
 <script>
-  import Map from "$lib/Map.native.perk";
   import Chart from "$lib/Chart.native.perk";
   import Canvas from "$lib/Canvas.native.perk";
   import RichText from "$lib/RichText.native.perk";
+  async function directions() {
+    const result = await $directions({latitude: 51.5194, longitude: 0 - 0.127})
+    status = result.status
+  }
   let visible = $state(true)
   let status = $state("No reading yet")
   let metres = $state(0)
@@ -12,7 +15,8 @@
   <Scroll>
     <Stack>
       <RichText heading="Weekend walk" body="Start at the museum." />
-      <Map latitude={51.5194} longitude={0 - 0.127} label="British Museum" />
+      <Button onclick={directions}>Open directions</Button>
+      <Map tiles="https://tile.openstreetmap.org" attribution="© OpenStreetMap contributors" onselect={(place) => status = place} latitude={51.5194} longitude={0 - 0.127} label="British Museum" />
       <Chart first={3} second={5} label="Distance in kilometres" />
       <Row adaptive>
         {#if visible}

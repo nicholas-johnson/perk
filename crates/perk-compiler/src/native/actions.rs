@@ -161,7 +161,17 @@ impl<'a> Parser<'a> {
     }
     fn expr(&mut self, stops: &[&str], line: bool, ty: &str) -> Result<Expr, Diag> {
         let at = self.pos();
-        let e = if self.take("{") {
+        let e = if self.take("[") {
+            let mut items = Vec::new();
+            while self.word() != "]" {
+                items.push(self.expr(&[",", "]"], false, "dynamic")?);
+                if !self.take(",") {
+                    break;
+                }
+            }
+            self.need("]")?;
+            Expr::List(items)
+        } else if self.take("{") {
             let mut entries = vec![];
             while self.word() != "}" {
                 let name = self.ident()?;
@@ -215,10 +225,12 @@ impl<'a> Parser<'a> {
             "$resolve" => &["string", "string", "string"],
             "$delete" => &["string", "string", "number"],
             "$copy" | "$share" | "$refresh" | "$navigate" | "$sync" | "$read" => &["string"],
-            "$location" | "$lock" | "$haptic" | "$biometric" | "$stopLocation" => &[],
+            "$location" | "$lock" | "$haptic" | "$biometric" | "$stopLocation"
+            | "$locationStatus" => &[],
             "$directions" | "$notify" | "$startLocation" | "$playAudio" | "$audioControl" => {
                 &["object"]
             }
+            "$cancelTransfer" | "$retryTransfer" | "$discardFile" => &["string", "string"],
             "$cancelNotification" => &["string"],
             "$calendar" => &["object"],
             _ => return Err(Diag::new(at, format!("unknown native operation {name}"))),
@@ -242,6 +254,9 @@ impl<'a> Parser<'a> {
                         | "$read"
                         | "$refresh"
                         | "$query"
+                        | "$cancelTransfer"
+                        | "$retryTransfer"
+                        | "$discardFile"
                 )
             {
                 let Expr::Str(s) = &e else {
@@ -297,6 +312,22 @@ impl<'a> Parser<'a> {
             if ty == "void" {
                 self.take(";");
                 return Ok(json!({"return":true}));
+            }
+            if self.word() == "trim"
+                && self
+                    .ts
+                    .get(self.i + 1)
+                    .is_some_and(|t| &self.src[t.start..t.end] == "(")
+            {
+                if ty != "string" {
+                    return Err(Diag::new(at, "trim returns a string"));
+                }
+                self.need("trim")?;
+                self.need("(")?;
+                let value = self.expr(&[")"], false, "string")?;
+                self.need(")")?;
+                self.take(";");
+                return Ok(json!({"return":true,"trimResult":encode(&value)}));
             }
             let e = self.expr(&[";", "}"], true, &ty)?;
             self.take(";");
@@ -391,8 +422,17 @@ impl<'a> Parser<'a> {
         } else {
             steps.push(self.statement(state, async_fn, depth)?)
         }
+        // Use the ordinary trim and return instructions for this shorthand.
+        let mut expanded = Vec::new();
+        for mut step in steps {
+            if let Some(value) = step.get("trimResult") {
+                expanded.push(json!({"let":"@return","trim":value}));
+                step = json!({"return":true,"value":{"path":["@return"]}});
+            }
+            expanded.push(step);
+        }
         self.vars = outer;
-        Ok(steps)
+        Ok(expanded)
     }
 }
 
@@ -530,8 +570,18 @@ pub(super) fn targets(
 ) -> Result<(), Diag> {
     if let Some(op) = v["effect"].as_str() {
         let key = v["args"][0]["lit"].as_str().unwrap_or("");
-        if matches!(op, "put" | "delete" | "sync" | "read" | "resolve" | "query")
-            && !stores.contains(&key)
+        if matches!(
+            op,
+            "put"
+                | "delete"
+                | "sync"
+                | "read"
+                | "resolve"
+                | "query"
+                | "cancelTransfer"
+                | "retryTransfer"
+                | "discardFile"
+        ) && !stores.contains(&key)
         {
             return Err(Diag::new(0, format!("unknown collection {key}")));
         }
@@ -613,4 +663,66 @@ pub(super) fn call(
         json!({"run":name,"args":args,"eventInput":!explicit && !inputs.is_empty()}),
         reads,
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::compile_tree;
+    #[test]
+    fn template_contracts() {
+        for (script, widget) in [
+            (
+                r#"async function save(){await $put("missing", {title:"text"})}"#,
+                r#"<Button onclick={save}>Save</Button>"#,
+            ),
+            (
+                r#"async function save(){await $refresh("missing")}"#,
+                r#"<Button onclick={save}>Save</Button>"#,
+            ),
+            (
+                r#"let v=$state(false)
+             function foo(n:number){v=true}"#,
+                r#"<Toggle label="Toggle" value={v} oninput={foo}/>"#,
+            ),
+            (
+                r#"let v=$state("")
+             async function save(){const res=await $command("/save",{v},"id:number")
+             v=res.data.missing}"#,
+                r#"<Button onclick={save}>Save</Button>"#,
+            ),
+            (
+                r#"let sel=$state("a")
+             let options=$state(["a","b"])
+             let labels=$state(["Alice"])"#,
+                r#"<Picker label="x" options={options} labels={labels} bind:value={sel}/>"#,
+            ),
+        ] {
+            let source = format!("<script>\n{script}\n</script>\n<Screen>{widget}</Screen>");
+            assert!(
+                compile_tree("bad-mobile", &[("index.native.perk", &source)]).is_err(),
+                "{source}"
+            );
+        }
+        let screen = r#"<script>
+            import RowEditor from "$lib/RowEditor.native.perk"
+            let path=$state("/docs/file")
+        </script>
+        <Screen><RowEditor/><RowEditor/><Download label="File" src={path}/></Screen>"#;
+        let editor = r#"<script>
+            let text=$state("")
+            function clean(s:string):string {return trim(s)}
+            function save() {const value=clean(text)
+                text=value}
+        </script>
+        <Button onclick={save}>{text}</Button>"#;
+        let tree = compile_tree(
+            "two-editors",
+            &[
+                ("index.native.perk", screen),
+                ("lib/RowEditor.native.perk", editor),
+            ],
+        )
+        .unwrap();
+        assert!(tree.screens.matches("trim").count() >= 2);
+    }
 }

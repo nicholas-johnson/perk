@@ -169,6 +169,7 @@ internal fun NodeView(node: ResolvedNode) {
 internal fun WidgetView(w: ResolvedNode.Widget) {
     when (w.widget) {
         "Preference" -> Unit
+        "Map" -> MapWidget(w)
         "Download" -> DownloadWidget(w)
         "Purchase", "RestorePurchases" -> PurchaseWidget(w) // PERK_STORE
         "Text" -> TextWidget(w)
@@ -638,13 +639,22 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     }
     fun current() = attached && app.view.value.stack.lastOrNull() === session && owner == app.client.tokens.token
     fun report() {
-        status = selection.status
+        status = if (w.has("collection") && selection.status == "uploaded") "saved" else selection.status
         if (current()) session.send(w.id, "status", status)
     }
     fun submit() {
         report()
         val file = selection.file ?: return
         if (!current()) return
+        if (w.has("collection")) {
+            transfer = scope.launch {
+                try {
+                    selection.finish(session.capture(file,w))
+                    report()
+                } finally { transfer=null }
+            }
+            return
+        }
         val uploading = app.upload(w, file, session) {
             selection.finish(it)
             report()

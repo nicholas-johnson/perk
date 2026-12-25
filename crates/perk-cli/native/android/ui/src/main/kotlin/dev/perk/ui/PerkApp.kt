@@ -59,7 +59,14 @@ class PerkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val context = applicationContext
+        holder.app?.transferService = { active ->
+            val service = Intent(context, PerkTransferService::class.java)
+            // A denied background start leaves a resumable operation in the outbox.
+            runCatching { if (active) context.startForegroundService(service) else context.stopService(service) }
+        }
         holder.app?.deviceAction = actions::run
+        holder.app?.resetDeviceSessions = actions::reset
         if (savedInstanceState == null) holder.app?.receive(intent)
         setContent {
             PerkTheme(holder.accent) {

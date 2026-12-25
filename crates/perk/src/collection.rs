@@ -31,6 +31,8 @@ pub struct Collection {
     boards: Mutex<BTreeMap<String, Board>>,
     changed: Mutex<BTreeMap<String, tokio::sync::watch::Sender<u64>>>,
     partitions: Option<Mutex<BTreeMap<String, Arc<Collection>>>>,
+    file_limit: usize,
+    early: bool,
     retain: usize,
     lifetime: Option<Duration>,
     independent: Vec<String>,
@@ -74,6 +76,8 @@ impl Collection {
             boards: Mutex::new(boards),
             changed: Mutex::default(),
             partitions: None,
+            file_limit: 0,
+            early: false,
             retain,
             lifetime,
             independent: vec![],
@@ -94,6 +98,8 @@ impl Collection {
             boards: Mutex::default(),
             changed: Mutex::default(),
             partitions: Some(Mutex::default()),
+            file_limit: 0,
+            early: false,
             retain,
             lifetime,
             independent: vec![],
@@ -113,10 +119,146 @@ impl Collection {
             .file
             .join(format!("{:x}.json", Sha256::digest(owner.as_bytes())));
         let mut store = Self::open(path, self.retain, self.lifetime)?;
+        store.file_limit = self.file_limit;
+        store.early = self.early;
         store.independent.clone_from(&self.independent);
         let store = Arc::new(store);
         map.insert(owner.into(), store.clone());
         Ok(Some(store))
+    }
+
+    /// Enable immutable file handles for this collection. The application
+    /// decides its size cap and whether pending records may be published.
+    pub fn attachments(mut self, max_bytes: usize, early: bool) -> Self {
+        self.file_limit = max_bytes;
+        self.early = early;
+        self
+    }
+
+    fn asset(&self, owner: &str, id: &str) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        self.file
+            .with_extension("attachments")
+            .join(format!("{:x}", Sha256::digest(owner.as_bytes())))
+            .join(format!("{:x}.blob", Sha256::digest(id.as_bytes())))
+    }
+
+    /// Access is restricted to a verified owner and a published record.
+    pub fn attachment(&self, owner: &str, id: &str) -> Result<Vec<u8>, Error> {
+        if let Some(store) = self.partition(owner)? {
+            return store.attachment(owner, id);
+        }
+        let db = self.boards.lock().map_err(Error::internal)?;
+        if self.file_limit == 0
+            || !db.get(owner).is_some_and(|b| {
+                b.records.values().any(|r| {
+                    r["fileStatus"] == "ready"
+                        && r["attachments"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|key| key == id))
+                })
+            })
+        {
+            return Err(Error::NotFound);
+        }
+        fs::read(self.asset(owner, id)).map_err(Error::internal)
+    }
+
+    /// Remove abandoned staging files after an application chosen grace period.
+    /// Never delete a handle referenced by a live or pending record.
+    pub fn clean_attachments(&self, owner: &str, age: Duration) -> Result<usize, Error> {
+        if let Some(store) = self.partition(owner)? {
+            return store.clean_attachments(owner, age);
+        }
+        let db = self.boards.lock().map_err(Error::internal)?;
+        let Some(board) = db.get(owner) else {
+            return Ok(0);
+        };
+        let mut keep = std::collections::BTreeSet::new();
+        for row in board.records.values() {
+            for id in row["attachments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let file = self.asset(owner, id);
+                keep.insert(file.with_extension("part"));
+                keep.insert(file);
+            }
+        }
+        let dir = self.asset(owner, "").parent().unwrap().to_owned();
+        if !dir.exists() {
+            return Ok(0);
+        }
+        let mut count = 0;
+        for entry in fs::read_dir(dir).map_err(Error::internal)? {
+            let entry = entry.map_err(Error::internal)?;
+            if !keep.contains(&entry.path())
+                && entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|d| d >= age)
+            {
+                fs::remove_file(entry.path()).map_err(Error::internal)?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    fn stage(&self, owner: &str, upload: &Value) -> Result<Value, Error> {
+        use base64::Engine;
+        use std::io::{Read, Seek, Write};
+        let id = identifier(&upload["id"])?;
+        let size = sequence(&upload["size"])
+            .filter(|n| *n > 0 && *n <= self.file_limit as u64)
+            .ok_or_else(bad)?;
+        let offset = sequence(&upload["offset"]).ok_or_else(bad)?;
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(upload["bytes"].as_str().ok_or_else(bad)?)
+            .map_err(|_| bad())?;
+        if data.is_empty() || data.len() > 49152 || offset + data.len() as u64 > size {
+            return Err(bad());
+        }
+        let file = self.asset(owner, id);
+        let temp = file.with_extension("part");
+        fs::create_dir_all(file.parent().unwrap()).map_err(Error::internal)?;
+        let complete = file.exists();
+        let mut f = if complete {
+            fs::File::open(&file)
+        } else {
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&temp)
+        }
+        .map_err(Error::internal)?;
+        let mut length = f.metadata().map_err(Error::internal)?.len();
+        if offset > length || length > size || complete && length != size {
+            return Err(bad());
+        }
+        f.seek(std::io::SeekFrom::Start(offset))
+            .map_err(Error::internal)?;
+        let overlap = (length - offset).min(data.len() as u64) as usize;
+        let mut prior = vec![0; overlap];
+        f.read_exact(&mut prior).map_err(Error::internal)?;
+        if prior != data[..overlap] {
+            return Err(bad());
+        }
+        if !complete {
+            f.write_all(&data[overlap..]).map_err(Error::internal)?;
+            f.sync_all().map_err(Error::internal)?;
+            length += (data.len() - overlap) as u64;
+            if length == size {
+                fs::rename(temp, file).map_err(Error::internal)?
+            }
+        }
+        Ok(json!({"status":"success","data":{"offset":length}}))
     }
 
     /// Automatic merge requires every field on both sides to be listed here.
@@ -170,6 +312,12 @@ impl Collection {
             return store.sync(owner, request, validate);
         }
         let mut db = self.boards.lock().map_err(Error::internal)?;
+        if let Some(upload) = request.get("upload") {
+            if self.file_limit == 0 || !db.get(owner).is_some_and(|b| request["owner"] == b.owner) {
+                return Err(Error::Forbidden);
+            }
+            return self.stage(owner, upload);
+        }
         if request["change"].is_null()
             && let Some(board) = db.get(owner)
         {
@@ -220,7 +368,14 @@ impl Collection {
                     if fields.keys().any(|f| {
                         matches!(
                             f.as_str(),
-                            "id" | "deleted" | "revision" | "pending" | "conflict"
+                            "id" | "deleted"
+                                | "revision"
+                                | "pending"
+                                | "conflict"
+                                | "fileStatus"
+                                | "fileBatch"
+                                | "failedFile"
+                                | "pendingOp"
                         )
                     }) {
                         return Err(bad());
@@ -235,7 +390,54 @@ impl Collection {
                             .all(|(k, _)| self.independent.contains(k) && !fields.contains_key(k));
                     merged = merge;
                     conflict = deleted || (base != revision && !merge);
+                    if let Some(batch) = change.get("finish") {
+                        if !self.early
+                            || !batch.is_string()
+                            || fields.len() != 1
+                            || fields.get("attachments").is_none()
+                        {
+                            return Err(bad());
+                        }
+                        // Finishing a reservation may never recreate a row or replace newer files.
+                        conflict = deleted
+                            || record["fileBatch"] != *batch
+                            || record["attachments"] != patch["attachments"]
+                            || !matches!(record["fileStatus"].as_str(), Some("pending" | "failed"));
+                    }
                     if !conflict {
+                        if let Some(files) = fields.get("attachments") {
+                            let files =
+                                files.as_array().filter(|a| a.len() <= 64).ok_or_else(bad)?;
+                            if self.file_limit == 0 {
+                                return Err(Error::Forbidden);
+                            }
+                            let pending = self.early
+                                && change["early"] == true
+                                && change.get("finish").is_none()
+                                && !files.is_empty();
+                            let failed = change["failed"] == true && change.get("finish").is_some();
+                            for file in files {
+                                let id = identifier(file)?;
+                                if !pending && !failed && !self.asset(owner, id).is_file() {
+                                    return Err(bad());
+                                }
+                            }
+                            record["fileStatus"] = json!(if failed {
+                                "failed"
+                            } else if pending {
+                                "pending"
+                            } else {
+                                "ready"
+                            });
+                            if failed && files.contains(&change["failedFile"]) {
+                                record["failedFile"] = change["failedFile"].clone();
+                            } else {
+                                record.as_object_mut().unwrap().remove("failedFile");
+                            }
+                            if !failed {
+                                record["fileBatch"] = json!(op)
+                            }
+                        }
                         for (k, v) in fields {
                             record[k] = v.clone();
                             changes.insert(k.clone(), next);
@@ -316,7 +518,7 @@ impl Collection {
         let snapshot = request["owner"] != board.owner
             || gap
             || request["delta"] != true
-            || request["epoch"] != board.epoch;
+            || sequence(&request["epoch"]) != Some(board.epoch);
         let mut reply = json!({"status":if conflict{"conflict"}else{"success"},"data":{
             "owner":board.owner,"epoch":board.epoch,"cursor":board.cursor,"gap":gap,"events":events,"ack":ack,"merged":merged,"retain":self.retain,
             "lifetime":self.lifetime.map(|t|t.as_secs()),"delta":!snapshot
@@ -331,6 +533,81 @@ impl Collection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn attachment_recovery_and_late_completion() {
+        let path = std::env::temp_dir().join(crate::random_token());
+        let open = || {
+            Collection::partitioned(&path, 2, None)
+                .unwrap()
+                .attachments(100, true)
+        };
+        let c = open();
+        let owner = c.sync("red", &json!({}), |_| true).unwrap()["data"]["owner"].clone();
+        let upload =
+            |id: &str| json!({"owner":owner,"upload":{"size":3,"offset":0,"id":id,"bytes":"YWJj"}});
+        let save = json!({"owner":owner,"change":{"op":"save","id":"report","base":0,
+            "patch":{"title":"Report","attachments":["one","two","three"]}}});
+        assert!(c.sync("blue", &upload("one"), |_| true).is_err());
+        for id in ["one", "two"] {
+            c.sync("red", &upload(id), |_| true).unwrap();
+        }
+        assert!(c.sync("red", &save, |_| true).is_err());
+        assert!(c.attachment("red", "one").is_err());
+        c.sync("red", &upload("three"), |_| true).unwrap();
+        drop(c);
+        let c = open();
+        assert_eq!(
+            c.sync("red", &upload("three"), |_| true).unwrap()["data"]["offset"],
+            3
+        );
+        for _ in 0..2 {
+            let d = c.sync("red", &save, |_| true).unwrap()["data"].clone();
+            assert_eq!(d["cursor"], 1);
+            assert_eq!(d["records"][0]["attachments"].as_array().unwrap().len(), 3);
+        }
+        assert_eq!(c.attachment("red", "two").unwrap(), b"abc");
+        assert!(c.attachment("blue", "two").is_err());
+        let send = |change: Value| {
+            c.sync("red", &json!({"owner":owner,"change":change}), |_| true)
+                .unwrap()
+        };
+        let begin = |op: &str, base: u64| {
+            send(
+                json!({"op":op,"id":"x","base":base,"patch":{"title":"old","attachments":["four"]},"early":true}),
+            )
+        };
+        let finish = |op: &str, batch: &str, failed: bool| {
+            send(
+                json!({"op":op,"id":"x","base":2,"finish":batch,"failed":failed,"patch":{"attachments":["four"]}}),
+            )
+        };
+        assert_eq!(
+            begin("start", 0)["data"]["records"][1]["fileStatus"],
+            "pending"
+        );
+        assert_eq!(
+            finish("error", "start", true)["data"]["records"][1]["fileStatus"],
+            "failed"
+        );
+        send(json!({"op":"edit","id":"x","base":3,"patch":{"title":"new"}}));
+        c.sync("red", &upload("four"), |_| true).unwrap();
+        assert!(c.attachment("red", "four").is_err());
+        for _ in 0..2 {
+            let v = finish("end", "start", false);
+            assert_eq!(v["data"]["cursor"], 5);
+            assert_eq!(v["data"]["records"][1]["title"], "new");
+            assert_eq!(v["data"]["records"][1]["fileStatus"], "ready");
+        }
+        begin("second", 5);
+        send(json!({"op":"remove","id":"x","base":6,"patch":{"attachments":[]}}));
+        assert_eq!(finish("late", "second", false)["status"], "conflict");
+        begin("third", 7);
+        send(json!({"op":"delete","id":"x","base":8,"patch":null}));
+        assert_eq!(finish("later", "third", false)["status"], "conflict");
+        assert_eq!(c.clean_attachments("red", Duration::ZERO).unwrap(), 1);
+        assert!(c.attachment("red", "four").is_err());
+        fs::remove_dir_all(path).unwrap();
+    }
     #[tokio::test]
     async fn isolated_delta_and_expired_retry() {
         let path = std::env::temp_dir().join(crate::random_token());

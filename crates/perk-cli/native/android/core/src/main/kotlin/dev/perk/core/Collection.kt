@@ -32,6 +32,65 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
     private var store = emptyMap<String, Json>()
     private var online = false
     private var onlineOnly = false
+    private val early = spec["publication"]?.string == "early"
+    private var failedFile:Json = Json.Null
+    private var progress = 0.0
+    private var transferState = "idle"
+    private val drafts get() = store["drafts"]?.array.orEmpty()
+    private val pausedFiles get() = store["paused"]?.array.orEmpty().toSet()
+    private fun asset(id:String) = home.resolve(digest(site,owner,id)+".blob")
+    suspend fun capture(bytes:ByteArray):String? = writer.withLock {
+        if (!accessible || bytes.isEmpty() || bytes.size>16777216) return null
+        val id = UUID.randomUUID().toString()
+        val target = asset(id)
+        try {
+            withContext(Dispatchers.IO) {
+                home.mkdirs()
+                FileOutputStream(target).use { it.write(bytes);it.fd.sync() }
+            }
+            check(accessible)
+            commit(store + ("drafts" to Json.Arr(drafts + Json.Str(id))))
+            id
+        } catch (_:Exception) { target.delete();null }
+    }
+
+    val hasTransfer get() = path.isNotEmpty() && !onlineOnly && accessible && !pending()?.get("patch")?.get("attachments")?.array.isNullOrEmpty()
+    private suspend fun stage(op:Json, changed:()->Unit) {
+        val files=op["patch"]?.get("attachments")?.array ?: return
+        if (op["early"]?.bool==true || files.isEmpty()) return
+        transferState="uploading"
+        progress=0.0
+        for ((index,item) in files.withIndex()) {
+            failedFile=item
+            val file=asset(requireNotNull(item.string))
+            val size=file.length()
+            check(size in 1L..16777216L)
+            var offset=0L
+            java.io.RandomAccessFile(file,"r").use { input ->
+                while (offset<size) {
+                    check(online && accessible && session()==identity)
+                    val encoded=withContext(Dispatchers.IO) {
+                        input.seek(offset)
+                        val bytes=ByteArray(minOf(32768L,size-offset).toInt())
+                        input.readFully(bytes)
+                        java.util.Base64.getEncoder().encodeToString(bytes)
+                    }
+                    val request=Json.Obj(mapOf("owner" to Json.Str(owner),"upload" to Json.Obj(mapOf(
+                        "id" to item, "size" to Json.Num(size.toDouble()), "offset" to Json.Num(offset.toDouble()),
+                        "bytes" to Json.Str(encoded)))))
+                    val reply=(client.command(path,request) as? Answer.Ok)?.value
+                    val next=requireNotNull(reply?.get("data")?.get("offset")?.number).toLong()
+                    check(next>offset && next<=size)
+                    offset=next
+                    val value=(index+offset.toDouble()/size)/files.size
+                    if (value-progress>=0.05 || value==1.0) {progress=value;changed()}
+                }
+            }
+        }
+        failedFile=Json.Null
+        transferState="publishing"
+    }
+
     private val writer = Mutex()
     private var until = 0.0
     private var job: Job? = null
@@ -42,7 +101,8 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
     private val cursor get() = store["cursor"]?.number ?: 0.0
     internal fun pending(): Json? {
         val blocked = queue.filter { it["conflict"] != null }.map { it["id"] }.toSet()
-        return queue.firstOrNull { it["id"] !in blocked }
+        val paused = pausedFiles
+        return queue.firstOrNull { it["id"] !in blocked && it["id"] !in paused }
     }
 
     init {
@@ -93,26 +153,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
         return rows.values.filter { it["deleted"]?.bool != true }
     }
 
-    fun apply(screen: Screen, binding: Json? = null) {
-        val name = binding?.get("name")?.string ?: this.name
-        val status = binding?.get("status")?.string ?: this.status
-        val active = accessible
-        val events = if (active) store["events"]?.array.orEmpty() else emptyList()
-        val read = store["read"]?.number ?: 0.0
-        screen.set(name, Val.of(Json.Arr(if (active) rows() else emptyList())))
-        screen.set(status, Val.of(Json.Obj(mapOf(
-            "locked" to Json.Bool(!active), "online" to Json.Bool(online),
-            "pending" to Json.Num(if (active) queue.size.toDouble() else 0.0),
-            "conflicts" to Json.Arr(if (active) queue.filter { it["conflict"] != null } else emptyList()),
-            "events" to Json.Arr(events), "gap" to Json.Bool(active && store["gap"]?.bool == true),
-            "unread" to Json.Num(events.count { (it["sequence"]?.number ?: 0.0) > read }.toDouble())
-        ))))
-    }
-
-    suspend fun edit(effect: String, args: List<Json>): Json = writer.withLock {
-        if (!accessible || args.firstOrNull()?.string != name) return outcome("locked")
-        if (effect == "query") {
-            val opts = args.last()
+    private fun query(opts: Json): List<Json> {
             val field = opts["field"]?.string
             var result = rows().filter { field == null || it[field] == opts["equals"] }
             opts["sort"]?.string?.let { k ->
@@ -123,10 +164,43 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
                     else Val.of(a[k] ?: Json.Null).text.compareTo(Val.of(b[k] ?: Json.Null).text)
                 }
             }
-            if (opts["descending"]?.bool == true) result = result.reversed()
-            return outcome("success", Json.Arr(result.drop((opts["offset"]?.number?.toInt() ?: 0).coerceAtLeast(0))
-                .take((opts["limit"]?.number?.toInt() ?: result.size).coerceAtLeast(0))))
+            if (opts["descending"]?.bool == true) {
+                result = result.reversed()
+                if(opts["sort"]?.string=="revision") result=result.sortedByDescending{it["pending"]?.bool==true}
+            }
+            return result.drop((opts["offset"]?.number?.toInt() ?: 0).coerceAtLeast(0))
+                .take((opts["limit"]?.number?.toInt() ?: result.size).coerceAtLeast(0))
         }
+
+    fun apply(screen: Screen, binding: Json? = null) {
+        val name = binding?.get("name")?.string ?: this.name
+        val status = binding?.get("status")?.string ?: this.status
+        val active = accessible
+        val events = if (active) store["events"]?.array.orEmpty() else emptyList()
+        val read = store["read"]?.number ?: 0.0
+        val opts = binding?.get("query")?.string?.let { screen.state[it]?.json()?.obj?.toMutableMap() }
+        val items = if(!active) emptyList() else if(opts==null) rows() else {
+            for(n in listOf("limit","offset","equalsState")) {
+                opts[n]?.string?.let { opts[if(n=="equalsState") "equals" else n] = screen.state[it]?.json() ?: Json.Null }
+            }
+            query(Json.Obj(opts))
+        }
+        screen.set(name, Val.of(Json.Arr(items)))
+        screen.set(status, Val.of(Json.Obj(mapOf(
+            "locked" to Json.Bool(!active), "online" to Json.Bool(online),
+            "files" to Json.Arr(if (active) drafts else emptyList()),
+            "transfer" to Json.Str(if(active) transferState else "idle"),
+            "progress" to Json.Num(if(active) progress else 0.0),
+            "pending" to Json.Num(if (active) queue.size.toDouble() else 0.0),
+            "conflicts" to Json.Arr(if (active) queue.filter { it["conflict"] != null } else emptyList()),
+            "events" to Json.Arr(events), "gap" to Json.Bool(active && store["gap"]?.bool == true),
+            "unread" to Json.Num(events.count { (it["sequence"]?.number ?: 0.0) > read }.toDouble())
+        ))))
+    }
+
+    suspend fun edit(effect: String, args: List<Json>): Json = writer.withLock {
+        if (!accessible || args.firstOrNull()?.string != name) return outcome("locked")
+        if (effect == "query") return outcome("success",Json.Arr(query(args.last())))
         val next = store.toMutableMap()
         val q = queue.toMutableList()
         val fields = args.lastOrNull()?.obj
@@ -135,12 +209,29 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
         fun change(key: String, patch: Json, revision: Json, after: Json? = null) = Json.Obj(mapOf(
             "original" to (rows().find { it["id"]?.string == key } ?: Json.Null),
             "op" to Json.Str(UUID.randomUUID().toString()), "id" to Json.Str(key), "base" to revision, "patch" to patch,
+            "early" to Json.Bool(early && !onlineOnly && !patch["attachments"]?.array.isNullOrEmpty()),
             "epoch" to (store["epoch"] ?: Json.Num(0.0))
         ) + (after?.string?.let { mapOf("after" to Json.Str(it)) } ?: emptyMap()))
-        val reserved = setOf("id", "revision", "pendingOp", "pending", "deleted", "conflict")
+        val reserved = setOf("fileStatus","fileBatch","failedFile","id", "revision", "pendingOp", "pending", "deleted", "conflict")
         when (effect) {
+            "discardFile" -> {
+                val file=Json.Str(id)
+                if (file !in drafts || q.any { file in it["patch"]?.get("attachments")?.array.orEmpty() } ||
+                    rows().any { file in it["attachments"]?.array.orEmpty() }) return outcome("invalid")
+                next["drafts"]=Json.Arr(drafts-file)
+            }
+            "cancelTransfer","retryTransfer" -> {
+                val pause=effect=="cancelTransfer"
+                val ids=if (pause) pausedFiles + Json.Str(id) else pausedFiles - Json.Str(id)
+                next["paused"]=Json.Arr(ids.toList())
+                transferState=if(pause) "cancelled" else "queued"
+            }
             "put" -> {
                 val patch = (fields ?: return outcome("invalid")) - reserved
+                patch["attachments"]?.array?.let { handles ->
+                    if (!drafts.containsAll(handles)) return outcome("invalid")
+                    next["drafts"]=Json.Arr(drafts-handles.toSet())
+                }
                 val base = fields["revision"] ?: Json.Num(0.0)
                 if (patch.isEmpty() || base.number == null) return outcome("invalid")
                 q.add(change(id, Json.Obj(patch), base, fields["pendingOp"]))
@@ -186,6 +277,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
             next["cursor"] = Json.Num(cursor+1)
             q.clear()
         } else if (onlineOnly && effect in setOf("put","delete")) {
+            try {stage(q.last(),{})} catch (_:Exception) {return outcome("failed")}
             val request = Json.Obj(mapOf("owner" to Json.Str(owner), "cursor" to Json.Num(cursor),
                 "change" to Json.Obj(q.last().obj.orEmpty() - "original" - "after")))
             val reply = (client.command(path,request) as? Answer.Ok)?.value
@@ -193,18 +285,19 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
                 online = false
                 return outcome("locked")
             }
-            try { applyReply(reply,null) } catch (_: Exception) { online = false; return outcome("unknown") }
+            try { applyReply(reply,null,q.last()["patch"]?.get("attachments")?.array.orEmpty()) } catch (_: Exception) { online = false; return outcome("unknown") }
             if (reply["status"]?.string != "success" || reply["data"]?.get("ack")?.number == null) return reply
             return outcome("success", Json.Obj(mapOf("id" to Json.Str(id))))
         }
         next["queue"] = Json.Arr(q)
         try { commit(next) } catch (_: Exception) { return outcome("failed") }
+        if (effect=="discardFile") asset(id).delete()
         return outcome("success", Json.Obj(mapOf("id" to Json.Str(id))))
     }
 
     internal suspend fun accept(reply: Json, submitted: Json?) = writer.withLock { applyReply(reply,submitted) }
 
-    private suspend fun applyReply(reply: Json, submitted: Json?) {
+    private suspend fun applyReply(reply: Json, submitted: Json?, consumed:List<Json> = emptyList()) {
         val data = requireNotNull(reply["data"])
         val key = requireNotNull(data["owner"]?.string)
         val seq = requireNotNull(data["cursor"]?.number)
@@ -216,6 +309,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
         val delta = data["delta"]?.bool == true
         val records = if (delta) {
             require(data["gap"]?.bool != true && seq == cursor + incoming.size)
+            if(incoming.isEmpty()) store["records"]?.array.orEmpty() else {
             val current = store["records"]?.array.orEmpty().associateBy { it["id"] }.toMutableMap()
             incoming.forEachIndexed { i, event ->
                 require(event["sequence"]?.number == cursor+i+1)
@@ -223,6 +317,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
                 current[requireNotNull(row["id"])] = row
             }
             current.values.toList()
+            }
         } else requireNotNull(data["records"]?.array)
         val next = store.toMutableMap()
         next["epoch"] = data["epoch"] ?: Json.Num(0.0)
@@ -236,10 +331,24 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
             } else {
                 val rev = requireNotNull(data["ack"]?.number)
                 q.removeAt(i)
+                val handles=submitted["patch"]?.get("attachments")
+                if (submitted["early"]?.bool==true && handles!=null) {
+                    q.add(i,Json.Obj(mapOf("op" to Json.Str(UUID.randomUUID().toString()),"finish" to requireNotNull(submitted["op"]),
+                        "id" to requireNotNull(id),"base" to Json.Num(rev),"epoch" to requireNotNull(next["epoch"]),
+                        "patch" to Json.Obj(mapOf("attachments" to handles)))))
+                } else if(handles!=null) transferState="ready"
                 val j = q.indexOfFirst { it["id"] == id && it["after"] == submitted["op"] }
                 // Never let a second queued edit overwrite an unseen merged field.
                 if (j >= 0 && data["merged"]?.bool != true) q[j] = Json.Obj(q[j].obj.orEmpty() + ("base" to Json.Num(rev)))
             }
+        }
+        if(consumed.isNotEmpty() && data["ack"]?.number!=null) {
+            next["drafts"] = Json.Arr(drafts.filterNot {it in consumed})
+            transferState="ready"
+        }
+        q.removeAll { entry ->
+            val batch=entry["finish"]
+            batch!=null && records.none{it["id"]==entry["id"] && it["fileBatch"]==batch}
         }
         val events = store["events"]?.array.orEmpty().toMutableList()
         if (data["gap"]?.bool == true) { next["gap"] = Json.Bool(true); events.clear() }
@@ -288,6 +397,23 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
             var wait = false
             while (isActive && session() == identity) {
                 val change = if (online && accessible) pending() else null
+                if (change!=null) {
+                    try {stage(change,changed)} catch (_:Exception) {
+                        if (!isActive) return@launch
+                        if(change["finish"]!=null && accessible && session()==identity) {
+                            val failed=Json.Obj(change.obj.orEmpty()+mapOf(
+                                "op" to Json.Str("failed-"+change["op"]?.string+"-"+failedFile.string),
+                                "failed" to Json.Bool(true),"failedFile" to failedFile))
+                            client.command(path,Json.Obj(mapOf("owner" to Json.Str(owner),"change" to failed)))
+                            if(!isActive) return@launch
+                        }
+                        transferState="failed"
+                        online=false
+                        changed()
+                        delay(3000)
+                        continue
+                    }
+                }
                 val request = Json.Obj(mapOf("owner" to Json.Str(owner), "cursor" to Json.Num(cursor),
                     "change" to (change?.obj?.let { Json.Obj(it - "original" - "after") } ?: Json.Null), "epoch" to (store["epoch"] ?: Json.Num(0.0)), "delta" to Json.Bool(true), "wait" to Json.Bool(wait && live && change == null)))
                 val answer = client.command(path, request)

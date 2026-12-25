@@ -45,7 +45,8 @@ pub fn doctor() -> Vec<Check> {
 
 pub fn check(project: &Project) -> Result<(), String> {
     if project.mode == Mode::Build {
-        project.release_server()?;
+        // The manifest decides whether an absent server is valid, after compilation.
+        if project.config.native.server.is_some() { project.release_server()?; }
     }
     for check in doctor() {
         if !check.ok {
@@ -83,6 +84,7 @@ fn check_screens(project: &Project) -> Result<(), String> {
                         name,
                         "Audio"
                             | "Video"
+                            | "Map"
                             | "Camera"
                             | "PhotoPicker"
                             | "Download"

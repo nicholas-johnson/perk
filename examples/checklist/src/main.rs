@@ -4,6 +4,7 @@ pub mod generated {
 }
 pub struct AppState {
     tasks: perk::collection::Collection,
+    messages: perk::collection::Collection,
 }
 
 #[tokio::main]
@@ -14,12 +15,19 @@ async fn main() {
         .unwrap_or_else(|| config.server.addr.clone());
     let listener = perk::dev::listener(&addr).await.expect("bind");
     let state = AppState {
+        messages: perk::collection::Collection::partitioned(
+            "threads",
+            200,
+            Some(std::time::Duration::from_secs(86400)),
+        )
+        .expect("open messages"),
         tasks: perk::collection::Collection::open(
             "checklist.json",
             100,
             Some(std::time::Duration::from_secs(86400)),
         )
         .expect("open checklist")
+        .attachments(16 * 1024 * 1024, true)
         .independent(&["done", "starred"]),
     };
     let app = perk::App::new(generated::manifest(), state)
@@ -33,6 +41,23 @@ async fn main() {
         .action("/leave", |ctx, _| async move {
             ctx.logout();
             Ok(perk::Redirect::to("/"))
+        })
+        .download_bytes("/attachments/{id}", |ctx, path| async move {
+            let owner = ctx.require_user()?.id;
+            ctx.tasks
+                .attachment(&owner, path.trim_start_matches("/attachments/"))
+        })
+        .command("/messages", |ctx, req| async move {
+            let owner = ctx.require_user()?.id;
+            ctx.messages.wait(&owner, &req).await;
+            if ctx.revalidate_user()?.id != owner {
+                return Err(perk::Error::Forbidden);
+            }
+            ctx.messages.sync(&owner, &req, |r| {
+                r["body"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty() && s.len() <= 4096)
+            })
         })
         .command("/sync", |ctx, req| async move {
             let owner = ctx.require_user()?.id;

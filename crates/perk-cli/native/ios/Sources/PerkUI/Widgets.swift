@@ -79,6 +79,9 @@ struct WidgetView: View {
 
     var body: some View {
         switch w.widget {
+        #if PERK_MAP
+        case "Map": MapWidget(w: w)
+        #endif
         case "Preference": EmptyView()
         case "FilePicker": PickerWidget(w: w)
         #if PERK_DOWNLOAD
@@ -690,14 +693,17 @@ struct PickerWidget: View {
     }
 
     private func report() {
-        session.send(id: w.id, event: "status", value: upload.status)
+        session.send(id: w.id, event: "status", value: w.has("collection") && upload.status == "uploaded" ? "saved" : upload.status)
     }
 
     private func submit() {
         report()
-        guard let file = upload.file, let action = w.attr("action") else { return }
+        guard let file = upload.file else { return }
         Task {
-            let ok = await app.post(action: action, fields: w.fields ?? [], from: session, upload: file)
+            let ok: Bool
+            if let action = w.attr("action") {
+                ok = await app.post(action: action, fields: w.fields ?? [], from: session, upload: file)
+            } else { ok = await session.capture(file,for:w) }
             upload.finish(success: ok)
             report()
         }

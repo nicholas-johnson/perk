@@ -63,6 +63,18 @@ class AppModel(
     fun flushPreferences() = saves.flush()
 
     /** Opens a URL outside the app. The activity sets this. */
+    var resetDeviceSessions: () -> Unit = {}
+    private fun resetServices() {
+        resetDeviceSessions()
+        collections.values.forEach { it.lock() }
+        collections.clear()
+        transferChanged()
+    }
+    fun openReminder(path:String) {
+        val current = stack.lastOrNull() ?: return
+        if (path.startsWith("/") && !path.startsWith("//") && Routes.target(manifest.routes,current.path,path) is Target.Screen)
+            open(path,current)
+    }
     var deviceAction: suspend (String, List<Json>) -> Json = { _, _ -> outcome("unavailable") }
     val nativeActions = mutableMapOf<String, suspend (Json) -> Json>()
     var openUrl: (String) -> Unit = {}
@@ -134,6 +146,7 @@ class AppModel(
     private fun reconcileAccount(): Boolean {
         saves.reconcileIdentity()
         if (identity == client.tokens.token) return false
+        resetServices()
         val revoke = identity != null
         identity?.let { downloads?.revoke(it) }
         identity = client.tokens.token
@@ -161,6 +174,7 @@ class AppModel(
         client.profile = null
         collections.values.forEach { it.lock() }
         collections.clear()
+        transferChanged()
         shared.clear()
         (stack + parked.values.flatten()).forEach { it.clearPrivateState() }
         reconcileAccount()
@@ -175,6 +189,7 @@ class AppModel(
     fun selectProfile(id: String?, from: ScreenSession) {
         if (stack.lastOrNull() !== from || client.profile == id) return
         if (id != null && !id.matches(Regex("[a-zA-Z0-9._-]{1,128}"))) return
+        resetServices()
         client.profile = id
         (stack + parked.values.flatten()).forEach { it.clearPrivateState() }
         parked.clear()
@@ -240,6 +255,7 @@ class AppModel(
             parked.clear()
             browserLogin = null
             intended = null
+            resetServices()
             client.linkHost = host
             if (remember) preferences.write(hostKey, PreferenceValue(host, null, null))
             saves.reconcileIdentity()
@@ -334,9 +350,19 @@ class AppModel(
     /** The app came back to the foreground. */
     internal var pollingSuspended = false
         private set
+    var transferService: (Boolean) -> Unit = {}
+    private var transferring = false
+    internal fun transferChanged() {
+        val active = collections.values.any { it.hasTransfer }
+        if (!active && pollingSuspended) collections.values.forEach { it.stop() }
+        if (active != transferring) {
+            transferring = active
+            transferService(active)
+        }
+    }
     fun suspendPolling() {
         pollingSuspended = true
-        collections.values.forEach { it.stop() }
+        collections.values.filterNot {it.hasTransfer}.forEach { it.stop() }
         stack.lastOrNull()?.suspendScreen()
     }
 
@@ -347,6 +373,7 @@ class AppModel(
         reconcileAccount()
         saves.flush()
         if (stack.last().view.value.phase == ScreenSession.Phase.Ready) stack.last().uncover() else reloadCurrent()
+        collections.values.forEach { stack.lastOrNull()?.connect(it) }
     }
 
     /**

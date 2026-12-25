@@ -10,7 +10,7 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div class="hero-intro">
-  <a class="badge" href="/docs/perk-0-18/"><b>v0.18</b> What’s new →</a>
+  <a class="badge" href="/docs/perk-0-19/"><b>v0.19</b> What’s new →</a>
   <h1>Svelte-style pages.<br><span class="r">Rendered in Rust.</span></h1>
   <p class="sub">Serve HTML with just enough JavaScript. Add SwiftUI and Jetpack Compose screens on the same routes.</p>
 </div>
@@ -77,11 +77,11 @@ perk dev</code></pre>
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.18</p><h2 id="release-title">Edit offline and catch up later</h2><p>Build a checklist for iOS and Android with a shared template. Reopen it offline and see your pending changes.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.19</p><h2 id="release-title">Save an inspection offline</h2><p>Capture photos, save a report and review conflicting edits from one iOS and Android template.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/perk-0-18/#build-a-checklist"><span class="num">Offline</span><h3>Keep local edits</h3><p>Add, rename and delete tasks without a connection. Review conflicting versions when the device reconnects.</p></a>
-  <a class="card" href="/docs/perk-0-18/#ordered-activity"><span class="num">Activity</span><h3>See what changed</h3><p>Resume from the last event and keep a separate read position on each device.</p></a>
-  <a class="card" href="/docs/perk-0-18/#reusable-actions"><span class="num">Actions</span><h3>Share a save function</h3><p>Use one typed function for Return and the Save button. Keep newer input when the reply arrives.</p></a>
+  <a class="card" href="/docs/perk-0-19/#build-a-checklist"><span class="num">Offline</span><h3>Keep local edits</h3><p>Add, rename and delete tasks without a connection. Review conflicting versions when the device reconnects.</p></a>
+  <a class="card" href="/docs/perk-0-19/#attachments"><span class="num">Photos</span><h3>Resume uploads</h3><p>Queue captured files on the phone. Publish the record when every file is ready.</p></a>
+  <a class="card" href="/docs/perk-0-19/#reusable-actions"><span class="num">Actions</span><h3>Share a save function</h3><p>Use one typed function for Return and the Save button. Keep newer input when the reply arrives.</p></a>
 </div>
 </section>
 

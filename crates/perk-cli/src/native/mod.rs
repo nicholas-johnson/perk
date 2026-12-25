@@ -353,6 +353,7 @@ fn go(mode: Mode, args: Vec<String>) -> Result<(), CliError> {
     }
     status(&format!("building `{}`", ws.package));
     project.screens = build_screens(&ws, mode, &opts.cargo_flags)?;
+    if mode == Mode::Build {project.release_server()?;}
     match (mode, opts.platform) {
         (Mode::Run, Platform::Macos) => macos::run(&project)?,
         (Mode::Build, Platform::Macos) => {
@@ -560,6 +561,17 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_collections_do_not_need_a_release_server() {
+        let mut p=Project::sample("pocket", Mode::Build);
+        p.config.native.server=None;
+        p.screens=r#"{"v":1,"screens":[{"document":{"storage":{"collections":[{"name":"notes","status":"state","path":""}]},"functions":{"save":{"steps":[{"effect":"put"}]}}}}]}"#.into();
+        assert_eq!(p.release_server().as_deref(),Ok(""));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&p.settings("")).unwrap()["local"],true);
+        p.screens=p.screens.replace("put","command");
+        assert!(p.release_server().is_err());
+    }
 
     #[test]
     fn settings_say_where_the_server_is() {

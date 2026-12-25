@@ -1,0 +1,19 @@
+<script>
+  let records = $state([])
+  let feed = $state({ locked: true })
+  async function read() { await $read("records") }
+</script>
+<Screen title="Activity" collection="records" collectionId="tasks" syncState="feed" sync="/sync" live>
+  {#if feed.locked}
+    <Text>Connect to your team first.</Text>
+  {:else}
+    {#if feed.gap}<Text>Older activity expired. Current tasks have been restored.</Text>{/if}
+    <Button onclick={read}>Mark as read</Button>
+    <List>
+      {#each feed.events as event (event.sequence)}
+        <Text>{event.sequence} · {event.record.deleted ? "Deleted" : event.record.title} {event.record.done ? "✓" : ""}</Text>
+      {/each}
+    </List>
+  {/if}
+</Screen>
+<style>Screen { padding: 16; gap: 12; }</style>

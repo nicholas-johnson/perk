@@ -14,6 +14,8 @@ final class PlatformUI: NSObject, ASWebAuthenticationPresentationContextProvidin
 
     func install(_ app: AppModel) {
         self.app = app
+        app.resetDeviceSessions = { [actions] in actions.reset() }
+        if let path = pendingLocal {pendingLocal = nil;app.openReminder(path)}
         app.deviceAction = { [actions] name, args in await actions.run(name, args) }
         if let pending {
             self.pending = nil
@@ -32,6 +34,10 @@ final class PlatformUI: NSObject, ASWebAuthenticationPresentationContextProvidin
         }
     }
 
+    private var pendingLocal:String?
+    func localTap(_ path:String) {
+        if let app {app.openReminder(path)} else {pendingLocal=path}
+    }
     func tap(_ link: String) {
         if let app { app.deliver(link) }
         else { pending = link }
@@ -101,6 +107,12 @@ public final class PerkPushDelegate: NSObject, UIApplicationDelegate, UNUserNoti
     }
 
     public nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           response.notification.request.trigger is UNTimeIntervalNotificationTrigger,
+           let path=response.notification.request.content.userInfo["route"] as? String {
+            await PlatformUI.shared.localTap(path)
+            return
+        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let link = response.notification.request.content.userInfo["url"] as? String else { return }
         await PlatformUI.shared.tap(link)

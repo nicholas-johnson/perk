@@ -79,7 +79,8 @@ public final class DownloadStore {
 
     private func locate(_ src: String) throws -> File {
         if owner != client?.sessionIdentity { identityChanged() }
-        guard let owner, client?.validAction(src) == true else { throw DownloadError.expired }
+        guard let owner, client?.validAction(src) == true, !src.contains("?"), !src.contains("%"),
+              !src.split(separator:"/").contains(where: {$0=="." || $0==".."}) else { throw DownloadError.expired }
         let file = root.appending(path: owner).appending(path: PreferenceKey.digest(src))
         return File(data: file, metadata: file.appendingPathExtension("json"))
     }
@@ -93,6 +94,12 @@ public final class DownloadStore {
         let file = try locate(src)
         guard !active.contains(file.data) else { throw DownloadError.busy }
         try file.clear()
+    }
+
+    public func imageData(_ src: String, limit: Int) throws -> Data? {
+        let file = try locate(src)
+        guard let record = file.record(limit:limit), file.count==record.total, record.total<=16777216 else {return nil}
+        return try Data(contentsOf:file.data, options:.mappedIfSafe)
     }
 
     public func preview(_ src: String, limit: Int) throws -> String {
@@ -129,7 +136,7 @@ public final class DownloadStore {
             let end = min(record?.total ?? limit, start + 1_048_576) - 1
             var request = URLRequest(url: url)
             request.allHTTPHeaderFields = client.headers()
-            request.setValue("text/plain", forHTTPHeaderField: "Accept")
+            request.setValue("text/plain, application/octet-stream", forHTTPHeaderField: "Accept")
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
             request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
             request.setValue(record?.tag, forHTTPHeaderField: "If-Range")
@@ -158,7 +165,7 @@ public final class DownloadStore {
             }
             let tag = header("ETag")
             let mime = header("Content-Type").lowercased().replacingOccurrences(of: " ", with: "")
-            guard ["text/plain","text/plain;charset=utf-8"].contains(mime),
+            guard ["text/plain","text/plain;charset=utf-8","application/octet-stream"].contains(mime),
                   ["", "identity"].contains(header("Content-Encoding").lowercased()),
                   Int(header("Content-Length")) == chunk.bytes.count,
                   !chunk.bytes.isEmpty, chunk.bytes.count <= limit,

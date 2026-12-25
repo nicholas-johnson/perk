@@ -58,7 +58,7 @@ pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, Strin
     write(&root.join("App.xcodeproj/project.pbxproj"), fill(&template, &values).as_bytes())?;
 
     let app = root.join("App");
-    let launch = super::web::optional(files::IOS_APP, native.push_action.is_some(), "UIApplicationDelegateAdaptor");
+    let launch = super::web::optional(files::IOS_APP, native.push_action.is_some() || web.reminders, "UIApplicationDelegateAdaptor");
     write(&app.join("App.swift"), launch.as_bytes())?;
     // Only a debug app may talk to a server without TLS, and only to one
     // on this machine.
@@ -69,6 +69,15 @@ pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, Strin
     }
     if web.camera && !permissions.contains("<key>NSCameraUsageDescription</key>") {
         permissions.push_str("<key>NSCameraUsageDescription</key><string>Take a photo to upload when you choose the camera.</string>\n");
+    }
+    if web.biometric && !permissions.contains("NSFaceIDUsageDescription") {
+        permissions.push_str("<key>NSFaceIDUsageDescription</key><string>Verify your identity when you request it.</string>");
+    }
+    if web.tracking || web.audio {
+        let modes = format!("{}{}", if web.audio {"<string>audio</string>"} else {""}, if web.tracking {"<string>location</string>"} else {""});
+        if let Some(index)=permissions.find("<key>UIBackgroundModes</key>").and_then(|i|permissions[i..].find("</array>").map(|j|i+j)){
+            permissions.insert_str(index,&modes);
+        }else{permissions.push_str(&format!("<key>UIBackgroundModes</key><array>{modes}</array>"))}
     }
     let info = info.replace("{{extensionPermissions}}", &permissions);
     write(&app.join("Info.plist"), info.as_bytes())?;
@@ -97,6 +106,7 @@ pub(super) fn generate(project: &Project, server: &str) -> Result<PathBuf, Strin
     let mut ui = files::IOS_UI.to_vec();
     extensions.install(&mut ui);
     let mut flags = Vec::new();
+    if web.maps { flags.push(r#".define("PERK_MAP")"#); ui.extend_from_slice(files::IOS_MAP); }
     if web.downloads {
         flags.push(r#".define("PERK_DOWNLOAD")"#);
         ui.extend_from_slice(files::IOS_DOWNLOAD);
@@ -270,7 +280,8 @@ fn team(project: &Project) -> Result<&str, String> {
 pub fn check(project: &Project) -> Result<(), String> {
     need_xcode()?;
     if project.mode == Mode::Build {
-        project.release_server()?;
+        // The manifest decides whether an absent server is valid, after compilation.
+        if project.config.native.server.is_some() { project.release_server()?; }
         team(project)?;
         if project.icon.is_none() {
             return Err("`[native] icon` is not set in perk.toml. The App Store needs an icon: an opaque PNG of 1024 by 1024".into());

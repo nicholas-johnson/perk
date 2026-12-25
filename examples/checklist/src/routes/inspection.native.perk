@@ -1,0 +1,63 @@
+<script>
+  let reports = $state([])
+  let sync = $state({ locked: true })
+  let title = $state("")
+  let message = $state("")
+  let saving = $state(false)
+  async function save() {
+    const submitted = title
+    const name = trim(submitted)
+    if (name === "") {
+      message = "Enter an inspection title."
+      return
+    }
+    const response = await $put("reports", { title: name, done: false, starred: false, attachments: sync.files })
+    if (response.status === "success" && title === submitted) title = ""
+    message = response.status === "success" ? "Saved on this device." : "Keep this draft and retry."
+  }
+  async function discard(file: string) { await $discardFile("reports", file) }
+  async function pause(id: string) { await $cancelTransfer("reports", id) }
+  async function retry(id: string) { await $retryTransfer("reports", id) }
+</script>
+<Screen title="Inspection" collection="reports" collectionId="tasks" syncState="sync" sync="/sync" live confirmLeave={title !== ""}>
+  {#if sync.locked}
+    <Text>Connect to your team first.</Text>
+  {:else}
+    <Preference key="inspection-title" bind:value={title} />
+    <TextField label="Inspection title" bind:value={title} onsubmit={save} />
+    <Row adaptive>
+      <Camera name="photo" label="Take a photo" collection="reports" />
+      <PhotoPicker name="photo" label="Choose photo" collection="reports" />
+    </Row>
+    <Text>{sync.files.length} draft photos · {sync.transfer}</Text>
+    <Progress label="Upload progress" value={sync.progress} />
+    <Button onclick={save} busy="saving" disabled={saving}>{saving ? "Saving…" : "Save inspection"}</Button>
+    {#if message}<Text>{message}</Text>{/if}
+    <List>
+      {#each sync.files as file (file)}
+        <Button onclick={() => discard(file)}>Discard {file}</Button>
+      {/each}
+      {#each reports as report (report.id)}
+        {#if report.attachments}
+          <Stack>
+            <Text>{report.title} · {report.pending ? "queued" : report.fileStatus}</Text>
+            {#if report.pending}
+              <Row>
+                <Button onclick={() => pause(report.id)}>Pause</Button>
+                <Button onclick={() => retry(report.id)}>Retry</Button>
+              </Row>
+            {:else}
+              {#if report.fileStatus === "ready"}
+                {#each report.attachments as handle (handle)}
+                  <Download label="Photo" src={"/attachments/" + handle} maxBytes="16777216" />
+                {/each}
+              {/if}
+              {#if report.failedFile}<Text>Upload failed for {report.failedFile}</Text>{/if}
+            {/if}
+          </Stack>
+        {/if}
+      {/each}
+    </List>
+  {/if}
+</Screen>
+<style>Screen { padding: 16; gap: 12; } Stack { gap: 8; }</style>

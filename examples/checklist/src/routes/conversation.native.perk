@@ -1,0 +1,43 @@
+<script>
+  let messages = $state([])
+  let delivery = $state({ locked: true })
+  let draft = $state("")
+  let page = $state({ sort: "revision", descending: true, limit: "count" })
+  let count = $state(20)
+  let notice = $state("")
+  async function send() {
+    const submitted = draft
+    const body = trim(submitted)
+    if (body === "") return
+    const result = await $put("messages", { body })
+    if (result.status === "success" && submitted === draft) draft = ""
+    notice = result.status === "success" ? "" : "Could not save this message."
+  }
+  function older() {
+    count = count + 20
+  }
+  async function dismiss(id: string) { await $resolve("messages", id, "server") }
+</script>
+<Screen title="Team messages" collection="messages" sync="/messages" live syncState="delivery" query="page">
+  {#if delivery.locked}
+    <Text>Connect to your team first.</Text>
+  {:else}
+    <Preference key="message-draft" bind:value={draft} />
+    <TextField label="Message" bind:value={draft} onsubmit={send} />
+    <Button onclick={send}>Send</Button>
+    {#if notice}<Text>{notice}</Text>{/if}
+    <List>
+      {#each delivery.conflicts as failure (failure.op)}
+        <Stack>
+          <Text>Failed to send {failure.patch.body}</Text>
+          <Button onclick={() => dismiss(failure.op)}>Discard failed send</Button>
+        </Stack>
+      {/each}
+      {#each messages as item (item.id)}
+        <Text>{item.body} · {item.pending ? "queued" : "sent"}</Text>
+      {/each}
+      {#if messages.length >= count}<Button onclick={older}>Load older messages</Button>{/if}
+    </List>
+  {/if}
+</Screen>
+<style>Screen { padding: 16; gap: 12; }</style>

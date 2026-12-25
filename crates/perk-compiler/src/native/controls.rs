@@ -235,12 +235,23 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
             require("src")?;
             require("alt")?;
         }
+        "Map" => {
+            require("label")?;
+            require("attribution")?;
+            let url=static_value(require("tiles")?).unwrap_or_default();
+            if !super::webview::https(&url,false) || url.contains(['?','#']) {
+                return Err(error("provide an HTTPS tile base URL"))
+            }
+            for (k,min,max) in [("latitude",-85.,85.),("longitude",-180.,180.),("zoom",1.,19.)]{
+                if (k!="zoom"||has(k)) && number(k)?.is_some_and(|v|v<min||v>max){return Err(error("invalid map coordinates or zoom"))}
+            }
+        }
         "Download" | "Purchase" | "RestorePurchases" => {
             require("label")?;
             let key = if tag == "Download" { "src" } else { "action" };
             let path = require(key)?;
-            if !input::local_action(path)
-                || static_value(path).is_none_or(|s| super::decode_entities(&s).contains('%'))
+            if (tag != "Download" || static_value(path).is_some()) && (!input::local_action(path)
+                || static_value(path).is_none_or(|s| super::decode_entities(&s).contains('%')))
             {
                 return Err(error(&format!("{key} needs a literal path on this server without query, fragment or escapes")));
             }
@@ -435,6 +446,8 @@ mod delivery_tests {
         let built = compile_tree("native-delivery", &[("index.native.perk",src)]).unwrap();
         assert!(built.js.is_empty());
         assert!(built.screens.contains(r#""inputType":"number""#));
+        let dynamic = src.replace("src=\"/read\"","src={status}");
+        compile_tree("runtime-download", &[("index.native.perk",&dynamic)]).unwrap();
         for (n, invalid) in [
             src.replace("/read","//example.org/read"),
             src.replace("/read","/a/../b"),
@@ -443,7 +456,7 @@ mod delivery_tests {
             src.replace("guide.full",""),
             src.replace("guide.full","bad product"),
             src.replace("/grant","https://example.org/buy"),
-            src.replace("src=\"/read\"","src={status}"),
+
         ].into_iter().enumerate() {
             assert!(compile_tree(&format!("bad-delivery-{n}"), &[("index.native.perk",&invalid)]).is_err(),"{invalid}");
         }
