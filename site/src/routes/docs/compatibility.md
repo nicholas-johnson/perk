@@ -36,7 +36,7 @@ Before removing a stable interface, publish its replacement, the first deprecate
 2. Install the matching CLI and update the direct dependencies together. Keep your feature flags. Treat `perk-test` as a separate dependency only if your project uses it directly.
 
 ```sh
-cargo install perk-cli --version 0.19.0 --locked
+cargo install perk-cli --version 0.19.1 --locked
 perk --version
 ```
 
