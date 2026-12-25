@@ -82,7 +82,7 @@ jobs:
 
   release:
     needs: [prepare, checks]
-    if: needs.prepare.outputs.version != ''
+    if: needs.prepare.outputs.version != '' && needs.checks.result == 'success' && needs.checks.outputs.examples == 'success'
     # New checks may supersede old checks. Never interrupt a publish.
     concurrency:
       group: release

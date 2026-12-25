@@ -18,6 +18,10 @@ on:
       checks_only:
         type: boolean
         default: false
+    outputs:
+      examples:
+        description: Result of checking the three complete example reports
+        value: ${{ jobs.verify-examples.outputs.result }}
   pull_request:
   workflow_dispatch:
 
@@ -193,9 +197,94 @@ jobs:
             -storepass:env PERK_ANDROID_KEYSTORE_PASSWORD
           cargo run --locked -p perk-cli -- native build android -p hello
 
+  examples:
+    name: Examples (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: web
+            runner: ubuntu-24.04
+          - platform: android
+            runner: ubuntu-24.04
+          - platform: ios
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/apply-candidate
+        if: inputs.candidate
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: examples-${{ matrix.platform }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        if: matrix.platform != 'web'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.platform == 'android'
+      - name: Install Chromium and the pinned test tools
+        run: |
+          # A restored Rust cache can contain incomplete JS tools or old reports.
+          for dir in target/perk-test target/showcase; do
+            if [ -d "$dir" ]; then mv "$dir" "$RUNNER_TEMP/$(basename "$dir")-cache"; fi
+          done
+          npm ci --prefix crates/perk-test/runner --ignore-scripts --no-audit --no-fund
+          node crates/perk-test/runner/node_modules/playwright/cli.js install chromium
+      - name: Run all five examples
+        timeout-minutes: 50
+        run: bash .github/scripts/examples.sh ${{ matrix.platform }}
+      - name: Save the report for the release check
+        uses: actions/upload-artifact@v4
+        with:
+          name: examples-${{ matrix.platform }}
+          path: target/showcase/*/report.json
+          if-no-files-found: error
+          overwrite: true
+      - name: Preserve logs, test flows and screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ matrix.platform }}
+          path: |
+            target/showcase/
+            target/perk-test/results/
+            target/emulator.log
+          retention-days: 7
+          overwrite: true
+
+  verify-examples:
+    name: Verify example suite
+    needs: examples
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    outputs:
+      result: ${{ steps.verify.outputs.result }}
+    steps:
+      - name: Require the complete matrix
+        run: test "${{ needs.examples.result }}" = success
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: examples-*
+          path: ${{ runner.temp }}/reports
+      - id: verify
+        run: |
+          python3 .github/scripts/check-examples.py "$RUNNER_TEMP/reports"
+          echo "result=success" >> "$GITHUB_OUTPUT"
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.checks_only
-    needs: [build, compatibility, redis, macos, ios, android]
+    needs: [build, compatibility, redis, macos, ios, android, verify-examples]
     runs-on: ubuntu-latest
     permissions:
       pages: write
