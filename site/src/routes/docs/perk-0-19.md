@@ -2,7 +2,7 @@
 title: What’s new in Perk 0.19
 description: Capture inspection photos offline, review concurrent edits and build local iOS and Android apps without a backend.
 section: Start here
-order: 103
+order: 104
 ---
 
 A field worker saves a report with three photos. Reception drops during the last upload. The report stays on the device, and the teammate still sees the previous version. On reconnect, the server checks the files, access and record revision before publishing. The app can also show incomplete reports to teammates.

@@ -7,7 +7,7 @@ order: 703
 
 ## Is Perk ready for production?
 
-Version 0.19 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
+Version 0.20 is the current release. The code is tested and its security defaults are deliberate. Sessions stay in one process unless you use the Redis store. Use it to evaluate the model, build internal tools, or contribute. The [roadmap](/docs/roadmap/) lists what is still open.
 
 ## Do I need Node.js or a bundler?
 
@@ -23,7 +23,7 @@ No. Rust runs on the server as native code. The browser runs JavaScript. Nothing
 
 ## Why can't I call a function in a template?
 
-Rust renders the first page and the browser updates the parts that change. Both must produce the same text. Perk 0.19 supports [portable helpers](/docs/expressions/#portable-helpers) such as two-argument `Math.min` and `Math.max`. For other calculations, compute the value in your Rust resolver and expose it as a field.
+Rust renders the first page and the browser updates the parts that change. Both must produce the same text. Perk 0.20 supports [portable helpers](/docs/expressions/#portable-helpers) such as two-argument `Math.min` and `Math.max`. For other calculations, compute the value in your Rust resolver and expose it as a field.
 
 ## How do I give a field a fallback?
 
@@ -33,7 +33,7 @@ Use `{name || "Anonymous"}` for all falsy values. Use `{name ?? "Anonymous"}` to
 
 The authoring model is inspired by Svelte: a template, a script and a style in one file, with `$state` and `{#if}`/`{#each}` blocks. The differences are where code runs and how much ships:
 
-| | SvelteKit | Perk 0.19 |
+| | SvelteKit | Perk 0.20 |
 | --- | --- | --- |
 | Server rendering | JavaScript on Node or an edge runtime | Native Rust, compiled from the template |
 | Data loading | JavaScript `load` functions | Rust resolvers in `crate::sources` |

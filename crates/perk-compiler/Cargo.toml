@@ -11,8 +11,8 @@ keywords = ["web", "framework", "compiler", "ssr", "frontend"]
 categories = ["web-programming", "compilers"]
 
 [dependencies]
-perk-config = { path = "../perk-config", version = "0.19.2" }
-perk-markdown = { path = "../perk-markdown", version = "0.19.2" }
+perk-config = { path = "../perk-config", version = "0.20.0" }
+perk-markdown = { path = "../perk-markdown", version = "0.20.0" }
 flate2 = "1"
 oxc_allocator = "0.95"
 oxc_ast = "0.95"
