@@ -71,6 +71,7 @@
     <Row>
       {#if sync.online}<Text>Connected</Text>{:else}<Text message="offline">Offline</Text>{/if}
       <Text animate format="plural" value={sync.pending} one="# pending edit" other="# pending edits" />
+      <Button label="Sign out on this device" onclick={leave}>Sign out</Button>
     </Row>
     {#if sync.conflicts.length > 0}
       <Text>Review the changes at the top of the list before adding a task.</Text>
@@ -119,7 +120,6 @@
           {/if}
         {/each}
       </List>
-    <Button onclick={leave}>Sign out on this device</Button>
   {/if}
 </Screen>
 <style>

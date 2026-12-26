@@ -73,3 +73,9 @@ Putting a paragraph inside the conditional profile editor increased the JavaScri
 ## The hosted Android emulator could not find its device
 
 On the first Linux runner, `avdmanager` finished creating the device, but the emulator exited with `Unknown AVD name [perk]`. The [CI setup](../.github/scripts/examples.sh) now points both tools at the same temporary Android preferences and device directories. It checks the device list before launch and waits for Android to finish booting before testing. Check `emulator.log` in the diagnostic archive if the emulator exits early.
+
+## The iOS keyboard covered Checklist sign-out
+
+In the [0.20 release check](https://github.com/nicholas-johnson/perk/actions/runs/51942775592/attempts/1), the standalone iOS test added Milk, marked it done and waited for zero pending edits. Maestro reported tapping Sign out on this device. The failure screenshot showed the keyboard covering the bottom half of the button and “The” in the new task field. Both browser pairings had already dismissed the keyboard by restarting the app and passed their sign-out checks.
+
+[Checklist](checklist/src/routes/index.native.perk) now places Sign out beside the sync status, above the task editor. Its accessible name remains “Sign out on this device”. The [standalone test](checklist/tests/native/team.test.yaml) still signs out with the editor active and requires the team chooser to return.
