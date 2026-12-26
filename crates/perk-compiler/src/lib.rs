@@ -79,12 +79,17 @@ pub fn runtime_js(dev: bool) -> String {
 }
 
 fn browser_source(source: &str, dev: bool) -> String {
+    browser_variant(source, dev, true)
+}
+
+fn browser_variant(source: &str, dev: bool, keyed: bool) -> String {
     let mut out = String::with_capacity(source.len());
     let mut skipping = false;
     for line in source.split_inclusive('\n') {
         match line.trim() {
             "// dev:start" => skipping = !dev,
-            "// dev:end" => skipping = false,
+            "// keyed:start" => skipping = !keyed,
+            "// dev:end" | "// keyed:end" => skipping = false,
             _ if !skipping => out.push_str(line),
             _ => {}
         }

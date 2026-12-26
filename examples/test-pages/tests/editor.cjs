@@ -31,6 +31,8 @@ async function exercise(browser, origin, fallback) {
     assert.deepEqual(await pick.evaluate(el => [el.isConnected, el.dataset.pick]), [true, "Unsaved title"]);
   };
   await checkEdit();
+  // The first SSR edit leaves untouched server-side handlers in place.
+  assert.equal(await page.locator('[data-record="1"] input').evaluate(el => el.hasAttribute("data-perk-row")), true);
   // Trigger without focusing the button. The user is still editing the input.
   await page.locator("#insert").evaluate(button => button.click());
   assert.equal(await page.inputValue('[data-record="4"] input'), "New");
@@ -227,6 +229,86 @@ async function syntax(browser, origin, reducedMotion, javaScriptEnabled = true) 
   console.log("Template syntax passed", javaScriptEnabled ? reducedMotion : "without JavaScript");
 }
 
+// Count reads at the array boundary as well as executions of the template.
+// DOM identity alone cannot distinguish a row patch from a full diff.
+async function keyedUpdates(browser, origin) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto(origin + "/keyed");
+  for (const size of [10, 1000, 10000]) {
+    const result = await page.evaluate(async size => {
+      let reads = 0;
+      const renders = [];
+      const items = Array.from({ length: size }, (_, id) => ({
+        id, n: 0,
+        get value() { renders.push(id); return this.n; },
+        set value(v) { this.n = v; },
+      }));
+      list.set(new Proxy(items, { get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) reads++;
+        return Reflect.get(target, prop, receiver);
+      }}));
+      await Promise.resolve();
+      const rows = list.get(), last = size - 1;
+      const button = document.querySelector("section span:last-child button");
+      reads = renders.length = 0;
+      // A walk over wrappers can also be linear without touching state.
+      const section = button.closest("section");
+      const sibling = Object.getOwnPropertyDescriptor(Node.prototype, "nextSibling");
+      let siblingReads = 0;
+      Object.defineProperty(Node.prototype, "nextSibling", { ...sibling, get() {
+        if (this.parentNode === section) siblingReads++;
+        return sibling.get.call(this);
+      }});
+      const start = performance.now();
+      for (let i = 1; i <= 100; i++) {
+        rows[last].n = -i;
+        rows[last].n = i;
+        await Promise.resolve();
+      }
+      const elapsed = performance.now() - start;
+      Object.defineProperty(Node.prototype, "nextSibling", sibling);
+      const counts = [reads, renders.length, renders.every(id => id === last), siblingReads];
+      const text = button.textContent;
+      rows[last] = { id: last, value: 41 };
+      await Promise.resolve();
+      button.click();
+      await Promise.resolve();
+      const replacement = button.textContent;
+      rows.reverse();
+      await Promise.resolve();
+      rows[0].value = 55;
+      await Promise.resolve();
+      return { counts, elapsed, text, replacement, moved: button.textContent };
+    }, size);
+    assert.deepEqual(result.counts, [300, 100, true, 0]);
+    assert.equal(result.text, (size - 1) + "=100");
+    assert.equal(result.replacement, (size - 1) + "=42");
+    assert.equal(result.moved, "0=55");
+    console.log(size, "keyed rows, 100 edits,", result.counts[0], "index reads,",
+      result.counts[1], "row renders,", result.elapsed.toFixed(1), "ms");
+  }
+  await page.evaluate(async () => {
+    list.set([{ id: "a", value: 1 }, { id: "b", value: 2 }]);
+    list.toggle();
+    await Promise.resolve();
+    const rows = list.get();
+    rows[0].value = 3;
+    rows[1].value = 4;
+    await Promise.resolve();
+    rows[0].id = "c";
+    await Promise.resolve();
+    rows[0].value = 5;
+  });
+  assert.deepEqual(await page.locator("section b").allTextContents(), ["5", "4"]);
+  assert.equal(await page.textContent('[data-perk-key="c"] button'), "0=5");
+  await page.evaluate(() => list.toggle());
+  assert.equal(await page.locator("section b").count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function main() {
   const server = spawn("target/debug/test-pages", ["127.0.0.1:0"], { env: { PATH: "" } });
   let browser;
@@ -238,6 +320,7 @@ async function main() {
     await syntax(browser, origin, "no-preference");
     await syntax(browser, origin, "reduce");
     await directUpdates(browser, origin);
+    await keyedUpdates(browser, origin);
     await exercise(browser, origin, false);
     await exercise(browser, origin, true);
     await reactivity(browser, origin, "no-preference");

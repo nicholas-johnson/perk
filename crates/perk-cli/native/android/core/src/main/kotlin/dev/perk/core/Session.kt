@@ -443,7 +443,7 @@ class ScreenSession internal constructor(
     /** Runs the handler for [event] on the widget [id], and draws the result. */
     fun send(id: String, event: String, value: String? = null) {
         val s = screen ?: return
-        val bound = state.value.resolved.handlers["$id $event"] ?: return
+        val bound = state.value.resolved.handler("$id $event") ?: return
         if (bound.handler["run"] != null) {
             ActionProgram.bind(bound, s, value)?.let { invoke(it, s, bound) }
         } else if (s.dispatch(state.value.resolved, id, event, value)) {
@@ -544,7 +544,7 @@ class ScreenSession internal constructor(
         fun visit(nodes: List<ResolvedNode>) {
             for (w in nodes.filterIsInstance<ResolvedNode.Widget>()) {
                 if (w.widget != "Preference") {
-                    visit(w.children)
+                    if (w.children !is IndexedRows) visit(w.children)
                     continue
                 }
                 val entry = model.saves.bind(w) ?: continue
@@ -559,7 +559,7 @@ class ScreenSession internal constructor(
                         if (binding.entry.profile != entry.profile) binding.entry.stop() else binding.entry.flush()
                     }
                     val fallback = defaults.getOrPut(id) {
-                        val name = resolved.handlers["$id input"]?.handler?.get("set")?.string
+                        val name = resolved.handler("$id input")?.handler?.get("set")?.string
                         val initial = name?.let { s.document["state"]?.get(it) }
                         initial?.let { Evaluate.eval(it, Scope(emptyMap(), params)).text } ?: value
                     }
@@ -570,7 +570,7 @@ class ScreenSession internal constructor(
                     bindings[id] = next
                     entry.report = next.status
                     if (restore != value) {
-                        val bound = resolved.handlers["$id input"] ?: continue
+                        val bound = resolved.handler("$id input") ?: continue
                         val slot = Scope(s.state, params, bound.bindings).slot(bound.handler["set"]?.string ?: continue)
                         when (s.state[slot]) {
                             is Val.Bool -> s.set(slot, Val.Bool(restore.toBooleanStrictOrNull() ?: continue))

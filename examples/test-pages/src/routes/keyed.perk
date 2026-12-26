@@ -1,0 +1,17 @@
+<script>
+  let rows = $state([]);
+  let extra = $state(false);
+  globalThis.list = {
+    set(items) { rows = items; },
+    get() { return rows; },
+    toggle() { extra = !extra; }
+  };
+</script>
+<title>Keyed updates</title>
+<output>{rows.length}</output>
+<section>
+  {#each rows as row, i (row.id)}
+    <button onclick={() => row.value++}>{i}={row.value}</button>
+    {#if extra}<b>{row.value}</b>{/if}
+  {/each}
+</section>

@@ -422,13 +422,13 @@ public final class ScreenSession: Identifiable {
     /// Runs the handler for `event` on the widget `id`, and draws the result.
     public func send(id: String, event: String, value: String? = nil) {
         guard var s = screen else { return }
-        if let bound = resolved.handlers[id + " " + event], bound.handler["run"] != nil {
+        if let bound = resolved.handler(id + " " + event), bound.handler["run"] != nil {
             if let program = ActionProgram(bound, source: s, value: value) { invoke(program,bound:bound) }
             return
         }
         if s.dispatch(resolved, id: id, event: event, value: value) {
             screen = s
-            let h = resolved.handlers[id + " " + event]?.handler
+            let h = resolved.handler(id + " " + event)?.handler
             let keys = (h?["steps"]?.array ?? [h ?? .null]).compactMap { $0["set"]?.string }
             rebuild(changed: Set(keys))
         }
@@ -600,7 +600,7 @@ public final class ScreenSession: Identifiable {
         if !changes.isEmpty {
             var restored = screen
             for (id, value) in changes {
-                guard let bound = next.handlers[id + " input"], let base = bound.handler["set"]?.string else { continue }
+                guard let bound = next.handler(id + " input"), let base = bound.handler["set"]?.string else { continue }
                 let slot = Scope(state: restored.state, params: params, bindings: bound.bindings).slot(base)
                 switch restored.state[slot] {
                 case .bool: if let b = Bool(value) { restored.set(slot, .bool(b)) }

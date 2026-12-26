@@ -52,14 +52,15 @@ export function lifecycle() {
 
   // The DOM reconciler may replace handler IDs while moving the *same*
   // element. Track ownership by node, resolving fresh parameters by ID.
-  function sync() {
-    for (const [el, record] of attached) {
+  function sync(old = attached.keys(), fresh) {
+    for (const el of old) {
       if (!el.isConnected || !el.getAttribute("data-perk-on")?.includes("@mount:")) {
+        const record = attached.get(el);
         attached.delete(el);
-        for (const action of record.values()) dispose(action.cleanup);
+        for (const action of record?.values() ?? []) dispose(action.cleanup);
       }
     }
-    for (const el of document.querySelectorAll('[data-perk-on*="@mount:"]')) {
+    for (const el of fresh ?? document.querySelectorAll('[data-perk-on*="@mount:"]')) {
       const ids = el.getAttribute("data-perk-on").split(" ")
         .filter(part => part.startsWith("@mount:")).map(part => part.slice(7));
       // Record the template's attributes before an action adds its own.
@@ -124,10 +125,10 @@ export function lifecycle() {
       for (const [scope, fn] of mounts.splice(0)) owned(scope, () => onMount(fn));
       for (const effect of initial) if (effects.has(effect)) run(effect);
     },
-    update(keys) {
+    update(keys, old, fresh) {
       if (stopped || !mounted) return;
       const pending = [...effects];
-      sync();
+      sync(old, fresh);
       if (keys?.size) {
         for (const effect of pending) {
           if (effects.has(effect) && [...effect.keys].some(key => keys.has(key))) run(effect);

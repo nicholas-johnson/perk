@@ -49,12 +49,17 @@ impl Module {
     }
 }
 
-pub(crate) struct Browser([Module; 8]);
+pub(crate) struct Browser {
+    runtime: Module,
+    keyed: Module,
+    modules: [Module; 7],
+}
 
 impl Browser {
     pub fn new(dev: bool) -> Self {
-        Self([
-            Module::new("__RUNTIME__", "runtime", super::runtime_js(dev)),
+        let runtime = Module::new("__RUNTIME__", "runtime", super::browser_variant(super::RUNTIME_JS, dev, false));
+        let keyed = Module::new("__RUNTIME__", "runtime", super::runtime_js(dev));
+        let modules = [
             Module::new("__LOADING__", "loading", super::browser_source(include_str!("loading.js"), dev)),
             Module::new(
                 "__NAVIGATION__",
@@ -66,7 +71,8 @@ impl Browser {
             Module::new("__LIFECYCLE__", "lifecycle", super::browser_source(include_str!("lifecycle.js"), dev)),
             Module::new("__MODULES__", "modules", super::browser_source(include_str!("module-lifecycle.js"), dev)),
             Module::new("__FORMS__", "forms", super::browser_source(include_str!("forms.js"), dev)),
-        ])
+        ];
+        Self { runtime, keyed, modules }
     }
 
     pub fn link(
@@ -86,7 +92,10 @@ impl Browser {
             .lines()
             .take_while(|line| line.starts_with("import { "))
             .collect::<Vec<_>>();
-        for (module, bytes) in self.0.iter_mut().zip([
+        // Keep the row index out of routes without a keyed state loop.
+        let runtime = if js.contains("keyed: [") { &mut self.keyed } else { &mut self.runtime };
+        let modules_iter = std::iter::once(runtime).chain(&mut self.modules);
+        for (module, bytes) in modules_iter.zip([
             &mut sizes.runtime,
             &mut sizes.loading,
             &mut sizes.navigation,
@@ -124,8 +133,9 @@ impl Browser {
     }
 
     pub fn assets(self) -> impl Iterator<Item = (String, &'static str, String)> {
-        self.0
+        [self.runtime, self.keyed]
             .into_iter()
+            .chain(self.modules)
             .filter(|m| m.used)
             .map(|m| (m.name, "text/javascript; charset=utf-8", m.body))
     }

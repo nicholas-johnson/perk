@@ -224,6 +224,22 @@ mod tests {
     }
 
     #[test]
+    fn only_direct_keyed_state_loops_ship_the_row_index() {
+        let src = r#"<script>let rows = $state([]);</script>
+            {#each rows as row, i (row.code)}<input bind:value={row.title}>{i}{/each}"#;
+        let page = compile_page(src, &OPTS).unwrap();
+        let (js, keyed) = page.browser_preview().unwrap();
+        assert!(js.contains(r#"keyed: ["rows", "code"]"#));
+        assert!(js.contains("only ?? Array.from") && !js.contains(".find("));
+
+        let plain = r#"<script>let rows = $state([]);</script>
+            {#each rows as row}{row.title}{/each}"#;
+        let (js, unkeyed) = compile_page(plain, &OPTS).unwrap().browser_preview().unwrap();
+        assert!(!js.contains("only ?? Array.from"));
+        assert!(unkeyed.runtime < keyed.runtime);
+    }
+
+    #[test]
     fn invalid_seeds_and_unstable_row_bindings_are_errors() {
         for (src, message) in [
             (

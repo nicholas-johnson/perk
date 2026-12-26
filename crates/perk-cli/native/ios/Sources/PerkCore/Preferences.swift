@@ -226,7 +226,7 @@ extension ScreenSession {
         func walk(_ nodes: [ResolvedNode]) {
             for node in nodes {
                 guard case .widget(let w) = node else { continue }
-                guard w.widget == "Preference" else { walk(w.children); continue }
+                guard w.widget == "Preference" else { if w.listRows == nil { walk(w.children) }; continue }
                 guard let name = w.attr("key"), !name.isEmpty else { continue }
                 let key = PreferenceKey(server: client.server, account: PreferenceKey.account(client),
                                         scope: w.attr("scope") ?? "", name: name,

@@ -2132,7 +2132,14 @@ impl Gen<'_> {
                 } else if let Node::Element(e) = node {
                     patch = self.attribute_patch(e, scope)?;
                 }
-                format!("{{ deps: [{}], {patch}render: (c, r) => {{ let h = \"\";\n{body}return h; }} }}", deps.iter().map(|d| js_str(d)).collect::<Vec<_>>().join(", "))
+                let mut args = "c, r";
+                if let Node::Each { expr, item, key, .. } = node
+                    && let Binding::KeyedState { list, key } = drafts::row_binding(expr, item, key.as_ref())
+                    && self.is_state(&list, scope) {
+                    let _ = write!(patch, "keyed: [{}, {}], ", js_str(&list), js_str(&key));
+                    args = "c, r, only";
+                }
+                format!("{{ deps: [{}], {patch}render: ({args}) => {{ let h = \"\";\n{body}return h; }} }}", deps.iter().map(|d| js_str(d)).collect::<Vec<_>>().join(", "))
             }
         };
         self.blocks.insert(key.clone(), entry);
@@ -2164,7 +2171,7 @@ impl Gen<'_> {
             if let Binding::KeyedState { list, key } = kind
                 && lookup(scope, name) == Some(kind)
                 && script::idents(js).iter().any(|id| id.name == *name && id.field.as_ref() != Some(key)) {
-                let _ = write!(live, "if ({ssr} && {context}.{name}) {context}.{name} = $s.{list}.find(v => v.{key} === {context}.{name}.{key}) ?? {context}.{name}; ");
+                let _ = write!(live, "if ({ssr} && {context}.{name}) {context}.{name} = {ssr}({}, {}, {context}.{name}.{key}) ?? {context}.{name}; ", js_str(list), js_str(key));
             }
         }
         let args = if live.is_empty() { context.clone() } else { format!("{context}, {ssr}") };
@@ -2261,12 +2268,15 @@ impl Gen<'_> {
                 let c2 = format!("c{}", self.tmp);
                 let i = format!("i{}", self.tmp);
                 let row = format!("v{}", self.tmp);
-                let _ = writeln!(out, "for (const [{i}, {row}] of Array.from({} ?? []).entries()) {{", self.js_val(expr, scope, cvar)?);
                 let mut inner = scope.clone();
                 let kind = match expr {
                     Expr::Path { root, .. } if self.is_state(root, scope) => drafts::row_binding(expr, item, key.as_ref()),
                     _ => Binding::Loop,
                 };
+                // A direct keyed state loop always owns a block. A point edit
+                // supplies its original index and live row to the same template.
+                let subset = if matches!(kind, Binding::KeyedState { .. }) { "only ?? " } else { "" };
+                let _ = writeln!(out, "for (const [{i}, {row}] of {subset}Array.from({} ?? []).entries()) {{", self.js_val(expr, scope, cvar)?);
                 inner.push((item.clone(), kind));
                 let mut bound = vec![format!("{item}: {row}")];
                 if let Some(ix) = index {

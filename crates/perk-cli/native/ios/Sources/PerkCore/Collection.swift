@@ -14,6 +14,7 @@ final class LocalCollection {
   private var owner = ""
   private var file: URL { home.appendingPathComponent(PreferenceKey.digest(site + ":" + owner)) }
   private var store = Object()
+  private var version = ListVersion()
   private var online = false
   private var onlineOnly = false
   private var early = false
@@ -175,6 +176,7 @@ final class LocalCollection {
   }
 
   private func restore(_ key: String) throws {
+    version = ListVersion()
     owner = key
     if FileManager.default.fileExists(atPath: file.path) {
       guard let saved = try JSON.parse(Data(contentsOf: file)).object, saved["owner"]?.string == key
@@ -200,11 +202,12 @@ final class LocalCollection {
     }.value
   }
 
-  private func commit(_ value: Object) async throws {
+  private func commit(_ value: Object, edited: String? = nil) async throws {
     var next = value
     next["format"] = .number(19)
     try await write(next, to: file)
     store = next
+    version = version.editing(edited)
   }
 
   private func rows() -> [JSON] {
@@ -269,7 +272,7 @@ final class LocalCollection {
       }
       screen.set(name, Val(json: .array(query(.object(opts)))))
     } else {
-      screen.set(name, Val(json: .array(active ? rows() : [])))
+      screen.set(name, Val(json: .array(active ? rows() : [])), version: active && binding?["query"]?.string == nil ? version : nil)
     }
     screen.set(
       status,
@@ -421,7 +424,7 @@ final class LocalCollection {
       return .outcome("success", data: .object(["id": .string(id)]))
     }
     next["queue"] = .array(q)
-    do { try await commit(next) } catch { return .outcome("failed") }
+    do { try await commit(next, edited: effect == "put" ? id : nil) } catch { return .outcome("failed") }
     if effect == "discardFile" { try? FileManager.default.removeItem(at: asset(id)) }
     return .outcome("success", data: .object(["id": .string(id)]))
   }
@@ -530,7 +533,15 @@ final class LocalCollection {
     next["cursor"] = .number(seq)
     next["records"] = .array(records)
     if submitted != nil || data["delta"]?.bool != true || !incoming.isEmpty {
-      try await commit(next)
+      // A single server event and an acknowledgement of the same record
+      // can share the local edit path. Other outbox changes may affect order.
+      var edited: String?
+      if data["delta"]?.bool == true, incoming.count == 1,
+         let id = incoming[0]["record"]?["id"]?.string, q.isEmpty,
+         queue.isEmpty || (queue.count == 1 && submitted?["id"]?.string == id) {
+        edited = id
+      }
+      try await commit(next, edited: edited)
     }
     onlineOnly = lifetime.number == 0
     until =

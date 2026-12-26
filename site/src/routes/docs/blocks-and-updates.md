@@ -67,7 +67,7 @@ Blocks that the browser creates later (for example, the nested `{count}` after `
 
 1. A handler assigns to state, for example `$s.count = 1`.
 2. The runtime records which state keys changed and schedules one update in a microtask. Further assignments before then join the same update.
-3. It finds every live block whose dependencies include a changed key, in document order.
+3. For a direct keyed row edit it looks up the affected row. For a general update it finds the live blocks that depend on the changed state, in document order.
 4. In Perk 0.10, the compiler can generate a direct update for text and simple attributes. The runtime changes the text node or sets or removes the attribute. The element and its child blocks stay mounted.
 5. For structural changes, the runtime parses the new block HTML in a template, compares it with the live DOM, moves keyed rows and replaces incompatible nodes. When a parent rebuilds a child, the old child is skipped in the same update.
 
@@ -75,7 +75,9 @@ Event handlers inside a re-rendered block keep working without being re-attached
 
 ## Granularity and its costs
 
-A large list still costs time to render and compare. A compatible input keeps its DOM identity, focus and selection when its row moves. Removing that row runs its element cleanup. Inserting the same ID later creates a fresh row. Use `{#key version}` to [reset a subtree deliberately](/docs/state-and-events/).
+In `{#each rows as row, i (row.id)}`, use a direct `$state` array and a unique, stable key. Perk indexes the row objects, keys and DOM wrappers when the list mounts. Editing `row.title` or replacing `rows[i]` with a record carrying the same key runs just that row's template. Multiple writes to one row in a microtask share one render. The original index, event handlers and element actions follow the row.
+
+Replacing the array, reordering it, inserting or deleting records, or changing a key requires comparing the list again. Missing or duplicate keys disable indexed updates. A compatible input keeps its DOM identity, focus and selection when its row moves. Removing that row runs its element cleanup. Inserting the same ID later creates a fresh row. Use `{#key version}` to [reset a subtree deliberately](/docs/state-and-events/).
 
 ## Editing server records
 

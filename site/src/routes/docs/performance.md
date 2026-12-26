@@ -116,11 +116,29 @@ When you evaluate a page, check these, in roughly this order:
 5. **Payload size.** Look at the `perk-payload` script in the HTML. It should hold only the fields browser-rendered regions read.
 6. **Client source requests.** Each `load="client"` source is one `GET {page}/__data.json?__only={name}` request, made the first time its block appears, and again for each new set of `$state` arguments.
 
+## Measuring keyed row updates
+
+For a fixed row template, the renderer takes **O(1) expected time in the number of rows** to look up and update one existing key. Building the index takes O(n) time and space.
+
+- On the web, edit a field on a [keyed state row](/docs/blocks-and-updates/#granularity-and-its-costs) or replace the item at its index with the same key. Perk reconciles inside that one wrapper.
+- On iOS and Android, a `<List>` can reuse its row identities for a direct collection loop keyed by `item.id`. A local `$put` or a single-record sync event identifies the record. SwiftUI and Compose observe the changed row independently. This path needs one visible root widget per row, unchanged shared inputs and a continuous sequence of collection versions.
+
+Structural changes, whole snapshots, queries, changes to shared row inputs and rows with independent mounts or data sources can require a full pass. The rendering bound excludes application code, assembling collection snapshots, durable writes, network activity and platform layout.
+
+The following tests measure 100 edits at 10, 1,000 and 10,000 rows. They assert work counts so results do not depend on machine speed. Run them from the workspace root with the browser test dependencies installed and the native toolchains available.
+
+```sh
+cargo build --locked -p test-pages
+NODE_PATH="$PWD/crates/perk-test/runner/node_modules" node examples/test-pages/tests/editor.cjs
+swift test --package-path crates/perk-cli/native/ios --filter KeyedListTests
+(cd crates/perk-cli/native/android && ./gradlew :core:test --tests '*KeyedListTest*' --rerun-tasks)
+```
+
 ## Known costs
 
 These are limits of the current release, not tuning opportunities:
 
-- **Block rendering.** The browser still generates and compares block HTML. It patches compatible nodes and moves keyed rows in place. Large blocks can still be expensive to update.
+- **Block rendering.** Structural updates generate and compare block HTML. The browser patches compatible nodes and moves keyed rows in place.
 - **No minification.** Modules and the runtime ship as generated.
 - **In-memory sessions** are a lock-protected map in the process. Contention has not been measured.
 

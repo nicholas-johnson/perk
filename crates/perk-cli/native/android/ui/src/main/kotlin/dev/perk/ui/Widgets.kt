@@ -547,7 +547,10 @@ private fun ListWidget(w: ResolvedNode.Widget) {
     val style = Style(w)
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    val items = keyed(w.children)
+    val live = w.children as? dev.perk.core.IndexedRows
+    val items = if (live == null) keyed(w.children) else emptyList()
+    val count = live?.size ?: items.size
+    fun rowKey(index: Int) = live?.slots?.get(index)?.id ?: items[index].key
     val modifier = Modifier.styled(style.without("padding"), growsByDefault = true).boundedHeight()
     // A list that was given its height fills it, so a pull anywhere in it
     // is felt. One that was not is as tall as its rows.
@@ -565,7 +568,9 @@ private fun ListWidget(w: ResolvedNode.Widget) {
             modifier = modifier,
         ) {
             val saved = session.listPositions[w.id]
-            val start = if (saved != null) items.indexOfFirst { it.key == saved.first } else -1
+            val start = remember(w.id) {
+                if (saved == null) -1 else (0 until count).firstOrNull { rowKey(it) == saved.first } ?: -1
+            }
             val scroll = rememberLazyListState(start.coerceAtLeast(0), if (start < 0) 0 else saved!!.second)
             LaunchedEffect(scroll, w.id) {
                 snapshotFlow {
@@ -575,8 +580,9 @@ private fun ListWidget(w: ResolvedNode.Widget) {
                 }.collect { row -> if (row != null) session.listPositions[w.id] = row }
             }
             LazyColumn(if (given) Modifier.fillMaxSize() else Modifier.fillMaxWidth(), state = scroll, contentPadding = style.padding) {
-                items(items, key = { it.key }) { item ->
-                    val node = item.node
+                items(count, key = { rowKey(it) }) { index ->
+                    val node = if (live == null) items[index].node
+                        else requireNotNull(live.slots[index].node.collectAsState().value)
                     val href = (node as? ResolvedNode.Widget)?.takeIf { it.widget == "Row" }?.attr("href")
                     var row = Modifier.fillMaxWidth()
                     if (href != null) row = row.clickable(role = Role.Button) { app.open(href, session) }
@@ -586,7 +592,7 @@ private fun ListWidget(w: ResolvedNode.Widget) {
                                 NodeView(node)
                             }
                         }
-                        if (item !== items.last()) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        if (index < count - 1) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }

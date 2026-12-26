@@ -1,5 +1,8 @@
 package dev.perk.core
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
 /** The document schema this runtime reads. */
 const val DOCUMENT_VERSION = 2
 
@@ -97,9 +100,21 @@ class Resolved internal constructor(
     internal val handlers: Map<String, Bound>,
     internal val lists: Map<String, Pair<ResolvedNode.Widget, List<SourceRequest>>> = emptyMap(),
     internal val reusedLists: Int = 0,
-    internal val rows: Map<String,Map<String,RowSnapshot>> = emptyMap(),
+    internal val rows: Map<String, Map<String, ResolvedRow>> = emptyMap(),
     internal val reusedRows: Int = 0,
+    internal val visitedRows: Int = 0,
+    internal val renderedRows: Int = 0,
 ) {
+    internal fun handler(id: String): Bound? {
+        val start = id.indexOf('[')
+        val end = id.indexOf(']')
+        if (start >= 0 && end > start) {
+            val row = rows[id.substring(0, start)]?.get(id.substring(start + 1, end))
+            if (row != null) return row.snapshot.handlers[id]
+        }
+        return handlers[id]
+    }
+
     companion object {
         val EMPTY = Resolved(emptyList(), emptyList(), emptyMap())
     }
@@ -144,6 +159,7 @@ class Screen(val document: Json, val params: Map<String, String>) {
     var state: Map<String, Val>
         private set
 
+    internal val versions = mutableMapOf<String, ListVersion>()
     private val records = mutableMapOf<String, String>()
     internal val mounts = mutableMapOf<String, Any>()
 
@@ -152,22 +168,25 @@ class Screen(val document: Json, val params: Map<String, String>) {
         fun visit(nodes: List<ResolvedNode>) {
             for (w in nodes.filterIsInstance<ResolvedNode.Widget>()) {
                 val record = w.attr("record")
-                val bound = resolved.handlers[w.id + " input"]
+                val bound = resolved.handler(w.id + " input")
                 val name = bound?.handler?.get("set")?.string?.let { Scope(state, params, bound.bindings).slot(it) }
                 if (w.widget == "TextField" && !record.isNullOrEmpty() && name != null && records[name] != record) {
                     records[name] = record
                     set(name, Val.Str(w.attr("initial").orEmpty()))
                     changed = true
                 }
-                visit(w.children)
+                if (w.children !is IndexedRows) visit(w.children)
             }
         }
         visit(resolved.tree)
         return changed
     }
 
-    internal fun set(name: String, value: Val) {
-        if (name in state || name in mounts) state = state + (name to value)
+    internal fun set(name: String, value: Val, version: ListVersion? = null) {
+        if (name in state || name in mounts) {
+            state = state + (name to value)
+            if (version == null) versions.remove(name) else versions[name] = version
+        }
     }
 
     init {
@@ -199,7 +218,7 @@ class Screen(val document: Json, val params: Map<String, String>) {
             state = state - key
         }
         for (key in r.active) if (key !in mounts) mounts[key] = Any()
-        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers, r.lists, r.reusedLists, r.rows, r.reusedRows)
+        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers, r.lists, r.reusedLists, r.rows, r.reusedRows, r.visitedRows, r.renderedRows)
     }
 
     /**
@@ -207,11 +226,14 @@ class Screen(val document: Json, val params: Map<String, String>) {
      * false when that widget has no such handler.
      */
     fun dispatch(resolved: Resolved, id: String, event: String, value: String? = null): Boolean {
-        val bound = resolved.handlers["$id $event"] ?: return false
+        val bound = resolved.handler("$id $event") ?: return false
         var updated = state
         for (step in bound.handler["steps"]?.array ?: listOf(bound.handler)) {
             val (name, next) = Evaluate.assign(step, Scope(updated, params, bound.bindings), value) ?: return false
             updated = updated + (name to next)
+        }
+        for (step in bound.handler["steps"]?.array ?: listOf(bound.handler)) {
+            step["set"]?.string?.let(versions::remove)
         }
         state = updated
         return true
@@ -232,7 +254,45 @@ internal fun compareUtf8(a: String, b: String): Int {
     return (a.length - i).compareTo(b.length - j)
 }
 
-internal class RowSnapshot(val inputs:List<Json>, val pieces:List<Piece>, val handlers:Map<String,Bound>)
+// Only the snapshot producer can certify a single-key edit. An owner
+// change, skipped revision or full replacement breaks the chain.
+internal class ListVersion(val previous: Any? = null, val key: String? = null) {
+    val id = Any()
+    fun editing(key: String?) = ListVersion(id, key)
+}
+
+internal class RowSnapshot(val inputs: List<Json>, val pieces: List<Piece>, val handlers: Map<String, Bound>) {
+    private val visible = pieces.filterNot { it is Piece.Text && collapse(it.text).isEmpty() }
+    val empty = visible.isEmpty()
+    val widget = (visible.singleOrNull() as? Piece.Node)?.node as? ResolvedNode.Widget
+}
+
+/** A List item observes its own value, independent of the list identity vector. */
+class ResolvedRow internal constructor(initial: RowSnapshot, internal val position: Int) {
+    internal var snapshot = initial
+        private set
+    val id = initial.widget?.id
+    private val current = MutableStateFlow(initial.widget)
+    val node: StateFlow<ResolvedNode.Widget?> get() = current
+
+    internal fun replace(next: RowSnapshot) {
+        snapshot = next
+        current.value = next.widget
+    }
+}
+
+/** A random-access view for snapshot readers. Compose subscribes per slot. */
+class IndexedRows internal constructor(
+    val slots: List<ResolvedRow>,
+    internal var version: Any,
+    internal val inputs: List<Json>,
+) : AbstractList<ResolvedNode>() {
+    override val size get() = slots.size
+    override fun get(index: Int): ResolvedNode = requireNotNull(slots[index].node.value)
+}
+
+private fun rowKey(key: String) = key.replace("%", "%25").replace("[", "%5B").replace("]", "%5D")
+
 internal sealed class Piece {
     class Text(val text: String) : Piece()
 
@@ -243,14 +303,20 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
     val lists = mutableMapOf<String, Pair<ResolvedNode.Widget, List<SourceRequest>>>()
     var reusedLists = 0
     var reusedRows = 0
-    val rows = mutableMapOf<String,MutableMap<String,RowSnapshot>>()
+    var visitedRows = 0
+    var renderedRows = 0
+    val rows = mutableMapOf<String, Map<String, ResolvedRow>>()
 
     // Only cache keyed rows without scoped mounts, presentations or sources.
-    private fun rowInputs(node:Json?): List<Json>? {
+    private fun rowInputs(node: Json?, excluding: String? = null): List<Json>? {
         val inputs = mutableListOf<Json>(Json.Num(width.toDouble()))
         fun collect(n:Json): Boolean {
             if (n["scope"]!=null || n["source"]!=null || n["widget"]?.string in listOf("Dialog","Disclosure","Sheet","List")) return false
-            n["path"]?.array?.firstOrNull()?.string?.let { screen.state[it]?.let { v -> inputs.add(v.json()) } }
+            if (excluding != null && (n["widget"]?.string == "Preference" || n["attrs"]?.get("record") != null)) return false
+            n["path"]?.array?.firstOrNull()?.string?.let {
+                if (it == excluding) return false
+                screen.state[it]?.let { v -> inputs.add(v.json()) }
+            }
             return n.array?.all(::collect) ?: n.obj?.values?.all(::collect) ?: true
         }
         return if(node!=null && collect(node)) inputs else null
@@ -337,32 +403,24 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             val depth = bindings.size
             val seen = mutableSetOf<String>()
             val inputs = if(depth==1 && node["key"]?.isNull==false) rowInputs(node["body"]) else null
+            val cache = mutableMapOf<String, ResolvedRow>()
+            if (inputs != null) rows[path] = cache
             for ((n, item) in items.withIndex()) {
+                visitedRows++
                 bindings.add((node["item"]?.string ?: "") to item)
                 node["index"]?.string?.let { bindings.add(it to Val.Num(n.toDouble())) }
                 val k = node["key"]
-                val key = (if (k != null && !k.isNull) eval(k, bindings).text else "$n")
-                    .replace("%", "%25").replace("[", "%5B").replace("]", "%5D")
+                val key = rowKey(if (k != null && !k.isNull) eval(k, bindings).text else "$n")
                 bindings.add("#" to Val.Str(key))
                 if (key.isEmpty()) out.add(Piece.Text("Missing row key"))
                 else if (seen.add(key)) {
-                    val rowPath="$path[$key]"
-                    if (inputs==null) nodes(node["body"], bindings, rowPath, out)
-                    else {
-                        val values=inputs+item.json()+(if(node["index"]?.string!=null) Json.Num(n.toDouble()) else Json.Null)
-                        val prior=previous?.rows?.get(path)?.get(key)
-                        val row = if (prior!=null && prior.inputs==values) {
-                            reusedRows++
-                            prior
-                        } else {
-                            val renderer=Resolver(screen,data,width,null,emptySet())
-                            val pieces=ArrayList<Piece>()
-                            renderer.nodes(node["body"],bindings,rowPath,pieces)
-                            RowSnapshot(values,pieces,renderer.handlers)
-                        }
-                        rows.getOrPut(path) { mutableMapOf() }[key]=row
-                        handlers.putAll(row.handlers)
-                        out.addAll(row.pieces)
+                    if (inputs == null) {
+                        renderedRows++
+                        nodes(node["body"], bindings, "$path[$key]", out)
+                    } else {
+                        val slot = resolveRow(node, path, key, item, n, inputs, bindings)
+                        cache[key] = slot
+                        out.addAll(slot.snapshot.pieces)
                     }
                 }
                 else out.add(Piece.Text("Duplicate row key: $key"))
@@ -391,7 +449,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             if (cacheable && previous != null && prior != null && changed.isNotEmpty() && !depends(node) &&
                 previous.sources.containsAll(sources)) {
                 reusedLists++
-                for ((group,items) in previous.rows) if (group.startsWith("$path.")) rows[group]=items.toMutableMap()
+                for ((group,items) in previous.rows) if (group.startsWith("$path.")) rows[group] = items
                 lists[path] = prior
                 for ((id, handler) in previous.handlers) if (id.startsWith("$path.") || id.startsWith("$path ")) handlers[id] = handler
                 sources.addAll(prior.second)
@@ -399,10 +457,81 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                 return
             }
             val count = sources.size
-            val resolved = widget(widget, node, bindings, path)
+            var resolved = widget(widget, node, bindings, path)
+            // Preserve the very same List instance for Compose on a row notification.
+            if (resolved.children is IndexedRows && prior?.first?.children === resolved.children &&
+                prior.first == resolved) resolved = prior.first
             if (cacheable) lists[path] = resolved to sources.drop(count)
             out.add(Piece.Node(resolved))
         }
+    }
+
+    private fun resolveRow(loop: Json, path: String, key: String, item: Val, index: Int,
+                           inputs: List<Json>, bindings: ArrayList<Pair<String, Val>>): ResolvedRow {
+        val values = inputs + item.json() + (if (loop["index"]?.string != null) Json.Num(index.toDouble()) else Json.Null)
+        val prior = previous?.rows?.get(path)?.get(key)?.snapshot
+        if (prior != null && prior.inputs == values) {
+            reusedRows++
+            return ResolvedRow(prior, index)
+        }
+        renderedRows++
+        val renderer = Resolver(screen, data, width, null, emptySet())
+        val pieces = ArrayList<Piece>()
+        renderer.nodes(loop["body"], bindings, "$path[$key]", pieces)
+        return ResolvedRow(RowSnapshot(values, pieces, renderer.handlers), index)
+    }
+
+    // A direct keyed loop may sit beside empty groups (e.g. sync conflicts).
+    // Recheck membership and shared inputs before reusing its identity vector.
+    private fun indexedList(node: Json, bindings: ArrayList<Pair<String, Val>>, path: String): List<ResolvedNode>? {
+        if (bindings.size != 1) return null
+        var candidate: Pair<String, Json>? = null
+        for ((i, child) in node["children"]?.array?.withIndex() ?: return null) {
+            if (child["text"]?.string?.let { collapse(it).isEmpty() } == true) continue
+            val expr = child["each"] ?: return null
+            val items = (eval(expr, bindings) as? Val.Arr)?.items ?: return null
+            if (items.isEmpty()) continue
+            if (candidate != null) return null
+            candidate = "$path.$i" to child
+        }
+        val (group, loop) = candidate ?: return null
+        val name = loop["each"]?.get("path")?.array?.singleOrNull()?.string ?: return null
+        val version = screen.versions[name] ?: return null
+        val itemName = loop["item"]?.string ?: return null
+        if (loop["key"]?.get("path")?.array != listOf(Json.Str(itemName), Json.Str("id"))) return null
+        val items = (screen.state[name] as? Val.Arr)?.items ?: return null
+        val inputs = rowInputs(loop["body"], name) ?: return null
+        val prior = previous?.lists?.get(path)?.first?.children as? IndexedRows
+        val cached = previous?.rows?.get(group)
+        if (cached != null && prior != null && cached.size == items.size && prior.inputs == inputs) {
+            if (prior.version === version.id) {
+                reusedLists++
+                rows[group] = cached
+                return prior
+            }
+            val key = version.key?.let(::rowKey)
+            val slot = key?.let(cached::get)
+            if (prior.version === version.previous && slot?.id != null && items[slot.position].get("id").text == version.key) {
+                visitedRows++
+                val item = items[slot.position]
+                val scope = ArrayList(bindings)
+                scope.add(itemName to item)
+                loop["index"]?.string?.let { scope.add(it to Val.Num(slot.position.toDouble())) }
+                scope.add("#" to Val.Str(key))
+                val next = resolveRow(loop, group, key, item, slot.position, inputs, scope)
+                if (next.id == slot.id) {
+                    slot.replace(next.snapshot)
+                    rows[group] = cached
+                    prior.version = version.id
+                    return prior
+                }
+            }
+        }
+        val flat = children(node["children"], bindings, path)
+        val current = rows[group] ?: return flat
+        // The loop populated this insertion-ordered map in document order.
+        return if (current.size == items.size && current.values.all { it.id != null || it.snapshot.empty })
+            IndexedRows(current.values.filter { it.id != null }, version.id, inputs) else flat
     }
 
     private fun widget(widget: String, node: Json, bindings: ArrayList<Pair<String, Val>>, path: String): ResolvedNode.Widget {
@@ -495,7 +624,8 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             bindings.add("@\$editor" to Val.Str(key))
         }
         if ("command" in attrs) bindings.lastOrNull { it.first == "@\$editor" }?.let { attrs["\$owner"] = it.second.json() }
-        val children = if (hidden) emptyList() else children(node["children"], bindings, path)
+        val children = if (hidden) emptyList() else
+            (if (widget == "List") indexedList(node, bindings, path) else null) ?: children(node["children"], bindings, path)
         if (editor) bindings.removeAt(bindings.lastIndex)
         return ResolvedNode.Widget(widget, path, attrs, style, on, fields, children)
     }

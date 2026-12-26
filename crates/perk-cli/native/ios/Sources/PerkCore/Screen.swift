@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// The document schema this runtime reads.
 public let documentVersion = 2
@@ -98,7 +99,24 @@ public struct ResolvedWidget: Sendable {
     public let on: [String]
     /// What a `<Button action>` posts. `nil` when it wrote no `fields`.
     public let fields: [Pair]?
-    public let children: [ResolvedNode]
+    private let contents: [ResolvedNode]
+    // A mounted list keeps its identity vector across point edits. Snapshot
+    // consumers can still ask for the current flat tree explicitly.
+    public internal(set) var listRows: [ResolvedRow]?
+    fileprivate var version: UUID?
+    fileprivate var listInputs: [JSON]?
+    public var children: [ResolvedNode] { listRows?.map(\.node) ?? contents }
+
+    init(widget: String, id: String, attrs: [String: JSON], style: [String: JSON],
+         on: [String], fields: [Pair]?, children: [ResolvedNode]) {
+        self.widget = widget
+        self.id = id
+        self.attrs = attrs
+        self.style = style
+        self.on = on
+        self.fields = fields
+        self.contents = children
+    }
 
     /// An attribute's text. A bare attribute has none.
     public func attr(_ name: String) -> String? {
@@ -134,7 +152,17 @@ public struct Resolved: Sendable {
     var lists: [String: ResolvedWidget] = [:]
     var reusedLists = 0
     var reusedRows = 0
-    fileprivate var rows: [String:[String:RowSnapshot]] = [:]
+    var visitedRows = 0
+    var renderedRows = 0
+    fileprivate var rows: [String: [String: ResolvedRow]] = [:]
+
+    func handler(_ id: String) -> Bound? {
+        if let start = id.firstIndex(of: "["), let end = id.firstIndex(of: "]"), start < end,
+           let row = rows[String(id[..<start])]?[String(id[id.index(after: start)..<end])] {
+            return row.snapshot.handlers[id]
+        }
+        return handlers[id]
+    }
     var active: Set<String> = []
     var suspended: [String] = []
 
@@ -184,6 +212,7 @@ public struct Screen {
     var mediumWidth: Double { document["breakpoints"]?["medium"]?.number ?? 600 }
     var expandedWidth: Double { document["breakpoints"]?["expanded"]?.number ?? 840 }
     public private(set) var state: [String: Val]
+    fileprivate var versions: [String: ListVersion] = [:]
     public let params: [String: String]
 
     /// A screen as it is when the app arrives at it: every `$state` at its
@@ -246,44 +275,113 @@ public struct Screen {
         func visit(_ nodes: [ResolvedNode]) {
             for case .widget(let widget) in nodes {
                 if widget.widget == "TextField", let record = widget.attr("record"), !record.isEmpty,
-                   let bound = resolved.handlers[widget.id + " input"], let base = bound.handler["set"]?.string,
+                   let bound = resolved.handler(widget.id + " input"), let base = bound.handler["set"]?.string,
                    case let name = Scope(state: state, params: params, bindings: bound.bindings).slot(base),
                    records[name] != record {
                     records[name] = record
                     set(name, .str(widget.attr("initial") ?? ""))
                     changed = true
                 }
-                visit(widget.children)
+                if widget.listRows == nil { visit(widget.children) }
             }
         }
         visit(resolved.tree)
         return changed
     }
 
-    mutating func set(_ name: String, _ value: Val) {
-        if state[name] != nil || mounts[name] != nil { state[name] = value }
+    mutating func set(_ name: String, _ value: Val, version: ListVersion? = nil) {
+        if state[name] != nil || mounts[name] != nil {
+            state[name] = value
+            versions[name] = version
+        }
     }
 
     /// Runs the handler for `event` on the widget `id` of `resolved`.
     /// Returns false when that widget has no such handler.
     public mutating func dispatch(_ resolved: Resolved, id: String, event: String, value: String? = nil) -> Bool {
-        guard let bound = resolved.handlers[id + " " + event] else { return false }
+        guard let bound = resolved.handler(id + " " + event) else { return false }
         var updated = state
         for step in bound.handler["steps"]?.array ?? [bound.handler] {
             let scope = Scope(state: updated, params: params, bindings: bound.bindings)
             guard let (name, next) = Evaluate.assign(step, scope, value: value) else { return false }
             updated[name] = next
         }
+        for step in bound.handler["steps"]?.array ?? [bound.handler] {
+            if let name = step["set"]?.string { versions[name] = nil }
+        }
         state = updated
         return true
     }
 }
 
+// Only the producer of a snapshot can certify a one-key change. Missed
+// revisions, new owners and replacements deliberately break the chain.
+struct ListVersion: Sendable {
+    let id = UUID()
+    var previous: UUID?
+    var key: String?
+
+    func editing(_ key: String?) -> Self { Self(previous: id, key: key) }
+}
+
 private struct RowSnapshot: Sendable {
     let inputs: [JSON]
     let pieces: [Piece]
-    let handlers: [String:Bound]
+    let handlers: [String: Bound]
+
+    var empty: Bool {
+        pieces.allSatisfy { piece in
+            if case .text(let s) = piece { return collapse(s).isEmpty }
+            return false
+        }
+    }
+
+    var widget: ResolvedWidget? {
+        var result: ResolvedWidget?
+        for piece in pieces {
+            switch piece {
+            case .text(let s) where collapse(s).isEmpty: continue
+            case .node(.widget(let w)) where result == nil: result = w
+            default: return nil
+            }
+        }
+        return result
+    }
 }
+
+/// The observation boundary for a single mounted List row. The lock keeps a
+/// node and its event bindings together for readers of a Sendable tree.
+public final class ResolvedRow: Observable, Identifiable, @unchecked Sendable {
+    public let id: String
+    fileprivate let position: Int
+    private let observation = ObservationRegistrar()
+    private let lock = NSLock()
+    private var value: RowSnapshot
+    fileprivate var snapshot: RowSnapshot { lock.withLock { value } }
+    public var node: ResolvedNode {
+        observation.access(self, keyPath: \.node)
+        return .widget(snapshot.widget!)
+    }
+
+    fileprivate init(_ row: RowSnapshot, at position: Int) {
+        self.position = position
+        id = row.widget?.id ?? ""
+        value = row
+    }
+
+    fileprivate func replace(_ row: RowSnapshot) {
+        observation.withMutation(of: self, keyPath: \.node) {
+            lock.withLock { value = row }
+        }
+    }
+}
+
+private func rowKey(_ value: String) -> String {
+    value.replacingOccurrences(of: "%", with: "%25")
+        .replacingOccurrences(of: "[", with: "%5B")
+        .replacingOccurrences(of: "]", with: "%5D")
+}
+
 private enum Piece: Sendable {
     case text(String)
     case node(ResolvedNode)
@@ -299,13 +397,17 @@ private struct Resolver {
 
     // Only cache keyed rows whose complete render inputs can be captured.
     // Mounts, nested data sources and presentations have their own lifetimes.
-    private func rowInputs(_ node: JSON) -> [JSON]? {
+    private func rowInputs(_ node: JSON, excluding source: String? = nil) -> [JSON]? {
         var inputs: [JSON] = [.number(Double(width))]
         func collect(_ n: JSON) -> Bool {
             if let object=n.object {
                 if object["scope"] != nil || object["source"] != nil ||
                     ["Dialog","Disclosure","Sheet","List"].contains(object["widget"]?.string ?? "") {return false}
-                if let name=n["path"]?.array?.first?.string, let value=screen.state[name] {inputs.append(value.json)}
+                if source != nil && (object["widget"]?.string == "Preference" || object["attrs"]?["record"] != nil) { return false }
+                if let name = n["path"]?.array?.first?.string, let value = screen.state[name] {
+                    if name == source { return false }
+                    inputs.append(value.json)
+                }
                 return object.values.allSatisfy(collect)
             }
             return n.array?.allSatisfy(collect) ?? true
@@ -401,6 +503,7 @@ private struct Resolver {
             var seen = Set<String>()
             let inputs = depth==1 && node["key"]?.isNull==false ? rowInputs(node["body"] ?? .null) : nil
             for (n, item) in items.enumerated() {
+                self.out.visitedRows += 1
                 bindings.append((node["item"]?.string ?? "", item))
                 if let index = node["index"]?.string {
                     bindings.append((index, .num(Double(n))))
@@ -409,7 +512,7 @@ private struct Resolver {
                 if let k = node["key"], !k.isNull {
                     key = eval(k, bindings).text
                 }
-                key = key.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "[", with: "%5B").replacingOccurrences(of: "]", with: "%5D")
+                key = rowKey(key)
                 guard !key.isEmpty, seen.insert(key).inserted else {
                     out.append(.text(key.isEmpty ? "Missing row key" : "Duplicate row key: " + key))
                     bindings.removeLast(bindings.count - depth)
@@ -417,23 +520,14 @@ private struct Resolver {
                 }
                 bindings.append(("#", .str(key)))
                 let rowPath="\(path)[\(key)]"
-                if var values=inputs {
-                    values.append(item.json)
-                    if node["index"]?.string != nil {values.append(.number(Double(n)))}
-                    let row:RowSnapshot
-                    if let cached=previous?.rows[path]?[key],cached.inputs==values {
-                        row=cached
-                        self.out.reusedRows+=1
-                    } else {
-                        var renderer=Resolver(screen:screen,data:data,width:width,previous:nil,changed:[])
-                        var pieces=[Piece]()
-                        renderer.nodes(node["body"],&bindings,rowPath,&pieces)
-                        row=RowSnapshot(inputs:values,pieces:pieces,handlers:renderer.out.handlers)
-                    }
-                    self.out.rows[path,default:[:]][key]=row
-                    self.out.handlers.merge(row.handlers){_,new in new}
-                    out.append(contentsOf:row.pieces)
-                } else {nodes(node["body"],&bindings,rowPath,&out)}
+                if let inputs {
+                    let slot = resolveRow(node, path, key, item, n, inputs, &bindings)
+                    self.out.rows[path, default: [:]][key] = slot
+                    out.append(contentsOf: slot.snapshot.pieces)
+                } else {
+                    self.out.renderedRows += 1
+                    nodes(node["body"], &bindings, rowPath, &out)
+                }
                 bindings.removeLast(bindings.count - depth)
             }
         } else if let source = node["source"]?.string {
@@ -489,6 +583,82 @@ private struct Resolver {
             }
             out.append(.node(.widget(resolved)))
         }
+    }
+
+    private mutating func resolveRow(_ loop: JSON, _ path: String, _ key: String, _ item: Val, _ index: Int,
+                                     _ inputs: [JSON], _ bindings: inout [(String, Val)]) -> ResolvedRow {
+        var values = inputs
+        values.append(item.json)
+        if loop["index"]?.string != nil { values.append(.number(Double(index))) }
+        if let cached = previous?.rows[path]?[key]?.snapshot, cached.inputs == values {
+            out.reusedRows += 1
+            return ResolvedRow(cached, at: index)
+        }
+        out.renderedRows += 1
+        var renderer = Resolver(screen: screen, data: data, width: width, previous: nil, changed: [])
+        var pieces: [Piece] = []
+        renderer.nodes(loop["body"], &bindings, "\(path)[\(key)]", &pieces)
+        return ResolvedRow(RowSnapshot(inputs: values, pieces: pieces, handlers: renderer.out.handlers), at: index)
+    }
+
+    // One direct keyed loop, optionally beside empty groups such as sync
+    // conflicts. Changing membership, order, viewport or shared inputs falls
+    // back to the regular loop, which can still reuse individual snapshots.
+    private mutating func indexedList(_ node: JSON, _ bindings: inout [(String, Val)], _ path: String,
+                                      _ base: ResolvedWidget) -> ResolvedWidget? {
+        guard bindings.count == 1, let children = node["children"]?.array else { return nil }
+        var candidate: (group: String, loop: JSON)?
+        for (i, child) in children.enumerated() {
+            if let text = child["text"]?.string, collapse(text).isEmpty { continue }
+            guard let expr = child["each"], case .list(let items) = eval(expr, bindings) else { return nil }
+            if items.isEmpty { continue }
+            guard candidate == nil else { return nil }
+            candidate = ("\(path).\(i)", child)
+        }
+        guard let (group, loop) = candidate,
+              let source = loop["each"]?["path"]?.array, source.count == 1,
+              let name = source.first?.string, let version = screen.versions[name],
+              let itemName = loop["item"]?.string,
+              loop["key"]?["path"] == .array([.string(itemName), .string("id")]),
+              case .list(let items) = screen.state[name],
+              let inputs = rowInputs(loop["body"] ?? .null, excluding: name) else { return nil }
+        var list = base
+        list.version = version.id
+        list.listInputs = inputs
+        if let prior = previous?.lists[path], let slots = prior.listRows, prior.listInputs == inputs,
+           let rows = previous?.rows[group], rows.count == items.count {
+            if prior.version == version.id {
+                out.reusedLists += 1
+                out.rows[group] = rows
+                list.listRows = slots
+                return list
+            }
+            if prior.version == version.previous, let id = version.key, let slot = rows[rowKey(id)],
+               !slot.id.isEmpty, sameText(items[slot.position].get("id").text, id) {
+                out.visitedRows += 1
+                let index = slot.position, item = items[index], key = rowKey(id)
+                var scope = bindings + [(itemName, item)]
+                if let name = loop["index"]?.string { scope.append((name, .num(Double(index)))) }
+                scope.append(("#", .str(key)))
+                let next = resolveRow(loop, group, key, item, index, inputs, &scope)
+                if next.id == slot.id {
+                    slot.replace(next.snapshot)
+                    out.rows[group] = rows
+                    list.listRows = slots
+                    return list
+                }
+            }
+        }
+        let flat = self.children(node["children"], &bindings, path)
+        if let rows = out.rows[group], rows.count == items.count,
+           rows.values.allSatisfy({ !$0.id.isEmpty || $0.snapshot.empty }) {
+            var slots = [ResolvedRow?](repeating: nil, count: items.count)
+            for slot in rows.values where !slot.id.isEmpty { slots[slot.position] = slot }
+            list.listRows = slots.compactMap { $0 }
+            return list
+        }
+        return ResolvedWidget(widget: base.widget, id: path, attrs: base.attrs, style: base.style,
+                              on: base.on, fields: base.fields, children: flat)
     }
 
     private mutating func widget(_ widget: String, _ node: JSON, _ bindings: inout [(String, Val)], _ path: String) -> ResolvedWidget {
@@ -606,6 +776,10 @@ private struct Resolver {
         }
         if attrs["command"] != nil, let owner = bindings.last(where: { $0.0 == "@$editor" }) { attrs["$owner"] = owner.1.json }
         defer { if editor { bindings.removeLast() } }
+        if widget == "List" {
+            let base = ResolvedWidget(widget: widget, id: path, attrs: attrs, style: style, on: on, fields: fields, children: [])
+            if let list = indexedList(node, &bindings, path, base) { return list }
+        }
         let children = hidden ? [] : self.children(node["children"], &bindings, path)
         return ResolvedWidget(widget: widget, id: path, attrs: attrs, style: style, on: on, fields: fields, children: children)
     }

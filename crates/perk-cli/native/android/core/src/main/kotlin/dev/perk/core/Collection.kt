@@ -30,6 +30,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
     private var owner = ""
     private val file get() = home.resolve(digest(site, owner))
     private var store = emptyMap<String, Json>()
+    private var version = ListVersion()
     private var online = false
     private var onlineOnly = false
     private val early = spec["publication"]?.string == "early"
@@ -126,6 +127,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
     }
 
     private fun restore(key: String) {
+        version = ListVersion()
         owner = key
         store = if (file.exists()) requireNotNull(Json.parse(file.readText()).obj).also {
             require(it["owner"]?.string == key)
@@ -141,10 +143,11 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
         } finally { temp.delete() }
     }
 
-    private suspend fun commit(value: Map<String, Json>) {
+    private suspend fun commit(value: Map<String, Json>, edited: String? = null) {
         val next = value + ("format" to Json.Num(19.0))
         write(file, next)
         store = next
+        version = version.editing(edited)
     }
 
     private fun rows(): List<Json> {
@@ -193,7 +196,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
             }
             query(Json.Obj(opts))
         }
-        screen.set(name, Val.of(Json.Arr(items)))
+        screen.set(name, Val.of(Json.Arr(items)), version.takeIf { active && binding?.get("query")?.string == null })
         screen.set(status, Val.of(Json.Obj(mapOf(
             "locked" to Json.Bool(!active), "online" to Json.Bool(online),
             "files" to Json.Arr(if (active) drafts else emptyList()),
@@ -298,7 +301,7 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
             return outcome("success", Json.Obj(mapOf("id" to Json.Str(id))))
         }
         next["queue"] = Json.Arr(q)
-        try { commit(next) } catch (_: Exception) { return outcome("failed") }
+        try { commit(next, id.takeIf { effect == "put" }) } catch (_: Exception) { return outcome("failed") }
         if (effect=="discardFile") asset(id).delete()
         return outcome("success", Json.Obj(mapOf("id" to Json.Str(id))))
     }
@@ -368,7 +371,14 @@ internal class LocalCollection(spec: Json, private val client: Client, private v
         next["events"] = Json.Arr(events.takeLast(retain))
         next["cursor"] = Json.Num(seq)
         next["records"] = Json.Arr(records)
-        if (submitted != null || !delta || incoming.isNotEmpty()) commit(next)
+        if (submitted != null || !delta || incoming.isNotEmpty()) {
+            // Only a single event, optionally acknowledging the same record,
+            // certifies a point edit. Other outbox changes may affect order.
+            val edited = incoming.singleOrNull()?.get("record")?.get("id")?.string?.takeIf { id ->
+                delta && q.isEmpty() && (queue.isEmpty() || (queue.size == 1 && submitted?.get("id")?.string == id))
+            }
+            commit(next, edited)
+        }
         val seconds = lifetime.number ?: 0.0
         onlineOnly = !lifetime.isNull && seconds == 0.0
         until = if (lifetime.isNull) 253402300799.0 else if (seconds > 0) now + seconds else now + 30

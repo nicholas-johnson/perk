@@ -110,7 +110,7 @@ struct WidgetView: View {
         case "SplitView": SplitWidget(w: w)
         case "Row": RowWidget(w: w)
         case "NativeView": NativeHost(w: w).id(w.id)
-        case "List": ListWidget(w: w)
+        case "List": ListWidget(w: w).equatable()
         case "Scroll": ScrollWidget(w: w)
         #if PERK_WEB
         case "WebView": WebSurface(w: w)
@@ -585,14 +585,44 @@ private struct RowFrames: PreferenceKey {
     }
 }
 
-struct ListWidget: View {
+// Read the observed node inside the row, never while enumerating the List.
+private struct LiveRow: View {
+    let row: ResolvedRow
+    var body: some View { NodeView(node: row.node) }
+}
+
+struct ListWidget: View, Equatable {
+    // A structural pass always allocates new slots. For a point edit SwiftUI
+    // can skip the ForEach entirely and invalidate only the observing LiveRow.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        guard let first = lhs.w.listRows?.first, first === rhs.w.listRows?.first else { return false }
+        return lhs.w.style == rhs.w.style && lhs.w.attrs == rhs.w.attrs
+    }
+
     let w: ResolvedWidget
     @Environment(ScreenSession.self) private var session
 
-    private var rows: some View {
-        Nodes(nodes: w.children)
-            .environment(\.flexParent, FlexParent(vertical: true, stretch: true))
+    @ViewBuilder private var rows: some View {
+        if let slots = w.listRows {
+            ForEach(slots) { row in
+                framed(LiveRow(row: row), id: row.id)
+            }
+        } else {
+            ForEach(Nodes(nodes: w.children).keyed) { item in
+                framed(NodeView(node: item.node), id: item.id)
+            }
+        }
+    }
+
+    private func framed(_ view: some View, id: String) -> some View {
+        view.environment(\.flexParent, FlexParent(vertical: true, stretch: true))
             .environment(\.inList, true)
+            #if !os(macOS)
+            .background(GeometryReader { row in
+                Color.clear.preference(key: RowFrames.self,
+                    value: [id: row.frame(in: .named(w.id))])
+            })
+            #endif
     }
 
     @ViewBuilder private var list: some View {
@@ -607,15 +637,7 @@ struct ListWidget: View {
         #else
         GeometryReader { viewport in
             ScrollViewReader { proxy in
-                List(Nodes(nodes: w.children).keyed) { item in
-                    NodeView(node: item.node)
-                        .environment(\.flexParent, FlexParent(vertical: true, stretch: true))
-                        .environment(\.inList, true)
-                        .background(GeometryReader { row in
-                            Color.clear.preference(key: RowFrames.self,
-                                value: [item.id: row.frame(in: .named(w.id))])
-                        })
-                }
+                List { rows }
                 .coordinateSpace(name: w.id)
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
