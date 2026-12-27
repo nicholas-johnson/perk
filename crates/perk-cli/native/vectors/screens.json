@@ -4141,8 +4141,28 @@
               }
             ]
           },
+          "days": {
+            "list": [
+              {
+                "lit": "Saturday"
+              },
+              {
+                "lit": "Sunday"
+              }
+            ]
+          },
           "delivery": {
             "lit": "Standard"
+          },
+          "distances": {
+            "list": [
+              {
+                "num": 3
+              },
+              {
+                "num": 5
+              }
+            ]
           },
           "enabled": {
             "bool": false
@@ -4309,6 +4329,26 @@
                   }
                 },
                 "widget": "Sheet"
+              },
+              {
+                "attrs": {
+                  "label": {
+                    "lit": "Distance"
+                  },
+                  "labels": {
+                    "path": [
+                      "days"
+                    ]
+                  },
+                  "values": {
+                    "path": [
+                      "distances"
+                    ]
+                  }
+                },
+                "children": [],
+                "on": {},
+                "widget": "Chart"
               }
             ],
             "on": {},
@@ -4400,6 +4440,24 @@
                     ],
                     "style": {},
                     "widget": "Sheet"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Distance",
+                      "labels": [
+                        "Saturday",
+                        "Sunday"
+                      ],
+                      "values": [
+                        3,
+                        5
+                      ]
+                    },
+                    "children": [],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Chart"
                   }
                 ],
                 "id": "0",
@@ -4414,7 +4472,15 @@
               "Standard",
               "Express, tracked"
             ],
+            "days": [
+              "Saturday",
+              "Sunday"
+            ],
             "delivery": "Standard",
+            "distances": [
+              3,
+              5
+            ],
             "enabled": false,
             "open": true,
             "quantity": 2
@@ -4503,6 +4569,24 @@
                     ],
                     "style": {},
                     "widget": "Sheet"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Distance",
+                      "labels": [
+                        "Saturday",
+                        "Sunday"
+                      ],
+                      "values": [
+                        3,
+                        5
+                      ]
+                    },
+                    "children": [],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Chart"
                   }
                 ],
                 "id": "0",
@@ -4517,7 +4601,15 @@
               "Standard",
               "Express, tracked"
             ],
+            "days": [
+              "Saturday",
+              "Sunday"
+            ],
             "delivery": "Standard",
+            "distances": [
+              3,
+              5
+            ],
             "enabled": true,
             "open": true,
             "quantity": 2
@@ -4607,6 +4699,24 @@
                     ],
                     "style": {},
                     "widget": "Sheet"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Distance",
+                      "labels": [
+                        "Saturday",
+                        "Sunday"
+                      ],
+                      "values": [
+                        3,
+                        5
+                      ]
+                    },
+                    "children": [],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Chart"
                   }
                 ],
                 "id": "0",
@@ -4621,7 +4731,15 @@
               "Standard",
               "Express, tracked"
             ],
+            "days": [
+              "Saturday",
+              "Sunday"
+            ],
             "delivery": "Standard",
+            "distances": [
+              3,
+              5
+            ],
             "enabled": true,
             "open": true,
             "quantity": 3
@@ -4711,6 +4829,24 @@
                     ],
                     "style": {},
                     "widget": "Sheet"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Distance",
+                      "labels": [
+                        "Saturday",
+                        "Sunday"
+                      ],
+                      "values": [
+                        3,
+                        5
+                      ]
+                    },
+                    "children": [],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Chart"
                   }
                 ],
                 "id": "0",
@@ -4725,7 +4861,15 @@
               "Standard",
               "Express, tracked"
             ],
+            "days": [
+              "Saturday",
+              "Sunday"
+            ],
             "delivery": "Express, tracked",
+            "distances": [
+              3,
+              5
+            ],
             "enabled": true,
             "open": true,
             "quantity": 3
@@ -4801,6 +4945,24 @@
                     ],
                     "style": {},
                     "widget": "Sheet"
+                  },
+                  {
+                    "attrs": {
+                      "label": "Distance",
+                      "labels": [
+                        "Saturday",
+                        "Sunday"
+                      ],
+                      "values": [
+                        3,
+                        5
+                      ]
+                    },
+                    "children": [],
+                    "id": "0.4",
+                    "on": [],
+                    "style": {},
+                    "widget": "Chart"
                   }
                 ],
                 "id": "0",
@@ -4815,7 +4977,15 @@
               "Standard",
               "Express, tracked"
             ],
+            "days": [
+              "Saturday",
+              "Sunday"
+            ],
             "delivery": "Express, tracked",
+            "distances": [
+              3,
+              5
+            ],
             "enabled": true,
             "open": false,
             "quantity": 3

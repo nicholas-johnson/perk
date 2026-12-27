@@ -1,0 +1,7 @@
+{
+  "steps": [
+    {"event": "file", "label": "Choose a preview", "value": "preview-1"},
+    {"event": "click", "label": "Store preview", "result": {"status": "success", "data": {"bytes": 12}}},
+    {"expect": {"state": {"status": "No image selected", "draft": "preview-1", "stored": "Stored", "playback": "loading", "elapsed": 0, "target": 0, "show": false}}}
+  ]
+}

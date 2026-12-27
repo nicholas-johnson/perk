@@ -43,4 +43,22 @@ final class UploadTests: XCTestCase {
         _ = await client.post(action: "//other.test", fields: [], upload: file)
         XCTAssertEqual(server.requests.count, 1)
     }
+
+    func testUploadCommandPostsMultipartAndReadsJSON() async throws {
+        let server = FakeServer()
+        server.answer { _ in (200, #"{"status":"success","data":{"bytes":5}}"#) }
+        let client = Client(server: "https://app.test", version: "1.0", tokens: MemoryTokenStore(token: "token"), transport: server)
+        let file = Upload(name: "image", filename: "cover.jpg", mime: "image/jpeg", data: Data("hello".utf8))
+        let result = await client.uploadCommand("/store", file: file, fields: [Field("kind", "cover")])
+        XCTAssertEqual(try result.get()["status"]?.string, "success")
+        XCTAssertEqual(try result.get()["data"]?["bytes"]?.number, 5)
+        let request = try XCTUnwrap(server.requests.first)
+        XCTAssertEqual(request.headers["Perk-Client"], "native")
+        XCTAssertTrue(request.headers["Content-Type"]!.hasPrefix("multipart/form-data; boundary="))
+        let body = String(decoding: try XCTUnwrap(request.body), as: UTF8.self)
+        XCTAssertTrue(body.contains("name=\"kind\"\r\n\r\ncover\r\n"))
+        XCTAssertTrue(body.contains("name=\"image\"; filename=\"cover.jpg\""))
+        _ = await client.uploadCommand("//other.test", file: file, fields: [])
+        XCTAssertEqual(server.requests.count, 1)
+    }
 }

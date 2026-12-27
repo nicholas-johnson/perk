@@ -10,7 +10,7 @@
 <main id="main">
 <section class="hero"><div class="grid-bg"></div><div class="hero-inner">
 <div class="hero-intro">
-  <a class="badge" href="/docs/perk-0-20/"><b>v0.20</b> What’s new →</a>
+  <a class="badge" href="/docs/perk-0-21/"><b>v0.21</b> What’s new →</a>
   <h1>Svelte-style pages.<br><span class="r">Rendered in Rust.</span></h1>
   <p class="sub">Serve HTML with just enough JavaScript. Add SwiftUI and Jetpack Compose screens on the same routes.</p>
 </div>
@@ -77,11 +77,11 @@ perk dev</code></pre>
 </div></section>
 
 <section class="band reveal" id="release" aria-labelledby="release-title">
-<div class="band-head"><p class="eyebrow">New in Perk 0.20</p><h2 id="release-title">Edit one row in a long list</h2><p>Perk uses the row’s key to find the item and render just that row on the web, iOS and Android.</p></div>
+<div class="band-head"><p class="eyebrow">New in Perk 0.21</p><h2 id="release-title">Charts, image zoom and file previews</h2><p>Use the same native screen template on iOS and Android.</p></div>
 <div class="cards">
-  <a class="card" href="/docs/perk-0-20/#web"><span class="num">Web</span><h3>Edit a field in place</h3><p>Bind an input to a row’s title. Perk keeps the other rows and their event handlers in place.</p></a>
-  <a class="card" href="/docs/perk-0-20/#ios-and-android"><span class="num">Mobile</span><h3>Show a synced edit</h3><p>SwiftUI and Compose can update an individual task when a teammate changes it.</p></a>
-  <a class="card" href="/docs/performance/#measuring-keyed-row-updates"><span class="num">Benchmarks</span><h3>Count row renders</h3><p>Run 100 edits on lists of 10, 1,000 and 10,000 items. Check that each edit renders one row.</p></a>
+  <a class="card" href="/docs/perk-0-21/#chart"><span class="num">Chart</span><h3>Plot a series</h3><p>Draw bars, a line or a heat strip. Give each point a label for screen readers.</p></a>
+  <a class="card" href="/docs/perk-0-21/#image-zoom"><span class="num">Image</span><h3>Inspect a picture</h3><p>Enable pinch, pan and double-tap. Show a smaller image if the original fails to load.</p></a>
+  <a class="card" href="/docs/perk-0-21/#staged-files"><span class="num">Uploads</span><h3>Preview before sending</h3><p>Keep a photo on the device until the user is ready to submit the form.</p></a>
 </div>
 </section>
 

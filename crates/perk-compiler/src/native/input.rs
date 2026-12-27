@@ -53,9 +53,14 @@ pub(super) fn check(e: &Element) -> Result<(), Diag> {
     {
         return Err(error("provide a label for the file picker"));
     }
+    let staged = get("file").is_some();
     if get("collection").is_some() {
+        if get("action").is_some() || get("stream").is_some() || get("fields").is_some() || staged {
+            return Err(error("use collection for durable local capture, action for direct upload, or bind:file to keep the selection"));
+        }
+    } else if staged {
         if get("action").is_some() || get("stream").is_some() || get("fields").is_some() {
-            return Err(error("use collection for durable local capture or action for direct upload"));
+            return Err(error("bind:file keeps the selection on this screen; upload it later with $upload"));
         }
     } else if !get("action").is_some_and(local_action) {
         return Err(error("action must be a literal path on this server"));
@@ -125,6 +130,10 @@ mod tests {
                 r#"FilePicker label="Add" name="a&#10;b" action="/post""#,
                 "identifier",
             ),
+            (
+                r#"FilePicker label="Add" name="file" bind:file={draft} action="/post""#,
+                "bind:file",
+            ),
         ] {
             let source =
                 format!("<script>let draft = $state('')</script><Screen><{widget} /></Screen>");
@@ -132,5 +141,31 @@ mod tests {
                 compile_tree("input-invalid", &[("index.native.perk", &source)]).unwrap_err();
             assert!(error.contains(reason), "{widget}: {error}");
         }
+        let source = r#"<script>
+            let draft = $state("")
+            async function send(){ const reply = await $upload("/store", draft, { kind: "cover" }, "id:string") }
+        </script>
+        <Screen>
+          <PhotoPicker label="Photos" name="image" bind:file={draft} accept="image/*" maxBytes="15728640" />
+          {#if draft}<Image src={draft} alt="Selected image" />{/if}
+        </Screen>"#;
+        let tree = compile_tree("staged-upload", &[("index.native.perk", source)]).unwrap();
+        assert!(tree.screens.contains(r#""effect":"upload""#), "{}", tree.screens);
+        assert!(tree.screens.contains(r#""file""#), "{}", tree.screens);
+        for call in [
+            r#"await $upload("/store", draft)"#,
+            r#"await $upload("/store", draft, "id:string")"#,
+            r#"await $upload("/store", draft, { kind: "cover" })"#,
+        ] {
+            let source = format!(
+                "<script>let draft = $state(\"\")\nasync function send(){{ const reply = {call} }}</script><Screen><PhotoPicker label=\"Photos\" name=\"image\" bind:file={{draft}} /></Screen>"
+            );
+            compile_tree("staged-upload-args", &[("index.native.perk", &source)]).unwrap();
+        }
+        let bad = r#"<script>let draft = $state("")
+            async function send(){ await $upload("//store", draft) }</script>
+            <Screen><PhotoPicker label="Photos" name="image" bind:file={draft} /></Screen>"#;
+        let error = compile_tree("staged-upload-bad", &[("index.native.perk", bad)]).unwrap_err();
+        assert!(error.contains("invalid native operation target"), "{error}");
     }
 }

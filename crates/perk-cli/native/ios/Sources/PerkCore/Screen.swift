@@ -88,7 +88,7 @@ public struct ResolvedWidget: Sendable {
     /// The widget's position in the document. It is the same from one
     /// resolve to the next, so a view keeps its focus and scroll position.
     public let id: String
-    /// NativeView values preserve scalar types. Picker options preserve string arrays. Other attributes are flags or strings.
+    /// NativeView values preserve scalar types. Map markers and Chart values keep JSON. Picker options and Chart labels preserve string arrays. Other attributes are flags or strings.
     public let attrs: [String: JSON]
 
     public func stacks(compact: Bool, largeText: Bool) -> Bool {
@@ -682,7 +682,7 @@ private struct Resolver {
                     attrs[name] = .string(v.text)
                     continue
                 }
-                if name == "markers" {attrs[name] = v.json; continue}
+                if name == "markers" || name == "values" {attrs[name] = v.json; continue}
                 if (name == "options" || name == "labels"), case .list(let values) = v {
                     let strings = values.compactMap { item -> JSON? in
                         guard case .str(let text) = item else { return nil }

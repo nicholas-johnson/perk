@@ -222,6 +222,7 @@ impl<'a> Parser<'a> {
         let name = self.ident()?;
         let types: &[&str] = match name {
             "$command" | "$native" | "$put" | "$query" => &["string", "object"],
+            "$upload" => &["string", "string"],
             "$resolve" => &["string", "string", "string"],
             "$delete" => &["string", "string", "number"],
             "$copy" | "$share" | "$refresh" | "$navigate" | "$sync" | "$read" => &["string"],
@@ -246,6 +247,7 @@ impl<'a> Parser<'a> {
                 && matches!(
                     name,
                     "$command"
+                        | "$upload"
                         | "$native"
                         | "$put"
                         | "$delete"
@@ -263,7 +265,7 @@ impl<'a> Parser<'a> {
                     return Err(Diag::new(at, "operation target must be a literal"));
                 };
                 if s.is_empty()
-                    || name == "$command"
+                    || matches!(name, "$command" | "$upload")
                         && (!s.starts_with('/') || s.starts_with("//") || s.contains('\\'))
                 {
                     return Err(Diag::new(at, "invalid native operation target"));
@@ -275,8 +277,18 @@ impl<'a> Parser<'a> {
             let pending = self.expr(&[")"], false, "string")?;
             args.push(encode(&pending));
         }
+        if name == "$upload" {
+            if self.word() == "," && self.ts.get(self.i + 1).is_some_and(|t| self.src[t.start..t.end].starts_with('{')) {
+                self.need(",")?;
+                args.push(encode(&self.expr(&[",", ")"], false, "object")?));
+            } else {
+                args.push(json!({"obj":[]}));
+            }
+        }
         let mut op = json!({"effect":&name[1..],"args":args});
-        if matches!(name, "$command" | "$native") && self.take(",") {
+        if matches!(name, "$command" | "$native" | "$upload")
+            && (self.take(",") || name == "$upload" && self.word().starts_with('"'))
+        {
             let Expr::Str(contract) = self.expr(&[")"], false, "string")? else {
                 return Err(Diag::new(
                     at,

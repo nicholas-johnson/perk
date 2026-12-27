@@ -170,6 +170,7 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
     when (w.widget) {
         "Preference" -> Unit
         "Map" -> MapWidget(w)
+        "Chart" -> ChartWidget(w)
         "Download" -> DownloadWidget(w)
         "Purchase", "RestorePurchases" -> PurchaseWidget(w) // PERK_STORE
         "Text" -> TextWidget(w)
@@ -493,6 +494,10 @@ private fun FieldWidget(w: ResolvedNode.Widget) {
 
 @Composable
 private fun ImageWidget(w: ResolvedNode.Widget) {
+    if (w.has("zoom")) {
+        ZoomImage(w)
+        return
+    }
     val app = LocalApp.current
     val style = Style(w)
     val alt = w.attr("alt") ?: ""
@@ -501,9 +506,15 @@ private fun ImageWidget(w: ResolvedNode.Widget) {
     val collection = w.attr("collection")
     val bitmap by produceState<ImageBitmap?>(null, session, collection, source) {
         value = null
-        value = if (collection == null) Images.load(app.client.url(source))?.asImageBitmap()
-        else session.attachment(collection, source)?.let { bytes ->
-            withContext(Dispatchers.IO) { Images.decode(bytes)?.asImageBitmap() }
+        value = when {
+            collection != null -> session.attachment(collection, source)?.let { bytes ->
+                withContext(Dispatchers.IO) { Images.decode(bytes)?.asImageBitmap() }
+            }
+            else -> {
+                val local = session.staged(source)
+                if (local != null) withContext(Dispatchers.IO) { Images.decode(local)?.asImageBitmap() }
+                else Images.load(app.client.url(source))?.asImageBitmap()
+            }
         }
     }
     val width = style.number("width")
@@ -658,7 +669,7 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
     }
     fun current() = attached && app.view.value.stack.lastOrNull() === session && owner == app.client.tokens.token
     fun report() {
-        status = if (w.has("collection") && selection.status == "uploaded") "saved" else selection.status
+        status = if (!w.has("action") && selection.status == "uploaded") "saved" else selection.status
         if (current()) session.send(w.id, "status", status)
     }
     fun submit() {
@@ -672,6 +683,15 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
                     report()
                 } finally { transfer=null }
             }
+            return
+        }
+        if (!w.has("action")) {
+            val id = session.stage(w.attr("name") ?: "file", file, w.attr("file"))
+            if (id != null) {
+                session.send(w.id, "file", id)
+                selection.finish(true)
+            } else selection.finish(false)
+            report()
             return
         }
         val uploading = app.upload(w, file, session) {
@@ -821,7 +841,7 @@ private fun FilePickerWidget(w: ResolvedNode.Widget) {
             OutlinedButton(onClick = {
                 selection.retry()
                 submit()
-            }) { Text("Retry upload") }
+            }) { Text(if (w.has("action")) "Retry upload" else "Retry") }
         }
     }
 }

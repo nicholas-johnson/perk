@@ -4,6 +4,8 @@
   let choices = $state(["Standard", "Express, tracked"]);
   let delivery = $state("Standard");
   let open = $state(true);
+  let distances = $state([3, 5]);
+  let days = $state(["Saturday", "Sunday"]);
 </script>
 <Screen title="Order">
   <Checkbox label="Wrap" bind:value={enabled} />
@@ -12,4 +14,5 @@
   <Sheet title="Summary" bind:open={open}>
     <Text>{quantity} {delivery}</Text>
   </Sheet>
+  <Chart values={distances} labels={days} label="Distance" />
 </Screen>

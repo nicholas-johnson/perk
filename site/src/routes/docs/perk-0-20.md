@@ -2,7 +2,7 @@
 title: What’s new in Perk 0.20
 description: Update one keyed row on the web, iOS and Android, and check how many rows Perk renders as a list grows.
 section: Start here
-order: 103
+order: 104
 ---
 
 Edit a title in a list of 10,000 records and Perk can render just that row. The renderer builds an index when the list mounts. For an existing key and a fixed row template, looking up and updating the row takes O(1) expected time in the number of rows.

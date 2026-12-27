@@ -1,9 +1,15 @@
 <script>
   let status = $state("No image selected");
+  let draft = $state("");
+  let stored = $state("");
   let playback = $state("loading");
   let elapsed = $state(0);
   let target = $state(0);
   let show = $state(false);
+  async function store() {
+    const reply = await $upload("/demo/store", draft, { kind: "preview" }, "bytes:number")
+    stored = reply.status === "success" ? "Stored" : reply.status
+  }
 </script>
 <Screen title="Media">
   <Scroll>
@@ -12,6 +18,10 @@
       <PhotoPicker label="Send an image" name="photo" action="/photo" onstatus={(s) => status = s} />
       <Camera label="Take and send a photo" name="photo" action="/photo" onstatus={(s) => status = s} />
       <Text>{status}</Text>
+      <PhotoPicker label="Choose a preview" name="image" bind:file={draft} accept="image/*" maxBytes="15728640" />
+      {#if draft}<Image src={draft} alt="Selected image" />{/if}
+      <Button onclick={store} disabled={draft === ""}>Store preview</Button>
+      {#if stored}<Text>{stored}</Text>{/if}
       <Toggle label="Show playback controls" bind:value={show} />
       {#if show}
         <Text>Replace these example URLs with your own HTTPS media to play them.</Text>

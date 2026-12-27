@@ -30,4 +30,15 @@ final class ControlTests: XCTestCase {
         XCTAssertFalse(screen.dispatch(removed, id: original.id, event: "input", value: "c"))
         XCTAssertEqual(screen.state["choice"]?.text, "a,b")
     }
+
+    func testChartKeepsNumericValuesAndLabels() throws {
+        let document = try JSON.parse(Data("""
+        {"v":1,"state":{"series":{"list":[{"num":0},{"num":4},{"num":2}]},"days":{"list":[{"lit":"Mon"},{"lit":"Tue"},{"lit":"Wed"}]}},
+         "tree":[{"widget":"Chart","attrs":{"label":{"lit":"Opens"},"values":{"path":["series"]},"labels":{"path":["days"]},"kind":{"lit":"bars"}}}]}
+        """.utf8))
+        let chart = try Screen(document: document, params: [:]).resolve([]).tree.first
+        guard case .widget(let widget) = chart else { return XCTFail("missing chart") }
+        XCTAssertEqual(widget.attrs["values"], .array([.number(0), .number(4), .number(2)]))
+        XCTAssertEqual(widget.attrs["labels"], .array([.string("Mon"), .string("Tue"), .string("Wed")]))
+    }
 }

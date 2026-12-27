@@ -45,9 +45,13 @@ The [resolvers and commands](src/sources.rs) use one fixed operation per session
 
 **Explore controls** opens the [order screen](src/routes/catalogue.native.perk). The [web route](src/routes/catalogue.perk) uses ordinary imports named Screen, Button and Picker. Change the delivery method and check that all three selection controls agree. Edit quantity with both the slider and the stepper. Open and dismiss the summary by touch and keyboard. Verify focus returns to the opener.
 
-**Specialised views** uses [shared components](src/lib) and small [platform implementations](native). The optional Map widget supports selectable pins on both platforms. Configure an HTTPS tile provider and attribution for your deployment. Directions open separately in a maps app. The other views illustrate a two-bar chart, a progress ring and a styled text run. These are examples to adapt to an application.
+**Specialised views** uses [shared components](src/lib) and small [platform implementations](native). The optional Map widget supports selectable pins on both platforms. Configure an HTTPS tile provider and attribution for your deployment. Directions open separately in a maps app. `<Chart>` draws the weekend distances. The remaining views illustrate a progress ring and a styled text run. These are examples to adapt to an application.
 
-**Media** sends a selected or captured test image to a local action that discards it. Use synthetic images. Test cancellation, permission denial and backgrounding during capture. Android requests a full-resolution image from the system camera and discards the temporary file after reading it. The playback examples use deliberately invalid hosts. Supply HTTPS URLs to your own video and audio to verify playback and pause when leaving the screen.
+**Media** sends a selected or captured test image to a local action that discards it. Use synthetic images. Test cancellation, permission denial and backgrounding during capture. Android requests a full-resolution image from the system camera and discards the temporary file after reading it. **Choose a preview** keeps the selection on the screen, shows it with `<Image src={draft}>`, and posts the original bytes with `$upload` when you tap **Store preview**. The playback examples use deliberately invalid hosts. Supply HTTPS URLs to your own video and audio to verify playback and pause when leaving the screen.
+
+```sh
+cargo run -p perk-cli -- native replay /media examples/native-controls/tests/media.json -p native-controls --json
+```
 
 On both platforms test the catalogue at large text sizes, with a hardware keyboard, with reduced motion and with VoiceOver or TalkBack. Check the accessible action for each gesture, rotate during selection and dismiss a sheet while editing. Reorder a list before changing a selection and confirm the intended row receives one event. Restart Reader and verify the selected settings persist.
 

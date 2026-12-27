@@ -54,4 +54,24 @@ class UploadTest {
         assertTrue(body.contains("Content-Type: application/octet-stream"))
         assertTrue(body.endsWith("\r\n\r\n\u0000\u00ff\u007f\r\n--$boundary--\r\n"))
     }
+
+    @Test fun uploadCommandPostsMultipartAndReadsJSON() = runTest {
+        val server = FakeServer()
+        server.answer = { 200 to """{"status":"success","data":{"bytes":5}}""" }
+        val client = Client("https://app.test", "1", MemoryTokenStore("session"), server, StandardTestDispatcher(testScheduler))
+        val file = SelectedFile("cover.jpg", "image/jpeg", "hello".toByteArray())
+        assertIs<Answer.Ok<Json>>(client.uploadCommand("//elsewhere", "image", file, emptyList())).also {
+            assertEquals("failed", it.value["status"]?.string)
+        }
+        val result = client.uploadCommand("/store", "image", file, listOf(Field("kind", "cover")))
+        val reply = assertIs<Answer.Ok<Json>>(result).value
+        assertEquals("success", reply["status"]?.string)
+        assertEquals(5.0, reply["data"]?.get("bytes")?.number)
+        val request = server.requests.single()
+        assertEquals("native", request.headers["Perk-Client"])
+        assertEquals("https://app.test/store", request.url)
+        val body = request.body!!.toString(Charsets.ISO_8859_1)
+        assertTrue(body.contains("name=\"kind\"\r\n\r\ncover\r\n"))
+        assertTrue(body.contains("name=\"image\"; filename=\"cover.jpg\""))
+    }
 }

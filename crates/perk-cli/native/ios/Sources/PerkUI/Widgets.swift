@@ -104,6 +104,7 @@ struct WidgetView: View {
         case "Toggle", "Checkbox", "Picker", "SegmentedControl", "RadioGroup",
              "Slider", "Stepper", "DatePicker", "TimePicker": InputWidget(w: w)
         case "Alert", "Confirm", "Dialog", "Sheet", "Toast", "Snackbar": PresentationWidget(w: w)
+        case "Chart": ChartWidget(w: w)
         case "Progress", "Spinner", "Menu", "Icon", "Avatar", "Badge", "SwipeAction",
              "Section", "Disclosure", "Pager", "Carousel", "Toolbar", "ToolbarItem", "Overlay",
              "Spacer", "Divider", "Grid": SupportWidget(w: w)
@@ -504,6 +505,35 @@ struct FieldWidget: View {
     }
 }
 
+private struct StagedImage: View {
+    let handle: String
+    @Environment(ScreenSession.self) private var session
+    @State private var thumbnail: CGImage?
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+            } else { Image(systemName: "photo").foregroundStyle(.tertiary) }
+        }
+        .privacySensitive()
+        .task(id: handle) {
+            thumbnail = nil
+            guard let data = session.staged(handle) else { return }
+            let image = await Task.detached(priority: .utility) { () -> CGImage? in
+                guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 1024
+                ]
+                return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+            }.value
+            if !Task.isCancelled { thumbnail = image }
+        }
+    }
+}
+
 private struct AttachmentImage: View {
     let name: String
     let handle: String
@@ -537,13 +567,24 @@ private struct AttachmentImage: View {
 struct ImageWidget: View {
     let w: ResolvedWidget
     @Environment(AppModel.self) private var app
+    @Environment(ScreenSession.self) private var session
 
     var body: some View {
+        if w.has("zoom") {
+            ZoomImage(w: w)
+        } else {
+            picture
+        }
+    }
+
+    private var picture: some View {
         let style = Style(w)
         let alt = w.attr("alt") ?? ""
-        Group {
+        return Group {
             if let collection = w.attr("collection") {
                 AttachmentImage(name: collection, handle: w.attr("src") ?? "")
+            } else if session.staged(w.attr("src") ?? "") != nil {
+                StagedImage(handle: w.attr("src") ?? "")
             } else {
                 AsyncImage(url: URL(string: app.client.url(w.attr("src") ?? ""))) { phase in
                     switch phase {
@@ -772,7 +813,7 @@ struct PickerWidget: View {
     }
 
     private func report() {
-        session.send(id: w.id, event: "status", value: w.has("collection") && upload.status == "uploaded" ? "saved" : upload.status)
+        session.send(id: w.id, event: "status", value: !w.has("action") && upload.status == "uploaded" ? "saved" : upload.status)
     }
 
     private func submit() {
@@ -782,7 +823,12 @@ struct PickerWidget: View {
             let ok: Bool
             if let action = w.attr("action") {
                 ok = await app.post(action: action, fields: w.fields ?? [], from: session, upload: file)
-            } else { ok = await session.capture(file,for:w) }
+            } else if w.has("collection") {
+                ok = await session.capture(file,for:w)
+            } else if let id = session.stage(file, replacing: w.attr("file")) {
+                session.send(id: w.id, event: "file", value: id)
+                ok = true
+            } else { ok = false }
             upload.finish(success: ok)
             report()
         }

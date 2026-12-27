@@ -99,6 +99,7 @@ class ScreenSession internal constructor(
     private val refreshing = mutableSetOf<String>()
 
     private val collections = mutableMapOf<String,LocalCollection>()
+    private val staged = mutableMapOf<String, StagedFile>()
     val listPositions = mutableMapOf<String, Pair<String, Int>>()
     private var sharedLoaded = false
 
@@ -386,6 +387,20 @@ class ScreenSession internal constructor(
         return true
     }
 
+    internal fun staged(handle: String): ByteArray? {
+        val item = staged[handle] ?: return null
+        return item.bytes.takeIf { item.token == client.tokens.token && item.profile == client.profile }
+    }
+
+    internal fun stage(name: String, file: SelectedFile, previous: String?): String? {
+        if (file.bytes.isEmpty() || file.bytes.size > 16 * 1024 * 1024) return null
+        if (previous != null) staged.remove(previous)
+        val id = UUID.randomUUID().toString()
+        staged[id] = StagedFile(name, file, client.tokens.token, client.profile)
+        rebuild()
+        return id
+    }
+
     private suspend fun perform(effect: String, args: List<Json>): Json? {
         val model = app ?: return null
         val target = args.firstOrNull()?.string.orEmpty()
@@ -402,6 +417,18 @@ class ScreenSession internal constructor(
             "command" -> when (val answer = client.command(target, args.getOrNull(1) ?: return outcome("invalid"))) {
                 is Answer.Ok -> if (answer.value["status"]?.string == null) outcome("unknown") else answer.value
                 is Answer.Failed -> if (model.handle(answer.failure, this)) null else outcome("unknown")
+            }
+            "upload" -> {
+                val handle = args.getOrNull(1)?.string ?: return outcome("invalid")
+                val item = staged[handle] ?: return outcome("invalid")
+                if (item.token != client.tokens.token || item.profile != client.profile) return outcome("invalid")
+                val fields = args.getOrNull(2)?.obj.orEmpty().mapNotNull { (key, value) ->
+                    (value.string ?: value.number?.toString())?.let { Field(key, it) }
+                }
+                when (val answer = client.uploadCommand(target, item.name, item.file, fields)) {
+                    is Answer.Ok -> if (answer.value["status"]?.string == null) outcome("unknown") else answer.value
+                    is Answer.Failed -> if (model.handle(answer.failure, this)) null else outcome("unknown")
+                }
             }
             "refresh" -> { refresh(target); outcome("success") }
             "navigate" -> { model.open(target, this); outcome("success") }

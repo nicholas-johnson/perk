@@ -162,6 +162,8 @@ fn split_ident(s: &str) -> Option<(String, &str)> {
 
 fn widget_binding(tag: &str) -> Option<(&'static str, &'static str)> {
     if controls::presentation(tag) { Some(("bind:open", "open")) }
+    else if tag == "Image" { Some(("bind:scale", "scale")) }
+    else if matches!(tag, "Camera" | "PhotoPicker" | "FilePicker") { Some(("bind:file", "file")) }
     else if matches!(tag, "TextField" | "Preference") || controls::input_type(tag).is_some() {
         Some(("bind:value", "value"))
     } else { None }
@@ -172,8 +174,9 @@ fn widget_binding(tag: &str) -> Option<(&'static str, &'static str)> {
 pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos: usize) -> Result<(), Diag> {
     let Some((binding, property)) = widget_binding(tag) else { return Ok(()) };
     let Some(index) = attrs.iter().position(|a| a.name == binding) else { return Ok(()) };
-    if attrs.iter().enumerate().any(|(i, a)| i != index && (a.name == binding || a.name == property || a.name == "oninput")) {
-        return Err(Diag::new(pos, format!("`{binding}` already sets `{property}` and `oninput` on `<{tag}>`")));
+    let event = if binding == "bind:file" { "onfile" } else { "oninput" };
+    if attrs.iter().enumerate().any(|(i, a)| i != index && (a.name == binding || a.name == property || a.name == event)) {
+        return Err(Diag::new(pos, format!("`{binding}` already sets `{property}` and `{event}` on `<{tag}>`")));
     }
     let attr = &mut attrs[index];
     if matches!(attr.value, AttrValue::Bare) {
@@ -189,7 +192,7 @@ pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos:
     attr.name = property.into();
     attrs.push(crate::parse::Attr {
         pos,
-        name: "oninput".into(),
+        name: event.into(),
         value: AttrValue::Handler { js: format!("(__perkInput) => {target} = __perkInput"), pos },
     });
     Ok(())
@@ -279,8 +282,9 @@ widgets! {
     "Avatar" => ["class", "src", "alt"], [], None;
     "Badge" => ["class"], [], Text;
     "Button" => ["busy", "key", "confirmLeave", "command", "result", "invalidate", "refresh", "profile", "action", "reset", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
-    "Camera" => ["collection", "accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
+    "Camera" => ["collection", "accept", "action", "class", "fields", "file", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
     "Carousel" => ["class"], [], Any;
+    "Chart" => ["class", "kind", "label", "labels", "values"], [], None;
     "Checkbox" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
     "Confirm" => ["class", "open", "title", "message"], ["oninput", "onconfirm", "oncancel"], None;
     "DatePicker" => ["class", "label", "value", "disabled", "readonly"], ["oninput"], None;
@@ -288,17 +292,18 @@ widgets! {
     "Disclosure" => ["class", "open", "label"], ["oninput"], Any;
     "Divider" => ["class"], [], None;
     "Download" => ["class", "label", "src", "maxBytes"], ["onprogress", "onstatus"], None;
-    "FilePicker" => ["collection", "accept", "action", "class", "fields", "label", "maxBytes", "name", "stream"], ["onfile", "onstatus", "onprogress"], None;
+    "FilePicker" => ["collection", "accept", "action", "class", "fields", "file", "label", "maxBytes", "name", "stream"], ["onfile", "onstatus", "onprogress"], None;
     "Grid" => ["class", "columns", "minColumnWidth"], [], Any;
     "Icon" => ["class", "name", "label"], [], None;
-    "Image" => ["alt", "class", "collection", "src"], [], None;
+    "Image" => ["alt", "attempt", "class", "collection", "fallback", "scale", "src", "zoom"],
+        ["onerror", "onfallback", "oninput"], None;
     "List" => ["class"], [], Any;
     "Menu" => ["class", "label"], [], Any;
     "Map" => ["class","label","latitude","longitude","zoom","markers","tiles","attribution"], ["onselect"], None;
     "NativeView" => ["name", "props", "events"], [], None;
     "Overlay" => ["class"], [], Any;
     "Pager" => ["class"], [], Any;
-    "PhotoPicker" => ["collection", "accept", "action", "class", "fields", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
+    "PhotoPicker" => ["collection", "accept", "action", "class", "fields", "file", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
     "Picker" => ["class", "label", "value", "disabled", "readonly", "options", "labels"], ["oninput"], None;
     "Preference" => ["action", "key", "retry", "retryable", "scope", "value"], ["oninput", "onsaved", "onstatus"], None;
     "Progress" => ["class", "label", "value"], [], None;
@@ -417,7 +422,8 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
     }
     if inside.contains(&"Button")
         && (NOT_IN_BUTTON.contains(&tag)
-            || (!w.events.is_empty() && tag != "Preference")
+            || (tag == "Image" && e.attrs.iter().any(|a| a.name == "zoom"))
+            || (!w.events.is_empty() && tag != "Preference" && tag != "Image")
             || matches!(tag, "Menu" | "Video" | "Pager" | "Carousel"))
     {
         return Err(Diag::new(e.pos, format!("`<{tag}>` cannot go inside a `<Button>`")).help("a press has one target. Put them side by side in a `<Row>`"));
@@ -607,8 +613,20 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
             if !valid {return Err(Diag::new(e.pos,"expected rich text, date, number, currency with code, or plural with one and other forms"))}
         }
         "Preference" => preference::check(e)?,
-        "Image" if !has("src") => {
-            return Err(Diag::new(e.pos, "`<Image>` needs `src`").help("write `<Image src=\"/logo.png\" alt=\"Perk\" />`"));
+        "Image" => {
+            if !has("src") {
+                return Err(Diag::new(e.pos, "`<Image>` needs `src`").help("write `<Image src=\"/logo.png\" alt=\"Perk\" />`"));
+            }
+            if has("zoom") && has("collection") {
+                return Err(Diag::new(e.pos, "`zoom` cannot be used with `collection`").help("zoom a server or HTTPS picture, not a local attachment"));
+            }
+            if !has("zoom") {
+                for name in ["fallback", "attempt", "scale", "onerror", "onfallback", "oninput"] {
+                    if has(name) {
+                        return Err(Diag::new(e.pos, format!("`{name}` needs `zoom` on `<Image>`")).help("add `zoom` to enable pinch, pan and load events"));
+                    }
+                }
+            }
         }
         _ => {}
     }
@@ -638,6 +656,8 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
         "stream" if tag == "FilePicker" && matches!(value, AttrValue::Bare) => {}
         "retryable" if tag == "Preference" => {}
         "horizontal" if tag == "Scroll" && matches!(value, AttrValue::Bare) => {}
+        "zoom" if tag == "Image" && matches!(value, AttrValue::Bare) => {}
+        "zoom" if tag == "Image" => return Err(Diag::new(pos, "write `<Image zoom>`")),
         "disabled" | "readonly" | "confirmLeave" | "focus" => {
             if !matches!(value, AttrValue::Bare) && !one_expr(value) {
                 return Err(Diag::new(pos, format!("`{name}` is written bare or as one expression")).help("write `disabled` or `disabled={count === 0}`"));
@@ -648,6 +668,13 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
             v if one_expr(v) => {}
             _ => {
                 return Err(Diag::new(pos, "`class` is one name, or one expression that gives a name").help("write `class=\"title\"` or `class={item.textClass}`, and style it with `Text.title { role: title; }`"));
+            }
+        },
+        "kind" if tag == "Chart" => match value {
+            AttrValue::Static(s) if matches!(s.as_str(), "bars" | "line" | "heat") => {}
+            v if one_expr(v) => {}
+            _ => {
+                return Err(Diag::new(pos, "`kind` is `bars`, `line` or `heat`").help("write `kind=\"bars\"` for columns, `kind=\"line\"` for a trend, or `kind=\"heat\"` for a strip"));
             }
         },
         "kind" => match value {
@@ -1286,7 +1313,7 @@ fn node_json(breakpoints: NativeBreakpoints, handlers: &Handlers, n: &Node) -> R
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
                         let ty = contract.as_ref().and_then(|c| c.events.get(event)).cloned()
                             .or_else(|| match (e.tag.as_str(), event) {
-                                ("Download" | "FilePicker", "progress") | ("Audio", "timeupdate" | "durationchange" | "seeked" | "progress") => Some(NativeType::Number),
+                                ("Download" | "FilePicker", "progress") | ("Audio", "timeupdate" | "durationchange" | "seeked" | "progress") | ("Image", "input") => Some(NativeType::Number),
                                 ("TextField", "focus") => Some(NativeType::Boolean),
                                 (_, "input") => controls::input_type(&e.tag),
                                 _ => None,

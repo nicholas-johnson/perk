@@ -535,7 +535,7 @@ mod tests {
         assert!(text(&manifest).contains("USE_BIOMETRIC"));
         assert!(text(&manifest).contains("PerkSessionService"));
         assert!(text(&manifest).contains("ReminderReceiver"));
-        for name in ["ComparisonBars", "Emphasis", "RingDrawing"] {
+        for name in ["Emphasis", "RingDrawing"] {
             assert!(swift.join(format!("AppView_{name}.swift")).is_file());
             assert!(kotlin.join(format!("AppView_{name}.kt")).is_file());
         }

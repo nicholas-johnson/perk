@@ -262,6 +262,7 @@ type SocketFn<S> = Arc<dyn Fn(crate::LiveSocket, RequestContext<S>) -> std::pin:
 type DownloadFn<S> = Arc<dyn Fn(RequestContext<S>,String) -> BoxFut<'static, Result<(Vec<u8>,bool), Error>> + Send + Sync>;
 type StreamUploadFn<S> = Arc<dyn Fn(RequestContext<S>, axum::extract::Multipart) -> BoxFut<'static, Result<(), Error>> + Send + Sync>;
 type CommandFn<S> = Arc<dyn Fn(RequestContext<S>, serde_json::Value) -> BoxFut<'static, Result<serde_json::Value, Error>> + Send + Sync>;
+type UploadCommandFn<S> = Arc<dyn Fn(RequestContext<S>, Form) -> BoxFut<'static, Result<serde_json::Value, Error>> + Send + Sync>;
 
 pub struct App<S> {
     guards: guards::Rules<S>,
@@ -271,6 +272,7 @@ pub struct App<S> {
     actions: Vec<(String, ActionFn<S>)>,
     sockets: Vec<(String, SocketFn<S>)>,
     commands: Vec<(String, CommandFn<S>)>,
+    upload_commands: Vec<(String, UploadCommandFn<S>)>,
     stream_uploads: Vec<(String, StreamUploadFn<S>)>,
     downloads: Vec<(String, DownloadFn<S>)>,
     hub: crate::SocketHub,
@@ -461,6 +463,7 @@ impl<S: Send + Sync + 'static> App<S> {
             actions: Vec::new(),
             sockets: Vec::new(),
             commands: Vec::new(),
+            upload_commands: Vec::new(),
             stream_uploads: Vec::new(),
             downloads: Vec::new(),
             hub: crate::SocketHub::default(),
@@ -679,6 +682,18 @@ impl<S: Send + Sync + 'static> App<S> {
         Fut: Future<Output = Result<serde_json::Value, Error>> + Send + 'static,
     {
         self.commands.push((path.to_owned(), Arc::new(move |ctx, body| Box::pin(f(ctx, body)))));
+        self
+    }
+
+    /// A multipart write that returns JSON, like a [`command`](App::command).
+    /// `$upload` posts a staged file here. The body uses the same
+    /// [`upload_limit`](App::upload_limit) as form actions.
+    pub fn upload_command<F, Fut>(mut self, path: &str, f: F) -> Self
+    where
+        F: Fn(RequestContext<S>, Form) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<serde_json::Value, Error>> + Send + 'static,
+    {
+        self.upload_commands.push((path.to_owned(), Arc::new(move |ctx, form| Box::pin(f(ctx, form)))));
         self
     }
 
@@ -957,7 +972,7 @@ impl<S: Send + Sync + 'static> App<S> {
         for (path, _) in &self.manifest.endpoints {
             out.push(format!("endpoint {path} requires a running server"));
         }
-        for path in self.actions.iter().map(|a| &a.0).chain(self.stream_uploads.iter().map(|a| &a.0)) {
+        for path in self.actions.iter().map(|a| &a.0).chain(self.stream_uploads.iter().map(|a| &a.0)).chain(self.upload_commands.iter().map(|a| &a.0)) {
             out.push(format!("form action {path}: a static site has no server to post to"));
         }
         for f in self.files.iter().filter(|f| !f.prerender) {
@@ -1062,7 +1077,7 @@ impl<S: Send + Sync + 'static> App<S> {
 
         for (path, methods) in self.manifest.endpoints {
             let taken = self.actions.iter().map(|a| &a.0)
-                .chain(self.commands.iter().map(|a| &a.0)).chain(self.stream_uploads.iter().map(|a| &a.0))
+                .chain(self.commands.iter().map(|a| &a.0)).chain(self.upload_commands.iter().map(|a| &a.0)).chain(self.stream_uploads.iter().map(|a| &a.0))
                 .chain(self.downloads.iter().map(|a| &a.0))
                 .chain(self.sockets.iter().map(|a| &a.0))
                 .chain(self.files.iter().map(|f| &f.path));
@@ -1092,7 +1107,7 @@ impl<S: Send + Sync + 'static> App<S> {
             }
         };
         // A registered POST at the same URL would bypass the GET fallback.
-        for path in self.actions.iter().map(|a| &a.0).chain(self.commands.iter().map(|a| &a.0)).chain(self.stream_uploads.iter().map(|a| &a.0)) {
+        for path in self.actions.iter().map(|a| &a.0).chain(self.commands.iter().map(|a| &a.0)).chain(self.upload_commands.iter().map(|a| &a.0)).chain(self.stream_uploads.iter().map(|a| &a.0)) {
             if crate::site::match_route(&route_table, path).is_some() {
                 router = router.route(path, get(serve.clone()));
             }
@@ -1178,6 +1193,35 @@ impl<S: Send + Sync + 'static> App<S> {
                     }
                 }
             }));
+        }
+
+        for (path, upload) in self.upload_commands {
+            let shared = shared.clone();
+            router = router.route(
+                &path,
+                post(move |headers: HeaderMap, request: axum::extract::Request| {
+                    let upload = upload.clone();
+                    let shared = shared.clone();
+                    async move {
+                        let extensions = shared.extensions.capture(request.extensions());
+                        if !is_native_client(&headers) || !same_origin(&headers) {
+                            return json_error(&Error::Forbidden);
+                        }
+                        let (fields, files) = match read_submission(request, shared.upload_limit).await {
+                            Ok(body) => body,
+                            Err(e) => return json_error(&e),
+                        };
+                        let ctx = shared.context(&headers, extensions);
+                        match upload(ctx, Form { fields, files }).await {
+                            Ok(v) => {
+                                let body = v.to_string();
+                                Response::builder().header(header::CONTENT_TYPE, "application/json").header(header::CACHE_CONTROL, "no-store").body(Body::from(body)).unwrap()
+                            }
+                            Err(e) => json_error(&e),
+                        }
+                    }
+                }),
+            );
         }
 
         for (path, command) in self.commands {
@@ -2382,6 +2426,45 @@ mod form_tests {
         let bytes = axum::body::to_bytes(post.into_body(), 64 * 1024).await.unwrap();
         let json = String::from_utf8(bytes.to_vec()).unwrap();
         assert!(json.contains("/saved"), "{json}");
+    }
+
+    #[tokio::test]
+    async fn upload_command_returns_json_for_a_native_multipart_post() {
+        let router = app()
+            .upload_command("/store", |_, form| async move {
+                match form.file("image") {
+                    Some(file) if file.bytes == b"hi" && form.get("kind") == Some("cover") => {
+                        Ok(serde_json::json!({"status":"success","data":{"bytes": file.bytes.len()}}))
+                    }
+                    _ => Err(Error::BadRequest("Choose an image".into())),
+                }
+            })
+            .into_router()
+            .await
+            .unwrap();
+        let body = "--b\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\ncover\r\n--b\r\nContent-Disposition: form-data; name=\"image\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n";
+        let post = |native: bool| {
+            let body = body.to_owned();
+            let router = router.clone();
+            async move {
+                let mut request = Request::builder()
+                    .method("POST")
+                    .uri("/store")
+                    .header("host", "example.com")
+                    .header("content-type", "multipart/form-data; boundary=b");
+                if native {
+                    request = request.header("perk-client", "native");
+                }
+                router.oneshot(request.body(Body::from(body)).unwrap()).await.unwrap()
+            }
+        };
+        let denied = post(false).await;
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        let ok = post(true).await;
+        assert_eq!(ok.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(ok.into_body(), 64 * 1024).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json, serde_json::json!({"status":"success","data":{"bytes": 2}}));
     }
 
     #[tokio::test]

@@ -237,6 +237,19 @@ public final class Client {
         return await send(HTTPRequest(method: "POST", url: server + path, headers: h, body: data), structured: true)
     }
 
+    /// Posts a staged file as multipart and reads a command-style JSON reply.
+    @MainActor
+    public func uploadCommand(_ path: String, file: Upload, fields: [Field]) async -> Result<JSON, Failure> {
+        guard validAction(path), file.data.count <= 16_777_216 else {
+            return .success(.object(["status": .string("failed")]))
+        }
+        var h = headers()
+        let boundary = "Perk-" + UUID().uuidString
+        h["Content-Type"] = "multipart/form-data; boundary=" + boundary
+        let body = file.multipart(fields, boundary: boundary)
+        return await send(HTTPRequest(method: "POST", url: server + path, headers: h, body: body), structured: true)
+    }
+
     /// Loads a screen's data: every `load="server"` source, or the one
     /// source named. The answer maps each source's name to its value.
     @MainActor

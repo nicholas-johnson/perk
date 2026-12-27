@@ -70,6 +70,15 @@ async fn main() {
             Ok(())
         })
         .action("/photo", receive_photo)
+        .upload_command("/demo/store", |_, form| async move {
+            let Some(file) = form.file("image") else {
+                return Err(perk::Error::BadRequest("Choose an image".into()));
+            };
+            if file.bytes.is_empty() {
+                return Err(perk::Error::BadRequest("Choose an image".into()));
+            }
+            Ok(serde_json::json!({"status":"success","data":{"bytes": file.bytes.len()}}))
+        })
         // Public demonstration identities only. Never attach real records.
         .action("/demo/first", |ctx, _| async move {
             ctx.login("first");

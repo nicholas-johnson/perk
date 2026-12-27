@@ -235,6 +235,33 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
             require("src")?;
             require("alt")?;
         }
+        "Chart" => {
+            require("label")?;
+            let values = require("values")?;
+            if let Some(v) = known(values, state)
+                && !matches!(&v, Expr::List(items) if items.iter().all(|item| matches!(item, Expr::Num(n) if n.is_finite())))
+            {
+                return Err(error("values must be a list of numbers"));
+            }
+            if let Some(kind) = get("kind").and_then(static_value)
+                && !matches!(kind.as_str(), "bars" | "line" | "heat")
+            {
+                return Err(error("kind is bars, line or heat"));
+            }
+            if let Some(labels) = get("labels") {
+                if let Some(v) = known(labels, state)
+                    && !matches!(&v, Expr::List(items) if items.iter().all(|item| matches!(item, Expr::Str(_))))
+                {
+                    return Err(error("labels must be a list of strings"));
+                }
+                if let (Some(Expr::List(series)), Some(Expr::List(names))) =
+                    (known(values, state), known(labels, state))
+                    && series.len() != names.len()
+                {
+                    return Err(error("provide one label for every value"));
+                }
+            }
+        }
         "Map" => {
             require("label")?;
             require("attribution")?;
@@ -303,6 +330,8 @@ mod tests {
         let time = $state("15:45");
         let query = $state("");
         let shown = $state(true);
+        let series = $state([3, 5]);
+        let days = $state(["Sat", "Sun"]);
         </script>
         <Screen>
           <Checkbox label="Toggle" action="/edit" fields={{id: count}} value={checked} />
@@ -319,6 +348,7 @@ mod tests {
           <Confirm title="Send" message="Send now?" bind:open={shown} onconfirm={() => checked = true} />
           <PhotoPicker name="photo" label="Choose" action="/upload" />
           <Camera name="photo" label="Take" action="/upload" />
+          <Chart values={series} labels={days} label="Distance" kind="bars" />
         </Screen>"#;
         let tree = compile_tree("controls-typed", &[("index.native.perk", page)]).unwrap();
         assert!(tree.js.is_empty());
@@ -372,6 +402,9 @@ mod tests {
                 "positive",
             ),
             (r#"Progress value={2}"#, "zero and one"),
+            (r#"Chart label="Opens""#, "provide `values`"),
+            (r#"Chart values={series} label="Opens" kind="pie""#, "`bars`, `line` or `heat`"),
+            (r#"Chart values={options} label="Opens""#, "list of numbers"),
             (
                 r#"Picker label="Option" options={options} bind:value={text}"#,
                 "distinct strings",
@@ -420,6 +453,7 @@ mod tests {
             let text = $state("A");
             let open = $state(false);
             let options = $state(["A", "A"]);
+            let series = $state([3, 5]);
             let day = $state("2027-02-29");
             let time = $state("24:00");
             </script><Screen><{widget} /></Screen>"#

@@ -61,7 +61,7 @@ sealed class ResolvedNode {
          * resolve to the next, so a view keeps its focus and scroll position.
          */
         val id: String,
-        /** NativeView values preserve scalar types. Other attributes are bare flags or strings. */
+        /** NativeView values, Map markers, Chart values and picker options keep their JSON types. Other attributes are bare flags or strings. */
         val attrs: Map<String, Json>,
         val style: Map<String, Json>,
         /** The events this widget handles, sorted: `click`, `input`. */
@@ -552,9 +552,9 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                     attrs[name] = Json.Str(v.text)
                     continue
                 }
-                if (name == "markers") { attrs[name] = v.json(); continue }
+                if (name == "markers" || name == "values") { attrs[name] = v.json(); continue }
                 if ((name == "options" || name == "labels") && v is Val.Arr && v.items.all { it is Val.Str } &&
-                    widget in setOf("Picker", "SegmentedControl", "RadioGroup")) {
+                    widget in setOf("Picker", "SegmentedControl", "RadioGroup", "Chart")) {
                     attrs[name] = Json.Arr(v.items.map { Json.Str(it.text) })
                     continue
                 }

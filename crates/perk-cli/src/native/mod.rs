@@ -153,7 +153,7 @@ fn needs_backend(v:&serde_json::Value)->bool {
     match v {
         serde_json::Value::Array(a)=>a.iter().any(needs_backend),
         serde_json::Value::Object(m)=>{
-            v["effect"]=="command" || v["effect"]=="refresh" || v["source"].is_string()
+            v["effect"]=="command" || v["effect"]=="upload" || v["effect"]=="refresh" || v["source"].is_string()
                 || v["status"].is_string() && v["path"].as_str().is_some_and(|p|!p.is_empty())
                 || v["widget"].is_string() && (v["attrs"].get("action").is_some() || v["attrs"].get("command").is_some()
                     || matches!(v["widget"].as_str(),Some("Download"|"Purchase"|"RestorePurchases")))

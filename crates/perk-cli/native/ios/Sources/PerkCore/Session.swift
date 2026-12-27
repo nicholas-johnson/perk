@@ -59,6 +59,7 @@ public final class ScreenSession: Identifiable {
     private var refreshing: Set<String> = []
 
     private var collections = [String:LocalCollection]()
+    private var staged: [String: (file: Upload, token: String?, profile: String?)] = [:]
     @ObservationIgnored public var listPositions: [String:(key: String, offset: Double, height: Double)] = [:]
     private var sharedLoaded = false
     private var sharedNames: [String] { document?["storage"]?["shared"]?.array?.compactMap(\.string) ?? [] }
@@ -354,6 +355,20 @@ public final class ScreenSession: Identifiable {
         return true
     }
 
+    public func staged(_ handle: String) -> Data? {
+        guard let item = staged[handle], item.token == client.tokens.token, item.profile == client.profile else { return nil }
+        return item.file.data
+    }
+
+    public func stage(_ upload: Upload, replacing previous: String?) -> String? {
+        guard !upload.data.isEmpty, upload.data.count <= 16_777_216 else { return nil }
+        if let previous { staged[previous] = nil }
+        let id = UUID().uuidString
+        staged[id] = (upload, client.tokens.token, client.profile)
+        rebuild()
+        return id
+    }
+
     private func perform(_ effect: String, _ args: [JSON]) async -> JSON? {
         guard let app else { return nil }
         let target = args.first?.string ?? ""
@@ -369,6 +384,15 @@ public final class ScreenSession: Identifiable {
         case "command":
             guard args.count == 2, args[1].object != nil else { return .outcome("invalid") }
             switch await client.command(target, body: args[1]) {
+            case .success(let reply): return reply["status"]?.string == nil ? .outcome("unknown") : reply
+            case .failure(let failure): return app.handle(failure, from: self) ? nil : .outcome("unknown")
+            }
+        case "upload":
+            guard args.count == 3, let handle = args[1].string, let item = staged[handle],
+                  item.token == client.tokens.token, item.profile == client.profile,
+                  let object = args[2].object else { return .outcome("invalid") }
+            let fields = object.compactMap { key, value in value.string.map { Field(key, $0) } ?? value.number.map { Field(key, String($0)) } }
+            switch await client.uploadCommand(target, file: item.file, fields: fields) {
             case .success(let reply): return reply["status"]?.string == nil ? .outcome("unknown") : reply
             case .failure(let failure): return app.handle(failure, from: self) ? nil : .outcome("unknown")
             }

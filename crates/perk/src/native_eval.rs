@@ -747,7 +747,7 @@ impl Resolver<'_> {
             } else {
                 match self.eval(value, bindings) {
                     v if widget == "Preference" && name == "value" => Some(Value::String(v.to_text().into_owned())),
-                    v if name == "markers" => Some(to_tagged(&v)),
+                    v if name == "markers" || name == "values" => Some(to_tagged(&v)),
                     Val::List(values) if (name == "options" || name == "labels") && values.iter().all(|v| matches!(v, Val::Str(_))) => {
                         Some(Value::Array(values.iter().map(to_tagged).collect()))
                     }
@@ -909,6 +909,31 @@ mod tests {
         }
         assert!(matches!(from_tagged(&to_tagged(&Val::Num(f64::NAN))), Val::Num(n) if n.is_nan()));
         assert_eq!(to_tagged(&Val::Num(3.0)).to_string(), "3");
+    }
+
+    #[test]
+    fn chart_keeps_numeric_values_and_labels() {
+        let document = json!({
+            "v": 1,
+            "state": {
+                "series": { "list": [{ "num": 0 }, { "num": 4 }, { "num": 2 }] },
+                "days": { "list": [{ "lit": "Mon" }, { "lit": "Tue" }, { "lit": "Wed" }] }
+            },
+            "tree": [{
+                "widget": "Chart",
+                "attrs": {
+                    "label": { "lit": "Opens" },
+                    "values": { "path": ["series"] },
+                    "labels": { "path": ["days"] },
+                    "kind": { "lit": "bars" }
+                }
+            }]
+        });
+        let chart = Screen::open(&document, &BTreeMap::new()).unwrap().resolve(&[]).tree.remove(0);
+        assert_eq!(chart["attrs"]["values"], json!([0, 4, 2]));
+        assert_eq!(chart["attrs"]["labels"], json!(["Mon", "Tue", "Wed"]));
+        assert_eq!(chart["attrs"]["kind"], "bars");
+        assert_eq!(chart["attrs"]["label"], "Opens");
     }
 
     #[test]

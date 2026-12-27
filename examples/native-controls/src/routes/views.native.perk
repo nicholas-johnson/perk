@@ -1,5 +1,4 @@
 <script>
-  import Chart from "$lib/Chart.native.perk";
   import Canvas from "$lib/Canvas.native.perk";
   import RichText from "$lib/RichText.native.perk";
   async function directions() {
@@ -10,6 +9,8 @@
   let status = $state("No reading yet")
   let metres = $state(0)
   let progress = $state(0.6);
+  let distances = $state([3, 5]);
+  let days = $state(["Saturday", "Sunday"]);
 </script>
 <Screen title="Specialised views">
   <Scroll>
@@ -17,7 +18,7 @@
       <RichText heading="Weekend walk" body="Start at the museum." />
       <Button onclick={directions}>Open directions</Button>
       <Map tiles="https://tile.openstreetmap.org" attribution="© OpenStreetMap contributors" onselect={(place) => status = place} latitude={51.5194} longitude={0 - 0.127} label="British Museum" />
-      <Chart first={3} second={5} label="Distance in kilometres" />
+      <Chart values={distances} labels={days} label="Distance in kilometres" />
       <Row adaptive>
         {#if visible}
           <NativeView name="Accuracy" props="label:string" value-label="Check accuracy"

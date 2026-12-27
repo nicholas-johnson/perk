@@ -9,7 +9,7 @@ The `perk` crate is what your application and the generated code run against. It
 
 ```toml
 [dependencies]
-perk = "0.20"
+perk = "0.21"
 ```
 
 Everything below is exported from the crate root unless it says `perk::js`.
@@ -31,6 +31,7 @@ Everything below is exported from the crate root unless it says `perk::js`.
 | `session_store` | `fn session_store(self, store: SessionStore) -> Self` | Replaces the in-memory store. Under `perk dev`, the dev session file is left in place. |
 | `stream_upload` | `fn stream_upload<F, Fut>(self, path: &str, f: F) -> Self` | Registers a [native streaming picker](/docs/native-screens/#streaming-uploads) POST. The handler receives `RequestContext<S>` and `axum::extract::Multipart`. Iterate `next_field().await` and `field.chunk().await`. Check permissions, byte counts and content before committing. Return `Ok(())` for an uploaded acknowledgement or a Perk error. |
 | `command` | `fn command<F, Fut>(self, path: &str, f: F) -> Self` | Registers a same-origin JSON POST. Send `Content-Type: application/json`. Other content types return 400. See [Typed remote operations](/docs/data-sources/#typed-remote-operations). |
+| `upload_command` | `fn upload_command<F, Fut>(self, path: &str, f: F) -> Self` | Registers a native multipart POST for [`$upload`](/docs/native-screens/#staged-files). The handler receives `RequestContext<S>` and `Form`, and returns JSON like `command`. The body uses `upload_limit`. Browser posts without `Perk-Client: native` receive 403. |
 | `action` | `fn action<F, Fut, R>(self, path: &str, f: F) -> Self` | Registers a `POST` form action. `F: Fn(RequestContext<S>, Form) -> Fut`, `Fut: Future<Output = R> + Send`. Return `Result<Redirect, Error>` or `Result<Outcome, Error>`. |
 | `routes` | `fn routes(&self) -> &[Route<S>]` | The compiled HTML routes, for reporting or tests. Phone screens live on the manifest, not in this list. |
 | `state` | `fn state(&self) -> Arc<S>` | A handle on the shared state, for example to read counters in tests. |
@@ -96,6 +97,7 @@ The compiler supplies `layouts` on `Route` and `Screen`. When upgrading a hand-w
 | Any other route | `GET` | Renders per request. Adds `Server-Timing: sources;dur=…, render;dur=…`. `Cache-Control: private, no-store` plus `Vary: Cookie` if the render read the session, otherwise `no-cache`. `Error::Unauthorized` becomes a 303 to `{login_path}?next={route}`. |
 | `{route}/__data.json` | `GET` | For each web route that loads a source, and for each phone-only screen that loads one. `?__client=web` (the default) uses the web view's projection. `?__client=native` uses the screen's. An unknown client, or a client the route has no view for, is `400`. Runs that view's server sources, or those named by `?__only=a,b`. Always `private, no-store` with `Vary: Cookie` and `Server-Timing`, except a prerendered web route's static file without `__only` (`public, max-age=300`). The static file is the web shape. Requests with `Sec-Fetch-Site: cross-site` get 403. Errors are JSON `{"error": "…"}` with the error's status. See [The data endpoint](/docs/data-sources/#the-data-endpoint). |
 | Each action path | `POST` | For a browser form: checks origin (403), then the `_csrf` field (400, "This form has expired. Reload the page and try again."), then runs the action. `Ok(Redirect)` becomes a 303; `Error::Unauthorized` redirects to `login_path`. An [enhanced form](/docs/form-actions/#progressive-enhancement) keeps the browser checks and receives a typed JSON result. A post with `Perk-Client: native` skips the origin and CSRF checks and returns `200` JSON `{"redirect","token"}`. Its errors are JSON, including `401`. See [Native screens](/docs/native-screens/#the-same-session). |
+| Each `upload_command` path | `POST` | Native multipart for `$upload`. Requires `Perk-Client: native`. Returns the handler JSON, or a JSON error. See [Staged files](/docs/native-screens/#staged-files). |
 | `/_perk/assets/…` | `GET` | Content-hashed JS and CSS. `Cache-Control: public, max-age=31536000, immutable`. |
 | Each file in `public/` | `GET` | The file as it is. `Cache-Control: public, max-age=3600`, an `ETag`, and `304` for a matching `If-None-Match`. |
 | Each file route | `GET` | A prerendered one: the stored bytes, `public, max-age=300`. Otherwise rendered per request, cached like a page. |

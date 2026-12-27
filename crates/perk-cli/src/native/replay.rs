@@ -441,6 +441,16 @@ mod tests {
     }
 
     #[test]
+    fn replay_staged_preview_upload() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-controls");
+        let page = perk_compiler::tooling::inspect_native(&example, "/media").unwrap();
+        assert_eq!(page.report["functions"]["store"]["steps"][0]["effect"], "upload");
+        let fixture = std::fs::read(example.join("tests/media.json")).unwrap();
+        let trace = run(&page, &serde_json::from_slice(&fixture).unwrap()).unwrap();
+        assert_eq!(trace["trace"][2]["changed"]["stored"], "Stored");
+    }
+
+    #[test]
     fn nested_handler_projection_and_argument_only_dependency() {
         let root = std::env::temp_dir().join(format!("perk-cli-inspect-{}", std::process::id()));
         let routes = root.join("src/routes");

@@ -89,7 +89,7 @@ The compiler checks each widget and its attributes. In Perk 0.10, widget names a
 | `<Stack>` | `class` | Children one under another. |
 | `<Row>` | `href`, `class`, `adaptive` | Children side by side. An adaptive row stacks vertically at compact widths or large accessibility text sizes. With `href`, pressing the row opens that screen. |
 | `<Text>` | `class`, `format`, `value`, `message`, `selectable`, `animate`, `ontap`, `onlongpress` | Text and `{expressions}`. It holds no widgets. |
-| `<Image>` | `src`, `alt`, `class` | A picture from the server or from a full URL. `src` is required. `alt` is what a screen reader says. |
+| `<Image>` | `src`, `alt`, `class`, `collection`, and with `zoom`: `fallback`, `attempt`, `scale`, `bind:scale`, `onerror`, `onfallback` | A picture from the server, a full URL, a collection handle, or a staged file handle. `src` is required. `alt` is what a screen reader says. Add `zoom` to pinch, pan and double-tap between 1× and 5×. `fallback` loads if `src` fails. Change `attempt` to retry. |
 | `<List>` | `class` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. |
 | `<Scroll>` | `class` | Scrolls its children when they are taller than the screen. |
 | `<Button>` | `onclick`, `href`, `action`, `command`, `refresh` or `profile`, plus `disabled`, `label`, `class` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
@@ -97,7 +97,7 @@ The compiler checks each widget and its attributes. In Perk 0.10, widget names a
 | `<NativeView>` | `name`, `props`, `events`, `value-*`, `on*` | A SwiftUI or Compose view supplied by your app. |
 | `<WebView>` | `id`, `policy`, `asset` or `src` | An optional embedded document. |
 | `<Preference>` | `key`, `bind:value`, optional `scope` and `action` | Persistent state and background writes. |
-| `<FilePicker>` | `label`, `name`, `action`, `stream`, `maxBytes`, `onprogress`, `onstatus` | Pick and upload a file. |
+| `<FilePicker>` | `label`, `name`, `action`, `collection`, `bind:file`, `stream`, `maxBytes`, `onprogress`, `onstatus`, `onfile` | Pick a file. `action` uploads immediately, `collection` stores it locally, and `bind:file` keeps a screen-scoped handle. |
 
 Keep buttons, file pickers, lists, native views, scrolling containers, text fields and embedded documents outside a `<Button>`. A press has one target.
 
@@ -137,6 +137,7 @@ Use `bind:value` for editable values and `bind:open` for presentation. Both conn
 | `DatePicker`, `TimePicker` | Platform pickers display local values. Bind a date as `YYYY-MM-DD` or a time as `HH:mm`. These values carry no time zone. |
 | `SearchField` | Text with a label, optional placeholder and `onsubmit`. Use `disabled` or `readonly` to prevent editing. |
 | `Progress`, `Spinner` | A fraction from 0 to 1 or an indeterminate wait. Supply a descriptive label. |
+| `Chart` | A numeric `values` series with a `label`. `kind` is `bars` (default), `line` or `heat`. Optional `labels` names each point for assistive technology. Set `height` in the widget style. |
 | `Alert`, `Confirm` | A title and message with `bind:open`. Handle acceptance with `onconfirm`. A confirmation also supports `oncancel`. |
 | `Sheet`, `Dialog`, `Disclosure` | Put content inside the tags. Bind `open` to a boolean. Give a disclosure a label. |
 | `Toast`, `Snackbar` | Bind `open` and provide a short `message`. Keep important information available elsewhere after dismissal. |
@@ -145,12 +146,12 @@ Use `bind:value` for editable values and `bind:open` for presentation. Both conn
 | `Icon`, `Avatar`, `Badge` | Supply an icon name and label, an image source and alt text, or badge text between tags. |
 | `Section`, `SwipeAction` | Group children with an optional title. Add a labelled swipe with `onclick`. Provide a visible button for the same action. |
 | `Scroll horizontal`, `Pager`, `Carousel` | Scroll sideways or present a sequence of child views. |
-| `PhotoPicker`, `Camera` | Use the file picker upload contract with `image/*`. Camera access starts on a tap. Perk 0.10 captures a preview on Android. Perk 0.11 requests a full-resolution image in a temporary private file. |
+| `PhotoPicker`, `Camera` | Use the file picker contract with `image/*`, including `action`, `collection` or `bind:file`. Camera access starts on a tap. Perk 0.10 captures a preview on Android. Perk 0.11 requests a full-resolution image in a temporary private file. |
 | `Video`, `Audio` | Provide a label and a literal HTTPS source. Replace the example's placeholder URLs with your own media. |
 
 Use `onlongpress` on a button for a secondary action. Keep an accessible alternative available. The [Reader example](https://github.com/nicholas-johnson/perk/tree/main/examples/reader) binds its pickers and preferences to the same state so the selected settings survive a restart.
 
-The [Map widget and directions action](/docs/perk-0-19/#maps-and-directions) work independently. The example also has app-provided views for a two-bar comparison, a progress ring and inline emphasis.
+The [Map widget and directions action](/docs/perk-0-19/#maps-and-directions) work independently. `<Chart>` draws a series of numbers. The example also has app-provided views for a progress ring and inline emphasis.
 
 ### Seek and track audio playback
 
@@ -458,6 +459,29 @@ The row count is 2–20 and defaults to 4. The picker accepts `*/*` by default, 
 `stream` uses a separate [Rust upload handler](/docs/runtime-api/#app). The client file limit defaults to 1 MiB and can reach 256 MiB. A 50 MiB file needs room for the multipart envelope. For example, set `[server] upload_limit = 53477376` in bytes. This limit applies across the app. Enforce each endpoint’s own file limits while reading.
 
 The picker offers cancellation during transfer. Progress runs from 0 to 1. Wait for `uploaded` to confirm success. An Android provider with no known length may only report completion. Android reads the provider in chunks. iOS stages a temporary multipart file, so allow free disk space for a copy. Re-select the file after a failure or cancellation. The Rust handler owns partial-file cleanup.
+
+### Staged files
+
+Keep a selection on the current screen, preview it, then post the original bytes when the rest of the form is ready.
+
+```perk partial
+<script>
+  let draft = $state("")
+  let stored = $state("")
+  async function store() {
+    const reply = await $upload("/store", draft, { kind: "cover" }, "id:string")
+    stored = reply.status
+  }
+</script>
+<Screen>
+  <PhotoPicker label="Choose a cover" name="image" bind:file={draft} accept="image/*" maxBytes="15728640" />
+  {#if draft}<Image src={draft} alt="Selected cover" />{/if}
+  <Button onclick={store} disabled={draft === ""}>Store cover</Button>
+  <Text>{stored}</Text>
+</Screen>
+```
+
+`bind:file` writes a screen-scoped handle into `$state`. The bytes stay in memory for this screen and identity. Leaving the screen, switching profile or signing out drops them. `<Image src={draft}>` decodes that handle locally. `$upload` posts the file as multipart to an [`App::upload_command`](/docs/runtime-api/#app) path. The picker `name` is the file field. Optional fields are extra text parts. The reply uses the same `status` and `data` envelope as [`$command`](/docs/perk-0-18/). A missing or foreign handle returns `invalid`. Use `collection` when the file must survive navigation or work offline.
 
 ## What a screen may contain
 

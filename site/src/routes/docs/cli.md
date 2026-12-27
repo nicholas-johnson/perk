@@ -98,7 +98,7 @@ my-app/
 | `--perk-path <dir>` | Depends on a local checkout of the repository instead of crates.io. |
 | `--git <url>` | Depends on Perk from this Git URL. |
 
-By default the app depends on the crates.io release that matches the command's version: `perk` 0.20.x writes `perk = "0.20"` and `perk-compiler = "0.20"`.
+By default the app depends on the crates.io release that matches the command's version: `perk` 0.21.x writes `perk = "0.21"` and `perk-compiler = "0.21"`.
 
 The path must not exist or must be empty. When it is inside a Cargo workspace, the app is added to the workspace's `members`. When that workspace is the Perk repository itself, the app depends on the crates by path, so it builds against your local changes.
 
@@ -250,7 +250,7 @@ Replay reads a JSON object with optional `width` and a `steps` array. It never s
 | Step | Behaviour |
 | --- | --- |
 | `reply` | Give a ticket a JSON `value` or an `error` string. Optional `after` schedules delivery in seconds. Each initial server source has its own fixture ticket even when the real client batches them. |
-| `event` | Use `id` or `label` with a zero-based `index` for repeated labels. Send a string `value` for text input. A command click takes a synthetic `result` object. |
+| `event` | Use `id` or `label` with a zero-based `index` for repeated labels. Send a string `value` for text input or a staged file handle. A command click, or a handler that awaits `$command` or `$upload`, takes a synthetic `result` object. |
 | `advance` | Move the clock forward by whole seconds, delivering scheduled replies and running due polls. |
 | `refresh` | Request the source instance named by the trace. |
 | `foreground` | Suspend polling with `false` and resume with `true`. |

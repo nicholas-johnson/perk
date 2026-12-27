@@ -231,6 +231,22 @@ class Client(
         return send(HttpRequest("POST", server + path, h, data), structured = true)
     }
 
+    /** Posts a staged file as multipart and reads a command-style JSON reply. */
+    internal suspend fun uploadCommand(path: String, name: String, file: SelectedFile, fields: List<Field>): Answer<Json> {
+        if (!localAction(path) || file.bytes.size > 16 * 1024 * 1024) {
+            return Answer.Ok(Json.Obj(mapOf("status" to Json.Str("failed"))))
+        }
+        val epoch = generation
+        val boundary = "perk-" + java.util.UUID.randomUUID()
+        val h = headers()
+        h["Content-Type"] = "multipart/form-data; boundary=$boundary"
+        val body = multipart(fields, name, file, boundary)
+        if (generation != epoch || h["Perk-Link-Host"] != linkHost || headers()["Authorization"] != h["Authorization"]) {
+            return Answer.Failed(Failure.Message("The session changed."))
+        }
+        return send(HttpRequest("POST", server + path, h, body), structured = true)
+    }
+
     /** Registration does not follow a redirect or change the app's session. */
     internal suspend fun pushEvent(action: String, event: String, token: String): Boolean {
         if (!localAction(action)) return false
@@ -309,7 +325,13 @@ class Client(
         val boundary = "perk-" + java.util.UUID.randomUUID()
         val h = headers()
         h["Content-Type"] = "multipart/form-data; boundary=$boundary"
-        val body = withContext(io) {
+        val body = multipart(fields, name, file, boundary)
+        if (generation != epoch || h["Perk-Link-Host"] != linkHost || headers()["Authorization"] != h["Authorization"]) return Answer.Failed(Failure.Message("The session changed."))
+        return submit(HttpRequest("POST", server + action, h, body))
+    }
+
+    private suspend fun multipart(fields: List<Field>, name: String, file: SelectedFile, boundary: String): ByteArray =
+        withContext(io) {
             val out = java.io.ByteArrayOutputStream()
             fun line(text: String) = out.write((text + "\r\n").toByteArray())
             fun clean(text: String) = text.map { if (it.code < 32 || it in "\"\\/") '_' else it }.joinToString("")
@@ -331,9 +353,6 @@ class Client(
             line("--$boundary--")
             out.toByteArray()
         }
-        if (generation != epoch || h["Perk-Link-Host"] != linkHost || headers()["Authorization"] != h["Authorization"]) return Answer.Failed(Failure.Message("The session changed."))
-        return submit(HttpRequest("POST", server + action, h, body))
-    }
 
     private suspend fun submit(request: HttpRequest): Answer<PostResult> {
         return when (val answer = send(request)) {
@@ -351,6 +370,9 @@ class Client(
 }
 
 internal class SelectedFile(val filename: String, val contentType: String, val bytes: ByteArray)
+internal class StagedFile(val name: String, val file: SelectedFile, val token: String?, val profile: String?) {
+    val bytes get() = file.bytes
+}
 
 /** Keep a failed selection in memory only until a successful submit or a new selection. */
 internal class UploadState(private val maxBytes: Int) {

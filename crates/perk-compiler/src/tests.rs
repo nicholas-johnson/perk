@@ -1239,6 +1239,9 @@ fn native_widgets_take_a_closed_set_of_attributes() {
         ("<Screen><TextField value={name}>hint</TextField></Screen>", "`<TextField>` takes no content"),
         ("<Screen><Image alt=\"Logo\" /></Screen>", "`<Image>` needs `src`"),
         ("<Screen><Image src=\"/a.png\" src=\"/b.png\" /></Screen>", "`src` is set twice on `<Image>`"),
+        ("<Screen><Image src=\"/a.png\" fallback=\"/b.png\" /></Screen>", "`fallback` needs `zoom`"),
+        ("<Screen><Image src=\"/a.png\" zoom collection=\"reports\" /></Screen>", "`zoom` cannot be used with `collection`"),
+        ("<Screen><Button href=\"/\"><Image src=\"/a.png\" alt=\"Cover\" zoom /></Button></Screen>", "`<Image>` cannot go inside a `<Button>`"),
         ("<Screen><Text class=\"big title\">Hi</Text></Screen>", "`class` is one name"),
         ("<Screen><Text><Button>Hi</Button></Text></Screen>", "`<Text>` holds text, not `<Button>`"),
         ("<Screen><Stack><Screen><Text>Hi</Text></Screen></Stack></Screen>", "`<Screen>` is the whole screen"),
@@ -1260,6 +1263,30 @@ fn native_widgets_take_a_closed_set_of_attributes() {
     // The unknown-attribute help lists what the widget does take.
     let err = compile_tree("native-attrs-help", &[("index.native.perk", "<Screen><Row id=\"x\"><Text>Hi</Text></Row></Screen>\n")]).unwrap_err();
     assert!(err.contains("`<Row>` takes `adaptive`, `class` and `href`"), "{err}");
+}
+
+#[test]
+fn native_image_zoom_binds_scale_and_load_events() {
+    let src = r#"<script>
+let scale = $state(1);
+let failed = $state(false);
+let preview = $state(false);
+let attempt = $state(0);
+</script>
+<Screen>
+  <Image src="/cover.webp" alt="Cover" zoom fallback="/cover_md.webp" attempt={attempt} bind:scale={scale}
+    onerror={() => failed = true} onfallback={() => preview = true} />
+</Screen>
+"#;
+    compile_tree("native-image-zoom", &[("index.native.perk", src)]).unwrap();
+    compile_tree(
+        "native-image-in-button",
+        &[(
+            "index.native.perk",
+            "<Screen><Button href=\"/cover\" label=\"Open cover\"><Image src=\"/cover.webp\" alt=\"Cover\" /></Button></Screen>\n",
+        )],
+    )
+    .unwrap();
 }
 
 #[test]
