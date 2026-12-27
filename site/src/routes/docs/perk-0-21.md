@@ -11,7 +11,7 @@ Native screens can now plot a series of numbers, let readers zoom in on a cover 
 
 `<Chart>` draws a numeric `values` series. `kind` is `bars` (the default), `line` or `heat`. Give it a `label`. Use the optional `labels` list to name each point for assistive technology. Set `height` in the widget style.
 
-```perk
+```perk partial title=weekend.native.perk
 <script>
   let distances = $state([3, 5]);
   let days = $state(["Saturday", "Sunday"]);
@@ -29,7 +29,7 @@ Default `<Image>` is unchanged: a fitted picture with no gestures, so a thumbnai
 
 Add `zoom` on a dedicated screen. Pinch scales between 1× and 5×. Pan stays inside the fitted overflow. Double-tap toggles 1× and 2.5×. Changing the view size or `src` resets zoom and pan.
 
-```perk
+```perk partial title=cover.native.perk
 <script>
   let scale = $state(1);
   let failed = $state(false);
@@ -41,7 +41,7 @@ Add `zoom` on a dedicated screen. Pinch scales between 1× and 5×. Pan stays in
     <Text>Couldn’t load this cover.</Text>
     <Button onclick={() => { failed = false; attempt += 1 }}>Retry</Button>
   {:else}
-    <Image class="stage" src={original} fallback={small} alt={title} zoom
+    <Image class="stage" src="/cover.webp" fallback="/cover-small.webp" alt="Book cover" zoom
       attempt={attempt} bind:scale={scale}
       onerror={() => failed = true} onfallback={() => preview = true} />
     <Button onclick={() => scale = scale > 1 ? 1 : 2.5}>{scale > 1 ? "Fit" : "Zoom in"}</Button>
