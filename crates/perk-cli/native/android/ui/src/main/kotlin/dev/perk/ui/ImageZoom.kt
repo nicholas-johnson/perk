@@ -54,7 +54,7 @@ internal fun ZoomImage(w: ResolvedNode.Widget) {
             usedFallback && w.handles("fallback") -> session.send(w.id, "fallback")
         }
     }
-    Box(Modifier.styled(style).fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.styled(style, growsByDefault = true).fillMaxSize(), contentAlignment = Alignment.Center) {
         val art = bitmap
         when {
             loading -> CircularProgressIndicator()

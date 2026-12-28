@@ -121,6 +121,38 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(widgets(screen.resolved.tree, named: "NativeView").isEmpty)
     }
 
+    func testServiceIdentityAndLifecycle() async throws {
+        final class Probe: ServiceBinding {
+            var events = [String]()
+            func refresh(_ w: ResolvedWidget, active: Bool, emit: @escaping @MainActor (String, String) -> Void) {
+                events.append(active ? w.attr("value-text")! : "paused")
+            }
+            func close() { events.append("closed") }
+            func dispatch(_ command: JSON) async -> JSON { command }
+        }
+        let (model, _) = try app(FakeServer())
+        let owner = model.stack[0]
+        let probe = Probe()
+        model.makeService = { _, _, _ in probe }
+        let registry = ServiceRegistry()
+        func resolve(_ key: String, _ value: String, _ active: Bool = true) throws {
+            let doc = try JSON.parse(Data("""
+            {"v":1,"tree":[{"widget":"Service","attrs":{"name":{"lit":"Probe"},
+              "identity":{"lit":"\(key)"},"value-text":{"lit":"\(value)"}}}]}
+            """.utf8))
+            let resolved = try Screen(document: doc, params: [:]).resolve([])
+            XCTAssertTrue(resolved.tree.isEmpty)
+            registry.update(resolved.services, session: owner, app: model, active: active)
+        }
+        try resolve("one", "A")
+        try resolve("one", "A")
+        try resolve("one", "B")
+        try resolve("one", "B", false)
+        try resolve("two", "C")
+        registry.close()
+        XCTAssertEqual(probe.events, ["A", "B", "paused", "closed", "C", "closed"])
+    }
+
     func testAScreenWithNoSourcesAsksTheServerForNothing() async throws {
         let server = FakeServer()
         let (app, _) = try app(server)

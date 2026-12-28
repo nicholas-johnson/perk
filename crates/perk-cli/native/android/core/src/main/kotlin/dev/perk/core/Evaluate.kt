@@ -128,6 +128,9 @@ object Evaluate {
             Scope(scope.state, scope.params, scope.bindings + (param to input))
         } else scope
         fun rhs() = eval(handler["expr"], inner)
+        handler["field"]?.string?.let { field ->
+            return assignRow(handler, inner, scope.slot(name), field, ::rhs)
+        }
         val next = when (op) {
             "=" -> rhs()
             "+=" -> Val.add(current, rhs())
@@ -139,5 +142,34 @@ object Evaluate {
             else -> return null
         }
         return scope.slot(name) to next
+    }
+
+    /** Writes one non-key field of the keyed `$state` row named by `keyValue`. */
+    private fun assignRow(handler: Json, scope: Scope, name: String, field: String, rhs: () -> Val): Pair<String, Val>? {
+        val key = handler["key"]?.string ?: return null
+        val wanted = eval(handler["keyValue"], scope).text
+        if (wanted.isEmpty()) return null
+        val items = (scope.lookup(handler["set"]?.string ?: name) as? Val.Arr)?.items?.toMutableList() ?: return null
+        var found: Int? = null
+        items.forEachIndexed { i, item ->
+            if (item.get(key).text == wanted) {
+                if (found != null) return null
+                found = i
+            }
+        }
+        val i = found ?: return null
+        val fields = (items[i] as? Val.Obj)?.fields?.toMutableMap() ?: return null
+        val current = items[i].get(field)
+        val next = when (handler["op"]?.string) {
+            "=" -> rhs()
+            "+=" -> Val.add(current, rhs())
+            "-=" -> Val.Num(current.number - rhs().number)
+            "*=" -> Val.Num(current.number * rhs().number)
+            "/=" -> Val.Num(current.number / rhs().number)
+            else -> return null
+        }
+        fields[field] = next
+        items[i] = Val.Obj(fields)
+        return name to Val.Arr(items)
     }
 }

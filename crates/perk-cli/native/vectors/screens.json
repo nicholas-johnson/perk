@@ -4167,6 +4167,26 @@
           "enabled": {
             "bool": false
           },
+          "marks": {
+            "list": [
+              {
+                "obj": [
+                  {
+                    "key": "op",
+                    "value": {
+                      "lit": "fill"
+                    }
+                  },
+                  {
+                    "key": "color",
+                    "value": {
+                      "lit": "accent"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
           "open": {
             "bool": true
           },
@@ -4349,6 +4369,34 @@
                 "children": [],
                 "on": {},
                 "widget": "Chart"
+              },
+              {
+                "attrs": {
+                  "commands": {
+                    "path": [
+                      "marks"
+                    ]
+                  },
+                  "label": {
+                    "lit": "Wash"
+                  }
+                },
+                "children": [],
+                "on": {},
+                "widget": "Canvas"
+              },
+              {
+                "attrs": {
+                  "heading": {
+                    "lit": "Note"
+                  },
+                  "value": {
+                    "lit": "Bring a **map**."
+                  }
+                },
+                "children": [],
+                "on": {},
+                "widget": "RichText"
               }
             ],
             "on": {},
@@ -4458,6 +4506,33 @@
                     "on": [],
                     "style": {},
                     "widget": "Chart"
+                  },
+                  {
+                    "attrs": {
+                      "commands": [
+                        {
+                          "color": "accent",
+                          "op": "fill"
+                        }
+                      ],
+                      "label": "Wash"
+                    },
+                    "children": [],
+                    "id": "0.5",
+                    "on": [],
+                    "style": {},
+                    "widget": "Canvas"
+                  },
+                  {
+                    "attrs": {
+                      "heading": "Note",
+                      "value": "Bring a **map**."
+                    },
+                    "children": [],
+                    "id": "0.6",
+                    "on": [],
+                    "style": {},
+                    "widget": "RichText"
                   }
                 ],
                 "id": "0",
@@ -4482,6 +4557,12 @@
               5
             ],
             "enabled": false,
+            "marks": [
+              {
+                "color": "accent",
+                "op": "fill"
+              }
+            ],
             "open": true,
             "quantity": 2
           }
@@ -4587,6 +4668,33 @@
                     "on": [],
                     "style": {},
                     "widget": "Chart"
+                  },
+                  {
+                    "attrs": {
+                      "commands": [
+                        {
+                          "color": "accent",
+                          "op": "fill"
+                        }
+                      ],
+                      "label": "Wash"
+                    },
+                    "children": [],
+                    "id": "0.5",
+                    "on": [],
+                    "style": {},
+                    "widget": "Canvas"
+                  },
+                  {
+                    "attrs": {
+                      "heading": "Note",
+                      "value": "Bring a **map**."
+                    },
+                    "children": [],
+                    "id": "0.6",
+                    "on": [],
+                    "style": {},
+                    "widget": "RichText"
                   }
                 ],
                 "id": "0",
@@ -4611,6 +4719,12 @@
               5
             ],
             "enabled": true,
+            "marks": [
+              {
+                "color": "accent",
+                "op": "fill"
+              }
+            ],
             "open": true,
             "quantity": 2
           },
@@ -4717,6 +4831,33 @@
                     "on": [],
                     "style": {},
                     "widget": "Chart"
+                  },
+                  {
+                    "attrs": {
+                      "commands": [
+                        {
+                          "color": "accent",
+                          "op": "fill"
+                        }
+                      ],
+                      "label": "Wash"
+                    },
+                    "children": [],
+                    "id": "0.5",
+                    "on": [],
+                    "style": {},
+                    "widget": "Canvas"
+                  },
+                  {
+                    "attrs": {
+                      "heading": "Note",
+                      "value": "Bring a **map**."
+                    },
+                    "children": [],
+                    "id": "0.6",
+                    "on": [],
+                    "style": {},
+                    "widget": "RichText"
                   }
                 ],
                 "id": "0",
@@ -4741,6 +4882,12 @@
               5
             ],
             "enabled": true,
+            "marks": [
+              {
+                "color": "accent",
+                "op": "fill"
+              }
+            ],
             "open": true,
             "quantity": 3
           },
@@ -4847,6 +4994,33 @@
                     "on": [],
                     "style": {},
                     "widget": "Chart"
+                  },
+                  {
+                    "attrs": {
+                      "commands": [
+                        {
+                          "color": "accent",
+                          "op": "fill"
+                        }
+                      ],
+                      "label": "Wash"
+                    },
+                    "children": [],
+                    "id": "0.5",
+                    "on": [],
+                    "style": {},
+                    "widget": "Canvas"
+                  },
+                  {
+                    "attrs": {
+                      "heading": "Note",
+                      "value": "Bring a **map**."
+                    },
+                    "children": [],
+                    "id": "0.6",
+                    "on": [],
+                    "style": {},
+                    "widget": "RichText"
                   }
                 ],
                 "id": "0",
@@ -4871,6 +5045,12 @@
               5
             ],
             "enabled": true,
+            "marks": [
+              {
+                "color": "accent",
+                "op": "fill"
+              }
+            ],
             "open": true,
             "quantity": 3
           },
@@ -4963,6 +5143,33 @@
                     "on": [],
                     "style": {},
                     "widget": "Chart"
+                  },
+                  {
+                    "attrs": {
+                      "commands": [
+                        {
+                          "color": "accent",
+                          "op": "fill"
+                        }
+                      ],
+                      "label": "Wash"
+                    },
+                    "children": [],
+                    "id": "0.5",
+                    "on": [],
+                    "style": {},
+                    "widget": "Canvas"
+                  },
+                  {
+                    "attrs": {
+                      "heading": "Note",
+                      "value": "Bring a **map**."
+                    },
+                    "children": [],
+                    "id": "0.6",
+                    "on": [],
+                    "style": {},
+                    "widget": "RichText"
                   }
                 ],
                 "id": "0",
@@ -4987,6 +5194,12 @@
               5
             ],
             "enabled": true,
+            "marks": [
+              {
+                "color": "accent",
+                "op": "fill"
+              }
+            ],
             "open": false,
             "quantity": 3
           },

@@ -105,6 +105,8 @@ struct WidgetView: View {
              "Slider", "Stepper", "DatePicker", "TimePicker": InputWidget(w: w)
         case "Alert", "Confirm", "Dialog", "Sheet", "Toast", "Snackbar": PresentationWidget(w: w)
         case "Chart": ChartWidget(w: w)
+        case "Canvas": CanvasWidget(w: w)
+        case "RichText": RichTextWidget(w: w)
         case "Progress", "Spinner", "Menu", "Icon", "Avatar", "Badge", "SwipeAction",
              "Section", "Disclosure", "Pager", "Carousel", "Toolbar", "ToolbarItem", "Overlay",
              "Spacer", "Divider", "Grid": SupportWidget(w: w)
@@ -122,7 +124,7 @@ struct WidgetView: View {
 }
 
 /// The text a widget holds, joined. `<Text>` takes text only.
-private func text(of w: ResolvedWidget) -> String {
+func text(of w: ResolvedWidget) -> String {
     w.children.compactMap { node -> String? in
         if case .text(let t) = node { return t }
         return nil
@@ -209,6 +211,9 @@ struct TextWidget: View {
     private func formatted() -> String {
         let raw = text(of: w)
         let fallback = w.attr("message").map { session.message($0, raw, locale: locale) } ?? raw
+        if w.attr("format") == "instant" {
+            return formatInstant(w.attr("value") ?? "", abbreviated: w.has("abbreviated"), zone: w.has("zone"), locale: locale) ?? fallback
+        }
         guard let n = Double(w.attr("value") ?? ""), n.isFinite else { return fallback }
         let f = NumberFormatter()
         f.locale = locale
@@ -219,6 +224,10 @@ struct TextWidget: View {
             d.locale = locale
             d.dateStyle = .medium
             return d.string(from: Date(timeIntervalSince1970: n / 1000))
+        case "relative":
+            return RelativeDateTimeFormatter().localizedString(for: date(from: n), relativeTo: Date())
+        case "stamp":
+            return formatStamp(date(from: n), mode: w.attr("mode") ?? "compact", locale: locale)
         case "plural":
             let form = plural(abs(n), locale.language.languageCode?.identifier ?? "")
             return (w.attr(form) ?? w.attr("other") ?? fallback)
@@ -228,6 +237,41 @@ struct TextWidget: View {
         default: return fallback
         }
         return f.string(from: NSNumber(value: n)) ?? fallback
+    }
+
+    private func date(from n: Double) -> Date {
+        Date(timeIntervalSince1970: n > 100_000_000_000 ? n / 1000 : n)
+    }
+
+    private func formatInstant(_ value: String, abbreviated: Bool, zone: Bool, locale: Locale) -> String? {
+        let formatter = ISO8601DateFormatter()
+        let instant = formatter.date(from: value) ?? {
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter.date(from: value)
+        }()
+        guard let instant else { return nil }
+        let local = DateFormatter()
+        local.locale = locale
+        local.dateStyle = abbreviated ? .medium : .long
+        local.timeStyle = .short
+        let text = local.string(from: instant)
+        return zone ? text + " " + (TimeZone.current.abbreviation(for: instant) ?? TimeZone.current.identifier) : text
+    }
+
+    private func formatStamp(_ date: Date, mode: String, locale: Locale) -> String {
+        if mode == "notification" {
+            let relative = RelativeDateTimeFormatter()
+            relative.locale = locale
+            relative.unitsStyle = .abbreviated
+            return relative.localizedString(for: date, relativeTo: Date())
+        }
+        let today = Calendar.current.isDateInToday(date)
+        let stamp = DateFormatter()
+        stamp.locale = locale
+        stamp.dateStyle = today ? .none : .medium
+        stamp.timeStyle = today || mode == "detail" ? .short : .none
+        if !today && mode != "detail" { stamp.timeStyle = .none }
+        return stamp.string(from: date)
     }
 
     private func plural(_ n: Double, _ language: String) -> String {
@@ -692,7 +736,11 @@ struct ListWidget: View, Equatable {
                     let visible = frames.filter { $0.value.maxY > 0 && $0.value.minY < viewport.size.height }
                     if let row = visible.min(by: { $0.value.minY < $1.value.minY }) {
                         session.listPositions[w.id] = (row.key, Double(row.value.minY), Double(row.value.height))
+                        if w.handles("visible") { session.send(id: w.id, event: "visible", value: row.key) }
                     }
+                }
+                .onChange(of: w.attr("scroll") ?? "") { _, key in
+                    if !key.isEmpty { proxy.scrollTo(key, anchor: .center) }
                 }
             }
         }
@@ -708,22 +756,44 @@ struct ListWidget: View, Equatable {
 
 struct ScrollWidget: View {
     let w: ResolvedWidget
+    @Environment(ScreenSession.self) private var session
 
     var body: some View {
         let style = Style(w)
         let align = style.word("align") ?? "stretch"
         let vertical = !w.has("horizontal")
-        ScrollView(vertical ? .vertical : .horizontal) {
-            Flex(vertical: vertical, gap: style.gap, align: align, justify: "start", fillWidth: vertical) {
-                Nodes(nodes: w.children)
-                    .environment(\.flexParent, FlexParent(vertical: vertical, stretch: align == "stretch"))
+        ScrollViewReader { proxy in
+            ScrollView(vertical ? .vertical : .horizontal) {
+                Flex(vertical: vertical, gap: style.gap, align: align, justify: "start", fillWidth: vertical) {
+                    Nodes(nodes: w.children)
+                        .environment(\.flexParent, FlexParent(vertical: vertical, stretch: align == "stretch"))
+                }
+                .padding(style.padding)
+                .id("scroll-end")
+                .background(GeometryReader { content in
+                    Color.clear.preference(key: ScrollEndKey.self, value: content.frame(in: .named(w.id)))
+                })
             }
-            .padding(style.padding)
+            .coordinateSpace(name: w.id)
+            .scrollDismissesKeyboard(.interactively)
+            .onPreferenceChange(ScrollEndKey.self) { frame in
+                let atEnd = vertical ? frame.maxY <= (style.number("height") ?? 800) + 8 : frame.maxX <= 800
+                if w.handles("end") { session.send(id: w.id, event: "end", value: atEnd ? "true" : "false") }
+                if w.handles("visible") { session.send(id: w.id, event: "visible", value: atEnd ? "end" : "") }
+            }
+            .onChange(of: w.attr("scroll") ?? "") { _, key in
+                if key == "end" || key.hasPrefix("end:") { proxy.scrollTo("scroll-end", anchor: .bottom) }
+                else if !key.isEmpty { proxy.scrollTo(key, anchor: .bottom) }
+            }
+            // Padding sits inside the scrolling area, and `align` places the children.
+            .modifier(Styled(style: style.without("padding", "align"), growsByDefault: vertical))
         }
-        .scrollDismissesKeyboard(.interactively)
-        // Padding sits inside the scrolling area, and `align` places the children.
-        .modifier(Styled(style: style.without("padding", "align"), growsByDefault: vertical))
     }
+}
+
+private struct ScrollEndKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
 }
 
 struct PickerWidget: View {

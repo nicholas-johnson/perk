@@ -221,7 +221,7 @@ impl<'a> Parser<'a> {
         let at = self.pos();
         let name = self.ident()?;
         let types: &[&str] = match name {
-            "$command" | "$native" | "$put" | "$query" => &["string", "object"],
+            "$command" | "$dispatch" | "$native" | "$put" | "$query" => &["string", "object"],
             "$upload" => &["string", "string"],
             "$resolve" => &["string", "string", "string"],
             "$delete" => &["string", "string", "number"],
@@ -249,6 +249,7 @@ impl<'a> Parser<'a> {
                     "$command"
                         | "$upload"
                         | "$native"
+                        | "$dispatch"
                         | "$put"
                         | "$delete"
                         | "$sync"
@@ -264,7 +265,7 @@ impl<'a> Parser<'a> {
                 let Expr::Str(s) = &e else {
                     return Err(Diag::new(at, "operation target must be a literal"));
                 };
-                if s.is_empty()
+                if (s.is_empty() && name != "$refresh")
                     || matches!(name, "$command" | "$upload")
                         && (!s.starts_with('/') || s.starts_with("//") || s.contains('\\'))
                 {
@@ -286,7 +287,7 @@ impl<'a> Parser<'a> {
             }
         }
         let mut op = json!({"effect":&name[1..],"args":args});
-        if matches!(name, "$command" | "$native" | "$upload")
+        if matches!(name, "$command" | "$dispatch" | "$native" | "$upload")
             && (self.take(",") || name == "$upload" && self.word().starts_with('"'))
         {
             let Expr::Str(contract) = self.expr(&[")"], false, "string")? else {
@@ -601,7 +602,7 @@ pub(super) fn targets(
         {
             return Err(Diag::new(0, format!("unknown collection {key}")));
         }
-        if op == "refresh" && !sources.contains(key) {
+        if op == "refresh" && !key.is_empty() && !sources.contains(key) {
             return Err(Diag::new(0, format!("unknown source {key}")));
         }
     }
@@ -629,17 +630,29 @@ pub(super) fn call(
     state: &[(String, Expr)],
     event: &str,
 ) -> Result<Option<(Value, Vec<Assign>)>, Diag> {
-    let src = js
-        .trim()
-        .strip_prefix("() =>")
-        .or_else(|| js.trim().strip_prefix("()=>"))
-        .unwrap_or(js)
-        .trim();
+    let js = js.trim();
+    let mut names = known.to_vec();
+    let mut param = None;
+    let src = if let Some(arrow) = js.find("=>") {
+        let params = js[..arrow].trim();
+        if let Some(inner) = params.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+            let inner = inner.trim();
+            if !inner.is_empty() && is_ident(inner) {
+                names.push(inner.to_owned());
+                param = Some(inner);
+            }
+            js[arrow + 2..].trim()
+        } else {
+            js
+        }
+    } else {
+        js
+    };
     let name = src.split('(').next().unwrap_or("").trim();
     let Some(f) = functions.get(name) else {
         return Ok(None);
     };
-    let mut p = Parser::new(src, base, symbols(state, known))?;
+    let mut p = Parser::new(src, base, symbols(state, &names))?;
     p.ident()?;
     let mut args = vec![];
     let mut reads = vec![];
@@ -657,6 +670,9 @@ pub(super) fn call(
                 op: "call",
                 expr: Some(e),
                 param: None,
+                field: None,
+                key: None,
+                key_value: None,
             });
         }
         p.need(")")?;
@@ -675,10 +691,11 @@ pub(super) fn call(
     if !p.word().is_empty() {
         return Err(Diag::new(p.pos(), "unexpected text after action"));
     }
-    Ok(Some((
-        json!({"run":name,"args":args,"eventInput":!explicit && !inputs.is_empty()}),
-        reads,
-    )))
+    let mut call = json!({"run":name,"args":args,"eventInput":!explicit && !inputs.is_empty()});
+    if let Some(param) = param {
+        call["param"] = json!(param);
+    }
+    Ok(Some((call, reads)))
 }
 
 #[cfg(test)]
@@ -719,6 +736,19 @@ mod tests {
                 "{source}"
             );
         }
+        let onend = r#"<script>
+            let more=$state(false)
+            function threadEnd(atEnd:boolean){more=!atEnd}
+        </script>
+        <Screen><Scroll onend={(atEnd) => threadEnd(atEnd)}><Text>End</Text></Scroll></Screen>"#;
+        let tree = compile_tree("scroll-end-call", &[("index.native.perk", onend)]).unwrap();
+        assert!(tree.screens.contains("\"param\":\"atEnd\""), "{}", tree.screens);
+        assert!(tree.screens.contains("\"inputType\":\"boolean\""), "{}", tree.screens);
+        let refresh_all = r#"<script>
+            async function reload(){await $refresh("")}
+        </script>
+        <Screen><Button onclick={reload}>Reload</Button></Screen>"#;
+        compile_tree("refresh-all", &[("index.native.perk", refresh_all)]).unwrap();
         let screen = r#"<script>
             import RowEditor from "$lib/RowEditor.native.perk"
             let path=$state("/docs/file")

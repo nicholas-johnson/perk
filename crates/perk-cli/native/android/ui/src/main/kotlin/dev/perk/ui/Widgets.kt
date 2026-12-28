@@ -171,6 +171,8 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
         "Preference" -> Unit
         "Map" -> MapWidget(w)
         "Chart" -> ChartWidget(w)
+        "Canvas" -> CanvasWidget(w)
+        "RichText" -> RichTextWidget(w)
         "Download" -> DownloadWidget(w)
         "Purchase", "RestorePurchases" -> PurchaseWidget(w) // PERK_STORE
         "Text" -> TextWidget(w)
@@ -190,7 +192,36 @@ internal fun WidgetView(w: ResolvedNode.Widget) {
 }
 
 /** The text a widget holds, joined. `<Text>` takes text only. */
-private fun textOf(w: ResolvedNode.Widget): String = w.children.filterIsInstance<ResolvedNode.Text>().joinToString(" ") { it.text }
+internal fun textOf(w: ResolvedNode.Widget): String = w.children.filterIsInstance<ResolvedNode.Text>().joinToString(" ") { it.text }
+
+private fun epoch(n: Double) = if (n > 100_000_000_000) n.toLong() else (n * 1000).toLong()
+
+private fun formatInstant(value: String, abbreviated: Boolean, zone: Boolean, locale: java.util.Locale): String? {
+    val instant = runCatching { java.time.Instant.parse(value) }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(value).toInstant() }.getOrNull()
+        ?: return null
+    val local = instant.atZone(java.time.ZoneId.systemDefault())
+    val date = java.time.format.DateTimeFormatter.ofLocalizedDateTime(
+        if (abbreviated) java.time.format.FormatStyle.MEDIUM else java.time.format.FormatStyle.LONG,
+        java.time.format.FormatStyle.SHORT,
+    ).withLocale(locale)
+    val text = local.format(date)
+    return if (zone) text + " " + local.zone.getDisplayName(java.time.format.TextStyle.SHORT, locale) else text
+}
+
+private fun formatStamp(millis: Long, mode: String, locale: java.util.Locale): String {
+    if (mode == "notification") {
+        return android.text.format.DateUtils.getRelativeTimeSpanString(millis, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString()
+    }
+    val date = java.util.Date(millis)
+    val today = android.text.format.DateUtils.isToday(millis)
+    val format = when {
+        mode == "detail" -> java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale)
+        today -> java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale)
+        else -> java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
+    }
+    return format.format(date)
+}
 
 /** `<Stack>` and `<Row>`: children in a line. */
 @Composable
@@ -244,8 +275,11 @@ private fun TextWidget(w: ResolvedNode.Widget) {
     val locale = w.attr("locale")?.let { java.util.Locale.forLanguageTag(it) } ?: androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
     val fallback = w.attr("message")?.let { session.message(it, textOf(w), locale) } ?: textOf(w)
     val n = w.attr("value")?.toDoubleOrNull()?.takeIf { it.isFinite() }
-    val value = if (n == null) fallback else when (w.attr("format")) {
+    val value = if (w.attr("format") == "instant") formatInstant(w.attr("value").orEmpty(), w.has("abbreviated"), w.has("zone"), locale) ?: fallback
+    else if (n == null) fallback else when (w.attr("format")) {
         "date" -> java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(n.toLong()))
+        "relative" -> android.text.format.DateUtils.getRelativeTimeSpanString(epoch(n), System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+        "stamp" -> formatStamp(epoch(n), w.attr("mode") ?: "compact", locale)
         "number" -> java.text.NumberFormat.getNumberInstance(locale).format(n)
         "currency" -> runCatching {
             java.text.NumberFormat.getCurrencyInstance(locale).apply {
@@ -588,7 +622,17 @@ private fun ListWidget(w: ResolvedNode.Widget) {
                     val index = scroll.firstVisibleItemIndex
                     val item = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
                     (item?.key as? String)?.let { it to scroll.firstVisibleItemScrollOffset }
-                }.collect { row -> if (row != null) session.listPositions[w.id] = row }
+                }.collect { row ->
+                    if (row != null) {
+                        session.listPositions[w.id] = row
+                        if (w.handles("visible")) session.send(w.id, "visible", row.first)
+                    }
+                }
+            }
+            LaunchedEffect(w.attr("scroll"), count) {
+                val key = w.attr("scroll") ?: return@LaunchedEffect
+                val index = (0 until count).firstOrNull { rowKey(it) == key } ?: return@LaunchedEffect
+                scroll.animateScrollToItem(index)
             }
             LazyColumn(if (given) Modifier.fillMaxSize() else Modifier.fillMaxWidth(), state = scroll, contentPadding = style.padding) {
                 items(count, key = { rowKey(it) }) { index ->
@@ -623,7 +667,18 @@ private fun ScrollWidget(w: ResolvedNode.Widget) {
         return
     }
     // Padding sits inside the scrolling area, and `align` places the children.
-    val modifier = Modifier.styled(style.without("padding", "align"), growsByDefault = true).boundedHeight().verticalScroll(rememberScrollState())
+    val session = LocalSession.current
+    val scroll = rememberScrollState()
+    val modifier = Modifier.styled(style.without("padding", "align"), growsByDefault = true).boundedHeight().verticalScroll(scroll)
+    LaunchedEffect(scroll.value, scroll.maxValue) {
+        val atEnd = scroll.maxValue == 0 || scroll.value >= scroll.maxValue - 8
+        if (w.handles("end")) session.send(w.id, "end", if (atEnd) "true" else "false")
+        if (w.handles("visible")) session.send(w.id, "visible", if (atEnd) "end" else "")
+    }
+    LaunchedEffect(w.attr("scroll")) {
+        val key = w.attr("scroll") ?: return@LaunchedEffect
+        if (key == "end" || key.startsWith("end:")) scroll.animateScrollTo(scroll.maxValue)
+    }
     WithText(style) {
         Box(modifier) {
             Flex(vertical = true, gap = style.gap, align = align, justify = "start", modifier = Modifier.fillMaxWidth().padding(style.padding)) {

@@ -146,14 +146,38 @@ internal class DeviceActions(private val activity: ComponentActivity) {
                 }
                 "calendar" -> {
                     val title = input?.get("title")?.string ?: return outcome("invalid")
-                    val start = input["start"]?.number?.toLong() ?: return outcome("invalid")
-                    val end = input["end"]?.number?.toLong() ?: return outcome("invalid")
+                    val start = calendarMillis(input["start"]) ?: return outcome("invalid")
+                    val end = calendarMillis(input["end"])
+                        ?: input["minutes"]?.number?.takeIf { it > 0 }?.let { start + (it * 60_000).toLong() }
+                        ?: return outcome("invalid")
                     if (end <= start) return outcome("invalid")
-                    activity.startActivity(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                    val url = input["url"]?.string
+                    val notes = listOfNotNull(input["notes"]?.string, url).joinToString("\n")
+                    val insert = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
                         .putExtra(CalendarContract.Events.TITLE, title)
                         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
-                        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end))
-                    outcome("presented")
+                        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+                    if (notes.isNotEmpty()) insert.putExtra(CalendarContract.Events.DESCRIPTION, notes)
+                    try {
+                        activity.startActivity(insert)
+                        outcome("presented")
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        val alarm = input["alarm"]?.number?.toInt() ?: 0
+                        val stamp = java.time.format.DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss'Z'", java.util.Locale.ROOT).withZone(java.time.ZoneOffset.UTC)
+                        val ics = buildString {
+                            append("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n")
+                            append("DTSTART:").append(stamp.format(java.time.Instant.ofEpochMilli(start))).append("\r\n")
+                            append("DTEND:").append(stamp.format(java.time.Instant.ofEpochMilli(end))).append("\r\n")
+                            append("SUMMARY:").append(title.replace("\n", " ")).append("\r\n")
+                            if (!url.isNullOrEmpty()) append("URL:").append(url).append("\r\n")
+                            if (notes.isNotEmpty()) append("DESCRIPTION:").append(notes.replace("\n", "\\n")).append("\r\n")
+                            if (alarm > 0) append("BEGIN:VALARM\r\nTRIGGER:-PT").append(alarm).append("M\r\nACTION:DISPLAY\r\nDESCRIPTION:").append(title.replace("\n", " ")).append("\r\nEND:VALARM\r\n")
+                            append("END:VEVENT\r\nEND:VCALENDAR\r\n")
+                        }
+                        val share = Intent(Intent.ACTION_SEND).setType("text/calendar").putExtra(Intent.EXTRA_TEXT, ics)
+                        activity.startActivity(Intent.createChooser(share, title))
+                        outcome("exported")
+                    }
                 }
                 "haptic" -> outcome(if (activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)) "success" else "unavailable")
                 "location" -> location()
@@ -297,6 +321,13 @@ class PerkSessionService : Service(), android.location.LocationListener {
             }
         }
     }
+}
+
+private fun calendarMillis(value: dev.perk.core.Json?): Long? {
+    value?.number?.takeIf { it.isFinite() }?.let { return it.toLong() }
+    val text = value?.string?.takeIf { it.isNotEmpty() } ?: return null
+    return runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()
 }
 
 class PerkTransferService : Service() {

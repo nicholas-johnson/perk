@@ -150,7 +150,9 @@ struct InputWidget: View {
             let current = min(high, max(low, Double(value) ?? low))
             let selection = Binding(get: { current }, set: { input(String($0)) })
             if w.widget == "Slider" {
-                Slider(value: selection, in: low...high, step: step) { Text(label) }
+                Slider(value: selection, in: low...high, step: step) { editing in
+                    if !editing { session.send(id: w.id, event: "commit", value: String(current)) }
+                } label: { Text(label) }
                     .accessibilityValue(current.formatted())
             } else {
                 Stepper(value: selection, in: low...high, step: step) {
@@ -184,6 +186,7 @@ struct PresentationWidget: View {
     @Environment(ControlFocus.self) private var focus
     @State private var confirmClose = false
     @State private var trigger: String?
+    @State private var complete: (@MainActor () -> Void)?
     private var title: String { w.attr("title") ?? "" }
     private var message: String { w.attr("message") ?? "" }
     private var open: Binding<Bool> {
@@ -213,7 +216,11 @@ struct PresentationWidget: View {
                 }
             }
         case "Sheet", "Dialog":
-            anchor.sheet(isPresented: open, onDismiss: { focus.restore(trigger) }) {
+            anchor.sheet(isPresented: open, onDismiss: {
+                focus.restore(trigger)
+                complete?()
+                complete = nil
+            }) {
                 NavigationStack {
                     ScrollView { VStack { Nodes(nodes: w.children) }.padding() }
                         .navigationTitle(title)
@@ -230,6 +237,8 @@ struct PresentationWidget: View {
                     Button(session.message("leave", "Discard and leave"), role: .destructive) { close() }
                     Button(session.message("stay", "Stay"), role: .cancel) {}
                 }
+                .onAppear { complete = session.dismissal(w.id) }
+                .onDisappear { if !w.has("open") { complete?() } }
                 .presentationDetents(w.widget == "Dialog" ? [.medium, .large] : [.large])
             }
         default:

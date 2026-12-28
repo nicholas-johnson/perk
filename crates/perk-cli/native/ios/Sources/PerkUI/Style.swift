@@ -150,8 +150,15 @@ struct Style {
     }
 
     /// `background`. `none` and no declaration both draw nothing.
-    var background: Color? {
-        switch word("background") {
+    var background: Color? { named(word("background")) }
+
+    /// The far stop of a linear gradient, when `background-end` is set.
+    var backgroundEnd: Color? { named(word("background-end")) }
+
+    var opacity: Double { min(1, max(0, values["opacity"]?.number ?? 1)) }
+
+    private func named(_ role: String?) -> Color? {
+        switch role {
         #if os(macOS)
         case "surface": return Color(nsColor: .controlBackgroundColor)
         case "raised": return Color(nsColor: .textBackgroundColor)
@@ -163,6 +170,27 @@ struct Style {
         case "danger": return .red
         case "success": return .green
         default: return nil
+        }
+    }
+
+    var gradientStart: UnitPoint {
+        switch word("gradient") {
+        case "bottom", "bottomLeading", "bottomTrailing": return .bottom
+        case "leading": return .leading
+        case "trailing": return .trailing
+        case "topTrailing": return .topTrailing
+        default: return word("gradient") == "topLeading" || word("background-end") != nil ? .topLeading : .top
+        }
+    }
+
+    var gradientEnd: UnitPoint {
+        switch word("gradient") {
+        case "top", "topLeading", "topTrailing": return .top
+        case "leading": return .leading
+        case "trailing": return .trailing
+        case "bottomLeading": return .bottomLeading
+        case "bottomTrailing": return .bottomTrailing
+        default: return .bottomTrailing
         }
     }
 }
@@ -189,8 +217,16 @@ struct Styled: ViewModifier {
             .frame(width: width, height: height, alignment: .topLeading)
             .frame(maxWidth: style.number("max-width"))
             .frame(maxWidth: wide ? .infinity : nil, maxHeight: tall ? .infinity : nil, alignment: alignment)
+            .opacity(style.opacity)
             .background {
-                RoundedRectangle(cornerRadius: style.number("radius") ?? 0, style: .continuous).fill(theme.color(style.word("background")) ?? style.background ?? .clear)
+                let start = theme.color(style.word("background")) ?? style.background
+                let end = theme.color(style.word("background-end")) ?? style.backgroundEnd
+                let shape = RoundedRectangle(cornerRadius: style.number("radius") ?? 0, style: .continuous)
+                if let start, let end {
+                    shape.fill(LinearGradient(colors: [start, end], startPoint: style.gradientStart, endPoint: style.gradientEnd))
+                } else {
+                    shape.fill(start ?? .clear)
+                }
             }
             .layoutValue(key: GrowKey.self, value: grow)
     }

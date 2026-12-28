@@ -65,6 +65,9 @@ class PerkActivity : ComponentActivity() {
             // A denied background start leaves a resumable operation in the outbox.
             runCatching { if (active) context.startForegroundService(service) else context.stopService(service) }
         }
+        holder.app?.platformHost = java.lang.ref.WeakReference<Any>(this)
+        holder.app?.let { if (it.makeService == null) installCustomActions(it) }
+        holder.app?.view?.value?.stack?.lastOrNull()?.updateServices()
         holder.app?.deviceAction = actions::run
         holder.app?.resetDeviceSessions = actions::reset
         if (savedInstanceState == null) holder.app?.receive(intent)
@@ -81,6 +84,16 @@ class PerkActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         holder.app?.receive(intent)
+    }
+
+    override fun onPause() {
+        holder.app?.serviceForeground = false
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        holder.app?.serviceForeground = true
     }
 
     override fun onStop() {
@@ -129,7 +142,6 @@ class PerkHolder(application: Application) : AndroidViewModel(application) {
                 preferences = LocalPreferences(application),
                 installationDirectory = application.noBackupFilesDir,
             )
-            installCustomActions(app)
             app.openBrowser = { url -> application.browse(url) }
             app.openUrl = { url ->
                 try {

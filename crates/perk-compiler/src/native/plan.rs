@@ -412,6 +412,27 @@ mod tests {
     }
 
     #[test]
+    fn bound_state_in_a_typed_dismissal() {
+        let tree = compile_tree("service-dismissal", &[
+            ("lib/Closing.native.perk", r#"<script>
+              let { message = $bindable() } = $props()
+              async function done(id: string) {
+                const r = await $dispatch("Editor", { id }, "text:string")
+                message = r.data.text
+              }
+            </script><Sheet open={false} oninput={() => message = ""} ondismiss={() => done("one")}><Text>Editor</Text></Sheet>"#),
+            ("index.native.perk", r#"<script>
+              import Closing from "$lib/Closing.native.perk"
+              let text = $state("")
+            </script><Screen><Closing bind:message={text} />
+              <Service name="Editor" props="text:string" value-text={text} />
+              <Effect watch={text} onrun={() => text = ""} />
+            </Screen>"#)
+        ]);
+        assert!(tree.is_ok(), "{:?}", tree.err());
+    }
+
+    #[test]
     fn writable_component_props_follow_the_callers_state() {
         let tree = compile_tree(
             "native-forward",

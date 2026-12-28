@@ -36,6 +36,34 @@ class FakeServer : Transport {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppModelTest {
+    @Test fun serviceIdentityAndLifecycle() = runTest {
+        val model = app(FakeServer())
+        val registry = ServiceRegistry()
+        val events = mutableListOf<String>()
+        model.makeService = { _, _, _ -> object : ServiceBinding {
+            override fun refresh(request: ResolvedNode.Widget, active: Boolean, emit: (String, String) -> Unit) {
+                events += if (active) request.attr("value-text")!! else "paused"
+            }
+            override fun close() { events += "closed" }
+            override suspend fun dispatch(command: Json) = command
+        } }
+        fun resolve(key: String, value: String, active: Boolean = true) {
+            val doc = Json.parse("""{"v":1,"tree":[{"widget":"Service","attrs":{"name":{"lit":"Probe"},
+              "identity":{"lit":"$key"},"value-text":{"lit":"$value"}}}]}""")
+            val resolved = Screen(doc, emptyMap()).resolve(emptyList())
+            assertTrue(resolved.tree.isEmpty())
+            registry.update(resolved.services, model.stack.first(), model, active, this)
+        }
+        resolve("one", "A")
+        resolve("one", "A")
+        resolve("one", "B")
+        resolve("one", "B", false)
+        resolve("two", "C")
+        registry.close()
+        assertEquals(listOf("A", "B", "paused", "closed", "C", "closed"), events)
+        model.close()
+    }
+
     @Test
     fun recordListValidatesEveryFieldBeforeMount() {
         val schema = Json.parse("""[{"id":"string","enabled":"boolean"}]""")

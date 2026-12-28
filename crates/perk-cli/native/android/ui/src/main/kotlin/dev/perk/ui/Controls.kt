@@ -121,7 +121,8 @@ internal fun Control(w: Widget) {
                     val range = high - low
                     Slider(if (range > 0) ((current - low) / range).toFloat() else 0f,
                         { set(low + it * range) }, Modifier.semantics { contentDescription = label; stateDescription = value },
-                        enabled = enabled && range > 0, steps = (round(range / step).toInt() - 1).takeIf { it in 1..1000 } ?: 0)
+                        enabled = enabled && range > 0, steps = (round(range / step).toInt() - 1).takeIf { it in 1..1000 } ?: 0,
+                        onValueChangeFinished = { session.send(w.id, "commit", Val.Num(current).text) })
                 } else Row {
                     OutlinedButton({ set(current - step) }, Modifier.semantics { contentDescription = "Decrease $label" }, enabled && current > low) { Text("−") }
                     OutlinedButton({ set(current + step) }, Modifier.semantics { contentDescription = "Increase $label" }, enabled && current < high) { Text("+") }
@@ -291,6 +292,9 @@ private fun Presentation(w: Widget) {
         }
         if (w.handles(event)) session.send(w.id, event)
         session.send(w.id, "input", "false")
+    }
+    if (w.handles("dismiss")) {
+        DisposableEffect(session, w.id) { onDispose(session.dismissal(w.id)) }
     }
     if (confirming) {
         AlertDialog(

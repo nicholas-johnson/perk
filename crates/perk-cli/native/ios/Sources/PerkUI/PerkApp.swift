@@ -80,6 +80,7 @@ public struct PerkLaunch: View {
         #endif
         let model = AppModel(config: config, manifest: manifest, tokens: tokens)
         installCustomActions(model)
+        model.stack.last?.updateServices()
         return model
     }
 }
@@ -130,7 +131,8 @@ struct PerkRoot: View {
             PlatformUI.shared.install(app)
             #endif
         }
-        .onChange(of: scenePhase) { _, now in
+        .onChange(of: scenePhase, initial: true) { _, now in
+            app.serviceForeground = now == .active
             // Back from the background: what the screen shows may be stale.
             if now == .background { app.suspendPolling(); app.flushPreferences() }
             if now == .active, app.pollingSuspended { app.resume() }

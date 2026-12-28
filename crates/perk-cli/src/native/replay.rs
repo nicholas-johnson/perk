@@ -48,6 +48,7 @@ struct Replay {
     data: Vec<DataEntry>,
     clock: u64,
     foreground: bool,
+    subscriptions: BTreeMap<String, (Value, bool)>,
     width: u32,
     next: u64,
     // Local instance -> generation. An identical read can have many subscribers.
@@ -270,8 +271,11 @@ impl Replay {
         } else if let Some(event) = step["event"].as_str() {
             let mut widgets = vec![];
             controls(&self.view.tree, &mut widgets);
+            controls(&self.view.services, &mut widgets);
             widgets.retain(|w| {
-                if let Some(id) = step["id"].as_str() {
+                if let Some(service) = step["service"].as_str() {
+                    w["attrs"]["name"] == service && w["widget"] == "Service"
+                } else if let Some(id) = step["id"].as_str() {
                     w["id"] == id
                 } else {
                     step["label"] == label(w)
@@ -362,8 +366,30 @@ impl Replay {
             .iter()
             .map(|w| json!({"id":w["id"],"widget":w["widget"],"label":label(w),"on":w["on"],"value":w["attrs"]["value"]}))
             .collect();
-        json!({"at":self.clock,"changed":changed,"removed":removed,"requests":std::mem::take(&mut self.requests),
-            "ignored":std::mem::take(&mut self.ignored),"pending":self.pending,"sources":self.view.sources,"widgets":widgets})
+        let mut lifecycle = Vec::new();
+        let mut active = BTreeMap::new();
+        for request in &self.view.services {
+            if request["widget"] == "Appearance" { continue }
+            let id = request["id"].as_str().unwrap();
+            let attrs = &request["attrs"];
+            let old = self.subscriptions.remove(id);
+            let replaced = old.as_ref().is_some_and(|(v, _)| v["identity"] != attrs["identity"] || v["name"] != attrs["name"]);
+            if replaced { lifecycle.push(json!({"id":id, "event":"dispose"})); }
+            if replaced || old.is_none() { lifecycle.push(json!({"id":id, "event":"start"})); }
+            if old.as_ref().is_some_and(|(v, _)| v != attrs) && !replaced {
+                lifecycle.push(json!({"id":id, "event":"update"}));
+            }
+            if replaced || old.as_ref().is_none_or(|(_, was)| *was != self.foreground) {
+                lifecycle.push(json!({"id":id, "event":if self.foreground { "resume" } else { "suspend" }}));
+            }
+            active.insert(id.to_owned(), (attrs.clone(), self.foreground));
+        }
+        for id in self.subscriptions.keys() {
+            lifecycle.push(json!({"id":id, "event":"dispose"}));
+        }
+        self.subscriptions = active;
+        json!({"lifecycle":lifecycle,"at":self.clock,"changed":changed,"removed":removed,"requests":std::mem::take(&mut self.requests),
+            "ignored":std::mem::take(&mut self.ignored),"pending":self.pending,"sources":self.view.sources,"widgets":widgets,"services":self.view.services})
     }
 }
 
@@ -375,6 +401,7 @@ pub(super) fn run(compiled: &NativeInspection, fixture: &Value) -> Result<Value,
         data: vec![],
         clock: 0,
         foreground: true,
+        subscriptions: BTreeMap::new(),
         width: fixture["width"].as_u64().unwrap_or(390).try_into().map_err(|_| "invalid width")?,
         next: 0,
         pending: BTreeMap::new(),

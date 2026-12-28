@@ -34,6 +34,8 @@ public final class AppModel {
     /// A message for an alert, such as why an action failed.
     @ObservationIgnored public var resetDeviceSessions: () -> Void = {}
     private func resetServices() {
+        profileServices.reset()
+        for screen in stacks.values.joined() { screen.closeServices() }
         resetDeviceSessions()
         collections.values.forEach { $0.lock() }
         collections.removeAll()
@@ -44,6 +46,13 @@ public final class AppModel {
         open(path,from:current)
     }
     @ObservationIgnored public var deviceAction: (String, [JSON]) async -> JSON = { _, _ in .outcome("unavailable") }
+    public var serviceForeground = true {
+        didSet { if oldValue != serviceForeground { stack.last?.updateServices() } }
+    }
+    public let applicationServices = ServiceStore()
+    public let profileServices = ServiceStore()
+    @ObservationIgnored public var makeService: ((AppModel, ScreenSession, String) -> (any ServiceBinding)?)?
+    @ObservationIgnored public var sessionActions: [String: @MainActor (ScreenSession, JSON) async -> JSON] = [:]
     @ObservationIgnored public var nativeActions: [String: (JSON) async -> JSON] = [:]
     public var alert: String?
     public var confirmingLeave = false

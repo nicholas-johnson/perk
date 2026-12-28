@@ -1,6 +1,8 @@
 package dev.perk.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -109,10 +111,18 @@ internal class Style(val values: Map<String, Json>) {
 
     /** `background`. `none` and no declaration both draw nothing. */
     @Composable
-    fun background(): Color? {
+    fun background(): Color? = named(word("background"))
+
+    @Composable
+    fun backgroundEnd(): Color? = named(word("background-end"))
+
+    val opacity: Float get() = (number("opacity") ?: 1f).coerceIn(0f, 1f)
+
+    @Composable
+    private fun named(role: String?): Color? {
         val scheme = MaterialTheme.colorScheme
-        LocalPerkColors.current[word("background")]?.let { return it }
-        return when (word("background")) {
+        LocalPerkColors.current[role]?.let { return it }
+        return when (role) {
             "surface" -> scheme.surfaceContainer
             "raised" -> scheme.surfaceContainerHigh
             "accent" -> scheme.primary
@@ -147,7 +157,14 @@ internal fun Modifier.styled(style: Style, growsByDefault: Boolean = false, insi
     if (width != null) m = m.width(width.dp)
     if (height != null) m = m.height(height.dp)
     val background = style.background()
-    if (background != null) m = m.background(background, RoundedCornerShape((style.number("radius") ?: 0f).dp))
+    val end = style.backgroundEnd()
+    val shape = RoundedCornerShape((style.number("radius") ?: 0f).dp)
+    if (style.opacity < 1f) m = m.graphicsLayer { alpha = style.opacity }
+    if (background != null && end != null) {
+        m = m.background(Brush.linearGradient(listOf(background, end)), shape)
+    } else if (background != null) {
+        m = m.background(background, shape)
+    }
     m = m.then(inside)
     if (style.hasPadding) m = m.padding(style.padding)
     return m

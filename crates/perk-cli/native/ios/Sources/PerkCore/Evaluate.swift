@@ -150,6 +150,9 @@ public enum Evaluate {
             inner.bindings.append((param, input))
         }
         func rhs() -> Val { eval(handler["expr"], inner) }
+        if let field = handler["field"]?.string {
+            return assignRow(handler, inner, name, field, rhs)
+        }
         switch op {
         case "=": return (name, rhs())
         case "+=": return (name, Val.add(current, rhs()))
@@ -160,5 +163,31 @@ public enum Evaluate {
         case "--": return (name, .num(current.number - 1))
         default: return nil
         }
+    }
+
+    /// Writes one non-key field of the keyed `$state` row named by `keyValue`.
+    private static func assignRow(_ handler: JSON, _ scope: Scope, _ name: String, _ field: String, _ rhs: () -> Val) -> (name: String, value: Val)? {
+        guard let key = handler["key"]?.string else { return nil }
+        let wanted = eval(handler["keyValue"], scope).text
+        guard !wanted.isEmpty, case .list(var items) = scope.lookup(handler["set"]?.string ?? name) else { return nil }
+        var found: Int?
+        for (i, item) in items.enumerated() where item.get(key).text == wanted {
+            if found != nil { return nil }
+            found = i
+        }
+        guard let i = found, case .obj(var fields) = items[i] else { return nil }
+        let current = items[i].get(field)
+        let next: Val
+        switch handler["op"]?.string {
+        case "=": next = rhs()
+        case "+=": next = Val.add(current, rhs())
+        case "-=": next = .num(current.number - rhs().number)
+        case "*=": next = .num(current.number * rhs().number)
+        case "/=": next = .num(current.number / rhs().number)
+        default: return nil
+        }
+        fields[field] = next
+        items[i] = .obj(fields)
+        return (name, .list(items))
     }
 }

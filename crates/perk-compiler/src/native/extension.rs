@@ -117,7 +117,7 @@ impl NativeContract {
 }
 
 pub(super) fn contract(e: &Element) -> Result<Option<NativeContract>, Diag> {
-    if e.tag != "NativeView" {
+    if e.tag != "NativeView" && e.tag != "Service" {
         return Ok(None);
     }
     let literal = |name| match e.attrs.iter().find(|a| a.name == name).map(|a| &a.value) {

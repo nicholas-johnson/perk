@@ -1,6 +1,4 @@
 <script>
-  import Canvas from "$lib/Canvas.native.perk";
-  import RichText from "$lib/RichText.native.perk";
   async function directions() {
     const result = await $directions({latitude: 51.5194, longitude: 0 - 0.127})
     status = result.status
@@ -11,11 +9,15 @@
   let progress = $state(0.6);
   let distances = $state([3, 5]);
   let days = $state(["Saturday", "Sunday"]);
+  let marks = $state([
+    { op: "fill", color: "raised" },
+    { op: "rect", x: 0.08, y: 0.38, width: 0.84, height: 0.24, color: "accent", radius: 8 }
+  ]);
 </script>
 <Screen title="Specialised views">
   <Scroll>
     <Stack>
-      <RichText heading="Weekend walk" body="Start at the museum." />
+      <RichText heading="Weekend walk" value="Start at the **museum**." />
       <Button onclick={directions}>Open directions</Button>
       <Map tiles="https://tile.openstreetmap.org" attribution="© OpenStreetMap contributors" onselect={(place) => status = place} latitude={51.5194} longitude={0 - 0.127} label="British Museum" />
       <Chart values={distances} labels={days} label="Distance in kilometres" />
@@ -28,9 +30,12 @@
         <Button onclick={() => visible = !visible}>{visible ? "Hide control" : "Show control"}</Button>
       </Row>
       <Text>{status} · {metres} metres</Text>
-      <Canvas fraction={progress} label="Progress" />
-      <Slider label="Progress" min={0} max={1} step={0.1} bind:value={progress} />
+      <Canvas class="ring" commands={marks} label="Progress" />
+      <Slider label="Progress" min={0} max={1} step={0.1} bind:value={progress} oncommit={(value) => progress = value} />
     </Stack>
   </Scroll>
 </Screen>
-<style>Stack { padding: 16; gap: 12; }</style>
+<style>
+  Stack { padding: 16; gap: 12; }
+  Canvas.ring { height: 110; }
+</style>

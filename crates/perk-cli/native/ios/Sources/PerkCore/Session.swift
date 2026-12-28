@@ -24,8 +24,9 @@ public final class ScreenSession: Identifiable {
     /// The path this screen was opened with, such as `/blog/first`.
     public let path: String
     public let query: [Field]
-    /// True when the document holds a `<List>` or a `<Scroll>`, which scroll
-    /// themselves. Otherwise the screen scrolls as a whole.
+    /// True when the document holds a `<List>`, a `<Scroll>`, or an
+    /// `<Image zoom>`, which need a bounded screen. Otherwise the screen
+    /// scrolls as a whole.
     public let scrollsItself: Bool
     /// True when the document holds a `<List>`.
     public let holdsList: Bool
@@ -64,7 +65,23 @@ public final class ScreenSession: Identifiable {
     private var sharedLoaded = false
     private var sharedNames: [String] { document?["storage"]?["shared"]?.array?.compactMap(\.string) ?? [] }
 
+    public let screenServices = ServiceStore()
+    @ObservationIgnored private let subscriptions = ServiceRegistry()
+    @ObservationIgnored private var deliveries: [String: (UUID,Task<Void,Never>)] = [:]
+    @ObservationIgnored private var serviceGeneration = 0
+    public func updateServices() {
+        guard let app, app.makeService != nil, !paused, app.stack.last === self else { return }
+        subscriptions.update(resolved.services, session: self, app: app, active: !app.pollingSuspended && app.serviceForeground)
+    }
+    func closeServices() {
+        serviceGeneration += 1
+        subscriptions.close()
+        screenServices.reset()
+        for (_, task) in deliveries.values { task.cancel() }
+        deliveries.removeAll()
+    }
     func suspend() {
+        updateServices()
         stopPolling()
         if document?["storage"] != nil { rebuild() }
     }
@@ -128,6 +145,7 @@ public final class ScreenSession: Identifiable {
     }
 
     func cancelQueries() {
+        closeServices()
         paused = true
         stopPolling()
         refreshing.removeAll()
@@ -186,6 +204,7 @@ public final class ScreenSession: Identifiable {
                 if widget == "TextField", node["attrs"]?["initial"] != nil { initialFields = true }
                 if widget == "List" { list = true }
                 if widget == "List" || (widget == "Scroll" && node["attrs"]?["horizontal"] == nil) { scrolls = true }
+                if widget == "Image", node["attrs"]?["zoom"] != nil { scrolls = true }
             }
         }
         hasInitialFields = initialFields
@@ -396,20 +415,39 @@ public final class ScreenSession: Identifiable {
             case .success(let reply): return reply["status"]?.string == nil ? .outcome("unknown") : reply
             case .failure(let failure): return app.handle(failure, from: self) ? nil : .outcome("unknown")
             }
-        case "refresh": refresh(source: target); return .outcome("success")
+        case "refresh":
+            if target.isEmpty {
+                await refresh()
+            } else {
+                refresh(source: target)
+                if let request = resolved.sources.first(where: { $0.instance == target }),
+                   let task = inFlight[key(request)] {
+                    await task.value
+                }
+            }
+            return .outcome("success")
         case "navigate": app.open(target, from: self); return .outcome("success")
-        case "native": return await app.nativeActions[target]?(args.last ?? .null) ?? .outcome("unavailable")
+        case "dispatch": return await subscriptions.dispatch(target, args.last ?? .null)
+        case "native":
+            if let fn = app.sessionActions[target] { return await fn(self, args.last ?? .null) }
+            return await app.nativeActions[target]?(args.last ?? .null) ?? .outcome("unavailable")
         default: return await app.deviceAction(effect, args)
         }
     }
 
-    private func invoke(_ program: ActionProgram, bound:Bound) {
+    private func invoke(_ program: ActionProgram, bound:Bound, id: String) {
         var snapshot = screen
         let epoch = client.generation
         let token = client.tokens.token
         let generation = editorGeneration
         let mounts = program.arguments.filter { $0.0.hasPrefix("@") }.map { ($0.1.text, screen?.mounts[$0.1.text]) }
-        let key = bound.actionKey.map { "key:" + $0 } ?? (program.key + mounts.compactMap { $0.1?.uuidString }.joined())
+        let serviceEpoch = serviceGeneration
+        let lane = bound.actionKey ?? id
+        let policy = bound.delivery
+        let prior = deliveries[lane]?.1
+        if policy == "latest" { prior?.cancel() }
+        let ticket = UUID()
+        let key = policy != "drop" ? ticket.uuidString : bound.actionKey.map { "key:" + $0 } ?? (program.key + mounts.compactMap { $0.1?.uuidString }.joined())
         guard !paused, running.insert(key).inserted else { return }
         let busy=bound.busy
         if let busy {
@@ -418,17 +456,22 @@ public final class ScreenSession: Identifiable {
             snapshot?.set(busy,.bool(true))
             rebuild(changed:[busy])
         }
-        Task { [weak self] in
+        let task = Task { [weak self] in
             guard let self else { return }
             defer {
+                if deliveries[lane]?.0 == ticket { deliveries.removeValue(forKey: lane) }
                 running.remove(key)
                 if let slot=busySlots.removeValue(forKey:key), generation==editorGeneration, !busySlots.values.contains(slot) {
                     screen?.set(slot,.bool(false))
                     rebuild(changed:[slot])
                 }
             }
+            if policy == "queue", let prior {
+                await prior.value
+                snapshot = nil
+            }
             await program.run(read: {
-                guard !self.paused, self.editorGeneration == generation, self.client.generation == epoch,
+                guard !Task.isCancelled, serviceEpoch == self.serviceGeneration, !self.paused, self.editorGeneration == generation, self.client.generation == epoch,
                       self.client.tokens.token == token,
                       mounts.allSatisfy({ self.screen?.mounts[$0.0] == $0.1 }) else { return nil }
                 return snapshot ?? self.screen
@@ -441,13 +484,35 @@ public final class ScreenSession: Identifiable {
                 return await self.perform($0, $1)
             })
         }
+        if policy != "drop" {
+            deliveries[lane] = (ticket, task)
+        }
     }
 
     /// Runs the handler for `event` on the widget `id`, and draws the result.
+    /// Capture the presenting scope before a conditional sheet disappears.
+    public func dismissal(_ id: String) -> @MainActor () -> Void {
+        var saved = Resolved()
+        let key = id + " dismiss"
+        saved.handlers[key] = resolved.handler(key)
+        let epoch = client.generation, generation = editorGeneration, serviceEpoch = serviceGeneration
+        let token = client.tokens.token
+        var fired = false
+        return { [weak self] in
+            guard let self, !fired, !paused, app?.stack.last === self,
+                  serviceEpoch == serviceGeneration, generation == editorGeneration, epoch == client.generation, token == client.tokens.token else { return }
+            fired = true
+            deliver(resolved.handler(key) == nil ? saved : resolved, id: id, event: "dismiss", value: nil)
+        }
+    }
+
     public func send(id: String, event: String, value: String? = nil) {
+        deliver(resolved, id: id, event: event, value: value)
+    }
+    private func deliver(_ resolved: Resolved, id: String, event: String, value: String?) {
         guard var s = screen else { return }
         if let bound = resolved.handler(id + " " + event), bound.handler["run"] != nil {
-            if let program = ActionProgram(bound, source: s, value: value) { invoke(program,bound:bound) }
+            if let program = ActionProgram(bound, source: s, value: value) { invoke(program,bound:bound,id:id) }
             return
         }
         if s.dispatch(resolved, id: id, event: event, value: value) {
@@ -640,6 +705,7 @@ public final class ScreenSession: Identifiable {
         entries.removeAll { ($0.source.contains("@") || $0.source.contains("[")) && !live.contains($0.source) }
         resolved = next
         guard phase == .ready, !paused else { return }
+        updateServices()
         cancelExcept(Set(next.sources.map(key)))
         schedule(next.sources)
         for request in next.sources where !has(request) && inFlight[key(request)] == nil {
@@ -662,6 +728,7 @@ public final class ScreenSession: Identifiable {
     private var paged: Set<String> = []
 
     func uncover() {
+        updateServices()
         if resolved.sources.contains(where: { paged.contains(key($0)) }) {
             rebuild()
             for source in resolved.sources where !paged.contains(key(source)) { refresh(source: source.instance) }

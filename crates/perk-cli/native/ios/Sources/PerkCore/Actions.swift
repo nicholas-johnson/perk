@@ -12,7 +12,22 @@ struct ActionProgram {
     init?(_ bound: Bound, source: Screen, value: String?) {
         let h = bound.handler
         guard let name = h["run"]?.string, let fn = source.document["functions"]?[name] else { return nil }
-        let scope = Scope(state: source.state, params: source.params, bindings: bound.bindings)
+        var bindings = bound.bindings
+        if let param = h["param"]?.string {
+            guard let value else { return nil }
+            let input: Val
+            switch h["inputType"]?.string {
+            case "boolean":
+                guard let b = Bool(value) else { return nil }
+                input = .bool(b)
+            case "number":
+                guard let n = Double(value), n.isFinite else { return nil }
+                input = .num(n)
+            default: input = .str(value)
+            }
+            bindings.append((param, input))
+        }
+        let scope = Scope(state: source.state, params: source.params, bindings: bindings)
         var inputs = bound.bindings.filter { $0.0.hasPrefix("@") || $0.0 == "#" }
         for (i, p) in (fn["params"]?.array ?? []).enumerated() {
             guard let label = p["name"]?.string, let type = p["type"]?.string else { return nil }

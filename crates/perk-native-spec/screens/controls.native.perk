@@ -6,6 +6,7 @@
   let open = $state(true);
   let distances = $state([3, 5]);
   let days = $state(["Saturday", "Sunday"]);
+  let marks = $state([{ op: "fill", color: "accent" }]);
 </script>
 <Screen title="Order">
   <Checkbox label="Wrap" bind:value={enabled} />
@@ -15,4 +16,6 @@
     <Text>{quantity} {delivery}</Text>
   </Sheet>
   <Chart values={distances} labels={days} label="Distance" />
+  <Canvas commands={marks} label="Wash" />
+  <RichText heading="Note" value="Bring a **map**." />
 </Screen>

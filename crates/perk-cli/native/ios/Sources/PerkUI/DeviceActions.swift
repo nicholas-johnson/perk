@@ -184,7 +184,7 @@
         }
       }
       if name == "calendar", let info = args.first, let title = info["title"]?.string,
-        let start = info["start"]?.number, let end = info["end"]?.number, start < end
+        let start = calendarMillis(info["start"]), let end = calendarEnd(info, start: start), start < end
       {
         let sheet = EKEventEditViewController()
         let store = EKEventStore()
@@ -192,6 +192,9 @@
         event.title = title
         event.startDate = Date(timeIntervalSince1970: start / 1000)
         event.endDate = Date(timeIntervalSince1970: end / 1000)
+        if let link = info["url"]?.string, let url = URL(string: link) { event.url = url }
+        if let notes = info["notes"]?.string { event.notes = notes }
+        if let alarm = info["alarm"]?.number, alarm > 0 { event.addAlarm(EKAlarm(relativeOffset: -alarm * 60)) }
         sheet.eventStore = store
         sheet.event = event
         sheet.editViewDelegate = self
@@ -247,6 +250,23 @@
       manager = nil
       waiting?.resume(returning: result)
       waiting = nil
+    }
+
+    private func calendarMillis(_ value: JSON?) -> Double? {
+      if let n = value?.number, n.isFinite { return n }
+      guard let text = value?.string, !text.isEmpty else { return nil }
+      let formatter = ISO8601DateFormatter()
+      let date = formatter.date(from: text) ?? {
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: text)
+      }()
+      return date.map { $0.timeIntervalSince1970 * 1000 }
+    }
+
+    private func calendarEnd(_ info: JSON, start: Double) -> Double? {
+      if let end = calendarMillis(info["end"]) { return end }
+      guard let minutes = info["minutes"]?.number, minutes > 0, minutes.isFinite else { return nil }
+      return start + minutes * 60_000
     }
   }
 #endif

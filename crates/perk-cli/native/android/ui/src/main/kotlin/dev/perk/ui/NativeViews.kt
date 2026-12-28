@@ -16,6 +16,12 @@ private fun <T> nativeList(raw: Json?, decode: (Json) -> T?): List<T>? =
     raw?.array?.map { decode(it) ?: return null }
 
 internal fun installCustomActions(app: dev.perk.core.AppModel) {
+    app.makeService = { app, session, name ->
+        when (name) {
+            // App services
+            else -> null
+        }
+    }
     // App actions
 }
 

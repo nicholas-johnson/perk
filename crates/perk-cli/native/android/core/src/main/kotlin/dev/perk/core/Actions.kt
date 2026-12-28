@@ -16,7 +16,16 @@ internal class ActionProgram private constructor(
             val h = bound.handler
             val name = h["run"]?.string ?: return null
             val fn = source.document["functions"]?.get(name) ?: return null
-            val scope = Scope(source.state, source.params, bound.bindings)
+            val bindings = bound.bindings.toMutableList()
+            h["param"]?.string?.let { param ->
+                val input = value ?: return null
+                bindings.add(param to when (h["inputType"]?.string) {
+                    "boolean" -> Val.Bool(input.toBooleanStrictOrNull() ?: return null)
+                    "number" -> Val.Num(input.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null)
+                    else -> Val.Str(input)
+                })
+            }
+            val scope = Scope(source.state, source.params, bindings)
             val inputs = bound.bindings.filter { it.first.startsWith("@") || it.first == "#" }.toMutableList()
             for ((i, p) in fn["params"]?.array.orEmpty().withIndex()) {
                 val label = p["name"]?.string ?: return null

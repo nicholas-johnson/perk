@@ -91,6 +91,12 @@ pub struct Assign {
     pub expr: Option<Expr>,
     /// `(text) => draft = text`: the name the event's value is bound to.
     pub param: Option<String>,
+    /// `row.placement = text`: the non-key field written on a keyed `$state` row.
+    pub field: Option<String>,
+    /// The key field of that row, such as `id`.
+    pub key: Option<String>,
+    /// The current row's key, evaluated from the enclosing `{#each}`.
+    pub key_value: Option<Expr>,
 }
 
 /// `onclick={() => sort = "title"}` and `() => count += 1`.
@@ -123,12 +129,18 @@ pub fn parse_handler(js: &str, pos: usize) -> Result<Assign, Diag> {
         if let Some(name) = body.strip_suffix(op) {
             let name = name.trim();
             if is_ident(name) && !name.contains('.') {
-                return Ok(Assign { name: name.to_owned(), op, expr: None, param });
+                return Ok(Assign { name: name.to_owned(), op, expr: None, param, field: None, key: None, key_value: None });
             }
         }
     }
     let (name, rest) = split_ident(body).ok_or_else(|| handler_diag(pos))?;
     let rest = rest.trim_start();
+    let (field, rest) = if let Some(after) = rest.strip_prefix('.') {
+        let (field, rest) = split_ident(after).ok_or_else(|| handler_diag(pos))?;
+        (Some(field), rest.trim_start())
+    } else {
+        (None, rest)
+    };
     let op = ["+=", "-=", "*=", "/=", "="].into_iter().find(|op| rest.starts_with(op)).ok_or_else(|| handler_diag(pos))?;
     // `=` must not be the start of `==` or `===`.
     if op == "=" && rest[1..].starts_with('=') {
@@ -139,11 +151,11 @@ pub fn parse_handler(js: &str, pos: usize) -> Result<Assign, Diag> {
         return Err(handler_diag(pos));
     }
     let expr = expr::parse(rhs, pos).map_err(|_| handler_diag(pos))?;
-    Ok(Assign { name, op, expr: Some(expr), param })
+    Ok(Assign { name, op, expr: Some(expr), param, field, key: None, key_value: None })
 }
 
 fn handler_diag(pos: usize) -> Diag {
-    Diag::new(pos, "a native handler can only assign `$state`").help("write `onclick={() => sort = \"title\"}`. Use template expressions on the right and separate multiple assignments with semicolons inside braces")
+    Diag::new(pos, "a native handler can only assign `$state`").help("write `onclick={() => sort = \"title\"}` or `oninput={(text) => row.placement = text}` in a keyed list. Use template expressions on the right and separate multiple assignments with semicolons inside braces")
 }
 
 fn is_ident(name: &str) -> bool {
@@ -185,10 +197,11 @@ pub(crate) fn lower_binding(tag: &str, attrs: &mut Vec<crate::parse::Attr>, pos:
     let target = match &attr.value {
         AttrValue::Parts(parts) => match parts.as_slice() {
             [Part::Expr(Expr::Path { root, segs, .. })] if segs.is_empty() => Some(root.clone()),
+            [Part::Expr(Expr::Path { root, segs, .. })] if segs.len() == 1 => Some(format!("{root}.{}", segs[0])),
             _ => None,
         },
         _ => None,
-    }.ok_or_else(|| Diag::new(pos, format!("bind a {tag} to a single `$state` variable")).help(format!("write `{binding}={{draft}}`")))?;
+    }.ok_or_else(|| Diag::new(pos, format!("bind a {tag} to a `$state` variable or a non-key field of a keyed row")).help(format!("write `{binding}={{draft}}` or `{binding}={{row.placement}}`")))?;
     attr.name = property.into();
     attrs.push(crate::parse::Attr {
         pos,
@@ -232,7 +245,7 @@ pub fn check_view(page: &PageFile, params: &[String]) -> Result<Handlers, Diag> 
         return Err(Diag::new(0, "native screens reserve `viewport` for the window size"));
     }
     known.push("viewport".into());
-    walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut checks, None)?;
+    walk(&page.nodes, &state, &mut known, &mut Vec::new(), &mut checks, None, &mut Vec::new())?;
     for (name, pos) in checks.targets {
         if !checks.sources.contains(&name) {
             return Err(Diag::new(pos, format!("this screen has no DataSource named {name}")));
@@ -283,12 +296,13 @@ widgets! {
     "Badge" => ["class"], [], Text;
     "Button" => ["busy", "key", "confirmLeave", "command", "result", "invalidate", "refresh", "profile", "action", "reset", "class", "disabled", "fields", "href", "label", "more"], ["onclick", "onlongpress"], Any;
     "Camera" => ["collection", "accept", "action", "class", "fields", "file", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
+    "Canvas" => ["class", "commands", "label"], [], None;
     "Carousel" => ["class"], [], Any;
     "Chart" => ["class", "kind", "label", "labels", "values"], [], None;
     "Checkbox" => ["class", "label", "value", "disabled", "readonly", "action", "fields"], ["oninput"], None;
     "Confirm" => ["class", "open", "title", "message"], ["oninput", "onconfirm", "oncancel"], None;
     "DatePicker" => ["class", "label", "value", "disabled", "readonly"], ["oninput"], None;
-    "Dialog" => ["class", "open", "title", "confirmLeave"], ["oninput"], Any;
+    "Dialog" => ["class", "open", "title", "confirmLeave"], ["oninput", "ondismiss"], Any;
     "Disclosure" => ["class", "open", "label"], ["oninput"], Any;
     "Divider" => ["class"], [], None;
     "Download" => ["class", "label", "src", "maxBytes"], ["onprogress", "onstatus"], None;
@@ -297,10 +311,13 @@ widgets! {
     "Icon" => ["class", "name", "label"], [], None;
     "Image" => ["alt", "attempt", "class", "collection", "fallback", "scale", "src", "zoom"],
         ["onerror", "onfallback", "oninput"], None;
-    "List" => ["class"], [], Any;
+    "List" => ["class", "scroll"], ["onvisible"], Any;
     "Menu" => ["class", "label"], [], Any;
     "Map" => ["class","label","latitude","longitude","zoom","markers","tiles","attribution"], ["onselect"], None;
     "NativeView" => ["name", "props", "events"], [], None;
+    "Service" => ["name", "props", "events", "identity", "channel"], [], None;
+    "Effect" => ["watch"], ["onrun"], None;
+    "Appearance" => ["navigationBar", "titleMode", "barScheme", "tabBar"], [], None;
     "Overlay" => ["class"], [], Any;
     "Pager" => ["class"], [], Any;
     "PhotoPicker" => ["collection", "accept", "action", "class", "fields", "file", "label", "maxBytes", "name"], ["onfile", "onstatus"], None;
@@ -311,23 +328,24 @@ widgets! {
     "RestorePurchases" => ["class", "label", "product", "action"], ["onstatus"], None;
     "RadioGroup" => ["class", "label", "value", "disabled", "readonly", "options", "labels"], ["oninput"], None;
     "Row" => ["adaptive", "class", "href"], [], Any;
-    "Screen" => ["class", "title", "theme", "collection", "collections", "collectionId", "query", "publication", "sync", "syncState", "live", "shared", "confirmLeave", "messages"], [], Any;
-    "Scroll" => ["class", "horizontal"], [], Any;
+    "RichText" => ["class", "heading", "value"], [], None;
+    "Screen" => ["navigationBar", "titleMode", "barScheme", "tabBar", "class", "title", "theme", "collection", "collections", "collectionId", "query", "publication", "sync", "syncState", "live", "shared", "confirmLeave", "messages"], ["onforeground", "onresume"], Any;
+    "Scroll" => ["class", "horizontal", "scroll"], ["onvisible", "onend"], Any;
     "SearchField" => ["class", "label", "value", "disabled", "readonly", "placeholder"], ["oninput", "onsubmit"], None;
     "Section" => ["class", "title"], [], Any;
     "SegmentedControl" => ["class", "label", "value", "disabled", "readonly", "options", "labels"], ["oninput"], None;
     "Sidebar" => ["class"], [], Any;
     "Detail" => ["class"], [], Any;
     "SplitView" => ["class", "open"], ["oninput"], Any;
-    "Sheet" => ["class", "open", "title", "confirmLeave"], ["oninput"], Any;
-    "Slider" => ["class", "label", "value", "disabled", "readonly", "min", "max", "step"], ["oninput"], None;
+    "Sheet" => ["class", "open", "title", "confirmLeave"], ["oninput", "ondismiss"], Any;
+    "Slider" => ["class", "label", "value", "disabled", "readonly", "min", "max", "step"], ["oninput", "oncommit"], None;
     "Snackbar" => ["class", "open", "message"], ["oninput"], None;
     "Spacer" => ["class"], [], None;
     "Spinner" => ["class", "label"], [], None;
     "Stack" => ["class"], [], Any;
     "Stepper" => ["class", "label", "value", "disabled", "readonly", "min", "max", "step"], ["oninput"], None;
     "SwipeAction" => ["class", "label"], ["onclick"], Any;
-    "Text" => ["class", "selectable", "animate", "format", "value", "currency", "locale", "one", "other", "zero", "two", "few", "many", "message"], ["ontap", "onlongpress"], Text;
+    "Text" => ["class", "selectable", "animate", "format", "value", "currency", "locale", "one", "other", "zero", "two", "few", "many", "message", "abbreviated", "zone", "mode"], ["ontap", "onlongpress"], Text;
     "TextField" => ["class", "kind", "label", "multiline", "placeholder", "rows", "value", "disabled", "readonly", "record", "initial", "error", "focus"], ["oninput", "onsubmit", "onfocus"], None;
     "TimePicker" => ["class", "label", "value", "disabled", "readonly"], ["oninput"], None;
     "Toast" => ["class", "open", "message"], ["oninput"], None;
@@ -400,7 +418,7 @@ fn first_widget(nodes: &[Node]) -> Option<&crate::parse::Element> {
 /// Checks one widget against its closed attribute set.
 ///
 /// `inside` names the widgets around it, outermost first.
-fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[String], inside: &[&'static str], handlers: &mut Handlers) -> Result<&'static Widget, Diag> {
+fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[String], inside: &[&'static str], handlers: &mut Handlers, rows: &[KeyedRow]) -> Result<&'static Widget, Diag> {
     let Some(w) = spec(&e.tag) else {
         return Err(Diag::new(e.pos, format!("`<{}>` is not a native widget", e.tag)).help("use a native widget such as Screen, Stack, Text, Button or Picker, or import a .native.perk component"));
     };
@@ -479,14 +497,20 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
                 continue;
             }
             let steps = handler_steps(js, *pos)?;
-            let assignments = steps.iter().map(|s| check_assign(s, *pos, state, known)).collect::<Result<Vec<_>, _>>()?;
+            let assignments = steps.iter().map(|s| check_assign(s, *pos, state, known, rows)).collect::<Result<Vec<_>, _>>()?;
             let assign = &assignments[0];
-            if !matches!(tag, "NativeView" | "WebView") && matches!(name, "onclick" | "ontap" | "onlongpress" | "onconfirm" | "oncancel" | "onsubmit" | "onplay" | "onpause" | "onended" | "onerror")
+            if !matches!(tag, "NativeView" | "Service" | "WebView") && matches!(name, "onclick" | "ontap" | "onlongpress" | "onconfirm" | "oncancel" | "onsubmit" | "onplay" | "onpause" | "onended" | "onerror" | "onresume" | "ondismiss")
                 && let Some(param) = &assign.param
             {
                 return Err(Diag::new(*pos, format!("`{name}` passes no value, so `({param})` has nothing to hold")).help("write `onclick={() => count += 1}`. `oninput` passes the text in a field"));
             }
             handlers.assignments.insert((e.id, a.name.clone()), assignments);
+            continue;
+        }
+        if name == "delivery" {
+            if !matches!(static_value(&a.value).as_deref(), Some("queue" | "latest" | "drop")) {
+                return Err(Diag::new(e.pos, "delivery must be queue, latest or drop"));
+            }
             continue;
         }
         if !(w.attrs.contains(&name) || tag == "WebView" && name.starts_with("value-")
@@ -497,6 +521,9 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
     }
 
     let has = |n: &str| e.attrs.iter().any(|a| a.name == n);
+    if tag == "Effect" && (!has("watch") || !has("onrun")) {
+        return Err(Diag::new(e.pos, "Effect needs watch and onrun"));
+    }
     match tag {
         "Screen" => {
             let text = |name: &str| e.attrs.iter().find(|a| a.name == name).and_then(|a| static_value(&a.value));
@@ -605,12 +632,12 @@ fn check_widget(e: &crate::parse::Element, state: &[(String, Expr)], known: &[St
             let format = e.attrs.iter().find(|a|a.name=="format").and_then(|a|static_value(&a.value));
             let valid = match format.as_deref(){
                 Some("rich") => true,
-                Some("date" | "number") => has("value"),
+                Some("date" | "number" | "instant" | "relative" | "stamp") => has("value"),
                 Some("currency") => has("value") && has("currency"),
                 Some("plural") => has("value") && has("one") && has("other"),
                 _ => false
             };
-            if !valid {return Err(Diag::new(e.pos,"expected rich text, date, number, currency with code, or plural with one and other forms"))}
+            if !valid {return Err(Diag::new(e.pos,"expected rich text, date, instant, relative, stamp, number, currency with code, or plural with one and other forms"))}
         }
         "Preference" => preference::check(e)?,
         "Image" => {
@@ -648,7 +675,7 @@ fn check_attr(tag: &str, name: &str, value: &AttrValue, pos: usize) -> Result<()
                 return Err(Diag::new(pos, "`fields` takes an object").help("write `fields={{ id: item.id, text: draft }}`. Each name is a form field the action reads"));
             }
         }
-        "selectable" | "animate" if tag == "Text" && matches!(value, AttrValue::Bare) => {}
+        "selectable" | "animate" | "abbreviated" | "zone" if tag == "Text" && matches!(value, AttrValue::Bare) => {}
         "live" if tag == "Screen" && matches!(value, AttrValue::Bare) => {}
         "adaptive" if tag == "Row" && matches!(value, AttrValue::Bare) => {}
         "adaptive" if tag == "Row" => return Err(Diag::new(pos, "write `<Row adaptive>`")),
@@ -706,7 +733,27 @@ struct ScreenChecks {
     targets: Vec<(String, usize)>,
 }
 
-fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, inside: &mut Vec<&'static str>, checks: &mut ScreenChecks, pager: Option<&str>) -> Result<(), Diag> {
+/// One enclosing `{#each}` that a handler can write back into.
+#[derive(Clone)]
+struct KeyedRow {
+    item: String,
+    list: Option<String>,
+    key: Option<String>,
+}
+
+fn keyed_row(expr: &Expr, item: &str, key: &Option<Expr>, state: &[(String, Expr)]) -> KeyedRow {
+    let list = match expr {
+        Expr::Path { root, segs, .. } if segs.is_empty() && state.iter().any(|(n, v)| n == root && matches!(v, Expr::List(_))) => Some(root.clone()),
+        _ => None,
+    };
+    let key = match key {
+        Some(Expr::Path { root, segs, .. }) if root == item && segs.len() == 1 => Some(segs[0].clone()),
+        _ => None,
+    };
+    KeyedRow { item: item.to_owned(), list, key }
+}
+
+fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, inside: &mut Vec<&'static str>, checks: &mut ScreenChecks, pager: Option<&str>, rows: &mut Vec<KeyedRow>) -> Result<(), Diag> {
     for n in nodes {
         match n {
             Node::Text(_) | Node::Html(_) => {}
@@ -724,10 +771,10 @@ fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, insid
             Node::Use { .. } => {}
             Node::Element(e) => {
                 if e.tag.starts_with('\0') {
-                    walk(&e.children, state, known, inside, checks, pager)?;
+                    walk(&e.children, state, known, inside, checks, pager, rows)?;
                     continue;
                 }
-                let w = check_widget(e, state, known, inside, &mut checks.handlers)?;
+                let w = check_widget(e, state, known, inside, &mut checks.handlers, rows)?;
                 if w.name == "Button" && let Some(attr) = e.attrs.iter().find(|a| a.name == "more") {
                     if pager.is_none() || static_value(&attr.value).as_deref() != pager {
                         return Err(Diag::new(e.pos, "`more` must name the enclosing client DataSource and leave its cursor argument to the runtime"));
@@ -746,27 +793,29 @@ fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, insid
                     checks.views.check(e, inside)?;
                 }
                 inside.push(w.name);
-                let walked = walk(&e.children, state, known, inside, checks, pager);
+                let walked = walk(&e.children, state, known, inside, checks, pager, rows);
                 inside.pop();
                 walked?;
             }
             Node::If { branches, els, .. } => {
                 for (_, body) in branches {
-                    walk(body, state, known, inside, checks, pager)?;
+                    walk(body, state, known, inside, checks, pager, rows)?;
                 }
                 if let Some(body) = els {
-                    walk(body, state, known, inside, checks, pager)?;
+                    walk(body, state, known, inside, checks, pager, rows)?;
                 }
             }
-            Node::Each { item, index, body, .. } => {
+            Node::Each { expr, item, index, key, body, .. } => {
                 let n = known.len();
                 known.push(item.clone());
                 if let Some(i) = index {
                     known.push(i.clone());
                 }
+                rows.push(keyed_row(expr, item, key, state));
                 checks.views.loop_depth += 1;
-                walk(body, state, known, inside, checks, pager)?;
+                walk(body, state, known, inside, checks, pager, rows)?;
                 checks.views.loop_depth -= 1;
+                rows.pop();
                 known.truncate(n);
             }
             Node::Source { bind, body, source, args, load, views: options, pos, .. } => {
@@ -780,7 +829,7 @@ fn walk(nodes: &[Node], state: &[(String, Expr)], known: &mut Vec<String>, insid
                 let n = known.len();
                 known.push(bind.clone());
                 checks.views.sources.push((bind.clone(), *load));
-                walk(body, state, known, inside, checks, pager)?;
+                walk(body, state, known, inside, checks, pager, rows)?;
                 checks.views.sources.pop();
                 known.truncate(n);
             }
@@ -816,9 +865,25 @@ fn handler_steps(js: &str, pos: usize) -> Result<Vec<String>, Diag> {
     Ok(steps)
 }
 
-fn check_assign(js: &str, pos: usize, state: &[(String, Expr)], known: &[String]) -> Result<Assign, Diag> {
-    let assign = parse_handler(js, pos)?;
-    if !state.iter().any(|(n, _)| n == &assign.name) {
+fn check_assign(js: &str, pos: usize, state: &[(String, Expr)], known: &[String], rows: &[KeyedRow]) -> Result<Assign, Diag> {
+    let mut assign = parse_handler(js, pos)?;
+    if let Some(field) = assign.field.clone() {
+        let Some(row) = rows.iter().rev().find(|row| row.item == assign.name) else {
+            return Err(Diag::new(pos, format!("`{}.{}` can only be written on a keyed `$state` row", assign.name, field)).help("bind a non-key field inside `{#each rows as row (row.id)}`"));
+        };
+        let Some(list) = row.list.clone() else {
+            return Err(Diag::new(pos, "write a field of a keyed `$state` list").help("copy source records into `$state` before editing them"));
+        };
+        let Some(key) = row.key.clone() else {
+            return Err(Diag::new(pos, "a field write needs a stable row key").help("write `{#each rows as row (row.id)}`"));
+        };
+        if field == key {
+            return Err(Diag::new(pos, format!("`{field}` is the row key, so it cannot be edited")).help("keep the key stable and bind a different field"));
+        }
+        assign.key_value = Some(Expr::Path { root: row.item.clone(), segs: vec![key.clone()], pos });
+        assign.key = Some(key);
+        assign.name = list;
+    } else if !state.iter().any(|(n, _)| n == &assign.name) {
         return Err(Diag::new(pos, format!("`{}` is not `$state`", assign.name)).help("a native handler can only assign a `$state` variable declared in this view"));
     }
     if let Some(param) = &assign.param
@@ -873,14 +938,16 @@ const STYLE_WORDS: &[(&str, &[&str])] = &[
     ("role", &["title", "heading", "body", "caption"]),
     ("color", &["primary", "secondary", "accent", "danger", "success", "inverse"]),
     ("background", &["none", "surface", "raised", "accent", "danger", "success"]),
+    ("background-end", &["none", "surface", "raised", "accent", "danger", "success"]),
+    ("gradient", &["top", "bottom", "leading", "trailing", "topLeading", "topTrailing", "bottomLeading", "bottomTrailing"]),
     ("weight", &["regular", "medium", "bold"]),
     ("decoration", &["none", "strikethrough", "underline"]),
 ];
 
 /// Properties whose value is one number.
-const STYLE_SIZES: &[&str] = &["gap", "grow", "radius", "width", "max-width", "height"];
+const STYLE_SIZES: &[&str] = &["gap", "grow", "radius", "width", "max-width", "height", "opacity"];
 
-const STYLE_HELP: &str = "native styles take `padding`, `gap`, `align`, `justify`, `grow`, `width`, `max-width`, `height`, `role`, `color`, `background`, `weight`, `decoration` and `radius`";
+const STYLE_HELP: &str = "native styles take `padding`, `gap`, `align`, `justify`, `grow`, `width`, `max-width`, `height`, `opacity`, `role`, `color`, `background`, `background-end`, `gradient`, `weight`, `decoration` and `radius`";
 
 /// Native `<style>`: one widget, or a widget plus a class. Not CSS.
 pub fn check_style(css: &str, base: usize) -> Result<(), Diag> {
@@ -1010,7 +1077,11 @@ fn style_value(name: &str, value: &str, at: usize) -> Result<(&'static str, Styl
         return Ok(("padding", StyleValue::Edges(edges)));
     }
     if let Some(prop) = STYLE_SIZES.iter().find(|p| **p == name) {
-        return Ok((prop, StyleValue::Num(style_number(name, value, at)?)));
+        let n = style_number(name, value, at)?;
+        if *prop == "opacity" && !(0.0..=1.0).contains(&n) {
+            return Err(Diag::new(at, "`opacity` is a number from 0 to 1").help("write `opacity: 0.45;`"));
+        }
+        return Ok((prop, StyleValue::Num(n)));
     }
     let Some((prop, words)) = STYLE_WORDS.iter().find(|(p, _)| *p == name) else {
         return Err(Diag::new(at, format!("`{name}` is not a native style property")).help(STYLE_HELP));
@@ -1018,8 +1089,8 @@ fn style_value(name: &str, value: &str, at: usize) -> Result<(&'static str, Styl
     match words.iter().find(|w| **w == value) {
         Some(word) => Ok((prop, StyleValue::Word(word))),
         None => {
-            let what = if matches!(*prop, "color" | "background") { format!("`{prop}` takes a named colour, not `{value}`") } else { format!("`{prop}: {value}` is not a value `{prop}` takes") };
-            let why = if matches!(*prop, "color" | "background") { " Each phone gives a name its own light and dark colour" } else { "" };
+            let what = if matches!(*prop, "color" | "background" | "background-end") { format!("`{prop}` takes a named colour, not `{value}`") } else { format!("`{prop}: {value}` is not a value `{prop}` takes") };
+            let why = if matches!(*prop, "color" | "background" | "background-end") { " Each phone gives a name its own light and dark colour" } else { "" };
             Err(Diag::new(at, what).help(format!("`{prop}` is {}.{why}", listed(words).replace(" and ", " or "))))
         }
     }
@@ -1273,7 +1344,11 @@ fn handler_json(assign: &Assign, ty: Option<NativeType>) -> String {
     let expr = assign.expr.as_ref().map(expr_json).unwrap_or_else(|| "null".into());
     let param = assign.param.as_deref().map(|p| format!(",\"param\":{}", jstr(p))).unwrap_or_default();
     let ty = ty.map(|t| format!(",\"inputType\":{}", t.schema())).unwrap_or_default();
-    format!("{{\"set\":{},\"op\":{},\"expr\":{expr}{param}{ty}}}", jstr(&assign.name), jstr(assign.op))
+    let row = match (&assign.field, &assign.key, &assign.key_value) {
+        (Some(field), Some(key), Some(key_value)) => format!(",\"field\":{},\"key\":{},\"keyValue\":{}", jstr(field), jstr(key), expr_json(key_value)),
+        _ => String::new(),
+    };
+    format!("{{\"set\":{},\"op\":{},\"expr\":{expr}{param}{ty}{row}}}", jstr(&assign.name), jstr(assign.op))
 }
 
 fn node_json(breakpoints: NativeBreakpoints, handlers: &Handlers, n: &Node) -> Result<Option<String>, Diag> {
@@ -1305,19 +1380,26 @@ fn node_json(breakpoints: NativeBreakpoints, handlers: &Handlers, n: &Node) -> R
                 match &a.value {
                     AttrValue::Handler { .. } => {
                         let key = (e.id, a.name.clone());
-                        if let Some(call) = handlers.calls.get(&key) {
-                            on.push(format!("{}:{call}", jstr(a.name.trim_start_matches("on"))));
-                            continue;
-                        }
-                        let steps = &handlers.assignments[&key];
                         let event = a.name.strip_prefix("on").unwrap_or(&a.name);
                         let ty = contract.as_ref().and_then(|c| c.events.get(event)).cloned()
                             .or_else(|| match (e.tag.as_str(), event) {
-                                ("Download" | "FilePicker", "progress") | ("Audio", "timeupdate" | "durationchange" | "seeked" | "progress") | ("Image", "input") => Some(NativeType::Number),
-                                ("TextField", "focus") => Some(NativeType::Boolean),
+                                ("Download" | "FilePicker", "progress") | ("Audio", "timeupdate" | "durationchange" | "seeked" | "progress") | ("Image", "input") | ("Slider", "commit") => Some(NativeType::Number),
+                                ("TextField", "focus") | ("Screen", "foreground") | ("Scroll", "end") => Some(NativeType::Boolean),
+                                ("List" | "Scroll", "visible") => Some(NativeType::String),
                                 (_, "input") => controls::input_type(&e.tag),
                                 _ => None,
                             });
+                        if let Some(call) = handlers.calls.get(&key) {
+                            let mut call = call.clone();
+                            if call.get("param").is_some()
+                                && let Some(ty) = &ty
+                            {
+                                call["inputType"] = ty.schema();
+                            }
+                            on.push(format!("{}:{call}", jstr(event)));
+                            continue;
+                        }
+                        let steps = &handlers.assignments[&key];
                         let mut handlers = Vec::new();
                         for step in steps {
                             handlers.push(handler_json(step, ty.clone()));
@@ -1501,9 +1583,20 @@ mod tests {
     }
 
     #[test]
+    fn keyed_row_fields_can_be_bound() {
+        let src = r#"<script>let rows = $state([{ id: "a", placement: "2" }])</script>
+<Screen>{#each rows as row (row.id)}<TextField label="Place" bind:value={row.placement} />{/each}</Screen>"#;
+        crate::tests::compile_tree("keyed-bind", &[("index.native.perk", src)]).unwrap();
+        let bad = r#"<script>let rows = $state([{ id: "a", placement: "2" }])</script>
+<Screen>{#each rows as row (row.id)}<TextField label="Place" bind:value={row.id} />{/each}</Screen>"#;
+        let err = crate::tests::compile_tree("keyed-key", &[("index.native.perk", bad)]).unwrap_err();
+        assert!(err.contains("row key"), "{err}");
+    }
+
+    #[test]
     fn text_field_bindings_require_one_writable_target() {
         for (attrs, message) in [
-            ("bind:value={draft.name}", "single `$state`"),
+            ("bind:value={draft.name}", "keyed `$state` row"),
             ("bind:value={other}", "not `$state`"),
             ("bind:value={draft} value={draft}", "already sets"),
             ("bind:value={draft} oninput={(s) => draft = s}", "already sets"),
@@ -1525,6 +1618,8 @@ mod tests {
         assert!(parse_handler("count++", 0).is_ok());
         let typed = parse_handler("(text) => draft = text", 0).unwrap();
         assert_eq!((typed.name.as_str(), typed.param.as_deref()), ("draft", Some("text")));
+        let row = parse_handler("(text) => row.placement = text", 0).unwrap();
+        assert_eq!((row.name.as_str(), row.field.as_deref(), row.param.as_deref()), ("row", Some("placement"), Some("text")));
         assert_eq!(ok.param, None);
         assert!(parse_handler("(a, b) => draft = a", 0).is_err());
         assert!(parse_handler("text => draft = text", 0).is_err());

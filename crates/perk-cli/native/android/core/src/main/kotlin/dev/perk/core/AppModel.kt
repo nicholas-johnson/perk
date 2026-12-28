@@ -65,6 +65,8 @@ class AppModel(
     /** Opens a URL outside the app. The activity sets this. */
     var resetDeviceSessions: () -> Unit = {}
     private fun resetServices() {
+        profileServices.reset()
+        stack.forEach { it.closeServices() }
         resetDeviceSessions()
         collections.values.forEach { it.lock() }
         collections.clear()
@@ -76,6 +78,17 @@ class AppModel(
             open(path,current)
     }
     var deviceAction: suspend (String, List<Json>) -> Json = { _, _ -> outcome("unavailable") }
+    var serviceForeground = true
+        set(value) {
+            if (field == value) return
+            field = value
+            stack.lastOrNull()?.updateServices()
+        }
+    val applicationServices = ServiceStore()
+    val profileServices = ServiceStore()
+    var makeService: ((AppModel, ScreenSession, String) -> ServiceBinding?)? = null
+    var platformHost: java.lang.ref.WeakReference<Any>? = null
+    val sessionActions = mutableMapOf<String, suspend (ScreenSession, Json) -> Json>()
     val nativeActions = mutableMapOf<String, suspend (Json) -> Json>()
     var openUrl: (String) -> Unit = {}
 
@@ -274,6 +287,9 @@ class AppModel(
 
     /** Stops every request the app is waiting for. */
     fun close() {
+        stack.forEach { it.closeServices() }
+        profileServices.reset()
+        applicationServices.reset()
         scope.cancel()
     }
 

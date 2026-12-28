@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.NavigationBar
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,13 +41,14 @@ internal fun AppModel.receive(intent: Intent) {
 @Composable
 internal fun TabLayout(app: AppModel, index: Int, screen: @Composable () -> Unit) {
     val tabs = app.config.navigation.tabs
-    if (tabs.isEmpty()) {
+    val view = app.view.collectAsState().value.stack.last().view.collectAsState().value
+    if (tabs.isEmpty() || view.appearance("tabBar") == "hidden") {
         screen()
         return
     }
     Column {
         Box(Modifier.fillMaxWidth().weight(1f)) { screen() }
-        NavigationBar {
+        NavigationBar(containerColor = barColors(view).surface, contentColor = barColors(view).onSurface) {
             for ((i, tab) in tabs.withIndex()) {
                 NavigationBarItem(
                     selected = i == index,

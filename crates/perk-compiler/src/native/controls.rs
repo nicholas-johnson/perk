@@ -235,6 +235,13 @@ pub(super) fn check(e: &Element, state: &[(String, Expr)], inside: &[&str]) -> R
             require("src")?;
             require("alt")?;
         }
+        "Canvas" => {
+            require("label")?;
+            require("commands")?;
+        }
+        "RichText" => {
+            require("value")?;
+        }
         "Chart" => {
             require("label")?;
             let values = require("values")?;

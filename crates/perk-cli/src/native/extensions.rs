@@ -16,21 +16,22 @@ pub(super) struct Extensions {
     pub permissions: String,
 }
 
-fn visit(node: &Value, contracts: &mut BTreeMap<String, NativeContract>) -> Result<(), String> {
+fn visit(node: &Value, contracts: &mut BTreeMap<String, (NativeContract, bool)>) -> Result<(), String> {
     match node {
         Value::Object(fields) => {
-            if node["widget"] == "NativeView" && fields.contains_key("attrs") {
+            let service = node["widget"] == "Service";
+            if (service || node["widget"] == "NativeView") && fields.contains_key("attrs") {
                 let literal = |name: &str| node["attrs"][name]["lit"].as_str().unwrap_or("");
                 let c =
                     NativeContract::parse(literal("name"), literal("props"), literal("events"))?;
                 let key = c.name.to_ascii_lowercase();
-                if contracts.get(&key).is_some_and(|prev| prev != &c) {
+                if contracts.get(&key).is_some_and(|(prev, kind)| prev != &c || *kind != service) {
                     return Err(format!(
                         "conflicting NativeView declarations for {}",
                         c.name
                     ));
                 }
-                contracts.insert(key, c);
+                contracts.insert(key, (c, service));
             }
             for child in fields.values() {
                 visit(child, contracts)?;
@@ -84,6 +85,7 @@ impl Extensions {
         let mut files = Vec::new();
         let mut types = String::new();
         let mut cases = String::new();
+        let mut services = String::new();
         let support = match target {
             Target::Ios => &project.config.native.ios_support,
             Target::Android => &project.config.native.android_support,
@@ -105,12 +107,14 @@ impl Extensions {
             }
             files.push((format!("AppSupport_{name}"), read(&dir, name)?));
         }
-        for c in contracts.values() {
+        for (c, service) in contracts.values() {
             let name = format!("{}.{ext}", c.name);
-            files.push((format!("AppView_{name}"), read(&dir, &name)?));
+            let prefix = if *service { "AppService" } else { "AppView" };
+            files.push((format!("{prefix}_{name}"), read(&dir, &name)?));
+            let output = if *service { &mut services } else { &mut cases };
             match target {
-                Target::Ios => swift(c, &mut types, &mut cases),
-                Target::Android => kotlin(c, &mut types, &mut cases),
+                Target::Ios => swift(c, &mut types, output, *service),
+                Target::Android => kotlin(c, &mut types, output, *service),
             }
         }
         let permissions = if (!contracts.is_empty() || !support.is_empty()) && dir.join(permissions).exists() {
@@ -123,6 +127,7 @@ impl Extensions {
             template
                 .replace("// App actions", if names.contains("perkactions") { "configurePerkActions(app)" } else { "" })
                 .replace("// App input types", &types)
+                .replace("// App services", &services)
                 .replace("// App registrations", &cases),
         ));
         Ok(Self { files, permissions })
@@ -243,7 +248,7 @@ fn binding(
     }
 }
 
-fn swift(c: &NativeContract, types: &mut String, cases: &mut String) {
+fn swift(c: &NativeContract, types: &mut String, cases: &mut String, service: bool) {
     let name = &c.name;
     let mut fields = String::new();
     let mut args = Vec::new();
@@ -282,6 +287,13 @@ fn swift(c: &NativeContract, types: &mut String, cases: &mut String) {
     }
     types.push_str(&format!("struct Perk{name} {{\n{fields}}}\n"));
     cases.push_str(&format!("case \"{name}\":\n"));
+    if service {
+        let guard = if checks.is_empty() { String::new() } else {
+            format!("guard {} else {{ return nil }}", checks.join(", "))
+        };
+        cases.push_str(&format!("    return {name}().bind(app, session) {{ w, emit in\n        {guard}\n        return Perk{name}({})\n    }}\n", args.join(", ")));
+        return;
+    }
     let view = format!("{name}(input: Perk{name}({}))", args.join(", "));
     if checks.is_empty() {
         cases.push_str(&format!("            {view}\n"));
@@ -293,12 +305,15 @@ fn swift(c: &NativeContract, types: &mut String, cases: &mut String) {
     }
 }
 
-fn kotlin(c: &NativeContract, types: &mut String, cases: &mut String) {
+fn kotlin(c: &NativeContract, types: &mut String, cases: &mut String, service: bool) {
     let name = &c.name;
     let mut fields = String::new();
     let mut args = Vec::new();
     let mut checks = Vec::new();
     cases.push_str(&format!("\"{name}\" -> {{\n"));
+    if service {
+        cases.push_str(&format!("            {name}().bind(app, session) {{ w, emit ->\n"));
+    }
     for (key, t) in &c.props {
         let b = binding(
             t,
@@ -335,6 +350,14 @@ fn kotlin(c: &NativeContract, types: &mut String, cases: &mut String) {
         }
     }
     types.push_str(&format!("internal class Perk{name}(\n{fields})\n"));
+    if service {
+        let value = format!("Perk{name}({})", args.join(", "));
+        let body = if checks.is_empty() { value } else {
+            format!("if ({}) {value} else null", checks.join(" && "))
+        };
+        cases.push_str(&format!("                {body}\n            }}\n        }}\n"));
+        return;
+    }
     let view = format!("{name}(Perk{name}({}))", args.join(", "));
     if checks.is_empty() {
         cases.push_str(&format!("                {view}\n"));
@@ -535,10 +558,8 @@ mod tests {
         assert!(text(&manifest).contains("USE_BIOMETRIC"));
         assert!(text(&manifest).contains("PerkSessionService"));
         assert!(text(&manifest).contains("ReminderReceiver"));
-        for name in ["Emphasis", "RingDrawing"] {
-            assert!(swift.join(format!("AppView_{name}.swift")).is_file());
-            assert!(kotlin.join(format!("AppView_{name}.kt")).is_file());
-        }
+        assert!(swift.join("CanvasWidget.swift").is_file());
+        assert!(kotlin.join("CanvasWidget.kt").is_file());
         assert!(text(&info).contains("NSCameraUsageDescription"));
         for flag in ["PERK_CAMERA", "PERK_PLAYBACK", "PERK_PHOTO"] {
             assert!(text(&ios.join("Perk/Package.swift")).contains(flag));

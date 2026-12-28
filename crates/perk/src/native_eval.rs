@@ -54,6 +54,19 @@ fn text(s: &str) -> Val {
     Val::Str(Cow::Owned(s.to_owned()))
 }
 
+fn event_value(handler: &Value, value: &str) -> Val {
+    match handler["inputType"].as_str() {
+        Some("boolean") => value.parse().map(Val::Bool).unwrap_or(Val::Undefined),
+        Some("number") => value
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(Val::Num)
+            .unwrap_or(Val::Undefined),
+        _ => text(value),
+    }
+}
+
 /// A value from plain JSON, as a source's data arrives.
 pub fn from_json(v: &Value) -> Val {
     match v {
@@ -288,6 +301,9 @@ pub fn assign(handler: &Value, scope: &Scope, value: Option<&str>) -> Option<(St
         bindings,
     };
     let rhs = || eval(&handler["expr"], &inner);
+    if let Some(field) = handler.get("field").and_then(Value::as_str) {
+        return assign_row(handler, &inner, &name, field, rhs);
+    }
     let number = |f: fn(f64, f64) -> f64| Val::Num(f(current.to_number(), rhs().to_number()));
     let next = match handler.get("op")?.as_str()? {
         "=" => rhs(),
@@ -300,6 +316,49 @@ pub fn assign(handler: &Value, scope: &Scope, value: Option<&str>) -> Option<(St
         _ => return None,
     };
     Some((name, next))
+}
+
+/// Writes one non-key field of the keyed `$state` row named by `keyValue`.
+fn assign_row(handler: &Value, scope: &Scope, name: &str, field: &str, rhs: impl Fn() -> Val) -> Option<(String, Val)> {
+    let key = handler.get("key")?.as_str()?;
+    let key_value = eval(&handler["keyValue"], scope);
+    let wanted = key_value.to_text();
+    if wanted.is_empty() {
+        return None;
+    }
+    let Val::List(mut items) = scope.lookup(name) else {
+        return None;
+    };
+    let mut found = None;
+    for (i, item) in items.iter().enumerate() {
+        if item.get(key).to_text() == wanted {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(i);
+        }
+    }
+    let i = found?;
+    let Val::Obj(mut fields) = items[i].clone() else {
+        return None;
+    };
+    let current = items[i].get(field);
+    let number = |f: fn(f64, f64) -> f64| Val::Num(f(current.to_number(), rhs().to_number()));
+    let next = match handler.get("op")?.as_str()? {
+        "=" => rhs(),
+        "+=" => js::add(&current, &rhs()),
+        "-=" => number(|a, b| a - b),
+        "*=" => number(|a, b| a * b),
+        "/=" => number(|a, b| a / b),
+        _ => return None,
+    };
+    if let Some((_, slot)) = fields.iter_mut().find(|(k, _)| k.as_ref() == field) {
+        *slot = next;
+    } else {
+        fields.push((std::borrow::Cow::Owned(field.to_owned()), next));
+    }
+    items[i] = Val::Obj(fields);
+    Some((name.to_owned(), Val::List(items)))
 }
 
 /// What a `<DataSource>` has to show.
@@ -332,6 +391,8 @@ struct Bound {
 pub struct Resolved {
     /// Widgets and text, top down.
     pub tree: Vec<Value>,
+    /// Live, nonvisual subscriptions, distinct from the layout tree.
+    pub services: Vec<Value>,
     /// Every `<DataSource>` the tree reached, with its arguments.
     pub sources: Vec<Value>,
     handlers: BTreeMap<(String, String), Bound>,
@@ -475,6 +536,11 @@ impl Screen {
             let f = &self.document["functions"][name];
             let Some(steps) = f["steps"].as_array() else { return false };
             let mut locals: Vec<_> = bound.bindings.iter().filter(|(key, _)| key == "#" || key.starts_with('@')).cloned().collect();
+            let mut bindings = bound.bindings.clone();
+            if let Some(param) = bound.handler["param"].as_str() {
+                let Some(input) = value else { return false };
+                bindings.push((param.to_owned(), event_value(&bound.handler, input)));
+            }
             for (i, p) in f["params"].as_array().into_iter().flatten().enumerate() {
                 let (Some(label),Some(ty)) = (p["name"].as_str(),p["type"].as_str()) else { return false };
                 let arg = if bound.handler["eventInput"] == true {
@@ -485,7 +551,7 @@ impl Screen {
                         _ => text(input),
                     }
                 } else {
-                    eval(&bound.handler["args"][i], &Scope {state:&updated, params:&self.params, bindings:bound.bindings.clone()})
+                    eval(&bound.handler["args"][i], &Scope {state:&updated, params:&self.params, bindings:bindings.clone()})
                 };
                 if !matches!((ty,&arg),("boolean",Val::Bool(_))|("string",Val::Str(_))|("number",Val::Num(_))|("object",Val::Obj(_))|("list",Val::List(_))) { return false; }
                 locals.push((label.into(),arg));
@@ -726,7 +792,11 @@ impl Resolver<'_> {
             bindings.pop();
         } else if let Some(widget) = node.get("widget").and_then(Value::as_str) {
             let resolved = self.widget(widget, node, bindings, path);
-            out.push(Piece::Node(resolved));
+            if matches!(widget, "Service" | "Effect" | "Appearance") {
+                self.out.services.push(resolved);
+            } else {
+                out.push(Piece::Node(resolved));
+            }
         }
     }
 
@@ -747,11 +817,11 @@ impl Resolver<'_> {
             } else {
                 match self.eval(value, bindings) {
                     v if widget == "Preference" && name == "value" => Some(Value::String(v.to_text().into_owned())),
-                    v if name == "markers" || name == "values" => Some(to_tagged(&v)),
+                    v if name == "markers" || name == "values" || name == "commands" => Some(to_tagged(&v)),
                     Val::List(values) if (name == "options" || name == "labels") && values.iter().all(|v| matches!(v, Val::Str(_))) => {
                         Some(Value::Array(values.iter().map(to_tagged).collect()))
                     }
-                    v if widget == "NativeView" && name.starts_with("value-") => match v {
+                    v if matches!(widget, "NativeView" | "Service") && name.starts_with("value-") => match v {
                         Val::Num(n) if n.is_finite() => Some(json!(n)),
                         Val::Bool(b) => Some(Value::Bool(b)),
                         Val::Str(s) => Some(Value::String(s.to_string())),
@@ -934,6 +1004,50 @@ mod tests {
         assert_eq!(chart["attrs"]["labels"], json!(["Mon", "Tue", "Wed"]));
         assert_eq!(chart["attrs"]["kind"], "bars");
         assert_eq!(chart["attrs"]["label"], "Opens");
+    }
+
+    #[test]
+    fn named_scroll_end_reads_the_event_parameter() {
+        let document = json!({
+            "v": 2,
+            "functions": {
+                "threadEnd": {
+                    "async": false,
+                    "params": [{ "name": "atEnd", "type": "boolean" }],
+                    "result": "void",
+                    "steps": [{ "set": "more", "op": "=", "expr": { "not": { "path": ["atEnd"] } } }]
+                }
+            },
+            "state": { "more": { "bool": false } },
+            "style": [],
+            "tree": [{
+                "widget": "Screen",
+                "attrs": {},
+                "on": {},
+                "children": [{
+                    "widget": "Scroll",
+                    "attrs": {},
+                    "on": {
+                        "end": {
+                            "run": "threadEnd",
+                            "args": [{ "path": ["atEnd"] }],
+                            "eventInput": false,
+                            "param": "atEnd",
+                            "inputType": "boolean"
+                        }
+                    },
+                    "children": []
+                }]
+            }]
+        });
+        let mut screen = Screen::open(&document, &BTreeMap::new()).unwrap();
+        let resolved = screen.resolve(&[]);
+        let id = resolved.tree[0]["children"][0]["id"].as_str().unwrap().to_owned();
+        assert!(screen.dispatch(&resolved, &id, "end", Some("true")));
+        assert_eq!(screen.state["more"], Val::Bool(false));
+        let resolved = screen.resolve(&[]);
+        assert!(screen.dispatch(&resolved, &id, "end", Some("false")));
+        assert_eq!(screen.state["more"], Val::Bool(true));
     }
 
     #[test]

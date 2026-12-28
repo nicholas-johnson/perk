@@ -89,7 +89,7 @@ sealed class ResolvedNode {
 }
 
 /** A handler attached to a resolved widget, with the names around it. */
-internal class Bound(val handler: Json, val bindings: List<Pair<String, Val>>,val actionKey:String?=null,val busy:String?=null)
+internal class Bound(val handler: Json, val bindings: List<Pair<String, Val>>,val actionKey:String?=null,val busy:String?=null, val delivery:String = "drop")
 
 /** A screen as it is drawn now. */
 class Resolved internal constructor(
@@ -104,6 +104,7 @@ class Resolved internal constructor(
     internal val reusedRows: Int = 0,
     internal val visitedRows: Int = 0,
     internal val renderedRows: Int = 0,
+    val services: List<ResolvedNode.Widget> = emptyList(),
 ) {
     internal fun handler(id: String): Bound? {
         val start = id.indexOf('[')
@@ -218,7 +219,7 @@ class Screen(val document: Json, val params: Map<String, String>) {
             state = state - key
         }
         for (key in r.active) if (key !in mounts) mounts[key] = Any()
-        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers, r.lists, r.reusedLists, r.rows, r.reusedRows, r.visitedRows, r.renderedRows)
+        return Resolved(tree, r.sources.sortedWith { a, b -> compareUtf8(a.name, b.name) }, r.handlers, r.lists, r.reusedLists, r.rows, r.reusedRows, r.visitedRows, r.renderedRows, r.services)
     }
 
     /**
@@ -305,13 +306,14 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
     var reusedRows = 0
     var visitedRows = 0
     var renderedRows = 0
+    val services = mutableListOf<ResolvedNode.Widget>()
     val rows = mutableMapOf<String, Map<String, ResolvedRow>>()
 
     // Only cache keyed rows without scoped mounts, presentations or sources.
     private fun rowInputs(node: Json?, excluding: String? = null): List<Json>? {
         val inputs = mutableListOf<Json>(Json.Num(width.toDouble()))
         fun collect(n:Json): Boolean {
-            if (n["scope"]!=null || n["source"]!=null || n["widget"]?.string in listOf("Dialog","Disclosure","Sheet","List")) return false
+            if (n["scope"]!=null || n["source"]!=null || n["widget"]?.string in listOf("Dialog","Disclosure","Sheet","List","Service","Effect","Appearance")) return false
             if (excluding != null && (n["widget"]?.string == "Preference" || n["attrs"]?.get("record") != null)) return false
             n["path"]?.array?.firstOrNull()?.string?.let {
                 if (it == excluding) return false
@@ -322,7 +324,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         return if(node!=null && collect(node)) inputs else null
     }
     private fun depends(node: Json): Boolean {
-        if (node["scope"] != null || node["widget"]?.string in listOf("Sheet","Dialog","Disclosure") || node["path"]?.array?.firstOrNull()?.string in changed) return true
+        if (node["scope"] != null || node["widget"]?.string in listOf("Sheet","Dialog","Disclosure","Service","Effect","Appearance") || node["path"]?.array?.firstOrNull()?.string in changed) return true
         return node.array?.any(::depends) == true || node.obj?.values?.any(::depends) == true
     }
     val sources = ArrayList<SourceRequest>()
@@ -462,7 +464,8 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
             if (resolved.children is IndexedRows && prior?.first?.children === resolved.children &&
                 prior.first == resolved) resolved = prior.first
             if (cacheable) lists[path] = resolved to sources.drop(count)
-            out.add(Piece.Node(resolved))
+            if (widget in listOf("Service","Effect","Appearance")) services.add(resolved)
+            else out.add(Piece.Node(resolved))
         }
     }
 
@@ -552,13 +555,13 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
                     attrs[name] = Json.Str(v.text)
                     continue
                 }
-                if (name == "markers" || name == "values") { attrs[name] = v.json(); continue }
+                if (name == "markers" || name == "values" || name == "commands") { attrs[name] = v.json(); continue }
                 if ((name == "options" || name == "labels") && v is Val.Arr && v.items.all { it is Val.Str } &&
                     widget in setOf("Picker", "SegmentedControl", "RadioGroup", "Chart")) {
                     attrs[name] = Json.Arr(v.items.map { Json.Str(it.text) })
                     continue
                 }
-                if (widget == "NativeView" && name.startsWith("value-")) {
+                if ((widget == "NativeView" || widget == "Service") && name.startsWith("value-")) {
                     when (v) {
                         is Val.Num -> if (v.value.isFinite()) attrs[name] = Json.Num(v.value)
                         is Val.Str -> attrs[name] = Json.Str(v.value)
@@ -601,7 +604,7 @@ private class Resolver(val screen: Screen, val data: List<DataEntry>, val width:
         val on = ArrayList<String>()
         for ((event, handler) in node["on"]?.obj ?: emptyMap()) {
             on.add(event)
-            handlers["$path $event"] = Bound(handler, bindings.toList(),attrs["key"]?.string,attrs["busy"]?.string?.let {Scope(screen.state,screen.params,bindings).slot(it)})
+            handlers["$path $event"] = Bound(handler, bindings.toList(),attrs["key"]?.string,attrs["busy"]?.string?.let {Scope(screen.state,screen.params,bindings).slot(it)}, attrs["delivery"]?.string ?: if (widget in listOf("Service","Effect","WebView")) "queue" else "drop")
         }
         on.sort()
 

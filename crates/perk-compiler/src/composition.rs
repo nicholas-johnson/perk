@@ -110,7 +110,7 @@ pub fn extract_props(src: &mut String, base: usize) -> Result<Props, Diag> {
         return Ok(props);
     }
     let arena = oxc_allocator::Allocator::default();
-    let parsed = oxc_parser::Parser::new(&arena, src, SourceType::mjs()).parse();
+    let parsed = oxc_parser::Parser::new(&arena, src, SourceType::ts()).parse();
     let mut range = None;
     for stmt in &parsed.program.body {
         let Statement::VariableDeclaration(decl) = stmt else {

@@ -673,7 +673,7 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
     // Resolve public keys before substitution so swaps such as { a: b, b: a }
     // never overwrite one another. Only local names enter the component body.
     let local = |key: String| comp.locals.get(&key).cloned().unwrap_or(key);
-    let provided = provided.into_iter().map(|(k, v)| (local(k), v)).collect();
+    let provided: BTreeMap<_,_> = provided.into_iter().map(|(k, v)| (local(k), v)).collect();
     let callbacks = callbacks.into_iter().map(|(k, v)| (local(k), v)).collect();
     let mut nodes = comp.nodes.clone();
     let native = crate::native::is_native_file(&comp.path);
@@ -686,6 +686,15 @@ fn render_use(name: &str, attrs: &[crate::parse::Attr], children: &[Node], pos: 
             writeln_script(&mut set.scripts.borrow_mut(), &format!("let {name} = $state({});\n", expr_source(init)));
         }
         let mut symbols = locals.clone();
+        // A typed action can write an explicitly bound prop, just like an
+        // inline assignment. Only bind: targets can become writable symbols.
+        for key in &comp.bindable {
+            let local = local(key.clone());
+            if let Some(Expr::Path {root, segs, ..}) = provided.get(&local)
+                && segs.is_empty() {
+                symbols.insert(local, root.clone());
+            }
+        }
         let body = &comp.native_functions;
         if !body.trim().is_empty() {
             let ts = script::tokenize(body, true).unwrap_or_default();

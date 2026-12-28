@@ -69,8 +69,9 @@ class ScreenSession internal constructor(
     val id: String = UUID.randomUUID().toString()
 
     /**
-     * True when the document holds a `<List>` or a `<Scroll>`, which scroll
-     * themselves. Otherwise the screen scrolls as a whole.
+     * True when the document holds a `<List>`, a `<Scroll>`, a `<WebView>`,
+     * or an `<Image zoom>`, which need a bounded screen. Otherwise the
+     * screen scrolls as a whole.
      */
     val scrollsItself: Boolean
 
@@ -103,7 +104,24 @@ class ScreenSession internal constructor(
     val listPositions = mutableMapOf<String, Pair<String, Int>>()
     private var sharedLoaded = false
 
+    val screenServices = ServiceStore()
+    private val subscriptions = ServiceRegistry()
+    private val deliveries = mutableMapOf<String, Job>()
+    private var serviceGeneration = 0
+    fun updateServices() {
+        if (app == null || app.makeService == null || paused || app.view.value.stack.lastOrNull() !== this) return
+        subscriptions.update(state.value.resolved.services, this, app, app.serviceForeground && !app.pollingSuspended, scope)
+    }
+    internal fun closeServices() {
+        serviceGeneration++
+        subscriptions.close()
+        screenServices.reset()
+        val previous = deliveries.values.toList()
+        deliveries.clear()
+        previous.forEach { it.cancel() }
+    }
     internal fun suspendScreen() {
+        updateServices()
         stopPolling()
         if (document?.get("storage") != null) rebuild()
     }
@@ -183,6 +201,7 @@ class ScreenSession internal constructor(
             if (widget == "TextField" && node["attrs"]?.get("initial") != null) initialFields = true
             if (widget == "List") list = true
             if (widget == "List" || (widget == "Scroll" && node["attrs"]?.get("horizontal") == null) || widget == "WebView") scrolls = true
+            if (widget == "Image" && node["attrs"]?.get("zoom") != null) scrolls = true
         }
         hasInitialFields = initialFields
         hasServerSources = server
@@ -235,6 +254,7 @@ class ScreenSession internal constructor(
      */
     fun reload(resetState: Boolean) {
         paused = false
+        if (resetState) closeServices() else updateServices()
         if (screen == null) return
         when (phase) {
             Phase.Ready -> load(resetState, quiet = true)
@@ -257,6 +277,7 @@ class ScreenSession internal constructor(
     }
 
     internal fun deactivate() {
+        closeServices()
         paused = true
         stopPolling()
         refreshing.clear()
@@ -430,32 +451,48 @@ class ScreenSession internal constructor(
                     is Answer.Failed -> if (model.handle(answer.failure, this)) null else outcome("unknown")
                 }
             }
-            "refresh" -> { refresh(target); outcome("success") }
+            "refresh" -> {
+                if (target.isEmpty()) {
+                    refresh()
+                } else {
+                    refresh(target)
+                    val request = state.value.resolved.sources.firstOrNull { it.instance == target }
+                    if (request != null) inFlight[key(request)]?.join()
+                }
+                outcome("success")
+            }
             "navigate" -> { model.open(target, this); outcome("success") }
-            "native" -> model.nativeActions[target]?.invoke(args.last()) ?: outcome("unavailable")
+            "dispatch" -> subscriptions.dispatch(target, args.last())
+            "native" -> model.sessionActions[target]?.invoke(this, args.last()) ?: model.nativeActions[target]?.invoke(args.last()) ?: outcome("unavailable")
             else -> model.deviceAction(effect, args)
         }
     }
 
-    private fun invoke(program: ActionProgram, source: Screen, bound:Bound) {
+    private fun invoke(program: ActionProgram, source: Screen, bound:Bound, id: String) {
         val epoch = client.generation
         val token = client.tokens.token
         val mounts = program.inputs.filter { it.first.startsWith("@") }.associate { it.second.text to source.mounts[it.second.text] }
-        val key = bound.actionKey?.let { "key:$it" } ?: program.key + mounts.values.joinToString { System.identityHashCode(it).toString() }
+        val serviceEpoch = serviceGeneration
+        val lane = bound.actionKey ?: id
+        val prior = deliveries[lane]
+        if (bound.delivery == "latest") prior?.cancel()
+        val key = if (bound.delivery != "drop") UUID.randomUUID().toString() else bound.actionKey?.let { "key:$it" } ?: program.key + mounts.values.joinToString { System.identityHashCode(it).toString() }
         if (paused || !running.add(key)) return
         bound.busy?.let {
             busySlots[key]=it
             source.set(it,Val.Bool(true))
             rebuild(setOf(it))
         }
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val task = scope.launch(start = if (bound.delivery == "drop") CoroutineStart.UNDISPATCHED else CoroutineStart.LAZY) {
             try {
+                if (bound.delivery == "queue") prior?.join()
                 program.run(read = {
-                    source.takeIf { !paused && screen === source &&
+                    source.takeIf { isActive && serviceEpoch == serviceGeneration && !paused && screen === source &&
                         client.generation == epoch && token == client.tokens.token &&
                         mounts.all { (k, v) -> source.mounts[k] === v } }
                 }, write = { name, next -> source.set(name, next); rebuild(setOf(name)) }, effect = ::perform)
             } finally {
+                if (deliveries[lane] === coroutineContext[Job]) deliveries.remove(lane)
                 running.remove(key)
                 busySlots.remove(key)?.let {
                     if (screen===source && it !in busySlots.values) {
@@ -465,15 +502,43 @@ class ScreenSession internal constructor(
                 }
             }
         }
+        if (bound.delivery != "drop") {
+            deliveries[lane] = task
+            task.start()
+        }
     }
 
     /** Runs the handler for [event] on the widget [id], and draws the result. */
     fun send(id: String, event: String, value: String? = null) {
+        deliver(state.value.resolved, id, event, value)
+    }
+
+    fun dismissal(id: String): () -> Unit {
+        val source = screen
+        val epoch = client.generation
+        val token = client.tokens.token
+        val serviceEpoch = serviceGeneration
+        val key = "$id dismiss"
+        val original = state.value.resolved.handler(key) ?: return {}
+        val saved = Resolved(emptyList(), emptyList(), mapOf(key to original))
+        return {
+            scope.launch {
+                kotlinx.coroutines.yield()
+                val current = state.value.resolved
+                if (!paused && serviceEpoch == serviceGeneration && source === screen && app?.view?.value?.stack?.lastOrNull() === this@ScreenSession &&
+                    epoch == client.generation && token == client.tokens.token) {
+                    deliver(if (current.handler(key) == null) saved else current, id, "dismiss", null)
+                }
+            }
+        }
+    }
+
+    private fun deliver(view: Resolved, id: String, event: String, value: String?) {
         val s = screen ?: return
-        val bound = state.value.resolved.handler("$id $event") ?: return
+        val bound = view.handler("$id $event") ?: return
         if (bound.handler["run"] != null) {
-            ActionProgram.bind(bound, s, value)?.let { invoke(it, s, bound) }
-        } else if (s.dispatch(state.value.resolved, id, event, value)) {
+            ActionProgram.bind(bound, s, value)?.let { invoke(it, s, bound, id) }
+        } else if (s.dispatch(view, id, event, value)) {
             val steps = bound.handler["steps"]?.array ?: listOf(bound.handler)
             rebuild(steps.mapNotNull { it["set"]?.string }.toSet())
         }
@@ -718,6 +783,7 @@ class ScreenSession internal constructor(
         entries.removeAll { ('@' in it.source || '[' in it.source) && it.source !in live }
         state.value = state.value.copy(resolved = next, pageError = null)
         if (phase != Phase.Ready || paused) return
+        updateServices()
         schedule(next.sources)
         cancelExcept(next.sources.map(::key).toSet())
         for (request in next.sources) {
@@ -741,6 +807,7 @@ class ScreenSession internal constructor(
     private val paged = mutableSetOf<String>()
 
     internal fun uncover() {
+        updateServices()
         val sources = state.value.resolved.sources
         if (sources.none { key(it) in paged }) return reload(false)
         resumeScreen()

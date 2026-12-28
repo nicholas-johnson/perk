@@ -26,11 +26,13 @@ pub const IOS_CORE: &[(&str, &str)] = embed!("ios/Sources/PerkCore":
     "Route.swift",
     "Screen.swift",
     "Session.swift",
+    "Services.swift",
     "Value.swift",
 );
 
 /// The SwiftUI views. Written to `Perk/Sources/PerkUI`.
 pub const IOS_UI: &[(&str, &str)] = embed!("ios/Sources/PerkUI":
+    "CanvasWidget.swift",
     "ChartWidget.swift",
     "Controls.swift",
     "DeviceActions.swift",
@@ -39,6 +41,7 @@ pub const IOS_UI: &[(&str, &str)] = embed!("ios/Sources/PerkUI":
     "ImageZoom.swift",
     "Media.swift",
     "NativeViews.swift",
+    "NativeServices.swift",
     "PerkApp.swift",
     "PlatformUI.swift",
     "ScreenView.swift",
@@ -68,11 +71,13 @@ pub const ANDROID_CORE: &[(&str, &str)] = embed!("android/core/src/main/kotlin/d
     "Route.kt",
     "Screen.kt",
     "Session.kt",
+    "Services.kt",
     "Val.kt",
 );
 
 /// The Compose views. Written to `dev/perk/ui`.
 pub const ANDROID_UI: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/perk/ui":
+    "CanvasWidget.kt",
     "ChartWidget.kt",
     "Controls.kt",
     "DeviceActions.kt",
@@ -80,6 +85,7 @@ pub const ANDROID_UI: &[(&str, &str)] = embed!("android/ui/src/main/kotlin/dev/p
     "ImageZoom.kt",
     "Media.kt",
     "NativeViews.kt",
+    "NativeServices.kt",
     "NavigationUI.kt",
     "PerkApp.kt",
     "ScreenView.kt",

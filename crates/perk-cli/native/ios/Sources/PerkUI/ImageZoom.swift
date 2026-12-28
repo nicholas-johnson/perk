@@ -33,7 +33,7 @@ struct ZoomImage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(Styled(style: style))
+        .modifier(Styled(style: style, growsByDefault: true))
         .task(id: "\(src)/\(fallback)/\(attempt)") { await load() }
         .accessibilityHidden(alt.isEmpty)
         .accessibilityLabel(alt)

@@ -1300,6 +1300,7 @@ fn native_styles_take_a_closed_vocabulary() {
         ("Stack { padding: 16px; }", "`padding: 16px` is not a number"),
         ("Stack { padding: 1 2 3; }", "`padding` takes one, two or four numbers"),
         ("Stack { gap: wide; }", "`gap: wide` is not a number"),
+        ("Stack { opacity: 2; }", "`opacity` is a number from 0 to 1"),
         ("Stack { align: middle; }", "`align: middle` is not a value `align` takes"),
         ("Card { padding: 8; }", "a native style selector is a widget"),
         ("Text.a.b { role: title; }", "a native style selector is a widget"),

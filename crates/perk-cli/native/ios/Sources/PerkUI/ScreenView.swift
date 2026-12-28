@@ -66,6 +66,12 @@ struct ScreenView: View {
     }
     #endif
 
+    private func appearance(_ key: String) -> String? {
+        if let attr = session.resolved.services.last(where: { $0.widget == "Appearance" && $0.has(key) })?.attr(key) { return attr }
+        guard case .widget(let root) = session.resolved.tree.first else { return nil }
+        return root.attr(key)
+    }
+
     private var screen: some View {
         content
             .background {
@@ -76,6 +82,13 @@ struct ScreenView: View {
                 }
             }
             .navigationTitle(session.title ?? "")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(appearance("titleMode") == "inline" ? .inline : .automatic)
+            .toolbar(appearance("navigationBar") == "hidden" ? .hidden : .automatic, for: .navigationBar)
+            .toolbar(appearance("tabBar") == "hidden" ? .hidden : .automatic, for: .tabBar)
+            .toolbarBackground(["dark", "light"].contains(appearance("barScheme") ?? "") ? .visible : .automatic, for: .navigationBar, .tabBar)
+            .toolbarColorScheme(appearance("barScheme") == "dark" ? .dark : appearance("barScheme") == "light" ? .light : nil, for: .navigationBar, .tabBar)
+            #endif
             .environment(session)
             .environment(focus)
             #if os(macOS)
@@ -115,13 +128,15 @@ struct ScreenView: View {
 
 /// The `<Screen>` widget: a column that fills the screen.
 ///
-/// A screen scrolls as a whole. One that holds a `<List>` or a `<Scroll>`
-/// does not, because those scroll themselves and take the room that is left.
+/// A screen scrolls as a whole. One that holds a `<List>`, a `<Scroll>`,
+/// or an `<Image zoom>` does not, because those need the room that is left.
 struct ScreenBody: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
     @ScaledMetric private var scale: CGFloat = 1
     let session: ScreenSession
+    @State private var wasActive = false
 
     var body: some View {
         let screen = root
@@ -154,7 +169,15 @@ struct ScreenBody: View {
         .tint(theme.color("accent") ?? .accentColor)
         .fontIfSet(theme.font("body"))
         .foregroundStyle(theme.color("primary") ?? .primary)
+        .onChange(of: active, initial: true) { _, visible in
+            guard let screen, screen.handles("foreground") || screen.handles("resume") else { return }
+            if screen.handles("foreground") { session.send(id: screen.id, event: "foreground", value: visible ? "true" : "false") }
+            if visible && !wasActive && screen.handles("resume") { session.send(id: screen.id, event: "resume") }
+            wasActive = visible
+        }
     }
+
+    private var active: Bool { phase == .active && app.stack.last === session }
 
     /// The `<Screen>` at the top of the tree, when it is the only thing there.
     private var root: ResolvedWidget? {

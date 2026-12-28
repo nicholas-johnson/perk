@@ -146,6 +146,7 @@ public enum ResolvedNode: Sendable {
 public struct Resolved: Sendable {
     /// Widgets and text, top down.
     public var tree: [ResolvedNode] = []
+    public var services: [ResolvedWidget] = []
     /// Every `<DataSource>` the tree reached, sorted by name.
     public var sources: [SourceRequest] = []
     var handlers: [String: Bound] = [:]
@@ -175,6 +176,7 @@ struct Bound: Sendable {
     let bindings: [(String, Val)]
     var actionKey:String? = nil
     var busy:String? = nil
+    var delivery: String = "drop"
 }
 
 public struct ScreenError: Error, CustomStringConvertible {
@@ -402,7 +404,7 @@ private struct Resolver {
         func collect(_ n: JSON) -> Bool {
             if let object=n.object {
                 if object["scope"] != nil || object["source"] != nil ||
-                    ["Dialog","Disclosure","Sheet","List"].contains(object["widget"]?.string ?? "") {return false}
+                    ["Dialog","Disclosure","Sheet","List","Service","Effect","Appearance"].contains(object["widget"]?.string ?? "") {return false}
                 if source != nil && (object["widget"]?.string == "Preference" || object["attrs"]?["record"] != nil) { return false }
                 if let name = n["path"]?.array?.first?.string, let value = screen.state[name] {
                     if name == source { return false }
@@ -420,7 +422,7 @@ private struct Resolver {
     private func depends(_ node: JSON) -> Bool {
         switch node {
         case .object(let o):
-            if o["scope"] != nil || ["Sheet","Dialog","Disclosure"].contains(o["widget"]?.string ?? "") { return true }
+            if o["scope"] != nil || ["Sheet","Dialog","Disclosure","Service","Effect","Appearance"].contains(o["widget"]?.string ?? "") { return true }
             if let key = o["path"]?.array?.first?.string, changed.contains(key) { return true }
             return o.values.contains(where: depends)
         case .array(let a): return a.contains(where: depends)
@@ -581,7 +583,11 @@ private struct Resolver {
                 resolved.listSources = Set(self.out.sources.dropFirst(count).map(\.instance))
                 self.out.lists[path] = resolved
             }
-            out.append(.node(.widget(resolved)))
+            if ["Service", "Effect", "Appearance"].contains(widget) {
+                self.out.services.append(resolved)
+            } else {
+                out.append(.node(.widget(resolved)))
+            }
         }
     }
 
@@ -682,7 +688,7 @@ private struct Resolver {
                     attrs[name] = .string(v.text)
                     continue
                 }
-                if name == "markers" || name == "values" {attrs[name] = v.json; continue}
+                if name == "markers" || name == "values" || name == "commands" {attrs[name] = v.json; continue}
                 if (name == "options" || name == "labels"), case .list(let values) = v {
                     let strings = values.compactMap { item -> JSON? in
                         guard case .str(let text) = item else { return nil }
@@ -693,7 +699,7 @@ private struct Resolver {
                         continue
                     }
                 }
-                if widget == "NativeView", name.hasPrefix("value-") {
+                if widget == "NativeView" || widget == "Service", name.hasPrefix("value-") {
                     switch v {
                     case .num(let n) where n.isFinite: attrs[name] = .number(n)
                     case .str(let s): attrs[name] = .string(s)
@@ -749,7 +755,7 @@ private struct Resolver {
         var on: [String] = []
         for (event, handler) in node["on"]?.object ?? [:] {
             on.append(event)
-            out.handlers[path + " " + event] = Bound(handler: handler, bindings: bindings, actionKey:attrs["key"]?.string, busy:attrs["busy"]?.string)
+            out.handlers[path + " " + event] = Bound(handler: handler, bindings: bindings, actionKey:attrs["key"]?.string, busy:attrs["busy"]?.string, delivery: attrs["delivery"]?.string ?? (["Service","Effect","WebView"].contains(widget) ? "queue" : "drop"))
         }
         on.sort()
 

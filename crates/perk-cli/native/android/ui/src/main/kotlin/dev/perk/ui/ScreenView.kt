@@ -25,6 +25,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +44,17 @@ import androidx.compose.ui.unit.dp
 import dev.perk.core.ResolvedNode
 import dev.perk.core.ScreenSession
 import kotlinx.coroutines.launch
+
+internal fun ScreenSession.View.appearance(name: String): String? =
+    resolved.services.lastOrNull { it.widget == "Appearance" && it.has(name) }?.attr(name)
+        ?: (resolved.tree.firstOrNull() as? ResolvedNode.Widget)?.attr(name)
+
+@Composable
+internal fun barColors(view: ScreenSession.View) = when (view.appearance("barScheme")) {
+    "dark" -> androidx.compose.material3.darkColorScheme()
+    "light" -> androidx.compose.material3.lightColorScheme()
+    else -> MaterialTheme.colorScheme
+}
 
 /** One screen of the navigation stack, under its top bar. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,8 +84,12 @@ private fun ThemedScreen(session: ScreenSession, view: ScreenSession.View, root:
     val tools = root?.children?.filterIsInstance<ResolvedNode.Widget>()?.filter { it.widget == "Toolbar" }.orEmpty()
     Scaffold(
         topBar = {
-            if (title != null || showBack || tools.isNotEmpty()) {
+            if (view.appearance("navigationBar") != "hidden" && (title != null || showBack || tools.isNotEmpty())) {
+                val scheme = barColors(view)
                 TopAppBar(
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = scheme.surface, titleContentColor = scheme.onSurface,
+                        navigationIconContentColor = scheme.onSurface, actionIconContentColor = scheme.onSurface),
                     title = { Text(title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     actions = {
                         CompositionLocalProvider(LocalSession provides session, LocalPosting provides view.posting) {
@@ -120,8 +137,9 @@ internal fun Notice(title: String, message: String, action: String? = null, onAc
 /**
  * The `<Screen>` widget: a column that fills the screen.
  *
- * A screen scrolls as a whole. One that holds a `<List>` or a `<Scroll>`
- * does not, because those scroll themselves and take the room that is left.
+ * A screen scrolls as a whole. One that holds a `<List>`, a `<Scroll>`,
+ * a `<WebView>`, or an `<Image zoom>` does not, because those need the
+ * room that is left.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,6 +160,24 @@ private fun ScreenBody(session: ScreenSession, view: ScreenSession.View) {
                 }
             }
         }
+    }
+    val app = LocalApp.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumed by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            resumed = owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val visible = resumed && app.view.collectAsState().value.stack.lastOrNull() === session
+    var wasActive by remember { mutableStateOf(false) }
+    LaunchedEffect(visible, screen?.id) {
+        val root = screen ?: return@LaunchedEffect
+        if (root.handles("foreground")) session.send(root.id, "foreground", if (visible) "true" else "false")
+        if (visible && !wasActive && root.handles("resume")) session.send(root.id, "resume")
+        wasActive = visible
     }
     Box(Modifier.fillMaxSize().background(style.background() ?: MaterialTheme.colorScheme.surface)) {
         if (session.scrollsItself) {

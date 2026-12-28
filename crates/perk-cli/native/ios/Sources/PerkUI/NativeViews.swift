@@ -9,6 +9,12 @@ private func nativeList<T>(_ raw: JSON?, decode: (JSON?) -> T?) -> [T]? {
 }
 
 @MainActor func installCustomActions(_ app: AppModel) {
+    app.makeService = { app, session, name in
+        switch name {
+        // App services
+        default: return nil
+        }
+    }
     // App actions
 }
 
