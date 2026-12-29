@@ -21,13 +21,15 @@ Native screens can now plot a series of numbers, let readers zoom in on a cover 
 </Screen>
 ```
 
-The runtime keeps `values` as numbers. At most 366 points are drawn. Canvas remains available as a `NativeView` when a screen needs custom drawing commands.
+The runtime keeps `values` as numbers. At most 366 points are drawn.
+
+For `Canvas`, `RichText` and screen events, see [Perk 0.22](/docs/perk-0-22/#canvas-and-richtext).
 
 ## Image zoom
 
 Default `<Image>` is unchanged: a fitted picture with no gestures, so a thumbnail in a scrolling list does not steal the drag.
 
-Add `zoom` on a dedicated screen. Pinch scales between 1× and 5×. Pan stays inside the fitted overflow. Double-tap toggles 1× and 2.5×. Changing the view size or `src` resets zoom and pan.
+Add `zoom` on a dedicated screen. The screen fills the viewport so the picture has a bounded stage. Pinch scales between 1× and 5×. Pan stays inside the fitted overflow. Double-tap toggles 1× and 2.5×. Changing the view size or `src` resets zoom and pan.
 
 ```perk partial title=cover.native.perk
 <script>

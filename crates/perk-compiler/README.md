@@ -10,7 +10,7 @@ You call it from your app's `build.rs`:
 
 ```toml
 [build-dependencies]
-perk-compiler = "0.21"
+perk-compiler = "0.23"
 ```
 
 ```rust

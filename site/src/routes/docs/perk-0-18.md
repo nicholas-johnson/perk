@@ -120,7 +120,7 @@ Use named functions in a native screen's `<script>`. Parameters take `string`, `
 | `await $share(text)` | Opens the system share sheet. Android reports presentation. iOS can also report completion or cancellation. |
 | `await $haptic()` | Requests light feedback. |
 | `await $location()` | Requests one foreground reading with `latitude`, `longitude` and `accuracy` in metres. Handle `denied` and `unavailable`. |
-| `await $calendar({ title, start, end })` | Opens an event editor with Unix milliseconds. `presented` does not guarantee the user saved the event. |
+| `await $calendar({ title, start, end })` | Opens an event editor. `start` and `end` take Unix milliseconds. `presented` does not guarantee the user saved the event. [Perk 0.22](/docs/perk-0-22/#screen-sheet-and-list-events) also accepts ISO-8601 strings, a duration in `minutes` instead of `end`, and optional `url`, `notes` and `alarm` fields. Android offers a calendar export if no editor is available. |
 | `await $native("scan", { label }, "code:string")` | Calls an app-supplied action and checks its returned data. |
 
 For an app action, list `PerkActions.swift` under `native.ios_support` and `PerkActions.kt` under `native.android_support`. In the corresponding `native/ios` and `native/android` files, define `configurePerkActions` receiving the host `AppModel`. Register `app.nativeActions["scan"]` with an async Swift or suspending Kotlin function. Accept a JSON object, validate inputs, and return a JSON outcome with `status` and `data`. Use the platform APIs only during the request. Unregistered names report `unavailable`.

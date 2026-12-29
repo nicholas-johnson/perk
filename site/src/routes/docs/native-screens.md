@@ -79,21 +79,36 @@ The [0.19 guide](/docs/perk-0-19/) covers revision checks, attachment transfers,
 
 See the [offline checklist](/docs/perk-0-19/#build-a-checklist) for local collections, ordered activity, conflict review and private access. The [action reference](/docs/perk-0-18/#device-actions) covers location, calendar, copy, sharing, haptics and custom host actions. Use [text formatting and media](/docs/perk-0-18/#text-and-media) for translations, selectable text, gestures and dynamic playback.
 
+## Services and effects
+
+Use `$native` for a single reply, such as a scan result. Use `<Service>` when the device can keep sending events after a command returns. A service has no visual element. Use `<NativeView>` when the platform also needs to draw a control.
+
+The [Flux pattern](/docs/perk-0-23/#the-flux-pattern) keeps the screen in sync with a device. Send a command with `await $dispatch("Player", { action: "play" })`. Let the service report playback progress through a typed event, assign its value to `$state` and render that value. The player remains the source of truth even when a headset changes the position.
+
+- **Target one service.** The command names a mounted service or its `channel`. Give each instance a distinct channel if you mount several players. A missing or ambiguous target returns `unavailable`.
+- **Choose how to handle repeated actions.** Set `delivery="queue"` to preserve order, `delivery="latest"` for a search that supersedes the previous one, or `delivery="drop"` to ignore another tap while a request runs.
+- **Respond to changes.** `<Effect watch={track.id} onrun={() => load(track.id)} />` runs when the screen becomes active and when the watched value changes while active. Avoid writing back to the value you watch.
+
+See [service lifetimes and platform code](/docs/perk-0-22/#native-services) and [replay a service event](/docs/perk-0-23/#test-without-a-phone).
+
 ## Widgets
 
-The compiler checks each widget and its attributes. In Perk 0.10, widget names are built in only in `.native.perk` files. Web pages, layouts and components can import components named `Screen`, `Button` or any other widget name. `DataSource` is available on both targets.
+The compiler checks each widget and its attributes. Widget names are built in only in `.native.perk` files. Web pages, layouts and components can import components named `Screen`, `Button` or any other widget name. `DataSource` is available on both targets.
 
 | Widget | Attributes | What it is |
 | --- | --- | --- |
-| `<Screen>` | `title`, `theme`, `class`, `shared`, `messages`, `confirmLeave`, `collection`, `sync`, `syncState`, `live` | The whole screen, once, around everything else. Its children stack from the top. `title` goes in the navigation bar. |
+| `<Screen>` | `title`, `theme`, `class`, `shared`, `messages`, `confirmLeave`, `collection`, `sync`, `syncState`, `live`, `navigationBar`, `tabBar`, `barScheme`, `titleMode`, `onforeground`, `onresume` | The whole screen, once, around everything else. Its children stack from the top. `title` goes in the navigation bar. `onforeground` reports whether this screen is the top of the stack and the app is active. `onresume` fires when that becomes true. |
 | `<Stack>` | `class` | Children one under another. |
 | `<Row>` | `href`, `class`, `adaptive` | Children side by side. An adaptive row stacks vertically at compact widths or large accessibility text sizes. With `href`, pressing the row opens that screen. |
-| `<Text>` | `class`, `format`, `value`, `message`, `selectable`, `animate`, `ontap`, `onlongpress` | Text and `{expressions}`. It holds no widgets. |
-| `<Image>` | `src`, `alt`, `class`, `collection`, and with `zoom`: `fallback`, `attempt`, `scale`, `bind:scale`, `onerror`, `onfallback` | A picture from the server, a full URL, a collection handle, or a staged file handle. `src` is required. `alt` is what a screen reader says. Add `zoom` to pinch, pan and double-tap between 1× and 5×. `fallback` loads if `src` fails. Change `attempt` to retry. |
-| `<List>` | `class` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. |
-| `<Scroll>` | `class` | Scrolls its children when they are taller than the screen. |
-| `<Button>` | `onclick`, `href`, `action`, `command`, `refresh` or `profile`, plus `disabled`, `label`, `class` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
+| `<Text>` | `class`, `format`, `value`, `message`, `selectable`, `animate`, `ontap`, `onlongpress`, `abbreviated`, `zone`, `mode` | Text and `{expressions}`. It holds no widgets. `format="instant"` reads an ISO-8601 `value`. `format="relative"` and `format="stamp"` read Unix seconds or milliseconds. |
+| `<Image>` | `src`, `alt`, `class`, `collection`, and with `zoom`: `fallback`, `attempt`, `scale`, `bind:scale`, `onerror`, `onfallback` | A picture from the server, a full URL, a collection handle, or a staged file handle. `src` is required. `alt` is what a screen reader says. Add `zoom` to pinch, pan and double-tap between 1× and 5×. A zoom image fills the remaining screen, so keep it off a scrolling page. `fallback` loads if `src` fails. Change `attempt` to retry. |
+| `<List>` | `class`, `scroll`, `onvisible` | A scrolling list with the platform's rows and dividers. Pulling it down loads the screen's data again. `scroll` moves to a row key. `onvisible` reports the first visible row key. |
+| `<Scroll>` | `class`, `scroll`, `onvisible`, `onend` | Scrolls its children when they are taller than the screen. `scroll="end"` or `scroll={"end:" + n}` moves to the end. `onend` reports whether the end is on screen. |
+| `<Button>` | `onclick`, `href`, `action`, `command`, `refresh` or `profile`, plus `disabled`, `label`, `class`, `delivery` | A press. Use `more` for pagination. `label` is what a screen reader says for a button whose content is a symbol. |
 | `<TextField>` | `bind:value`, `value`, `oninput`, `onsubmit`, `record`, `initial`, `error`, `focus`, `onfocus`, `placeholder`, `label`, `kind`, `class` | Use `multiline` and optional `rows` for longer text. `kind` is `text`, `email`, `number`, `password` or `url`: it picks the keyboard, and `password` hides the text. |
+| `<Service>` | `name`, `channel`, `identity`, `props`, `events`, `value-*`, `on*`, `delivery` | A subscription to a platform service. Changing `identity` replaces the instance. |
+| `<Effect>` | `watch`, `onrun`, `delivery` | Runs a handler on activation and on changes to the watched value. |
+| `<Appearance>` | `navigationBar`, `tabBar`, `barScheme`, `titleMode` | Sets [bar appearance](/docs/perk-0-22/#effects-and-presentation) from inside a screen. |
 | `<NativeView>` | `name`, `props`, `events`, `value-*`, `on*` | A SwiftUI or Compose view supplied by your app. |
 | `<WebView>` | `id`, `policy`, `asset` or `src` | An optional embedded document. |
 | `<Preference>` | `key`, `bind:value`, optional `scope` and `action` | Persistent state and background writes. |
@@ -103,7 +118,7 @@ Keep buttons, file pickers, lists, native views, scrolling containers, text fiel
 
 ### Mobile controls
 
-Perk 0.10 adds the controls below. To run them on either platform, use the local CLI and open **Explore controls** in [Native Controls](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls). The app includes [a complete screen](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/catalogue.native.perk), [media controls](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/media.native.perk) and [specialised examples](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/views.native.perk).
+The controls below work on iOS and Android. To run them on either platform, use the local CLI and open **Explore controls** in [Native Controls](https://github.com/nicholas-johnson/perk/tree/main/examples/native-controls). The app includes [a complete screen](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/catalogue.native.perk), [media controls](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/media.native.perk) and [specialised examples](https://github.com/nicholas-johnson/perk/blob/main/examples/native-controls/src/routes/views.native.perk).
 
 ```sh
 cargo run -p perk-cli -- native run ios -p native-controls
@@ -133,13 +148,15 @@ Use `bind:value` for editable values and `bind:open` for presentation. Both conn
 | --- | --- |
 | `Toggle`, `Checkbox` | A boolean, a label and either input handling or a server action. |
 | `Picker`, `RadioGroup`, `SegmentedControl` | A string selected from `options`, a nonempty array of distinct strings. |
-| `Stepper`, `Slider` | A number between `min` and `max`. The positive `step` defaults to 1. |
+| `Stepper`, `Slider` | A number between `min` and `max`. The positive `step` defaults to 1. `Slider` sends `oninput` while dragging and `oncommit` when the reader lifts their finger. |
 | `DatePicker`, `TimePicker` | Platform pickers display local values. Bind a date as `YYYY-MM-DD` or a time as `HH:mm`. These values carry no time zone. |
 | `SearchField` | Text with a label, optional placeholder and `onsubmit`. Use `disabled` or `readonly` to prevent editing. |
 | `Progress`, `Spinner` | A fraction from 0 to 1 or an indeterminate wait. Supply a descriptive label. |
 | `Chart` | A numeric `values` series with a `label`. `kind` is `bars` (default), `line` or `heat`. Optional `labels` names each point for assistive technology. Set `height` in the widget style. |
+| `Canvas` | A `commands` list and a `label`. Each command is `fill`, `linearGradient`, `rect`, `line` or `circle`. Coordinates are fractions of the canvas from 0 to 1. Colours are hex or the named palette. At most 256 commands are drawn. |
+| `RichText` | A `value` string with optional `heading`. Uses the same `**bold**` and `*italic*` marks as `<Text format="rich">`. |
 | `Alert`, `Confirm` | A title and message with `bind:open`. Handle acceptance with `onconfirm`. A confirmation also supports `oncancel`. |
-| `Sheet`, `Dialog`, `Disclosure` | Put content inside the tags. Bind `open` to a boolean. Give a disclosure a label. |
+| `Sheet`, `Dialog`, `Disclosure` | Put content inside the tags. Bind `open` to a boolean. Give a disclosure a label. `ondismiss` fires after a sheet or dialog has closed. |
 | `Toast`, `Snackbar` | Bind `open` and provide a short `message`. Keep important information available elsewhere after dismissal. |
 | `Menu`, `Toolbar`, `ToolbarItem` | Put buttons inside a labelled menu. Place toolbar items directly inside a toolbar. |
 | `Spacer`, `Divider`, `Grid`, `Overlay` | Flexible space, a separator, a grid with 1–64 fixed columns or a minimum column width or layers in source order. |
@@ -151,7 +168,7 @@ Use `bind:value` for editable values and `bind:open` for presentation. Both conn
 
 Use `onlongpress` on a button for a secondary action. Keep an accessible alternative available. The [Reader example](https://github.com/nicholas-johnson/perk/tree/main/examples/reader) binds its pickers and preferences to the same state so the selected settings survive a restart.
 
-The [Map widget and directions action](/docs/perk-0-19/#maps-and-directions) work independently. `<Chart>` draws a series of numbers. The example also has app-provided views for a progress ring and inline emphasis.
+The [Map widget and directions action](/docs/perk-0-19/#maps-and-directions) work independently. `<Chart>` draws a series of numbers. `<Canvas>` draws a bounded list of fill, gradient, rectangle, line and circle commands. `<RichText>` shows a heading with inline emphasis.
 
 ### Seek and track audio playback
 
@@ -499,7 +516,7 @@ For example, a button press and a field edit can both assign state.
 <TextField value={name} oninput={(text) => name = text} />
 ```
 
-Use `<TextField bind:value={name} />` for the same edit as the last line. The compiler generates the value and input action together. The target must be a single writable state variable. Even with a number keyboard, native text fields emit strings.
+Use `<TextField bind:value={name} />` for the same edit as the last line. The compiler generates the value and input action together. The target must be a single writable state variable, or a non-key field of a keyed `$state` row such as `bind:value={row.placement}` inside `{#each rows as row (row.id)}`. Copy source records into `$state` before editing them. Even with a number keyboard, native text fields emit strings.
 
 A native handler can assign one or more `$state` variables. Each assignment uses `=`, `+=`, `-=`, `*=` or `/=` with a template expression on the right, or `++` or `--`. Use a block to update related values in order, as in `onclick={() => { city = ""; postcode = "" }}`. Perk publishes one update after the block. A handler can also invoke a named native function. Other JavaScript calls are rejected. On the web, handlers stay arbitrary JavaScript and stay in the browser.
 

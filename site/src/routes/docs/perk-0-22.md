@@ -5,6 +5,8 @@ section: Start here
 order: 104
 ---
 
+See [the Flux pattern in Perk 0.23](/docs/perk-0-23/) for a player example with an offline replay scenario.
+
 ## Native services
 
 Use a service when the device can publish changes after an action returns. A player might report progress or an interruption. The screen renders the latest state.
@@ -72,3 +74,25 @@ For a single result, keep using `$native`. Register a function in `app.sessionAc
 Set `navigationBar` and `tabBar` to `hidden` or `visible` on Screen, or use a nested `Appearance` declaration. Use `barScheme` for light or dark bars and `titleMode="inline"` for the compact iOS title.
 
 In native replay each snapshot lists live subscriptions under `services`. Send a synthetic event with `{"service":"Player","event":"progress","value":"42"}`. Supply synthetic action results for device operations. Replay never opens hardware.
+
+## Canvas and RichText
+
+`<Canvas commands={marks} label="Progress" />` draws up to 256 `fill`, `linearGradient`, `rect`, `line` and `circle` commands. Coordinates are fractions from 0 to 1. Colours are hex or a named palette colour.
+
+`<RichText heading="Weekend walk" value="Start at the **museum**." />` shows an optional heading and the same inline emphasis as `<Text format="rich">`.
+
+## Screen, sheet and list events
+
+`<Screen onforeground={(visible) => showing = visible} onresume={() => reload()}>` reports when the screen is the top of the stack and the app is active. `<Sheet ondismiss={() => leave()}>` fires after the sheet has closed. `<List scroll={id} onvisible={(key) => first = key}>` and `<Scroll scroll="end" onend={(atEnd) => more = !atEnd}>` move to a row or the end and report what is on screen.
+
+`<Slider label="Position" value={preview} min={0} max={100} oninput={(value) => preview = value} oncommit={(value) => saved = value}>` separates the drag from the release.
+
+`await $refresh("entries")` returns when that source has finished loading. `await $refresh("")` waits for every source on the screen.
+
+`<Text format="instant" value={opening} abbreviated zone />` formats an ISO-8601 instant in the device zone. `<Text format="stamp" value={date} mode="detail" />` shows the time for today and includes the date for older entries. `<Text format="relative" value={date} />` uses a relative phrase.
+
+`bind:value={row.placement}` writes a non-key field of a keyed `$state` row.
+
+`await $calendar({ title, start, end, url, notes, alarm: 15 })` can pass an event link and notes. The reminder in minutes applies to iOS and to the Android calendar export. `start` and `end` may be Unix milliseconds or ISO-8601 strings. `minutes` can replace `end`. Android offers to share a calendar entry if no calendar app can insert the event.
+
+Styles accept `opacity` from 0 to 1, and a linear gradient from `background` to `background-end` with optional `gradient` direction.

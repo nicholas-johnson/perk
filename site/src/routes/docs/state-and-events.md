@@ -7,6 +7,8 @@ order: 204
 
 Interactivity in Perk has two halves. **State** is a handful of named values declared in the page script. **Event handlers** are JavaScript functions attached with `on…` attributes. When a handler assigns to state, the parts of the template that read that state re-render in the browser.
 
+When several controls change the same value, the **Flux pattern** gives each change a single path. A handler sends an action, a store updates its state, and the view reads that state. For a local counter the handler can update `$state` directly. For a device that also sends updates of its own, see [the native player example](/docs/perk-0-23/#the-flux-pattern).
+
 ## Declaring state
 
 ```perk title=counter.perk
