@@ -278,6 +278,32 @@ Use `data-perk-preload-data="hover"` on a link or ancestor for pointer hover and
 
 External links, downloads, modified clicks and same-page fragments stay under browser control. A page without the opt-in marker, a document with additional scripts or an incompatible response requires a full visit. Navigation guards only cover managed visits. Page state and layout instances are recreated on arrival by default.
 
+### Reactive routes
+
+Call `page.routes` once in a navigation-enabled page script to declare paths the current page can render itself. A matching link or `goto()` updates browser history and reactive state without requesting HTML or remounting the page. Back and Forward between these entries restore the selected route. Direct visits, reloads and unmatched paths still use server routes.
+
+```svelte
+<script context="module">
+  export const navigate = true;
+</script>
+<script>
+  page.routes({ message: "/mail/[id=int]" });
+  let selected = $state("");
+  $effect(() => {
+    selected = page.route?.params.id ?? "";
+  });
+</script>
+<a href="/mail/1">First</a>
+<a href="/mail/2">Second</a>
+<p>Selected message {selected}</p>
+```
+
+The first matching pattern wins. Use absolute paths with literal segments, `[id]`, `[id=int]`, `[id=uuid]` or `[id=alpha]`. Include the initial path in the table. Keep any fixed owner or tenant in a literal segment. A route describes a view and grants no access to its data.
+
+Read `page.route.name`, `page.route.pathname` and the decoded `page.route.params` in an effect. A change to just the query, fragment or history value leaves that effect alone. Read `page.url` or `page.state` to track those changes too. An effect that loads data can register `onDestroy(() => controller.abort())` to cancel its previous request. The server still needs a route for each bookmarkable URL.
+
+Link and `goto` visits run navigation guards. A matching path skips speculative HTML preloading. Put `data-perk-route` on a link or region inside a `data-perk-reload` ancestor to re-enable only declared paths. More specific reload markers, downloads, external links and modified clicks retain browser behavior.
+
 ### Persistent layouts and history
 
 Mark a shared layout region with a unique key on routes using `navigate = true`. Keep the route content outside that region or put the changing content inside a single `data-perk-outlet`.
@@ -334,7 +360,7 @@ A page can record a small, structured-cloneable value for each history entry.
 <button onclick={() => pushState("?panel=details", { panel: "details" })}>Details</button>
 ```
 
-`pushState(url, state)` adds an entry and `replaceState(url, state)` changes the current one. Keep the same origin and path. Read `page.state` and `page.url` inside `$effect`. Traversing these entries updates the current page without fetching HTML or disposing it. Back to a different route fetches fresh HTML and restores its snapshot after startup. Use stable IDs for focus restoration. History values live only in memory. A direct visit or reload starts with the server-rendered page and empty state. Use a regular link for URLs that require fresh server data.
+`pushState(url, state)` adds an entry and `replaceState(url, state)` changes the current one. Keep the same origin. A pathname change requires a matching `page.routes` declaration. Read `page.state` and `page.url` inside `$effect`. Traversing these entries updates the current page without fetching HTML or disposing it. Back to a different server page fetches fresh HTML and restores its snapshot after startup. Use stable IDs for focus restoration. History values live only in memory. A direct visit or reload starts with the server-rendered page and empty state. Use a regular link for URLs that require fresh server data.
 
 ## What a page renders
 

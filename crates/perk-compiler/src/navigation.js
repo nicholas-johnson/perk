@@ -3,7 +3,7 @@
 let active, current, pending, activating, restoring, extra;
 let sequence = 0, index = 0;
 const positions = new Map(), warming = new Set();
-const route = Symbol("route");
+const route = Symbol("route"), progress = Symbol("progress"), selection = Symbol("selection");
 
 function local(url) {
   return url.origin === location.origin && /^https?:$/.test(url.protocol) && !url.username && !url.password;
@@ -13,12 +13,14 @@ function link(event) {
   const a = event.target.closest?.("a[href]");
   if (!a || event.defaultPrevented || a.target && a.target !== "_self" ||
       a.hasAttribute("download") || a.relList.contains("external") ||
-      a.closest("[data-perk-reload],[data-sveltekit-reload]") ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
   let url;
   try { url = new URL(a.getAttribute("href"), document.baseURI); }
   catch { return; }
   if (!local(url) || (url.pathname === location.pathname && url.search === location.search && url.href.includes("#"))) return;
+  const reload = a.closest("[data-perk-reload],[data-sveltekit-reload]");
+  const region = a.closest("[data-perk-route]");
+  if (reload && (!region || region === reload || !reload.contains(region) || !active?.match?.(url))) return;
   return { a, url };
 }
 
@@ -30,7 +32,7 @@ function request(url, signal) {
 // requests or activate page code / actions during a speculative read.
 async function preloadData(href) {
   const url = new URL(href, location.href);
-  if (!local(url) || warming.has(url.href)) return false;
+  if (!local(url) || active?.match?.(url) || warming.has(url.href)) return false;
   warming.add(url.href);
   try {
     const res = await request(url);
@@ -58,8 +60,8 @@ function remember() {
   history.replaceState({ ...history.state, __perkIndex: index }, "");
 }
 
-function observe() {
-  globalThis.__perkTrack?.(route);
+function observe(key = route) {
+  globalThis.__perkTrack?.(key);
 }
 
 function cancelPending() {
@@ -69,8 +71,18 @@ function cancelPending() {
   pending = null;
 }
 
-function changed() {
-  active?.life?.update(new Set([route]));
+function changed(commit = false) {
+  const keys = new Set(commit ? [route, progress] : [progress]);
+  // Pending requests, query changes and history values must not restart
+  // effects that depend only on the matched path and its parameters.
+  if (commit && active?.match) {
+    const view = active.match(current);
+    if (active.view?.pathname !== view?.pathname) {
+      active.view = view;
+      keys.add(selection);
+    }
+  }
+  active?.life?.update(keys);
 }
 
 function install() {
@@ -103,7 +115,7 @@ function install() {
       index = next ?? index + 1;
       if (next == null) remember();
       else if (positions.has(index)) scrollTo(...positions.get(index));
-      changed();
+      changed(true);
       return;
     }
     void go(url, "popstate", {}, next);
@@ -171,21 +183,36 @@ async function go(url, type, options = {}, next) {
     return false;
   };
   if (activating) return full();
-  pending?.controller.abort();
-  if (pop && extra?.same(index, next)) {
-    ++sequence;
-    pending = null;
+  if (pop && extra?.same(index, next) && (current.pathname === url.pathname || active?.match?.(url))) {
+    cancelPending();
     positions.set(index, [scrollX, scrollY]);
     extra.save(active, index);
     current = url;
     index = next;
-    changed();
+    changed(true);
     const focus = extra.restore(active, index, true);
     await Promise.resolve();
-    focusPage(focus);
+    if (index !== next || current !== url) return true;
+    if (focus || !active.match) focusPage(focus);
     if (positions.has(index)) scrollTo(...positions.get(index));
+    if (active.match) arrived(visit);
     return true;
   }
+  if (!pop && active?.match?.(url)) {
+    if (restoring) return false;
+    if (url.href === current.href && !options.replaceState) {
+      if (pending) {
+        cancelPending();
+        changed();
+      }
+      return true;
+    }
+    cancelPending();
+    active.write(url, {}, options.replaceState);
+    arrived(visit);
+    return true;
+  }
+  pending?.controller.abort();
   const controller = new AbortController();
   const id = ++sequence;
   pending = { ...visit, controller };
@@ -244,16 +271,19 @@ async function go(url, type, options = {}, next) {
     announce();
     const details = activating;
     activating = null;
-    // A failed application callback must not turn a completed visit into a second GET.
-    for (const callback of active.after) {
-      try { callback(details); } catch (error) { queueMicrotask(() => { throw error; }); }
-    }
+    arrived(details);
     return true;
   } catch {
     if (id !== sequence) return false;
     pending = null;
     changed();
     return full();
+  }
+}
+
+function arrived(visit) {
+  for (const callback of active.after) {
+    try { callback(visit); } catch (error) { queueMicrotask(() => { throw error; }); }
   }
 }
 
@@ -264,7 +294,7 @@ function shallow(url, replace, prepare) {
   if (replace) history.replaceState(history.state, "", url);
   else history.pushState({ __perkIndex: ++index }, "", url);
   current = url;
-  changed();
+  changed(true);
 }
 
 export function startNav(life, extension) {
@@ -275,16 +305,23 @@ export function startNav(life, extension) {
     if (scope === active) for (const callback of scope.after) callback({ type: "enter", from: null, to: new URL(current) });
   });
   return {
-    ...extra?.api(scope, () => scope === active, shallow, () => { cancelPending(); changed(); }),
+    ...extra?.api(scope, () => scope === active, shallow, () => { cancelPending(); changed(true); }),
     goto: (href, options) => scope === active ? go(new URL(href, location.href), "goto", options) : Promise.resolve(false),
     preloadData,
     beforeNavigate(fn) { scope.before.add(fn); return () => scope.before.delete(fn); },
     afterNavigate(fn) { scope.after.add(fn); return () => scope.after.delete(fn); },
-    page: { get url() { observe(); return new URL(current); }, get state() { observe(); return extra?.state(index) ?? {}; } },
+    page: {
+      routes(table) {
+        if (scope === active) extra.routes(scope, table, current);
+      },
+      get route() { observe(selection); return scope.view; },
+      get url() { observe(); return new URL(current); },
+      get state() { observe(); return extra?.state(index) ?? {}; },
+    },
     navigating: {
-      get from() { observe(); return pending?.from ?? null; },
-      get to() { observe(); return pending?.to ?? null; },
-      get type() { observe(); return pending?.type ?? null; },
+      get from() { observe(progress); return pending?.from ?? null; },
+      get to() { observe(progress); return pending?.to ?? null; },
+      get type() { observe(progress); return pending?.type ?? null; },
     },
   };
 }

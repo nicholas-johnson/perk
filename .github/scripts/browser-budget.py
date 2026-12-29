@@ -108,13 +108,15 @@ with server("navigation-demo") as fetch:
     measure(fetch, "/components", 7495, 26)
     measure(fetch, "/catalogue", 0, 0)
     measure(fetch, "/book/new", 0, 0)
-    measure(fetch, "/preview", 7455, 0, navigation=True)
-    measure(fetch, "/book/42/", 16121, 0, navigation=True)
-    measure(fetch, "/listen/1", 20523, 0, navigation=True)
+    # Reactive paths add 869 bytes to navigation and 1,083 to history.
+    measure(fetch, "/preview", 8324, 0, navigation=True)
+    measure(fetch, "/mail/1", 21114, 0, navigation=True)
+    measure(fetch, "/book/42/", 18073, 0, navigation=True)
+    measure(fetch, "/listen/1", 22475, 0, navigation=True)
     # The comments module is loaded separately, only when its region exists.
-    measure(fetch, "/discussion/1", 20200, 0, navigation=True)
+    measure(fetch, "/discussion/1", 22152, 0, navigation=True)
     assert len(fetch("/reader-comments.js")) <= 500
-    measure(fetch, "/", 20597, 0, navigation=True)
+    measure(fetch, "/", 22549, 0, navigation=True)
 with server("streaming-demo") as fetch:
     for path in ["/buffered", "/streaming", "/failure"]:
         assert b"End of activity" in measure(fetch, path, 0, 0)

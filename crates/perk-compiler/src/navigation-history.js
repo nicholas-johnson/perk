@@ -71,7 +71,48 @@ function save(scope, i) {
   if (scope.snapshot) item.data = structuredClone(scope.snapshot.capture());
 }
 
+// Static segments stay literal, even if an encoded value looks like a
+// placeholder. Decode each parameter separately so it cannot consume a slash.
+const matchers = {
+  uuid: /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i,
+  int: /^\d+$/,
+  alpha: /^[a-z]+$/i,
+};
+
+function routes(scope, table, current) {
+  const patterns = Object.entries(table).map(([name, path]) => {
+    if (!path.startsWith("/") || /[?#]/.test(path)) throw new TypeError("Expected an absolute route path");
+    const keys = new Set();
+    return [name, path.split("/").map(part => {
+      if (!part.startsWith("[")) return decodeURIComponent(part);
+      const param = /^\[(\w+)(?:=(uuid|int|alpha))?\]$/.exec(part);
+      if (!param || keys.has(param[1])) throw new TypeError("Invalid route parameter " + part);
+      keys.add(param[1]);
+      return { key: param[1], test: matchers[param[2]] ?? /^[^/]+$/ };
+    })];
+  });
+  function match(url) {
+    if (cleared) return;
+    let parts;
+    try { parts = url.pathname.split("/").map(decodeURIComponent); } catch { return; }
+    for (const [name, pattern] of patterns) {
+      if (parts.length !== pattern.length) continue;
+      const params = Object.create(null);
+      if (pattern.every((part, i) => {
+        if (typeof part === "string") return part === parts[i];
+        if (!part.test.test(parts[i])) return false;
+        params[part.key] = parts[i];
+        return true;
+      })) return Object.freeze({ name, pathname: url.pathname, params: Object.freeze(params) });
+    }
+  }
+  const view = match(current);
+  if (!view) throw new TypeError("The current path must match a declared route");
+  Object.assign(scope, { match, view });
+}
+
 export const extensions = {
+  routes,
   save,
   activate,
   same(i, next) {
@@ -96,8 +137,8 @@ export const extensions = {
     function write(href, value, replace) {
       if (!alive() || cleared) return;
       const url = new URL(href || location.href, location.href);
-      if (url.origin !== location.origin || url.pathname !== location.pathname || url.username || url.password) {
-        throw new TypeError("A shallow visit must keep the current origin and path");
+      if (url.origin !== location.origin || (url.pathname !== location.pathname && !scope.match?.(url)) || url.username || url.password) {
+        throw new TypeError("Expected a same-origin URL on the current path or a declared route");
       }
       const state = structuredClone(value);
       change(url, replace, i => {
@@ -110,6 +151,7 @@ export const extensions = {
         }
       });
     }
+    scope.write = write;
     return {
       pushState: (href, value) => write(href, value, false),
       replaceState: (href, value) => write(href, value, true),

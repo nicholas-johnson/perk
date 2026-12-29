@@ -2601,6 +2601,7 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
         let hooks = ["$effect", "onMount", "onDestroy", "tick", "useModule"];
         let mut used = BTreeSet::new();
         let mut navigation = BTreeSet::new();
+        let mut routes = false;
         let history_api = ["pushState", "replaceState", "snapshot", "layoutCache", "onLayoutMount", "clearNavigation"];
         let api = ["goto", "beforeNavigate", "afterNavigate", "preloadData", "page", "navigating"];
         for body in std::iter::once(user_js).chain(self.handlers.values().map(String::as_str)) {
@@ -2608,6 +2609,7 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
                 if hooks.contains(&id.name.as_str()) {
                     used.insert(id.name);
                 } else if navigate && (api.contains(&id.name.as_str()) || history_api.contains(&id.name.as_str())) {
+                    routes |= id.name == "page" && id.field.as_deref() == Some("routes");
                     navigation.insert(id.name);
                 }
             }
@@ -2616,7 +2618,7 @@ let stream = Some(::perk::HtmlStream::parallel(shell, offset + out.len(), __sect
         used.retain(|name| crate::javascript::references(user_js, Some(name)).is_empty());
         let lifecycle = self.events.contains("@mount") || !used.is_empty();
         navigation.retain(|name| crate::javascript::references(user_js, Some(name)).is_empty());
-        let history = navigate && (self.persistent_layout || navigation.iter().any(|name| history_api.contains(&name.as_str())));
+        let history = navigate && (self.persistent_layout || routes || navigation.iter().any(|name| history_api.contains(&name.as_str())));
         if history {
             out.push_str(HISTORY);
         }

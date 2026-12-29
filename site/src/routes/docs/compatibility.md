@@ -1,9 +1,11 @@
 ---
 title: Compatibility and upgrades
-description: How to upgrade to Perk 0.23, keep installed clients working and roll back a server.
+description: How to upgrade to Perk 0.24, keep installed clients working and roll back a server.
 section: Project
 order: 705
 ---
+
+**Upgrading from 0.23 to 0.24.** [Update the CLI and crates together](/docs/perk-0-24/#upgrade-from-0-23). Reactive routes are opt-in. Existing links keep their current behaviour until you declare paths with `page.routes`.
 
 **Upgrading from 0.22 to 0.23.** [Update the CLI and crates together](/docs/perk-0-23/#upgrade-from-0-22). The Flux example uses the existing service API. Your screens need no changes.
 
@@ -44,19 +46,19 @@ Before removing a stable interface, publish its replacement, the first deprecate
 2. Install the matching CLI and update the direct dependencies together. Keep your feature flags. Treat `perk-test` as a separate dependency only if your project uses it directly.
 
 ```sh
-cargo install perk-cli --version '=0.23.0' --locked
+cargo install perk-cli --version '=0.24.0' --locked
 perk --version
 ```
 
 ```toml title=Cargo.toml
 [dependencies]
-perk = "0.23"
+perk = "0.24"
 
 [build-dependencies]
-perk-compiler = "0.23"
+perk-compiler = "0.24"
 ```
 
-Use the same 0.23 line for direct dependencies on `perk-config`, `perk-markdown` and `perk-test`. Earlier projects can have a 0.1 test runner. Review the [0.12 changes](/docs/perk-0-12/) if starting on 0.11, the [0.13 changes](/docs/perk-0-13/) if starting before 0.13, the [0.14 changes](/docs/perk-0-14/) if starting before 0.14, the [0.15 changes](/docs/perk-0-15/) if starting before 0.15, the [0.16 changes](/docs/perk-0-16/) if starting before 0.16 and the [0.17 projection changes](/docs/perk-0-17/). The Todos and Account Demo migrations require no template or resolver edits.
+Use the same 0.24 line for direct dependencies on `perk-config`, `perk-markdown` and `perk-test`. Earlier projects can have a 0.1 test runner. Review the [0.12 changes](/docs/perk-0-12/) if starting on 0.11, the [0.13 changes](/docs/perk-0-13/) if starting before 0.13, the [0.14 changes](/docs/perk-0-14/) if starting before 0.14, the [0.15 changes](/docs/perk-0-15/) if starting before 0.15, the [0.16 changes](/docs/perk-0-16/) if starting before 0.16 and the [0.17 projection changes](/docs/perk-0-17/). The Todos and Account Demo migrations require no template or resolver edits.
 
 3. Resolve the updated requirements once and review the lockfile diff. Commit the new lockfile. Reproduce the build in a clean checkout with the locked commands.
 

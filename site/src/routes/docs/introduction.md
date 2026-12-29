@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: What Perk is, the idea behind it, who it is for, and what you can build in 0.23.
+description: What Perk is, the idea behind it, who it is for, and what you can build in 0.24.
 section: Start here
 order: 101
 ---
@@ -71,11 +71,11 @@ Perk is aimed at teams who:
 
 It is probably not what you want today if you need a large single-page application, a rich component library, or a mature ecosystem. See the [FAQ](/docs/faq/) for more on fit.
 
-## Perk 0.23
+## Perk 0.24
 
-[Perk 0.23](/docs/perk-0-23/) shows how to use the Flux pattern on a native screen. A button sends a command to a service. When the service reports progress, the screen updates `$state` and renders the new value.
+[Perk 0.24](/docs/perk-0-24/) lets web pages react to a change of route. Declare the paths your page can display with `page.routes` and read `page.route` in an effect. Perk updates the URL and browser history without requesting another HTML document.
 
-[Perk 0.22](/docs/perk-0-22/) introduced native services, effects, `Canvas` and `RichText`. [Perk 0.21](/docs/perk-0-21/) added `Chart` and opt-in pinch and pan on `Image`. [Perk 0.20](/docs/perk-0-20/) added individual keyed row updates on the web, iOS and Android. [Perk 0.19](/docs/perk-0-19/) added offline collections, live activity and typed device actions for iOS and Android.
+[Perk 0.23](/docs/perk-0-23/) demonstrates the Flux pattern on native screens. [Perk 0.22](/docs/perk-0-22/) introduced native services, effects, `Canvas` and `RichText`. [Perk 0.21](/docs/perk-0-21/) added `Chart` and opt-in pinch and pan on `Image`. [Perk 0.20](/docs/perk-0-20/) added individual keyed row updates on the web, iOS and Android. [Perk 0.19](/docs/perk-0-19/) added offline collections, live activity and typed device actions for iOS and Android.
 
 What works today:
 
@@ -89,7 +89,7 @@ What works today:
 See [Pages and routes](/docs/pages-and-routes/) for layouts, path segments and component imports, and [Styling](/docs/styling/) for `data-perk` scoping. What is still open is listed on the [roadmap](/docs/roadmap/).
 
 > [!IMPORTANT]
-> Until 1.0, a minor release may change the API. Patch releases in the 0.23 series preserve it.
+> Until 1.0, a minor release may change the API. Patch releases in the 0.24 series preserve it.
 
 ## Where to go next
 

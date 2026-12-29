@@ -1507,6 +1507,11 @@ fn navigation_api_is_scoped_and_opt_in() {
     assert!(!js.contains("__LOADING__"));
     crate::javascript::validate(&js, 0, false).unwrap();
 
+    let paths = r#"<script context="module">export const navigate = true;</script>
+<script>page.routes({ inbox: "/mail", thread: "/mail/[id]" });</script>"#;
+    let js = compile_page(paths, &OPTS).unwrap().js.unwrap();
+    assert!(js.contains("__HISTORY__") && js.contains("const { page } = startNav(undefined, __perkHistory);"), "{js}");
+
     let local = r#"<script context="module">export const navigate = true;</script>
 <script>const page = 1; function goto(url) { console.log(url); }</script>
 <button onclick={() => goto(page)}>Local</button>"#;

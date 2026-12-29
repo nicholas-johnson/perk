@@ -12,7 +12,7 @@ the interactive parts. Readers get HTML they can use before JavaScript runs.
 
 [Build your first page](https://perk-rs.com/tutorials/your-first-page/) · [Documentation](https://perk-rs.com/docs/) · [Examples](examples) · [Benchmarks](https://perk-rs.com/benchmark/) · [CLI on crates.io](https://crates.io/crates/perk-cli)
 
-**[New in 0.23](site/src/routes/docs/perk-0-23.md)** · Follow the Flux pattern from a Play button to a native service and back to `$state`. Replay the example without a phone.
+**[New in 0.24](site/src/routes/docs/perk-0-24.md)** · Declare reactive routes with `page.routes`. Links, Back and Forward update `page.route` without fetching HTML.
 
 [Deploy the Hello example to Render](https://render.com/deploy?repo=https://github.com/nicholas-johnson/perk) as a static site. Review the settings in Render before confirming.
 
@@ -478,7 +478,7 @@ instance is signed in on all of them, and signing out anywhere signs out
 everywhere. The default build has no Redis dependency.
 
 ```toml
-perk = { version = "0.23", features = ["redis"] }
+perk = { version = "0.24", features = ["redis"] }
 ```
 
 ```rust
@@ -574,6 +574,7 @@ The [reading room](examples/navigation) demonstrates groups, layout resets,
 parameter matchers, nested error pages and canonical slashes.
 Run `cargo run -p navigation-demo` and open http://127.0.0.1:3020.
 Only pages that opt in with `export const navigate = true` ship navigation JS.
+Open [the mail example](http://127.0.0.1:3020/mail/1) to try reactive routes.
 See [P4](roadmap/p4-routing-and-navigation.md) for browser and native checks.
 
 ### HTML streaming and typed operations
@@ -586,7 +587,7 @@ appear in document order even with JavaScript disabled.
 The [P5 measurements](roadmap/p5-advanced-features.md) also cover portable
 expression helpers, shared component state and the account demo's
 [typed queries and commands](examples/account-demo/src/operations.toml).
-Use matching 0.23 versions of the CLI, compiler and runtime. See the [compatibility and upgrade guide](site/src/routes/docs/compatibility.md) before deploying a new version.
+Use matching 0.24 versions of the CLI, compiler and runtime. See the [compatibility and upgrade guide](site/src/routes/docs/compatibility.md) before deploying a new version.
 
 ### Components
 

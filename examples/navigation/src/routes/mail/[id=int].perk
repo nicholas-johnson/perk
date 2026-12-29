@@ -1,0 +1,32 @@
+<script context="module">
+  export const navigate = true;
+</script>
+<script>
+  page.routes({ message: "/mail/[id=int]" });
+  let selected = $state("");
+  $effect(() => {
+    selected = page.route?.params.id ?? "";
+    window.routeUpdates = (window.routeUpdates || 0) + 1;
+  });
+  $effect(() => {
+    document.querySelector("#filter").textContent = page.url.search;
+  });
+  beforeNavigate(({ to, cancel }) => {
+    if (to.pathname === "/mail/4") cancel();
+  });
+</script>
+<h1>Mail</h1>
+<input id="draft" aria-label="Draft" />
+<output id="selection">{selected}</output>
+<output id="filter"></output>
+<nav data-perk-reload>
+  <div data-perk-route>
+    <a href="/mail/2" data-perk-preload-data="hover">Second</a>
+    <a href="/mail/4">Blocked</a>
+    <a href="/preview">Leave</a>
+  </div>
+</nav>
+<button id="third" onclick={() => goto("/mail/3")}>Third</button>
+<button id="replace" onclick={() => replaceState("/mail/5", { read: true })}>Replace</button>
+<button id="first" onclick={() => pushState("/mail/1", {})}>First</button>
+<button id="filter-mail" onclick={() => replaceState("?filter=recent", {})}>Recent</button>

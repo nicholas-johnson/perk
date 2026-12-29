@@ -177,6 +177,52 @@ async function notes(browser, origin) {
   console.log("Shared notes, bindings, component switching and reduced motion passed");
 }
 
+async function routeState(browser, origin) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [], requests = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", req => requests.push(req.url()));
+  await page.goto(origin + "/mail/1");
+  const selected = async id => {
+    await page.waitForFunction(value => document.querySelector("#selection")?.textContent === value, String(id));
+    assert.equal(page.url(), origin + "/mail/" + id);
+  };
+  await selected(1);
+  const count = requests.length;
+  const draft = await page.locator("#draft").elementHandle();
+  await draft.fill("keep me");
+  await page.click('a[href="/mail/2"]');
+  await selected(2);
+  const length = await page.evaluate(() => history.length);
+  await page.click('a[href="/mail/2"]');
+  assert.equal(await page.evaluate(() => history.length), length);
+  await page.click('a[href="/mail/4"]');
+  await selected(2);
+  await page.click("#third");
+  await selected(3);
+  await page.click("#replace");
+  await selected(5);
+  await page.goBack();
+  await selected(2);
+  await page.goForward();
+  await selected(5);
+  await page.click("#first");
+  await selected(1);
+  const updates = await page.evaluate(() => window.routeUpdates);
+  await page.click("#filter-mail");
+  await page.waitForFunction(() => document.querySelector("#filter").textContent === "?filter=recent");
+  assert.equal(await page.evaluate(() => window.routeUpdates), updates, "a query change keeps the selected view");
+  assert.equal(await draft.evaluate(node => node.isConnected && node.value), "keep me");
+  assert.deepEqual(requests.slice(count), [], "a declared route requires no preloads or visits");
+  await page.click('a[href="/preview"]');
+  await page.waitForURL(origin + "/preview");
+  assert.ok(requests.includes(origin + "/preview"));
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Reactive paths, guarded links, programmatic routing and history passed");
+}
+
 async function historyChecks(browser, origin) {
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);
@@ -497,6 +543,7 @@ async function main() {
     browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     await check(browser, origin);
     await notes(browser, origin);
+    await routeState(browser, origin);
     await historyChecks(browser, origin);
     await outletCheck(browser, origin);
     await narration(browser, origin);

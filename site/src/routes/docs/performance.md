@@ -81,7 +81,9 @@ The header above is real: three consecutive requests to the demo's account page,
 
 ## JavaScript per route
 
-The [browser budget check](https://github.com/nicholas-johnson/perk/blob/main/.github/scripts/browser-budget.py) measures a cold visit to each example. It counts each JavaScript URL once, estimates gzip per file and measures the inline JSON separately. These figures were measured on 17 December 2026 using the development checkout after 0.9.0 with development tools disabled.
+The [browser budget check](https://github.com/nicholas-johnson/perk/blob/main/.github/scripts/browser-budget.py) measures a cold visit to each example. It counts each JavaScript URL once, estimates gzip per file and measures the inline JSON separately. In Perk 0.24 the [reactive mail example](/docs/perk-0-24/#try-it-in-the-browser) loads 21,114 B of JavaScript on the first visit (9,006 B gzipped). Switching messages in this example makes no network requests. In an app that loads message data in an effect, measure those requests separately.
+
+The following figures were measured on 17 December 2026 using the development checkout after 0.9.0 with development tools disabled.
 
 | Example | JavaScript | Gzip estimate | Inline JSON |
 | --- | ---: | ---: | ---: |
